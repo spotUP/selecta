@@ -301,6 +301,7 @@ int sel_uadesong_load(const char* dir, const char* key, struct sel_uim_si_input*
         if (!sel_uadeprov_source(path, ids[i], &kind, file, sizeof file, disp, sizeof disp)) continue;
         out->prov[out->nprov].kind = kind;
         snprintf(out->prov[out->nprov].display, sizeof disp, "%s", disp[0] ? disp : file);
+        snprintf(out->prov[out->nprov].file, sizeof out->prov[0].file, "%s", file);
         out->nprov++;
     }
     return 1;

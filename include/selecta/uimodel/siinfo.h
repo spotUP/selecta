@@ -12,6 +12,7 @@ extern "C" {
 #endif
 #define SEL_UIM_SI_CREDIT_MAX 9u
 #define SEL_UIM_SI_PROV_MAX 64u
+#define SEL_UIM_SI_FILES_MAX 48u
 /* One credit row: the distilled catalogue metadata (info) or a per-source row. Empty string / 0 = unknown. */
 typedef struct {
     char source[16];
@@ -30,7 +31,15 @@ typedef struct sel_uim_si_input {
     struct {
         int kind; /* 0 site, 1 collection, 2 group, 3 BBS, 4 CD-ROM (the order of SEL_UPRV_* in src/library/uadedb.h) */
         char display[64];
+        char file[32]; /* source file stem ("aminet"), the name /api/songdb/files answers with */
     } prov[SEL_UIM_SI_PROV_MAX];
+    /* I774o R14: file names per source, filled on the explicit Show File Names action (sel_songdb_files_fetch); nfiles 0 = not asked */
+    uint32_t nfiles;
+    struct {
+        int kind;
+        char display[64];
+        char path[160];
+    } files[SEL_UIM_SI_FILES_MAX];
 } sel_uim_si_input;
 
 typedef enum {
