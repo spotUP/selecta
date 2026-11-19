@@ -349,6 +349,11 @@ sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint
         goto fail;
     }
     sel_library_trace(host, "PRAGMA cache_size done", 0);
+#ifdef __EMSCRIPTEN__
+    /* I694b: WASMFS OPFS unlink() reports success but keeps the file, so a deleted rollback journal would come back as a hot
+     * journal and roll back the last commit on the next open. TRUNCATE empties the journal instead of deleting it. */
+    sqlite3_exec(lib->db, "PRAGMA journal_mode=TRUNCATE", NULL, NULL, NULL);
+#endif
     if (!sel_schema_migrate(lib->db, host) || !sel_library_register_regexp(lib->db)) {
         goto fail;
     }

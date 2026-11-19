@@ -889,6 +889,9 @@ int main(int argc, char** argv)
     out_set_source = (sel_out_set_source_fn)sel_tag_find(oh, SEL_OUT_SET_SOURCE, 0);
     out_pump = (sel_out_pump_fn)sel_tag_find(oh, SEL_OUT_PUMP, 0);
     clockless = sel_tag_find(oh, SEL_OUT_CLOCKLESS, 0) != 0;
+#ifdef __EMSCRIPTEN__
+    clockless = 0; /* I694b: the page's null output is no test clock; a clockless pump waits up to 60 s for library reads on the browser main thread */
+#endif
     ctx[0] = NULL;
     if (!out_open || !out_close || !out_set_source || !out_pump) {
         STARTUP_FAIL("a plugin lacks a hook");
@@ -916,7 +919,12 @@ int main(int argc, char** argv)
         const char* db = option(argc, argv, "--db", NULL);
         char dbpath[300];
         sel_library_trace_enable(g_trace || g_phase_trace);
-        if (db == NULL && !has_keys && !is_null) {
+#ifdef __EMSCRIPTEN__
+        int no_db = has_keys; /* I694b: the page has no audio output yet, so null is its default output, not a scripted run */
+#else
+        int no_db = has_keys || is_null;
+#endif
+        if (db == NULL && !no_db) {
             db = default_db_path(dbpath, sizeof dbpath);
         }
         if (db != NULL) {
