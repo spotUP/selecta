@@ -698,6 +698,7 @@ static int shell_turn(shell_loop* L) {
 }
 
 #ifdef __EMSCRIPTEN__
+int sel_web_mount_storage(void); /* src/core/web/storage.c */
 static void shell_web_turn(void* arg) { /* I694a: the desktop UI runs on the browser's main thread, one shell turn per animation frame */
     if (shell_turn((shell_loop*)arg) != 0) {
         emscripten_cancel_main_loop();
@@ -721,6 +722,9 @@ static int app_main(int argc, char** argv)
 int main(int argc, char** argv)
 #endif
 {
+#ifdef __EMSCRIPTEN__
+    sel_web_mount_storage(); /* I694b: config dir, prefs and library.db go to OPFS before anything reads them */
+#endif
     const sel_host* host = sel_host_default();
     const sel_tag* machine_tags = sel_machine_probe(host); /* probed once; the registry hides what it cannot run */
     const char* out_id;
