@@ -10325,13 +10325,20 @@ static int32_t online_chip_extra_h(desk* d, sel_gui_rect mn) {
     return (online_chip_rows(d, mn) - 1) * online_chip_pitch(d);
 }
 
-/* The k-th source chip's rectangle in the wrapped flow. */
+/* The k-th source chip's rectangle in the wrapped flow. I1467: each row is right-aligned, its last chip flush with the
+ * band's right edge (the results' right margin). */
 static sel_gui_rect online_chip_rect(desk* d, sel_gui_rect mn, uint32_t k) {
-    int32_t w[ONLINE_CHIPS_MAX], x, row;
-    uint32_t n = online_chip_widths(d, w);
+    int32_t w[ONLINE_CHIPS_MAX], xs[ONLINE_CHIPS_MAX], rows[ONLINE_CHIPS_MAX], x, row, end = 0;
+    uint32_t j, n = online_chip_widths(d, w);
     sel_gui_rect b = online_chip_row(d, mn);
     sel_uim_chips_place(w, n, lpx(d, ONLINE_CHIP_GAP), b.w, k, &x, &row);
-    return rect_of(b.x + x, b.y + row * online_chip_pitch(d), k < n ? w[k] : 0, lpx(d, HOME_CHIP_H));
+    sel_uim_chips_flow(w, n, lpx(d, ONLINE_CHIP_GAP), b.w, xs, rows);
+    for (j = 0; j < n; j++) {
+        if (rows[j] == row && xs[j] + w[j] > end) {
+            end = xs[j] + w[j];
+        }
+    }
+    return rect_of(b.x + x + (end > 0 ? b.w - end : 0), b.y + row * online_chip_pitch(d), k < n ? w[k] : 0, lpx(d, HOME_CHIP_H));
 }
 
 /* The source chips; the selected one is filled like the active facet. */
@@ -12137,6 +12144,9 @@ static const char* desk_slot_action(const desk* d, uint32_t i) {
     }
 }
 
+/* I1464: the "Subsong n/m" label box left of the subsong-previous button, wide enough for "Subsong 999/999" at 11 px. */
+enum { SUBSONG_LABEL_W = 96 };
+
 /* Canvas rectangle of transport button i: the row is centred in the player region, the gap is the spacing token. */
 static sel_gui_rect desk_button_rect(const desk* d, uint32_t i) {
     sel_gui_rect pl = region_rect(d, "player");
@@ -12144,7 +12154,7 @@ static sel_gui_rect desk_button_rect(const desk* d, uint32_t i) {
     int32_t cx = pl.x + pl.w / 2;
     if (footer_one_row(d)) { /* DUI-P4-20: from the left edge; shuffle first, the subsong buttons and their label around it */
         int32_t step = lpx(d, TIP_BTN) + sp;
-        int32_t x = pl.x + sp + (desk_slot_action(d, SLOT_SUB_PREV) != NULL ? lpx(d, 56) + sp + step : 0);
+        int32_t x = pl.x + sp + (desk_slot_action(d, SLOT_SUB_PREV) != NULL ? lpx(d, SUBSONG_LABEL_W) + sp + step : 0);
         return rect_of(x + ((int32_t)i - SLOT_SHUFFLE) * step, pl.y + (pl.h - lpx(d, TIP_BTN)) / 2, lpx(d, TIP_BTN), lpx(d, TIP_BTN));
     }
     return rect_of(cx - lpx(d, TIP_BTN / 2) + ((int32_t)i - SLOT_PLAY) * (lpx(d, TIP_BTN) + sp), pl.y + sp + lpx(d, 24),
@@ -13727,17 +13737,20 @@ static void draw_nowplaypage(desk* d) {
 
 /* The transport row (DUI-P4-1): one round button per slot with its icon. Play is the accent button; shuffle and repeat
  * take the accent colour while on, previous and next fade when there is nothing to go to, the repeat button carries a
- * "1" in the repeat-one mode, and the subsong buttons come with an "n/m" label. */
+ * "1" in the repeat-one mode, and the subsong buttons come with a "Subsong n/m" label (I1464). */
 static void draw_transport(desk* d) {
     const sel_uim_frame* f = &d->uim.frame;
-    int32_t sp = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_SPACING]);
-    sel_gui_rect first = desk_button_rect(d, SLOT_SUB_PREV);
-    sel_gui_rect label = rect_of(first.x - sp - lpx(d, 56), first.y, lpx(d, 56), first.h);
+    int32_t sp = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_SPACING]), lw = lpx(d, SUBSONG_LABEL_W);
+    sel_gui_rect first = desk_button_rect(d, SLOT_SUB_PREV), ar, box, all;
+    sel_gui_rect label = rect_of(first.x - sp - lw, first.y, lw, first.h);
     uint32_t i;
+    char buf[32];
+    if (player_left_rects(d, &ar, &box, &all) && label.x < all.x + all.w) { /* I1464: never over the cover and title block */
+        sel_gui_rect last = desk_button_rect(d, SLOT_SUB_NEXT);
+        label.x = last.x + last.w + sp;
+    }
     sel_gui_fill_rect(d->canvas, label, ARGB(d->theme.token[SEL_GUI_TOKEN_FRAME]));
-    if (f->subsong_count > 1u) {
-        char buf[24];
-        snprintf(buf, sizeof buf, "%u/%u", (unsigned)f->subsong, (unsigned)f->subsong_count);
+    if (sel_uim_subsong_label((unsigned)f->subsong, (unsigned)f->subsong_count, buf, sizeof buf)) {
         draw_text(d, label, buf, 0, 11, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]));
     }
     sel_gui_dirty_add(d->canvas, label);
@@ -13760,10 +13773,12 @@ static void draw_transport(desk* d) {
         case SLOT_SUB_PREV:
             icon = SEL_GUI_ICON_MINUS;
             ink = f->subsong > 1u ? ink : off;
+            fill = d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]; /* I1464: a bare minus on the bar colour read as no button */
             break;
         case SLOT_SUB_NEXT:
             icon = SEL_GUI_ICON_PLUS;
             ink = f->subsong < f->subsong_count ? ink : off;
+            fill = d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED];
             break;
         case SLOT_SHUFFLE:
             icon = SEL_GUI_ICON_SHUFFLE;
@@ -16383,6 +16398,7 @@ static void desk_library_invalidate(desk* d) {
     d->side_pl_sig_set = 0u;
     d->home_sig = 0xffffffffu;
     art_forget_misses(d->art); /* I689: a title that found no album before the scan made it must be looked up again */
+    art_recheck(d->art, sel_engine_state(d->engine)->song.path); /* I1454: only the playing song cycles, so only its stills are read again */
     /* I1086: a library change refreshes data in place and never navigates: no desk_page_load here (that is page ENTRY: view source, Library
      * scroll, lib_set_mode, the Search query resend). The engine models re-read themselves (lib_models_follow); only the Library tree below is
      * a desktop-held listing. */
@@ -18375,7 +18391,12 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
             for (k = 0u; k < 6u; k++) {
                 d->turn_bits[k] += (pend >> k) & 1u;
             }
-            return 1;
+            if (d->live || pend != SEL_UIM_DIRTY_PROGRESS || (d->ticks != 0u && !d->ctl_input)) {
+                return 1;
+            }
+            /* I1460: a playing song marks PROGRESS on every pump. Returning here each turn starved the scripted input below (a
+             * `wait` after `exec PLAY` never ran), and after the script it kept a headless run alive forever. A progress-only
+             * frame is already flushed: go on to the replay, or to the quiet end of the run. */
         }
     }
     if (!d->live && (d->scan_pending || desk_scan_active(d))) { /* I336: the scan runs on a job thread; a scripted or headless run keeps turning (and drawing the

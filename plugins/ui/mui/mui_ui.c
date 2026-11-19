@@ -84,6 +84,7 @@ static void mui_libs_close(void) {
 #include "mui_aatabs_class.h"
 #include "mui_aabalance_class.h"
 #include "mui_aaslider_class.h"
+#define MUI_SRC_CHIPS 6 /* I1456: From source chips (design D4) */
 #include "mui_aacycle_class.h"
 #include "mui_aalist_class.h"
 #include "mui_aafield_class.h"
@@ -97,6 +98,7 @@ static void mui_libs_close(void) {
 #include "mui_canvas_class.h"
 #include "mui_cover_image.h"
 #include "mui_vizarea_class.h"
+#include <selecta/gui/gui_draw.h>
 #include "mui_listview_class.h"
 #include "mui_keys_class.h"
 #include "mui_scrollgroup_class.h"
@@ -164,7 +166,8 @@ typedef struct mui_state {
     uint32_t row_plays;      /* list rows activated by double click (MUI-P3-1): stat row_plays */
     int dbl_race;            /* I724: ENV:Selecta/MUIDblRace was set at open: every double click first gets a forced list refresh (rig knob) */
     uint32_t drops;          /* AppWindow arguments sent to the engine (MUI-P5-6): stat drops */
-    sel_tag stats[8];
+    sel_tag stats[9];
+    char slide_stat[64];     /* I1454c: cover_slide stat value (of, frame, switches), filled by mui_cover_tick */
     char p4_stat[480];       /* MUI-P4: the sentinel printed as ui_p4: how often each P4 gadget sent its line */
     uint32_t p4[P4_COUNT];
     sel_uim uim;             /* the frame model the controls are driven from (MUI-P2-6) */
@@ -263,7 +266,7 @@ typedef struct mui_state {
     Object* cyc_subsong;            /* MUI-P4-9 */
     Object* sub_grp;                /* I973c: the bar's subsong group (label + minus + plus), shown only when the song has subsongs */
     Object* sub_txt;                /* I973c: its "n/m" label */
-    char sub_buf[16];
+    char sub_buf[24];
     uint32_t sub_shown;
     Object* status;                 /* the last line a P4 gadget sent (MUI-P4-11: the one-line toast) */
     mui_toast toast;                /* MUI-P4-11 */
@@ -290,6 +293,11 @@ typedef struct mui_state {
     int col_photo_have;             /* I1440q7: the photo panel holds a photo */
     uint32_t col_photo_lib;         /* I1440q7: library_serial the photo was last looked up for */
     char np_img_path[256];          /* I1440q3: the song whose real cover np_cover and bar_cover hold */
+    sel_uim_slide slide;            /* I1454: the playing song's cover slide show clock */
+    char slide_path[512];           /* I1454: the song slide_frames was counted for */
+    uint32_t slide_frames;          /* I1454: stills of that song (1 = cover only) */
+    uint32_t slide_lib;             /* I1454: library_serial slide_frames was counted at */
+    uint32_t wait_cap_ms;           /* I1454/I1455: the wait turn is at most this long while a spinner or slide show runs, 0 = no cap */
     Object* np_cover;               /* I1399d: Now Playing art canvas, detail slot (NULL: placeholder) */
     Object* bar_cover;              /* I1399d: the same cover in the player bar */
     Object* np_title;               /* MUI-P4-8 Now Playing group in the detail slot */
@@ -370,6 +378,11 @@ typedef struct mui_state {
     Object* facet_row;              /* I795 (P5): the Search facet chips above the results */
     Object* facet_btn[SEL_UIM_SEARCH_FACETS];
     uint32_t search_facet;
+    uint32_t search_src;              /* I1456: From chips mask, bit k = source chip k */
+    Object* src_btn[MUI_SRC_CHIPS];
+    Object* src_row;                  /* I1463: the From chips' own row above the facet chips (the Mac order); shown while a chip is labelled */
+    char src_name[MUI_SRC_CHIPS][128]; /* I1456: caption each From chip shows (sync cache) */
+    int src_on[MUI_SRC_CHIPS];
     int home_shown, browse_shown, facet_shown, modes_shown, scope_shown;
     uint32_t scope_in_mode_row;     /* I1350: compact screens: the scope Cycle sits inside the mode row */
     Object* scope_row;              /* I1176: the Queue scope Cycle (Library, Album, Playlist) above the queue list */
@@ -683,6 +696,7 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
 #define CTL_SRC_SWITCH 0x2AC2L      /* I1175: the Sources page Switch button (the per-source toggle) */
 #define CTL_SCOPE 0x2AC4L           /* I1176: the Queue scope Cycle */
 #define CTL_OPEN_CANCEL 0x2AC5L     /* I1415: the now-playing Cancel button, posts CANCEL_OPEN */
+#define CTL_SRC_BASE 0x2AC8L        /* I1456: the From source chips, CTL_SRC_BASE + k; I1463b: off 0x2AD8, which CTL_ABOUT_OPEN + 0..11 swallowed */
 #define CTL_SI_PICK_BASE 0x2AF0L    /* I774n R11c: CTL_SI_PICK_BASE + k, a row of Song Information section list k (1..5) was picked */
 #define CTL_FCHIP_BASE 0x2AF8L      /* I774n R11c: CTL_FCHIP_BASE + 0..2: the Format, Channels, Publisher chips */
 #define CTL_INFO_PICK 0x2AC6L       /* I1440q2: a Song Information row was picked (a CSDb release row opens csdb.dk) */
@@ -1481,7 +1495,7 @@ static Object* mui_player_group(mui_state* s) {
     sub_prev = mui_make_button_fixed("Previous Subsong", "minus", NULL, CTL_SUB_PREV, MUI_AA_ROLE_NORMAL, (int)band.btn_w, (int)band.btn_px);
     sub_next = mui_make_button_fixed("Next Subsong", "plus", NULL, CTL_SUB_NEXT, MUI_AA_ROLE_NORMAL, (int)band.btn_w, (int)band.btn_px);
     s->sub_buf[0] = '\0';
-    s->sub_txt = mui_aatext_sized(s->sub_buf, "00/00", mui_pens_label_tone(MUI_LBL_CLOCK), MUI_AA_ALIGN_CENTRE, 0);
+    s->sub_txt = mui_aatext_sized(s->sub_buf, "Subsong 00/00", /* I1464 */ mui_pens_label_tone(MUI_LBL_CLOCK), MUI_AA_ALIGN_CENTRE, 0);
     if (sub_prev == NULL || sub_next == NULL || s->sub_txt == NULL) {
         return NULL;
     }
@@ -1521,7 +1535,7 @@ static Object* mui_player_group(mui_state* s) {
     return g;
 }
 
-/* I973c: show or hide the bar's subsong group and keep its "n/m" label on the frame. The text is touched only when it changes. */
+/* I973c: show or hide the bar's subsong group and keep its "Subsong n/m" label on the frame. The text is touched only when it changes. */
 static void mui_subsong_sync(mui_state* s, const sel_uim_frame* f) {
     char label[sizeof s->sub_buf];
     uint32_t show = mui_subsong_label(f->subsong, f->subsong_count, label, sizeof label);
@@ -2186,10 +2200,66 @@ static Object* mui_scope_row_group(mui_state* s) {
     return s->scope_row;
 }
 
+/* I1456: a facet chip is on for All when no chip is, else when its bit (k-1) is set (the Mac rule). */
+static int mui_facet_on(uint32_t mask, uint32_t k) {
+    return k == 0u ? mask == 0u : (int)((mask >> (k - 1u)) & 1u);
+}
+
+/* I1456: a new search starts on All (the Mac and text UI rule); the From chips pick up search_src on the next refresh. */
+static void mui_search_chips_reset(mui_state* s) {
+    uint32_t k;
+    s->search_facet = s->search_src = 0u;
+    for (k = 0; k < SEL_UIM_SEARCH_FACETS; k++) {
+        mui_aabtn_set_on(s->facet_btn[k], mui_facet_on(0u, k));
+    }
+}
+
+/* I1456: the From chips follow the shown results: label and show one per source section, on-state from search_src. */
+static void mui_src_chips_sync(mui_state* s) {
+    const sel_view_state* v = sel_engine_state(s->engine)->view;
+    uint32_t n = v != NULL && v->source == SEL_VIEW_SEARCH ? sel_uim_search_from_n(v->rows, v->row_n) : 0u;
+    uint32_t k;
+    int change = 0;
+    for (k = 0; k < MUI_SRC_CHIPS; k++) {
+        char name[128] = "";
+        int on = (int)((s->search_src >> k) & 1u);
+        if (k < n) {
+            sel_uim_search_from_name(v->rows, v->row_n, k, name, sizeof name);
+        }
+        if (strcmp(name, s->src_name[k]) != 0 || on != s->src_on[k]) {
+            if (!change) {
+                DoMethod(s->facet_row, MUIM_Group_InitChange); /* I1463: one relayout for all chips, not one per ShowMe */
+                change = 1;
+            }
+            snprintf(s->src_name[k], sizeof s->src_name[k], "%s", name);
+            s->src_on[k] = on;
+            if (name[0] != 0) {
+                mui_aabtn_set_caption(s->src_btn[k], name);
+            }
+            set(s->src_btn[k], MUIA_ShowMe, name[0] != 0 ? TRUE : FALSE);
+            mui_aabtn_set_on(s->src_btn[k], on);
+        }
+    }
+    if (change) {
+        set(s->src_row, MUIA_ShowMe, s->src_name[0][0] != 0 ? TRUE : FALSE); /* chips fill from 0, so chip 0 says whether any shows */
+        DoMethod(s->facet_row, MUIM_Group_ExitChange);
+    }
+}
+
 /* I795 (P5): the Search facet chips (sel_uim_search_facets: All, Songs, Albums, Artists), shown while the list's source is Search. */
 static Object* mui_facet_row_group(mui_state* s) {
     uint32_t k;
-    s->facet_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE);
+    Object *chip_row, *fchip_row;
+    /* I1463: the From chips get their own row (the Mac puts source chips on a row above the facets): 4 facets + 6 From + 3 R11c chips in
+     * one row asked for more than the 800 px RTG screen, and MUI closes a window whose minimum passes the screen (the first search keystroke
+     * showed the row and the window vanished). The R11c chips get a third row: at 13 px each chip is ~44 px plus its caption, so the 4 facets
+     * (~320) and Format/Channels/Publisher (~385, "Channels: More than 4" is the widest caption) together pass the ~450 px main pane too. */
+    s->src_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE);
+    chip_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, TAG_DONE);
+    fchip_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, TAG_DONE);
+    s->facet_row = s->src_row != NULL && chip_row != NULL && fchip_row != NULL
+                       ? MUI_NewObject((char*)MUIC_Group, MUIA_Group_Child, (ULONG)s->src_row, MUIA_Group_Child, (ULONG)chip_row, MUIA_Group_Child, (ULONG)fchip_row, MUIA_ShowMe, FALSE, TAG_DONE)
+                       : NULL;
     if (s->facet_row == NULL) {
         return NULL;
     }
@@ -2198,17 +2268,27 @@ static Object* mui_facet_row_group(mui_state* s) {
         if (s->facet_btn[k] == NULL) {
             return NULL;
         }
-        DoMethod(s->facet_row, OM_ADDMEMBER, s->facet_btn[k]);
+        DoMethod(chip_row, OM_ADDMEMBER, s->facet_btn[k]);
     }
+    for (k = 0; k < MUI_SRC_CHIPS; k++) { /* I1456: From source chips, labelled by mui_src_chips_sync */
+        s->src_btn[k] = mui_make_button_ex("From", "From", "tile", NULL, CTL_SRC_BASE + (LONG)k, 100, 0, MUI_AA_ROLE_TAB, MUI_AA_ALIGN_CENTRE, 0, 0);
+        if (s->src_btn[k] == NULL) {
+            return NULL;
+        }
+        set(s->src_btn[k], MUIA_ShowMe, FALSE);
+        DoMethod(s->src_row, OM_ADDMEMBER, s->src_btn[k]);
+    }
+    DoMethod(s->src_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
+    DoMethod(chip_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
     for (k = 0; k < 3u; k++) { /* I774n R11c: the Mac R9 chips Format, Channels (cycles), Publisher; the same query terms (sel_uim_search_chan_apply) */
         const char* cap = k == 0u ? "Format" : k == 1u ? sel_uim_search_chan_label[0] : "Publisher";
         s->fchip_btn[k] = mui_make_button_ex(cap, k == 1u ? sel_uim_search_chan_label[2] : cap, "tile", NULL, CTL_FCHIP_BASE + (LONG)k, 100, 0, MUI_AA_ROLE_TAB, MUI_AA_ALIGN_CENTRE, 0, 0);
         if (s->fchip_btn[k] == NULL) {
             return NULL;
         }
-        DoMethod(s->facet_row, OM_ADDMEMBER, s->fchip_btn[k]);
+        DoMethod(fchip_row, OM_ADDMEMBER, s->fchip_btn[k]);
     }
-    DoMethod(s->facet_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
+    DoMethod(fchip_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
     return s->facet_row;
 }
 
@@ -2690,7 +2770,7 @@ static void mui_detail_refresh(mui_state* s, const sel_state* st) {
         }
         /* I1440q3: the real cover (the DeepSID composer photo is a SID song's cover) over the generated one, once per song; RTG draws it */
         if (strcmp(s->np_img_path, so->path != NULL ? so->path : "") != 0) {
-            uint32_t* px = so->path != NULL ? mui_cover_image(s->art, so->path, MUI_COVER_EDGE) : NULL;
+            uint32_t* px = so->path != NULL ? mui_cover_image(s->art, so->path, MUI_COVER_EDGE, 0u) : NULL;
             snprintf(s->np_img_path, sizeof s->np_img_path, "%s", so->path != NULL ? so->path : "");
             if (s->np_cover != NULL) {
                 mui_canvas_set_image(s->np_cover, px, MUI_COVER_EDGE);
@@ -3036,7 +3116,7 @@ static void mui_pages_sync(mui_state* s, const sel_state* st, const sel_route_en
         set(s->scope_row, MUIA_ShowMe, scope ? TRUE : FALSE);
         set(s->listview, MUIA_ShowMe, col || home || browse || srcp ? FALSE : TRUE);
         for (k = 0; k < SEL_UIM_SEARCH_FACETS; k++) {
-            mui_aabtn_set_on(s->facet_btn[k], k == s->search_facet);
+            mui_aabtn_set_on(s->facet_btn[k], mui_facet_on(s->search_facet, k));
         }
         if (parent != 0) {
             DoMethod((Object*)parent, MUIM_Group_ExitChange);
@@ -3100,7 +3180,7 @@ static void mui_col_photo_sync(mui_state* s, const sel_collection_page* pg, uint
     }
     s->col_photo_lib = lib_serial;
     px = pg->kind == (uint32_t)SEL_LIB_ITEM_COMPOSER && pg->about[0] != '\0' && pg->songs > 0u && pg->rows != NULL && !mui_col_groups(pg)
-             ? mui_cover_image(s->art, pg->rows, MUI_COVER_EDGE) : NULL;
+             ? mui_cover_image(s->art, pg->rows, MUI_COVER_EDGE, 0u) : NULL;
     s->col_photo_have = px != NULL;
     mui_canvas_set_image(s->col_photo, px, MUI_COVER_EDGE);
     free(px);
@@ -3316,6 +3396,49 @@ static void mui_open_sync(mui_state* s) {
     }
 }
 
+/* I1455 / I1454: the Now Playing cover's download spinner and cover slide show, once per refresh. The spinner turns
+ * while a cover is fetched (the Mac draws the same ring); the slide show steps the playing song's stills (cover + dz<k>)
+ * every art.slideshow_seconds, and a hard cut to the next still (the crossfade and side scroll are not built). Both cap the
+ * wait turn so the clock is sampled. */
+static void mui_cover_tick(mui_state* s, const sel_state* st) {
+    const sel_song_state* so = &st->song;
+    const sel_host* host = sel_engine_plugin_host(s->engine);
+    int pend = so->path != NULL && sel_engine_cover_fetching(s->engine);
+    s->wait_cap_ms = 0u;
+    if (s->np_cover != NULL) {
+        mui_canvas_set_spin(s->np_cover, pend ? (int)sel_gui_spinner_lead(mui_now_ms()) : -1,
+                            g_tokens[SEL_GUI_TOKEN_ACCENT] & 0xFFFFFFu, g_tokens[SEL_GUI_TOKEN_TEXT_MUTED] & 0xFFFFFFu);
+    }
+    if (pend) {
+        s->wait_cap_ms = g_screen_rtg ? 100u : 250u;
+    }
+    if (so->path == NULL || s->art == NULL || s->art->find == NULL || s->art->get == NULL || s->np_cover == NULL) {
+        return;
+    }
+    if (strcmp(s->slide_path, so->path) != 0 || st->library_serial != s->slide_lib) {
+        int64_t album = s->art->find(s->art->ctx, so->path);
+        uint32_t kinds = album != 0 && s->art->kinds != NULL ? s->art->kinds(s->art->ctx, album) : 0u;
+        snprintf(s->slide_path, sizeof s->slide_path, "%s", so->path);
+        s->slide_frames = sel_uim_art_frames(kinds);
+        s->slide_lib = st->library_serial;
+    }
+    snprintf(s->slide_stat, sizeof s->slide_stat, "of=%u frame=%u switches=%u", (unsigned)s->slide_frames, (unsigned)s->slide.idx, (unsigned)s->slide.switches);
+    if (s->slide_frames > 1u) {
+        const char* secs = host != NULL && host->config_get != NULL ? host->config_get(host, "art.slideshow_seconds", "6") : "6";
+        if (sel_uim_slide_step(&s->slide, so->path, s->slide_frames, st->play == SEL_PLAYING, mui_now_ms(), sel_uim_slide_period_ms(secs))) {
+            uint32_t* px = mui_cover_image(s->art, so->path, MUI_COVER_EDGE, s->slide.idx);
+            mui_canvas_set_image(s->np_cover, px, MUI_COVER_EDGE);
+            if (s->bar_cover != NULL) {
+                mui_canvas_set_image(s->bar_cover, px, MUI_COVER_EDGE);
+            }
+            free(px);
+        }
+        if (st->play == SEL_PLAYING && (s->wait_cap_ms == 0u || s->wait_cap_ms > 1000u)) {
+            s->wait_cap_ms = 1000u;
+        }
+    }
+}
+
 static void mui_refresh(mui_state* s) {
     const sel_state* st = sel_engine_state(s->engine);
     const sel_uim_frame* f;
@@ -3393,10 +3516,12 @@ static void mui_refresh(mui_state* s) {
     mui_palette_sync(s);
     mui_open_sync(s);
     mui_detail_refresh(s, st);
+    mui_cover_tick(s, st);
+    mui_src_chips_sync(s);
     v = st->view;
     if (v != NULL) {
         int32_t active = -1;
-        uint32_t n = mui_list_build(mui_list_backend_pick(0, 0), s->entries, MUI_ROWS_MAX, v, &active);
+        uint32_t n = mui_list_build(mui_list_backend_pick(0, 0), s->entries, MUI_ROWS_MAX, v, &active, s->search_facet, s->search_src);
         uint32_t packed = mui_style_kind(v->style) != MUI_STYLE_LIST;
         /* The pending click holds a window position (mui_control_fire maps a packed row back), so it resolves before packing. */
         active = mui_list_pending_resolve(&s->list_pending, active);
@@ -4127,6 +4252,9 @@ static void mui_p4_fire(mui_state* s, uint32_t which) {
     case P4_SEARCH:
         mui_str_utf8(s->str_search, text, sizeof text);
         n = mui_search_lines(text, lines);
+        if (n > 0) {
+            mui_search_chips_reset(s);
+        }
         for (i = 0; i < n; i++) {
             mui_engine_line(s, lines[i]);
         }
@@ -4139,7 +4267,7 @@ static void mui_p4_fire(mui_state* s, uint32_t which) {
         break;
     case P4_SEARCHLIVE:
         mui_str_utf8(s->str_search, text, sizeof text);
-        n = mui_search_lines(text, lines);
+        n = mui_search_lines(text, lines); /* I1463: a keystroke refines the search, so the chips stay (the Mac and text UI reset on a new search only) */
         for (i = 0; i < n; i++) {
             mui_engine_line(s, lines[i]);
         }
@@ -4581,15 +4709,13 @@ static void mui_control_fire(mui_state* s, LONG id) {
             set(s->win, MUIA_Window_ActiveObject, (ULONG)s->str_search);
         }
     } else if (id >= CTL_FACET_BASE && id < CTL_FACET_BASE + (LONG)SEL_UIM_SEARCH_FACETS) { /* I795 (P5): a Search facet chip */
-        const sel_view_state* view = sel_engine_state(s->engine)->view;
-        char fl[40];
         uint32_t k = (uint32_t)(id - CTL_FACET_BASE);
-        if (view != NULL && mui_search_facet_line(view, k, fl, sizeof fl) != 0u && mui_engine_line(s, fl)) {
-            s->search_facet = k;
-        }
+        s->search_facet = sel_uim_chip_toggle(s->search_facet, k); /* I1456: a chip toggles (All clears); the list filters on refresh */
         for (k = 0; k < SEL_UIM_SEARCH_FACETS; k++) {
-            mui_aabtn_set_on(s->facet_btn[k], k == s->search_facet);
+            mui_aabtn_set_on(s->facet_btn[k], mui_facet_on(s->search_facet, k));
         }
+    } else if (id >= CTL_SRC_BASE && id < CTL_SRC_BASE + (LONG)MUI_SRC_CHIPS) { /* I1456: a From chip toggles its source bit */
+        s->search_src = sel_uim_chip_toggle(s->search_src, (uint32_t)(id - CTL_SRC_BASE) + 1u);
     } else if (id == CTL_STATS_MORE) {
         mui_stats_more(&s->stats_panel);
     } else if (id == CTL_OFFER_NOTNOW) {
@@ -5143,6 +5269,9 @@ static uint32_t mui_io_wait(void* ctx, uint32_t mask, uint32_t timeout_ms) {
 static int mui_wait(void* state, uint32_t timeout_ms) {
     mui_state* s = (mui_state*)state;
     mui_wait_io io;
+    if (s->wait_cap_ms != 0u && timeout_ms > s->wait_cap_ms) {
+        timeout_ms = s->wait_cap_ms; /* I1454/I1455: a spinner or slide show must get its refresh */
+    }
     io.new_input = mui_io_new_input;
     io.wait = mui_io_wait;
     io.break_mask = SIGBREAKF_CTRL_C;
@@ -5285,8 +5414,10 @@ static const sel_tag* mui_stats(void* state) {
     }
     s->stats[6].tag = SEL_UI_STAT_MUI_P4;
     s->stats[6].value = (uintptr_t)s->p4_stat;
-    s->stats[7].tag = SEL_TAG_END;
-    s->stats[7].value = 0;
+    s->stats[7].tag = SEL_UI_STAT_COVER_SLIDE; /* I1454c: the cover slide show, Mac spelling */
+    s->stats[7].value = (uintptr_t)s->slide_stat;
+    s->stats[8].tag = SEL_TAG_END;
+    s->stats[8].value = 0;
     return s->stats;
 }
 

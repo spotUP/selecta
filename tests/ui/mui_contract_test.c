@@ -954,13 +954,13 @@ static void test_list_regular(void) {
     int32_t active = -9;
     uint32_t n;
     fake_state(&v, rows, txt, 5000, 1200, 30, SEL_VIEW_STYLE_REGULAR);
-    n = mui_list_build(mui_list_backend_pick(1, 1), out, 40, &v, &active);
+    n = mui_list_build(mui_list_backend_pick(1, 1), out, 40, &v, &active, 0u, 0u);
     CHECK(n == 30 && active == 2, "window %u entries, active %d", n, (int)active);
     CHECK(out[0].index == 1200 && strcmp(out[0].text, "Song 1200") == 0, "first entry %u '%s'", out[0].index, out[0].text);
-    n = mui_list_build(mui_list_backend_pick(1, 1), out, 10, &v, &active);
+    n = mui_list_build(mui_list_backend_pick(1, 1), out, 10, &v, &active, 0u, 0u);
     CHECK(n == 10, "cap limits entries to %u", n);
     v.cursor = 3;
-    mui_list_build(mui_list_backend_pick(1, 1), out, 40, &v, &active);
+    mui_list_build(mui_list_backend_pick(1, 1), out, 40, &v, &active, 0u, 0u);
     CHECK(active == -1, "cursor outside window gives %d", (int)active);
 }
 
@@ -975,7 +975,7 @@ static void test_list_tree(void) {
     rows[2].kind = SEL_ROW_NODE; rows[2].text = "other"; rows[2].id = 8; rows[2].count = 2;
     memset(&v, 0, sizeof v);
     v.style = SEL_VIEW_STYLE_TREE; v.row_count = 3; v.window_rows = 4; v.row_n = 3; v.rows = rows;
-    mui_list_build(mui_list_backend_pick(0, 0), out, 4, &v, NULL);
+    mui_list_build(mui_list_backend_pick(0, 0), out, 4, &v, NULL, 0u, 0u);
     CHECK(strcmp(out[0].text, "- folder (3)") == 0, "expanded node '%s'", out[0].text);
     CHECK(strcmp(out[1].text, "  one.mod") == 0, "indented song '%s'", out[1].text);
     CHECK(strcmp(out[2].text, "+ other (2)") == 0, "collapsed node '%s'", out[2].text);
@@ -985,7 +985,7 @@ static void test_list_tree(void) {
     CHECK(strcmp(line, "VIEW_EXPAND 8") == 0, "expand line '%s'", line);
     mui_list_toggle_line(&rows[1], line, sizeof line);
     CHECK(line[0] == '\0', "song row toggles nothing");
-    mui_list_build(mui_list_backend_pick(1, 1), out, 4, &v, NULL);
+    mui_list_build(mui_list_backend_pick(1, 1), out, 4, &v, NULL, 0u, 0u);
     CHECK(strcmp(out[1].text, "one.mod") == 0, "Listtree draws depth itself: '%s'", out[1].text);
 }
 
@@ -1005,13 +1005,105 @@ static void test_list_search_fold(void) {
     rows[7].kind = SEL_ROW_QUEUE; rows[7].text = "one"; rows[7].id = 9;
     memset(&v, 0, sizeof v);
     v.source = SEL_VIEW_SEARCH; v.style = SEL_VIEW_STYLE_REGULAR; v.row_count = 8; v.window_rows = 16; v.row_n = 8; v.rows = rows; v.cursor = 7;
-    n = mui_list_build(mui_list_backend_pick(1, 1), out, 16, &v, &active);
+    n = mui_list_build(mui_list_backend_pick(1, 1), out, 16, &v, &active, 0u, 0u);
     CHECK(n == 7 && out[4].kind == MUI_ROW_FOLD && strcmp(out[4].text, "    Show all (5)") == 0, "folded: %u entries, entry 4 '%s'", n, out[4].text);
     CHECK(out[3].index == 3 && out[5].index == 6 && active == 6, "rows 4 and 5 hidden, cursor row now %d", (int)active);
     sel_uim_search_fold_toggle("Foldtest (5)");
-    n = mui_list_build(mui_list_backend_pick(1, 1), out, 16, &v, &active);
+    n = mui_list_build(mui_list_backend_pick(1, 1), out, 16, &v, &active, 0u, 0u);
     CHECK(n == 9 && out[6].kind == MUI_ROW_FOLD && strcmp(out[6].text, "    Show less") == 0, "expanded: %u entries, entry 6 '%s'", n, out[6].text);
     sel_uim_search_fold_toggle("Foldtest (5)");
+}
+
+static char* ui_source(void);
+static const char* fn_body(const char* src, const char* head, char* out, size_t cap);
+
+/* I1456: a search view with every group: Songs, Albums, Artists and two From sections, one result row each (Songs two). */
+static sel_view_row g_chip_rows[11];
+static void chip_view(sel_view_state* v) {
+    static const char* heads[5] = {"Songs (2)", "Albums (1)", "Artists (1)", "From Modland (1)", "From AMP (1)"};
+    uint32_t h, n = 0;
+    memset(g_chip_rows, 0, sizeof g_chip_rows);
+    for (h = 0; h < 5u; h++) {
+        uint32_t r, rn = h == 0u ? 2u : 1u;
+        g_chip_rows[n].kind = SEL_ROW_HEADING; g_chip_rows[n].text = heads[h]; n++;
+        for (r = 0; r < rn; r++) {
+            g_chip_rows[n].kind = SEL_ROW_QUEUE; g_chip_rows[n].text = "hit"; g_chip_rows[n].id = 100u + n; n++;
+        }
+    }
+    memset(v, 0, sizeof *v);
+    v->source = SEL_VIEW_SEARCH; v->style = SEL_VIEW_STYLE_REGULAR; v->row_count = n; v->window_rows = 16; v->row_n = n; v->rows = g_chip_rows;
+}
+
+/* The headings mui_list_build kept, joined with '|'. */
+static const char* chip_heads(uint32_t facets, uint32_t src, char* buf, size_t cap) {
+    static mui_list_entry out[16];
+    sel_view_state v;
+    int32_t active = -1;
+    uint32_t n, k;
+    chip_view(&v);
+    n = mui_list_build(mui_list_backend_pick(1, 1), out, 16, &v, &active, facets, src);
+    buf[0] = '\0';
+    for (k = 0; k < n; k++) {
+        if (g_chip_rows[out[k].index].kind == SEL_ROW_HEADING) {
+            snprintf(buf + strlen(buf), cap - strlen(buf), "%s%s", buf[0] != '\0' ? "|" : "", g_chip_rows[out[k].index].text);
+        }
+    }
+    return buf;
+}
+
+static void test_list_search_chips(void) {
+    char b[256];
+    uint32_t m = sel_uim_chip_toggle(sel_uim_chip_toggle(0u, 1u), 2u); /* Songs, then Albums */
+    CHECK(m == 3u, "Songs+Albums mask %u", (unsigned)m);
+    chip_heads(m, 0u, b, sizeof b);
+    CHECK(strcmp(b, "Songs (2)|Albums (1)|From Modland (1)|From AMP (1)") == 0, "Songs+Albums lists '%s'", b); /* From sections are song results (shared Mac rule) */
+    chip_heads(2u, 0u, b, sizeof b);
+    CHECK(strcmp(b, "Albums (1)") == 0, "Albums alone lists '%s'", b);
+    chip_heads(0u, 0u, b, sizeof b);
+    CHECK(strcmp(b, "Songs (2)|Albums (1)|Artists (1)|From Modland (1)|From AMP (1)") == 0, "All lists '%s'", b);
+    CHECK(sel_uim_chip_toggle(m, 0u) == 0u, "All does not clear the mask");
+}
+
+static void test_list_search_src(void) {
+    char b[256], name[64];
+    sel_view_state v;
+    chip_view(&v);
+    CHECK(sel_uim_search_from_n(v.rows, v.row_n) == 2u, "From sections %u", (unsigned)sel_uim_search_from_n(v.rows, v.row_n));
+    sel_uim_search_from_name(v.rows, v.row_n, 1u, name, sizeof name);
+    CHECK(strcmp(name, "AMP") == 0, "From chip 1 caption '%s'", name);
+    chip_heads(0u, sel_uim_chip_toggle(0u, 2u), b, sizeof b); /* the AMP chip (MUI chip k toggles bit k + 1) */
+    CHECK(strstr(b, "From AMP (1)") != NULL && strstr(b, "From Modland") == NULL, "AMP chip lists '%s'", b);
+}
+
+/* The engine rows behind mui_ui.c do not run on the host: the reset is checked in the source, its effect through the shared toggle. */
+static void test_chip_reset(void) {
+    const char* src = ui_source();
+    char body[6000];
+    const char *live, *ret, *end;
+    CHECK(fn_body(src, "static void mui_search_chips_reset(", body, sizeof body) != NULL && strstr(body, "s->search_facet = s->search_src = 0u;") != NULL,
+          "mui_search_chips_reset does not clear both masks");
+    CHECK(fn_body(src, "static void mui_p4_fire(", body, sizeof body) != NULL && strstr(body, "case P4_SEARCH:") != NULL, "mui_p4_fire not found");
+    live = strstr(body, "case P4_SEARCHLIVE:");
+    ret = strstr(body, "mui_search_chips_reset(s);");
+    end = live != NULL ? strstr(live, "break;") : NULL;
+    /* I1463: Return starts a new search and resets; a live keystroke refines it and keeps the chips (Mac and text UI do the same). */
+    CHECK(live != NULL && ret != NULL && ret < live && end != NULL, "Return search does not reset the chips");
+    ret = live != NULL ? strstr(live, "mui_search_chips_reset(s);") : NULL;
+    CHECK(ret == NULL || ret > end, "a live search keystroke resets the chips");
+}
+
+/* I1463: the From chips sit on their own row above the facet chips, so one row never holds 4 facets + 6 From + 3 R11c chips past an 800 px screen. */
+static void test_src_row(void) {
+    const char* src = ui_source();
+    char body[8000];
+    CHECK(fn_body(src, "static Object* mui_facet_row_group(", body, sizeof body) != NULL, "mui_facet_row_group not found");
+    CHECK(strstr(body, "DoMethod(s->src_row, OM_ADDMEMBER, s->src_btn[k]);") != NULL && strstr(body, "DoMethod(s->facet_row, OM_ADDMEMBER, s->src_btn[k]);") == NULL,
+          "the From chips are not on their own row");
+    CHECK(strstr(body, "DoMethod(chip_row, OM_ADDMEMBER, s->facet_btn[k]);") != NULL, "the facet chips are not on the chip row");
+    CHECK(strstr(body, "DoMethod(fchip_row, OM_ADDMEMBER, s->fchip_btn[k]);") != NULL, "the Format/Channels/Publisher chips are not on their own row");
+    CHECK(fn_body(src, "static void mui_src_chips_sync(", body, sizeof body) != NULL && strstr(body, "MUIM_Group_InitChange") != NULL &&
+              strstr(body, "set(s->src_row, MUIA_ShowMe,") != NULL,
+          "mui_src_chips_sync does not relayout the From row inside InitChange");
 }
 
 static void test_list_drill(void) {
@@ -1175,8 +1267,8 @@ static void test_list_backends(void) {
     uint32_t i, n, m, ca, cb;
     uint8_t col[MUI_COL_COUNT];
     fake_state(&v, rows, txt, 100, 10, 20, SEL_VIEW_STYLE_REGULAR);
-    n = mui_list_build(mui_list_backend_pick(1, 1), a, 40, &v, &ia);
-    m = mui_list_build(mui_list_backend_pick(0, 0), b, 40, &v, &ib);
+    n = mui_list_build(mui_list_backend_pick(1, 1), a, 40, &v, &ia, 0u, 0u);
+    m = mui_list_build(mui_list_backend_pick(0, 0), b, 40, &v, &ib, 0u, 0u);
     CHECK(n == m && ia == ib, "row count %u/%u cursor %d/%d", n, m, (int)ia, (int)ib);
     for (i = 0; i < n; i++) {
         CHECK(strcmp(a[i].text, b[i].text) == 0, "row %u differs", i);
@@ -3296,7 +3388,7 @@ static void test_subsong_bar(void) {
     char out[32];
     CHECK(mui_subsong_label(1u, 1u, out, sizeof out) == 0u && out[0] == 0, "one subsong: group hidden, label empty");
     CHECK(mui_subsong_label(0u, 0u, out, sizeof out) == 0u, "no subsongs: hidden");
-    CHECK(mui_subsong_label(2u, 5u, out, sizeof out) == 1u && strcmp(out, "2/5") == 0, "label '%s'", out);
+    CHECK(mui_subsong_label(2u, 5u, out, sizeof out) == 1u && strcmp(out, "Subsong 2/5") == 0, "label '%s'", out);
     CHECK(mui_subsong_step_line(1u, 1u, 1, out, sizeof out) == 0u, "no step without subsongs");
     CHECK(mui_subsong_step_line(1u, 5u, -1, out, sizeof out) == 0u, "no minus at the first subsong");
     CHECK(mui_subsong_step_line(5u, 5u, 1, out, sizeof out) == 0u, "no plus at the last subsong");
@@ -3383,7 +3475,7 @@ static void test_cover_image(void) {
     CHECK(strstr(src, "s->art = a != NULL ? a->art : NULL;") != NULL, "the library art source is not taken from the open args");
     CHECK(strstr(src, "mui_canvas_set_image(s->np_cover") != NULL && strstr(src, "mui_canvas_set_image(s->bar_cover") != NULL, "the covers get no real image");
     /* I1440q5: the composer page header photo: RTG-only canvas, fed from the page's first song through the same loader, hidden without a photo */
-    CHECK(strstr(src, "mui_canvas_set_image(s->col_photo") != NULL && strstr(src, "mui_cover_image(s->art, pg->rows, MUI_COVER_EDGE)") != NULL,
+    CHECK(strstr(src, "mui_canvas_set_image(s->col_photo") != NULL && strstr(src, "mui_cover_image(s->art, pg->rows, MUI_COVER_EDGE, 0u)") != NULL,
           "the composer header photo is not fed from the first song's cover");
     CHECK(strstr(src, "{ /* I1440q5/q4") != NULL && strstr(src, "if (g_screen_rtg) { /* I1440q5") == NULL && strstr(src, "s->col_photo = mui_canvas_cover_new(g_screen_rtg)") != NULL &&
               strstr(src, "DoMethod(head, OM_ADDMEMBER, s->col_photo_box)") != NULL,
@@ -4013,7 +4105,6 @@ static void test_tiles_reach(void) {
     mui_home_page hp;
     mui_shelf sh;
     mui_btile tiles[MUI_TILE_MAX];
-    char line[48];
     mui_route r;
     route_log l;
     uint32_t n;
@@ -4026,7 +4117,7 @@ static void test_tiles_reach(void) {
     CHECK(src != NULL, "mui_ui.c source readable");
     CHECK(strstr(src, "mui_home_split(") != NULL && strstr(src, "mui_shelf_find(") != NULL && strstr(src, "mui_home_fill(") != NULL, "Home quick row and shelves are built from the view");
     CHECK(strstr(src, "mui_browse_tiles(") != NULL && strstr(src, "mui_tile_fire(s, (uint32_t)(id - CTL_TILE_BASE))") != NULL, "Browse tiles are built and fire");
-    CHECK(strstr(src, "mui_search_facet_line(") != NULL && strstr(src, "sel_uim_search_facets") != NULL && strstr(src, "CTL_FACET_BASE") != NULL, "Search facet chips are built and fire");
+    CHECK(strstr(src, "mui_facet_on(") != NULL && strstr(src, "sel_uim_search_facets") != NULL && strstr(src, "CTL_FACET_BASE") != NULL, "Search facet chips are built and fire");
     CHECK(strstr(src, "mui_search_all_line(text, line") != NULL, "I1019g: the Return handler sends SOURCE_SEARCH *");
     CHECK(strstr(src, "mui_route_click(&s->route, SEL_ROUTE_SHOW_ALL, 0u, s->shelf_id[k]") != NULL &&
               strstr(src, "mui_route_click(&s->route, SEL_ROUTE_BROWSE_TILE") != NULL && strstr(src, "mui_home_row_fire(s, view, idx)") != NULL,
@@ -4057,13 +4148,9 @@ static void test_tiles_reach(void) {
     memset(&l, 0, sizeof l);
     CHECK(mui_route_click(&r, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_COMPOSER, 0u, tiles[2].arg, tiles[2].label, "", route_rec, &l) && mui_route_on_collection(&r) &&
               l.n == 1u && strstr(l.line[0], "COLLECTION_OPEN") == l.line[0] && r.rh.calls == 2u, "a composer tile opens its collection page: %s", l.n > 0u ? l.line[0] : "(none)");
-    /* Search facets */
-    rows[0].kind = SEL_ROW_HEADING; rows[0].quick = 0; rows[0].text = "Songs (4)";
-    rows[5].kind = SEL_ROW_HEADING; rows[5].text = "Albums (2)";
-    rows[8].kind = SEL_ROW_HEADING; rows[8].text = "Artists (1)";
-    v.window_start = 100;
-    CHECK(mui_search_facet_line(&v, 0u, line, sizeof line) == 1u && strcmp(line, "VIEW_CURSOR 0") == 0 && mui_search_facet_line(&v, 2u, line, sizeof line) == 1u &&
-              strcmp(line, "VIEW_CURSOR 105") == 0 && mui_search_facet_line(&v, SEL_UIM_SEARCH_FACETS, line, sizeof line) == 0u, "facet chips jump to their group heading: %s", line);
+    /* I1456: search chips (shared uimodel): All clears, chip k flips bit k-1, and the chips no longer jump the cursor */
+    CHECK(sel_uim_chip_toggle(0u, 0u) == 0u && sel_uim_chip_toggle(0u, 2u) == 2u && sel_uim_chip_toggle(2u, 0u) == 0u && sel_uim_chip_toggle(2u, 2u) == 0u,
+          "search chips: All clears, a chip flips its bit");
 }
 
 /* I949a: one pixel-aspect source. 640x256 PAL non-laced reports tall pixels (22x44 ticks, 512), laced and square modes about 1:1. */
@@ -4224,6 +4311,13 @@ int main(int argc, char** argv) {
         test_list_tree();
     } else if (strcmp(argv[1], "list-search-fold") == 0) {
         test_list_search_fold();
+    } else if (strcmp(argv[1], "list-search-chips") == 0) {
+        test_list_search_chips();
+    } else if (strcmp(argv[1], "list-search-src") == 0) {
+        test_list_search_src();
+    } else if (strcmp(argv[1], "chip-reset") == 0) {
+        test_chip_reset();
+        test_src_row();
     } else if (strcmp(argv[1], "list-drill") == 0) {
         test_list_drill();
     } else if (strcmp(argv[1], "columns") == 0) {
