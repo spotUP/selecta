@@ -165,9 +165,7 @@ typedef struct tui {
     int ac_signup, ac_busy, ac_init;
     /* I1481b: Sync Sources of the empty-library search. The SOURCES answer fills sync_q with one LIBRARY_SYNC line per switched-on syncable
      * source (tui_on_event); tui_wait sends them and ends the ask once the engine has no SOURCES answer pending. */
-    int sync_all;
-    uint32_t sync_n;
-    char sync_q[SEL_SOURCE_MAX][320];
+    sel_uim_sync_all sync_all;
 } tui;
 
 /* ---- commands ---- */
@@ -984,8 +982,7 @@ static int tui_search_action_enter(tui* u) {
         u->cmd_mode = 1;
         snprintf(u->cmd.status, sizeof u->cmd.status, "Type LIBRARY_SCAN <folder> to add a folder");
     } else if (act == 2u) {
-        u->sync_all = 1;
-        u->sync_n = 0u;
+        sel_uim_sync_all_start(&u->sync_all);
         tui_send(u, "SOURCES");
         snprintf(u->cmd.status, sizeof u->cmd.status, "Syncing sources");
     }
@@ -3411,11 +3408,11 @@ static void* tui_open(const sel_ui_open_args* a) {
 
 static void tui_on_event(void* state, const sel_message* evt) {
     tui* u = (tui*)state;
-    if (u->sync_all && evt->id == SEL_EVT_LIBRARY_RESULT && evt->argc > 0 && evt->args[0].type == SEL_ARG_TAGS &&
-        sel_tag_find(evt->args[0].v.t, SEL_SRC_KEY, 0) != 0 && u->sync_n < SEL_SOURCE_MAX) { /* I1481b: a SOURCES row of the Sync Sources ask */
+    if (u->sync_all.active && evt->id == SEL_EVT_LIBRARY_RESULT && evt->argc > 0 && evt->args[0].type == SEL_ARG_TAGS &&
+        sel_tag_find(evt->args[0].v.t, SEL_SRC_KEY, 0) != 0) { /* I1481b: a SOURCES row of the Sync Sources ask */
         sel_uim_src_row r;
         sel_uim_src_parse(evt->args[0].v.t, &r);
-        u->sync_n += sel_uim_src_sync_line(&r, u->sync_q[u->sync_n], sizeof u->sync_q[0]) != 0u;
+        sel_uim_sync_all_row(&u->sync_all, &r);
     }
     if (evt->id == SEL_EVT_ERROR && evt->argc > 0) {
         /* I195g: an engine error (for example "open_failed http_status=404 <url>") shows on the status line. */
@@ -3443,13 +3440,11 @@ static int tui_wait(void* state, uint32_t timeout_ms) {
             tui_pattern_ask(u);
         }
     }
-    if (u->sync_all && u->sync_n > 0u && !sel_engine_sources_pending(u->engine)) { /* I1481b: the SOURCES answer is complete; sync what it listed */
+    if (sel_uim_sync_all_done(&u->sync_all, sel_engine_sources_pending(u->engine))) { /* I1481b: the SOURCES answer is complete; sync what it listed */
         uint32_t q;
-        for (q = 0; q < u->sync_n; q++) {
-            tui_send(u, u->sync_q[q]);
+        for (q = 0; q < u->sync_all.n; q++) {
+            tui_send(u, u->sync_all.q[q]);
         }
-        u->sync_all = 0;
-        u->sync_n = 0u;
         u->dirty = 1;
     }
     tui_briefs_follow(u);

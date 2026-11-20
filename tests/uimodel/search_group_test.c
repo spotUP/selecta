@@ -119,6 +119,20 @@ int main(void) {
         snprintf(r.kind, sizeof r.kind, "local");
         CHECK(sel_uim_src_sync_line(&r, line, sizeof line) == 0u);
     }
+    { /* I1485: the ask ends with its answer even when no row is syncable */
+        sel_uim_sync_all s;
+        sel_uim_src_row r;
+        memset(&r, 0, sizeof r);
+        snprintf(r.key, sizeof r.key, "local");
+        snprintf(r.kind, sizeof r.kind, "local");
+        r.enabled = 1;
+        sel_uim_sync_all_start(&s);
+        CHECK(sel_uim_sync_all_done(&s, 0) == 0);  /* no row yet: the answer has not come */
+        sel_uim_sync_all_row(&s, &r);
+        CHECK(sel_uim_sync_all_done(&s, 1) == 0);  /* answer still pending */
+        CHECK(sel_uim_sync_all_done(&s, 0) == 1 && s.n == 0u && s.active == 0);
+        CHECK(sel_uim_sync_all_done(&s, 0) == 0);
+    }
     char tiny[8];
     CHECK(sel_uim_search_group("Songs (12)") == 1u);
     CHECK(sel_uim_search_group("Albums (3)") == 2u);

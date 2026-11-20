@@ -34,6 +34,24 @@ uint32_t sel_uim_src_sync_line(const sel_uim_src_row* r, char* out, uint32_t cap
     return r->enabled && sel_uim_src_syncable(r) ? sel_uim_sync_line(r->key, r->path, out, cap) : 0u;
 }
 
+void sel_uim_sync_all_start(sel_uim_sync_all* s) {
+    s->active = 1;
+    s->seen = 0;
+    s->n = 0u;
+}
+
+void sel_uim_sync_all_row(sel_uim_sync_all* s, const sel_uim_src_row* r) {
+    if (!s->active || s->n >= SEL_SOURCE_MAX) return;
+    s->seen = 1;
+    s->n += sel_uim_src_sync_line(r, s->q[s->n], sizeof s->q[0]) != 0u;
+}
+
+int sel_uim_sync_all_done(sel_uim_sync_all* s, int pending) {
+    if (!s->active || !s->seen || pending) return 0;
+    s->active = 0;
+    return 1;
+}
+
 uint32_t sel_uim_sync_notnow_line(int64_t now, char* out, uint32_t cap) {
     return done(snprintf(out, cap, "PREF_SET library.sync_notice_at %lld", (long long)now), cap);
 }

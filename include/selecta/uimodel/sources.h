@@ -48,6 +48,16 @@ int sel_uim_src_remote(const sel_uim_src_row* r);   /* kind "remote" */
 int sel_uim_src_syncable(const sel_uim_src_row* r); /* a remote source the engine can sync: a search-only source has no Sync and no sync status */
 /* I1481b: the LIBRARY_SYNC line of one SOURCES row for the empty-library Sync Sources action; 0 (nothing written) unless the row is a switched-on syncable remote. */
 uint32_t sel_uim_src_sync_line(const sel_uim_src_row* r, char* out, uint32_t cap);
+/* I1485: the Sync Sources ask as one state. active is set at the ask; every SOURCES row goes to _row; _done is true once rows were seen and the
+ * engine has no answer pending, and it clears active even when no row was syncable (n == 0), so the ask never outlives its answer. */
+typedef struct sel_uim_sync_all {
+    int active, seen;
+    uint32_t n;
+    char q[SEL_SOURCE_MAX][320];
+} sel_uim_sync_all;
+void sel_uim_sync_all_start(sel_uim_sync_all* s);
+void sel_uim_sync_all_row(sel_uim_sync_all* s, const sel_uim_src_row* r);
+int sel_uim_sync_all_done(sel_uim_sync_all* s, int pending);
 /* "last synced N days ago" or "never synced" (synced = unix time, 0 never). */
 uint32_t sel_uim_sync_age(int64_t synced, int64_t now, char* out, size_t cap);
 /* Status text of a row: "Local, switched on", "Remote, switched off", "Remote, search only", "Remote, Syncing", "Remote, sync failed",
