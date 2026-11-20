@@ -173,6 +173,9 @@ void sel_uim_layout_compute_panel(sel_uim_layout* l, uint32_t width, uint32_t he
         if (tier == SEL_UIM_TIER_BITMAP) {
             side = rail_w > SIDEBAR_RAIL_LABELLED ? rail_w : SIDEBAR_RAIL_LABELLED;
             side = side > width / 3u ? (width / 3u > SIDEBAR_RAIL_LABELLED ? width / 3u : SIDEBAR_RAIL_LABELLED) : side;
+            if (expand) { /* I1474: Expand Library also widens the native screen sidebar (it was ignored, so the MUI > button did nothing there) */
+                side = expanded_side(width, 0u, side);
+            }
         } else {
             side = expand ? SIDEBAR_EXPANDED_ICONS : SIDEBAR_ICONS;
         }

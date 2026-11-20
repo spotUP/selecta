@@ -4097,6 +4097,13 @@ static void test_overlays(void) {
         mui_sidebar_build(&sin, &sm);
         CHECK(!sm.wide && sm.cols == 1u && sm.head[0][0] == '\0' && strcmp(sm.expand, "Expand Library") == 0, "narrow model has no table");
     }
+    { /* I1474: a native (bitmap tier) screen widens the sidebar too, the press must change something visible there */
+        uint32_t nb;
+        mui_layout_map(&m, 800u, 256u, SEL_UIM_TIER_BITMAP);
+        nb = m.weight_w[MUI_SLOT_SIDEBAR];
+        CHECK(mui_side_wide_toggle(&m) == 1u && m.weight_w[MUI_SLOT_SIDEBAR] > nb, "Expand widens the bitmap tier sidebar from %u to %u", (unsigned)nb, (unsigned)m.weight_w[MUI_SLOT_SIDEBAR]);
+        mui_side_wide_toggle(&m);
+    }
     mui_layout_map(&m, 1000u, 800u, SEL_UIM_TIER_DEFAULT);
     CHECK(!mui_np_toggle_shown(&m), "two columns have no panel to hide");
     mui_layout_map(&m, 1400u, 800u, SEL_UIM_TIER_BITMAP);
