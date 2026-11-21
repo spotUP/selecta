@@ -119,3 +119,9 @@ foreach(tag h i)
   endif()
   expect(${tag} rows "C-v")
 endforeach()
+
+# j (I1386t): Ctrl-K (viz_cover) draws the Cover Art panel: the framed square with the playing song's title (glyph fallback, no image protocol).
+run(j selecta-test.mod "${KEYS_J}")
+expect(j out_j "log=PREF_SET ui.desktop.viz viz_cover")
+expect(j scr_j "Cover Art")
+expect(j scr_j "----------")
