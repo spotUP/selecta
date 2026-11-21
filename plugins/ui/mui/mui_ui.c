@@ -449,11 +449,13 @@ typedef struct mui_state {
 #endif
 } mui_state;
 
+#ifdef SEL_MUI_NATIVE
 /* I1386m: the Cover Art visualizer's cover of the playing song, decoded at the drawn edge by the same loader as the Now Playing cover (size cap inside). */
 static uint32_t* mui_viz_cover_px(void* ctx, int32_t edge) {
     mui_state* s = (mui_state*)ctx;
     return s->np_img_path[0] != '\0' ? mui_cover_image(s->art, s->np_img_path, edge, 0u) : NULL;
 }
+#endif
 
 static mui_state g_state;
 static sel_tag g_hooks[10];
