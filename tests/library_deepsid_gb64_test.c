@@ -27,7 +27,7 @@ int main(void) {
     const char* php = "a:3:{i:0;a:2:{s:4:\"name\";s:10:\"Uridium v2\";s:2:\"id\";s:5:\"11606\";}i:1;a:2:{s:4:\"name\";s:7:\"Uridium\";s:2:\"id\";s:4:\"2001\";}"
                       "i:2;a:2:{s:4:\"name\";s:13:\"Uridium Plus!\";s:2:\"id\";i:3002;}}";
     const char* game =
-        "{\"title\":\"Uridium\",\"application\":\"RELEASE\",\"tags\":[{\"name\":\"Game\",\"type\":0}],"
+        "{\"name\":\"Uridium\",\"application\":\"RELEASE\",\"tags\":[{\"name\":\"Game\",\"type\":0}],"
         "\"gb64\":\"a:2:{i:0;a:2:{s:4:\\\"name\\\";s:10:\\\"Uridium v2\\\";s:2:\\\"id\\\";s:5:\\\"11606\\\";}i:1;a:2:{s:4:\\\"name\\\";s:7:\\\"Uridium\\\";s:2:\\\"id\\\";s:4:\\\"2001\\\";}}\"}";
     char buf[512];
     sel_gb64_entry e[8];
@@ -58,6 +58,16 @@ int main(void) {
 
     CHECK(sel_deepsid_gb64_id(game) == 2001); /* the escaped string of a real answer, matched on the file title */
     CHECK(sel_deepsid_gb64_id(NULL) == 0);
+    { /* live shape (Great Giana Sisters, 2026-11-21): the own game sits past the eighth entry and the song name is the "name" key */
+        char big[2048];
+        int k, at;
+
+        at = snprintf(big, sizeof big, "{\"name\":\"The Great Giana Sisters\",\"application\":\"RELEASE\",\"gb64\":\"a:12:{");
+        for (k = 0; k < 11; k++)
+            at += snprintf(big + at, sizeof big - (size_t)at, "i:%d;a:2:{s:4:\\\"name\\\";s:16:\\\"Giana Clone %04d\\\";s:2:\\\"id\\\";i:%d;}", k, k, 100 + k);
+        snprintf(big + at, sizeof big - (size_t)at, "i:11;a:2:{s:4:\\\"name\\\";s:24:\\\"The Great Giana Sisters \\\";s:2:\\\"id\\\";i:3275;}}\",\"tags\":[{\"name\":\"Game\"}]}");
+        CHECK(sel_deepsid_gb64_id(big) == 3275);
+    }
     strcpy(buf, game);
     memcpy(strstr(buf, "Game"), "Demo", 4);
     CHECK(sel_deepsid_gb64_id(buf) == 0); /* not tagged Game */

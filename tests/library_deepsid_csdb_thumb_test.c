@@ -39,10 +39,10 @@ int main(void) {
             "{\"id\":9483,\"name\":\"Speed\",\"group\":\"Blues Muz'\",\"year\":2003,\"type\":\"Music\",\"screenshot\":\"c\"},"
             "{\"id\":7001,\"name\":\"Other Demo\",\"group\":\"Nobody\",\"year\":2001,\"type\":\"Demo\",\"screenshot\":\"d\"},"
             "{\"id\":7002,\"name\":\"The Last Ninja!\",\"group\":\"Zed\",\"year\":1987,\"type\":\"Demo\",\"screenshot\":\"e\"}]}";
-        const char* remix = "{\"title\":\"Last Ninja 1 Remix\",\"copyright\":\"2001 Onslaught/Blues Muz'\",\"csdbType\":\"sid\",\"csdbId\":10336,\"stil\":\"\"}";
-        const char* game = "{\"title\":\"The Last Ninja\",\"copyright\":\"1987 System 3\",\"csdbType\":\"sid\",\"csdbId\":10336,\"stil\":\"[from the C64 game The Last Ninja]\"}";
-        const char* uri = "{\"title\":\"Uridium\",\"copyright\":\"1986 Hewson\",\"csdbType\":\"sid\",\"csdbId\":10336}";
-        const char* rel = "{\"title\":\"X\",\"copyright\":\"1990 Y\",\"csdbType\":\"release\",\"csdbId\":124}";
+        const char* remix = "{\"name\":\"Last Ninja 1 Remix\",\"copyright\":\"2001 Onslaught/Blues Muz'\",\"csdbType\":\"sid\",\"csdbId\":10336,\"stil\":\"\"}";
+        const char* game = "{\"name\":\"The Last Ninja\",\"copyright\":\"1987 System 3\",\"csdbType\":\"sid\",\"csdbId\":10336,\"stil\":\"[from the C64 game The Last Ninja]\"}";
+        const char* uri = "{\"name\":\"Uridium\",\"copyright\":\"1986 Hewson\",\"csdbType\":\"sid\",\"csdbId\":10336}";
+        const char* rel = "{\"name\":\"X\",\"copyright\":\"1990 Y\",\"csdbType\":\"release\",\"csdbId\":124}";
 
         CHECK(sel_deepsid_csdb_own(remix, used, ids, 6) == 1 && ids[0] == 3274); /* same year and group; 2003 "Speed" is another year */
         CHECK(sel_deepsid_csdb_own(game, used, ids, 6) == 1 && ids[0] == 7002); /* year 1987 and name equals the STIL game; Aural Mystery 2 has neither */
