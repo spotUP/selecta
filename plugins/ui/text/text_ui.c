@@ -1651,7 +1651,7 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
             u->cmd_mode = 5;
         }
     } else if (strcmp(name, "viz") == 0) {
-        u->viz = (u->viz + 1) % 7;
+        u->viz = (u->viz + 1) % 8;
         u->pattern = 0;
     } else if (strcmp(name, "pattern") == 0) {
         u->pattern = !u->pattern;
@@ -1816,7 +1816,7 @@ static void tui_pref_local(tui* u, const char* line) {
     static const struct {
         const char* id;
         int viz;
-    } viz_ids[] = {{"viz_levels", 1}, {"viz_scope", 2}, {"viz_spectrum", 3}, {"viz_sidregs", 6}};
+    } viz_ids[] = {{"viz_levels", 1}, {"viz_scope", 2}, {"viz_spectrum", 3}, {"viz_sidregs", 6}, {"viz_cover", 7}};
     static const char* const modes[] = {"full", "window", "mini", "visual"};
     const char* v = line + strlen("PREF_SET ui.desktop.");
     size_t i;
@@ -2643,7 +2643,7 @@ static void tui_settings(tui* u) {
 
 /* ---- viz and pattern panels (M1.3 I101) ---- */
 
-static const char* const k_viz_title[] = {"", "Levels", "Scope", "Spectrum", "Note dots", "Phase", "SID registers"};
+static const char* const k_viz_title[] = {"", "Levels", "Scope", "Spectrum", "Note dots", "Phase", "SID registers", "Cover Art"};
 
 
 /* Phase panel: the last post-mix frames as an L (x) against R (y) plot in 2x4 braille cells, plus
@@ -2723,6 +2723,37 @@ static void tui_sid_panel(tui* u, const sel_state* s, uint32_t width) {
     }
 }
 
+/* I1386t: Cover Art visualizer (desktop viz_cover). The text UI has no image protocol (RULES.md item 9, no sixel/kitty path), so
+ * the cover is the glyph fallback: the largest square the panel fits (a cell is twice as tall as wide) framed with the cover kind
+ * glyph, title and artist centred in it. Drawn without a viz feed, like the desktop (the cover needs no audio data). */
+static void tui_cover_panel(tui* u, uint32_t width) {
+    const sel_uim_frame* f = &u->uim.frame;
+    txt_style norm = tui_style(u, TXT_ROLE_NORMAL), dim = tui_style(u, TXT_ROLE_DIM);
+    uint32_t rows = tui_main_rows(u), h = rows > 3u ? rows - 2u : 1u, w = 2u * h, x0, y0, i, n;
+    const char* t[2] = {f->title[0] ? f->title : "-", f->artist};
+    if (w + 2u > width) {
+        w = width > 4u ? width - 2u : 2u;
+        h = w / 2u > 0u ? w / 2u : 1u;
+    }
+    x0 = 1u + (width - 1u > w ? (width - 1u - w) / 2u : 0u);
+    y0 = 3u;
+    for (i = 0; i < w; i++) {
+        tui_pput(u, x0 + i, y0, '-', dim);
+        tui_pput(u, x0 + i, y0 + h - 1u, '-', dim);
+    }
+    for (i = 0; i < h; i++) {
+        tui_pput(u, x0, y0 + i, '|', dim);
+        tui_pput(u, x0 + w - 1u, y0 + i, '|', dim);
+    }
+    for (i = 0; i < 2u; i++) {
+        n = (uint32_t)strlen(t[i]);
+        n = n > w - 2u ? w - 2u : n;
+        if (n > 0u && h > 2u + i) {
+            tui_ptext(u, x0 + 1u + (w - 2u - n) / 2u, y0 + h / 2u - 1u + i, t[i], n, norm);
+        }
+    }
+}
+
 static void tui_viz_panel(tui* u, const sel_state* s, uint32_t width) {
     const sel_viz_frame* f = s->viz;
     txt_style label = tui_style(u, TXT_ROLE_LABEL);
@@ -2731,6 +2762,10 @@ static void tui_viz_panel(tui* u, const sel_state* s, uint32_t width) {
     uint32_t rows = tui_main_rows(u), i, x;
     char buf[32];
     tui_ptext(u, 1, 2, k_viz_title[u->viz], width - 1u, label);
+    if (u->viz == 7) {
+        tui_cover_panel(u, width);
+        return;
+    }
     if (f == NULL || f->seq == 0) {
         tui_ptext(u, 1, 3, "No visualisation data", width - 1u, dim);
         return;
