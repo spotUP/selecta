@@ -449,6 +449,12 @@ typedef struct mui_state {
 #endif
 } mui_state;
 
+/* I1386m: the Cover Art visualizer's cover of the playing song, decoded at the drawn edge by the same loader as the Now Playing cover (size cap inside). */
+static uint32_t* mui_viz_cover_px(void* ctx, int32_t edge) {
+    mui_state* s = (mui_state*)ctx;
+    return s->np_img_path[0] != '\0' ? mui_cover_image(s->art, s->np_img_path, edge, 0u) : NULL;
+}
+
 static mui_state g_state;
 static sel_tag g_hooks[10];
 static sel_tag g_desc[5];
@@ -2675,6 +2681,7 @@ static Object* mui_detail_group(mui_state* s, int compact) {
     if (!compact && s->vizset.n > 0u) {
         s->cyc_viz = mui_make_cycle(s->vizset.name_, (LONG)s->vizset.sel, CTL_P4_BASE + P4_VIZPICK);
         s->viz_area = mui_vizarea_new(&s->vizset, g_tokens, g_screen_rtg, g_pixel_aspect_q8);
+        mui_vizarea_set_cover(s->viz_area, mui_viz_cover_px, s); /* I1386m */
         if (s->cyc_viz != NULL && s->viz_area != NULL) {
             DoMethod(g, OM_ADDMEMBER, s->viz_area);
             DoMethod(g, OM_ADDMEMBER, s->cyc_viz);
@@ -2792,6 +2799,7 @@ static Object* mui_main_pages(mui_state* s, Object* np_page) {
     if (s->vizset.n > 0u) {
         s->cyc_viz_page = mui_make_cycle(s->vizset.name_, (LONG)s->vizset.sel, CTL_P4_BASE + P4_VIZPICK);
         s->viz_page_area = mui_vizarea_new(&s->vizset, g_tokens, g_screen_rtg, g_pixel_aspect_q8);
+        mui_vizarea_set_cover(s->viz_page_area, mui_viz_cover_px, s); /* I1386m */
         mui_vizarea_set_tall(s->viz_page_area);
     }
     if (s->cyc_viz_page != NULL && s->viz_page_area != NULL) {
@@ -2953,6 +2961,8 @@ static void mui_detail_refresh(mui_state* s, const sel_state* st) {
                 mui_canvas_set_image(s->bar_cover, px, MUI_COVER_EDGE);
             }
             free(px);
+            mui_vizarea_cover_changed(s->viz_area); /* I1386m: Cover Art redraws for the new song */
+            mui_vizarea_cover_changed(s->viz_page_area);
         }
     }
     mui_text_set(s->np_title, s->np_buf[0]);

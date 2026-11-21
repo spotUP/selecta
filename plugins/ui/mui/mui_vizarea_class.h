@@ -17,6 +17,11 @@ void mui_vizarea_set_tall(Object* obj);
 /* Runs one step on the newest engine frame (valid until the next pump): when the gate lets it, renders and redraws.
  * Returns 1 when a frame was drawn. A planar screen draws nothing (no Picasso96) and counts nothing. */
 int mui_vizarea_step(Object* obj, const sel_viz_frame* f, const sel_uim_budget* b, uint32_t now_ms);
+/* I1386m: Cover Art. `fn` returns a malloc'd edge x edge square of 0xAARRGGBB words of the playing song's cover (NULL: none or too
+ * big); the area scales it to the largest centred square. mui_vizarea_cover_changed drops the cached cover (song change). */
+typedef uint32_t* (*mui_vizarea_cover_fn)(void* ctx, int32_t edge);
+void mui_vizarea_set_cover(Object* obj, mui_vizarea_cover_fn fn, void* ctx);
+void mui_vizarea_cover_changed(Object* obj);
 /* Frames the plugin rendered into this object (the rig sentinel). */
 uint32_t mui_vizarea_frames(Object* obj);
 /* Deletes the class; call after the application object is disposed. */
