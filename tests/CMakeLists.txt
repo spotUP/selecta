@@ -3823,6 +3823,12 @@ if(NOT SEL_AMIGA)
       -DMODE=page -P "${SEL_NET_DIR}/hippo_lazy_open.cmake")
   set_tests_properties(hippo-lazy-open-page PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture
     RESOURCE_LOCK net-fixture TIMEOUT 60 PASS_REGULAR_EXPRESSION "hippo_lazy_open_ok")
+  # I1389: OPEN / QUEUE_ADD of the hippo source row (hippo:<file>.prg) queue the playlist's songs, never the prg itself.
+  add_test(NAME hippo-lazy-open-row
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DTEST=$<TARGET_FILE:hippo_lazy_open_test>" "-DWORK=${SEL_NET_WORK}" -DCLEAR_INDEX=1
+      -DMODE=row -P "${SEL_NET_DIR}/hippo_lazy_open.cmake")
+  set_tests_properties(hippo-lazy-open-row PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture
+    RESOURCE_LOCK net-fixture TIMEOUT 60 PASS_REGULAR_EXPRESSION "hippo_lazy_open_ok")
 endif()
 
 # Row I710ga3: system-file download loop and job kind over the net fixture.

@@ -366,6 +366,7 @@ static sel_wq_op* wq_new4(sel_engine* e, void (*run)(sel_library*, sel_wq_op*), 
                          const char* s2, const char* s3, const char* s4);
 static void wq_submit(sel_engine* e);
 static void wq_sticker_set_run(sel_library* lib, sel_wq_op* op);
+static int playlist_key_play(sel_engine* e, const char* key, const char* why, int start);
 static void wq_cache_drop_run(sel_library* lib, sel_wq_op* op);
 
 /* I1416a: result of the network half of read_song. */
@@ -3715,6 +3716,7 @@ static void cmd_OPEN(sel_engine* e, const sel_message* m) {
         open_share_link(e, m->args[0].v.s);
         return;
     }
+    if (playlist_key_play(e, m->args[0].v.s, "OPEN", 1)) return; /* I1389: never hand a .prg playlist to the replayer lookup */
     search_pin(e, m->args[0].v.s);
     e->q_playing = 0;
     e->open_failed = !begin_song(e, SEL_BEGIN_OPEN, m->args[0].v.s, SEL_SUBSONG_DEFAULT, 0);
@@ -4518,6 +4520,9 @@ static int engine_queue_insert(sel_engine* e, sel_queue* q, uint32_t at, const c
 
 static void queue_insert(sel_engine* e, uint32_t at, const char* path, const char* who) {
     uint32_t id;
+    /* I1389: a playlist row expands to its songs on the worker; the activating callers start the first one, the adders do not.
+     * shortcut: the songs are appended at the end, not at `at`; upgrade when a play-next of a HippoPlayer row must keep its place. */
+    if (playlist_key_play(e, path, who, strcmp(who, "VIEW_ACTIVATE") == 0 || strcmp(who, "PLAY_QUERY") == 0)) return;
     sel_history_record(&e->history, &e->queue);
     if (!engine_queue_insert(e, &e->queue, at, path, &id)) {
         sel_history_forget(&e->history);
@@ -7817,6 +7822,13 @@ static void wq_playlist_play_run(sel_library* lib, sel_wq_op* op) {
     uint32_t n = 0;
 
     keys[0] = '\0';
+    if (op->s[1][0] != '\0') { /* I1389: a source row of a playlist (hippo:<file>.prg) plays as its playlist */
+        op->u1 = sel_hippo_playlist_of_key(lib, op->s[1]);
+        if (op->u1 == 0u) {
+            op->rc = 0;
+            return;
+        }
+    }
     /* I1058a: a HippoPlayer list is fetched here on the worker, never on the pump (I829). A failed fetch leaves it empty and retryable. */
     op->u2 = sel_hippo_ensure_playlist(lib, op->u1) > 0 ? 1u : 0u;
     op->rc = sel_library_playlist_keys(lib, op->u1, keys, PLAYLIST_KEYS_CAP, &n) == SEL_FOLDER_OK;
@@ -7827,17 +7839,20 @@ static void wq_playlist_play_done(sel_engine* e, sel_wq_op* op) {
     const char* k;
 
     if (op->u2) folders_reload_posted(e); /* a HippoPlayer list was just filled: refresh the song counts */
-    if (!op->rc) return;
-    for (k = (const char*)op->res; *k != '\0'; k += strlen(k) + 1u) queue_insert(e, e->queue.count, k, op->s[0]);
-    if (e->queue.count > before) queue_start(e, before);
+    if (op->rc) {
+        for (k = (const char*)op->res; *k != '\0'; k += strlen(k) + 1u) queue_insert(e, e->queue.count, k, op->s[0]);
+    }
+    if (e->queue.count > before) {
+        if (op->s[1][0] == '\0' || op->s[2][0] != '\0') queue_start(e, before); /* I1389: a row added to the queue does not start */
+    } else if (op->s[1][0] != '\0') sel_engine_report_error(e, "not_found", op->s[0]); /* I1389: no playlist or no songs for that row */
 }
 
 /* I906g: the key read runs on the writer thread; the queue insert and the start follow in the done callback. */
-static void playlist_play(sel_engine* e, uint32_t id, const char* why) {
+static void playlist_play_op(sel_engine* e, uint32_t id, const char* key, const char* why, int start) {
     sel_wq_op* op;
 
     if (e->lib == NULL) return;
-    op = wq_new(e, wq_playlist_play_run, wq_playlist_play_done, why, NULL, NULL);
+    op = wq_new(e, wq_playlist_play_run, wq_playlist_play_done, why, key, start ? "start" : NULL);
     if (op == NULL) {
         sel_engine_report_error(e, "library_busy", why);
         return;
@@ -7850,6 +7865,27 @@ static void playlist_play(sel_engine* e, uint32_t id, const char* why) {
     }
     op->u1 = id;
     wq_submit(e);
+}
+
+static void playlist_play(sel_engine* e, uint32_t id, const char* why) {
+    playlist_play_op(e, id, NULL, why, 1);
+}
+
+/* I1389: 1 when `key` belongs to a SEL_SOURCE_PLAYLISTS_ONLY source: its rows are playlists (a HippoPlayer .prg), never songs
+ * for a replayer. The key is then queued as its playlist (songs appended; the first one starts when `start`). */
+static int playlist_key_play(sel_engine* e, const char* key, const char* why, int start) {
+    const char* c = key != NULL ? strchr(key, ':') : NULL;
+    char id[32];
+    const sel_source* src;
+
+    if (c == NULL || (size_t)(c - key) >= sizeof id) return 0;
+    memcpy(id, key, (size_t)(c - key));
+    id[c - key] = '\0';
+    src = sel_source_find(id);
+    if (src == NULL || (src->flags & SEL_SOURCE_PLAYLISTS_ONLY) == 0u) return 0;
+    if (e->lib == NULL) sel_engine_report_error(e, "not_found", why);
+    else playlist_play_op(e, 0u, key, why, start);
+    return 1;
 }
 
 static void cmd_PLAYLIST_PLAY(sel_engine* e, const sel_message* m) {
