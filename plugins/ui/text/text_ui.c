@@ -2724,8 +2724,8 @@ static void tui_sid_panel(tui* u, const sel_state* s, uint32_t width) {
 }
 
 /* I1386t: Cover Art visualizer (desktop viz_cover). The text UI has no image protocol (RULES.md item 9, no sixel/kitty path), so
- * the cover is the glyph fallback: the largest square the panel fits (a cell is twice as tall as wide) framed with the cover kind
- * glyph, title and artist centred in it. Drawn without a viz feed, like the desktop (the cover needs no audio data). */
+ * the cover is the glyph fallback: the largest square the panel fits (a cell is twice as tall as wide) framed with
+ * title and artist centred in it (no cover glyph). Drawn without a viz feed, like the desktop (the cover needs no audio data). */
 static void tui_cover_panel(tui* u, uint32_t width) {
     const sel_uim_frame* f = &u->uim.frame;
     txt_style norm = tui_style(u, TXT_ROLE_NORMAL), dim = tui_style(u, TXT_ROLE_DIM);
