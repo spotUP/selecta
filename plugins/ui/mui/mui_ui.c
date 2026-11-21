@@ -2031,7 +2031,9 @@ static Object* mui_col_page_group(mui_state* s) {
     uint32_t i;
     snprintf(s->col_title_buf, sizeof s->col_title_buf, " ");
     snprintf(s->col_meta_buf, sizeof s->col_meta_buf, " ");
-    s->col_title = mui_aatext(s->col_title_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 1);
+    /* I1482: shown (4269a6a1 dropped the wrong argument and hid it). With photo, Artist and Tag hidden on a source page the head group had
+     * no visible child; its negative minimum and maximum (-16) aborted the window relayout at the col page and left the window half drawn. */
+    s->col_title = mui_aatext(s->col_title_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);
     s->col_meta = mui_aatext(s->col_meta_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);
     s->col_artist = mui_make_button_w("Artist", "Artist", CTL_COL_ARTIST, 0);
     s->col_tag = mui_make_button_w("Tag", "Tag", CTL_COL_TAG, 0);
