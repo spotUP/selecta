@@ -11,11 +11,7 @@
 static int open_frames(const std::vector<uint8_t>& d, long* frames, long long* energy) {
   auto e = ay::make_beepola();
   ay::Info info;
-  try {
-    e->open("", d, 0, 22050, info);
-  } catch (const ay::Refused&) {
-    return 0;
-  }
+  if (ay::attempt([&] { e->open("", d, 0, 22050, info); }) != 0) return 0;  // refused (I1223e: no exceptions)
   int16_t buf[2048];
   int k;
   *frames = 0;

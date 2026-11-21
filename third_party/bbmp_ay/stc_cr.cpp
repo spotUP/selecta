@@ -198,21 +198,21 @@ class StrcEngine : public FrameEngine {
   void open(const std::string&, const std::vector<uint8_t>& d, int track, int rate,
             Info& info) override {
     const long L = static_cast<long>(d.size());
-    if (L < 20 || std::memcmp(d.data(), "ZXAYSTRC", 8) != 0) throw Refused("not an AY file of type STRC");
+    if (L < 20 || std::memcmp(d.data(), "ZXAYSTRC", 8) != 0) fail(kRefused, "not an AY file of type STRC");
     const int songs = d[16] + 1;
-    if (track >= songs) throw Refused("no such track");
+    if (track >= songs) fail(kRefused, "no such track");
     auto sword = [&](long p) { return static_cast<long>(static_cast<int16_t>((d[p] << 8) | d[p + 1])); };
     auto pointer = [&](long p) {
-      if (p < 0 || p + 1 >= L) throw Refused("the AY file is broken");
+      if (p < 0 || p + 1 >= L) fail(kRefused, "the AY file is broken");
       const long w = sword(p);
-      if (w == 0 || p + w < 0 || p + w >= L) throw Refused("the AY file is broken");
+      if (w == 0 || p + w < 0 || p + w >= L) fail(kRefused, "the AY file is broken");
       return p + w;
     };
     const long list = pointer(18);
     const long entry = list + 4L * track;
     const long name = pointer(entry);
     const long S = pointer(entry + 2);
-    if (S + 174 > L) throw Refused("the song is broken");
+    if (S + 174 > L) fail(kRefused, "the song is broken");
 
     const unsigned base = (d[S + 4] << 8) | d[S + 5];
     const long fade = sword(S + 6);
@@ -222,12 +222,12 @@ class StrcEngine : public FrameEngine {
     base_ = static_cast<uint16_t>(base);
 
     const uint8_t delay = mem_.at(base + kDelay), rows = mem_.at(base + kRows);
-    if (delay == 0 || rows == 0) throw Refused("the song has no speed");
+    if (delay == 0 || rows == 0) fail(kRefused, "the song has no speed");
     long positions = 0;
     for (unsigned at = base + kPositions; mem_.at(at + 1) != 0; at += 7) {
-      if (++positions > kMostPositions) throw Refused("the list of positions has no end");
+      if (++positions > kMostPositions) fail(kRefused, "the list of positions has no end");
     }
-    if (positions == 0) throw Refused("the song has no positions");
+    if (positions == 0) fail(kRefused, "the song has no positions");
     length_ = positions * rows * delay + (fade > 0 ? fade : 0);
     if (length_ > kLongest) length_ = kLongest;
 
@@ -245,7 +245,7 @@ class StrcEngine : public FrameEngine {
       }
     }
     if (log_) std::fprintf(log_, "length %ld first-heard %ld\n", length_, heard);
-    if (heard < 0) throw Refused("the song is silent");
+    if (heard < 0) fail(kRefused, "the song is silent");
 
     auto text = [&](long t) {
       std::string s;
