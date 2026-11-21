@@ -7,7 +7,6 @@ sel_engine_sync_progress gap I1328: MUI shows no sync card / progress while the 
 sel_engine_sync_cancel gap I1328: no Cancel on a running sync in MUI
 sel_engine_scan_progress gap I1328: no scan progress in MUI
 sel_engine_scan_info gap I1328: scan result toast (desktop desk_on_event) has no MUI twin
-sel_engine_sources_pending gap I1328: "sources still syncing" state not shown in MUI
 sel_uim_selset_bind gap I1329a: multi-select in song lists (I632) has no MUI twin
 sel_uim_selset_clear gap I1329a: multi-select
 sel_uim_selset_contains gap I1329a: multi-select
