@@ -718,7 +718,8 @@ static void csdb_thumbs(sel_library* lib, const char* base, const char* json, se
 
 /* I1465f (design D3a): a game tune's still is the GameBase64 screenshot of its game. The id comes from the ds_file answer of the DeepSID key `dk`
  * (sel_deepsid_gb64_id: game tunes only); the image is fetched once per gb64 id into the 'cover' row of the key "gb64:<id>" and added to the song's stills.
- * A 404 writes 'gb64_miss' (epoch seconds) on that key and is not asked again for a day; a 429 or network failure records nothing. 1 = a still stored. */
+ * A 404 writes 'gb64_miss' (epoch seconds) on that key and is not asked again for a day; a 429 or network failure records nothing.
+ * 1 = a still stored, 0 = nothing to add, -1 = network trouble (the caller must not mark the song done, so the next play asks again). */
 static int gb64_cover(sel_library* lib, const char* dk, const char* key, int id, sel_scrape_stats* st) {
     char gkey[40], base[256], url[SCRAPE_URL_MAX], stamp[24];
     uint8_t seen[24];
@@ -752,6 +753,7 @@ static int gb64_cover(sel_library* lib, const char* dk, const char* key, int id,
                 dz_put(lib, gid, "gb64_miss", stamp, strlen(stamp));
                 st->misses++;
             }
+            else ok = -1;
         }
         if (len > 0) ok = still_add(lib, id, key, img.data, (size_t)len);
     }
@@ -795,7 +797,9 @@ static int csdb_cover(sel_library* lib, const char* key, int id, sel_scrape_stat
             if (scrape_get(url, &img, st) == 1 && img.len < DZ_IMAGE_MAX && is_image(&img) && still_add(lib, id, key, img.data, img.len)) ok = 1;
         }
     }
-    if (gb64_cover(lib, dk, key, id, st) > 0 && ok < 1) ok = 1; /* a game tune may have no CSDb answer; its GB64 shot still counts as a still stored */
+    n = gb64_cover(lib, dk, key, id, st);
+    if (n > 0 && ok < 1) ok = 1; /* a game tune may have no CSDb answer; its GB64 shot still counts as a still stored */
+    if (n < 0) ok = -1; /* GB64 fetch failed: report no answer so the caller leaves dz_more3 unset and the next play retries */
     free(js.data);
     free(img.data);
     return ok;
