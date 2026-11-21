@@ -1129,6 +1129,17 @@ static void test_src_row(void) {
     }
 }
 
+/* I1482: the col page head (photo, title, Artist, Tag) always holds a visible child: a source page hides photo, Artist and Tag, and an
+ * all-hidden MUI 3.8 group has a negative minimum and maximum that aborts the window relayout (window half drawn). */
+static void test_col_head(void) {
+    const char* src = ui_source();
+    char body[12000];
+    CHECK(fn_body(src, "static Object* mui_col_page_group(", body, sizeof body) != NULL, "mui_col_page_group not found");
+    CHECK(strstr(body, "s->col_title = mui_aatext(s->col_title_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);") != NULL &&
+              strstr(body, "DoMethod(head, OM_ADDMEMBER, s->col_title);") != NULL && strstr(src, "set(s->col_title, MUIA_ShowMe, FALSE") == NULL,
+          "the col page title is not always shown in the head group, so a source page head can be empty");
+}
+
 static void test_list_drill(void) {
     sel_view_state v;
     char buf[160];
@@ -4550,6 +4561,7 @@ int main(int argc, char** argv) {
     } else if (strcmp(argv[1], "chip-reset") == 0) {
         test_chip_reset();
         test_src_row();
+        test_col_head();
     } else if (strcmp(argv[1], "list-drill") == 0) {
         test_list_drill();
     } else if (strcmp(argv[1], "columns") == 0) {
