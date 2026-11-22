@@ -44,6 +44,10 @@ if(NOT "${opened}" MATCHES "settings_row 0 (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]
 endif()
 math(EXPR cx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR cy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+# I1223f: the Download Support Files button is on the page and nothing was sent with consent off.
+if(NOT "${opened}" MATCHES "support btn -?[0-9]+ -?[0-9]+ [0-9]+ [0-9]+ sends=0 ")
+  message(FATAL_ERROR "no support btn line with sends=0 on the opened page:\n${opened}")
+endif()
 
 # Pass 3: click the entry, then the enum control.
 st_run(changed "wait 300\nmove ${ex} ${ey}\nclick ${ex} ${ey}\nwait 200\nmove ${cx} ${cy}\nclick ${cx} ${cy}\nwait 300\n")
