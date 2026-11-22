@@ -292,13 +292,14 @@ static int art_kinds(sqlite3* db, const sel_art_op* op) {
     sqlite3_stmt* st = NULL;
     uint32_t mask = 0u;
 
-    if (sqlite3_prepare_v2(db, "SELECT kind FROM artwork WHERE album_id = ?1 AND (kind = 'cover' OR kind = 'dz_video' OR kind GLOB 'dz[1-7]')", -1, &st, NULL) != SQLITE_OK) return 0;
+    if (sqlite3_prepare_v2(db, "SELECT kind FROM artwork WHERE album_id = ?1 AND (kind = 'cover' OR kind = 'dz_video' OR kind = 'cover_photo' OR kind GLOB 'dz[1-7]')", -1, &st, NULL) != SQLITE_OK) return 0;
     sqlite3_bind_int64(st, 1, op->album);
     while (sqlite3_step(st) == SQLITE_ROW) {
         const char* k = (const char*)sqlite3_column_text(st, 0);
 
         if (strcmp(k, "cover") == 0) mask |= 1u;
         else if (strcmp(k, "dz_video") == 0) mask |= SEL_ART_KIND_VIDEO;
+        else if (strcmp(k, "cover_photo") == 0) mask |= SEL_ART_KIND_PHOTO;
         else mask |= 1u << (k[2] - '0');
     }
     sqlite3_finalize(st);
