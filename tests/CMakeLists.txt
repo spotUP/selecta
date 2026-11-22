@@ -1395,6 +1395,13 @@ if(NOT SEL_AMIGA)
   target_link_libraries(uim_open_progress_test PRIVATE selecta_uimodel selecta_core)
   add_test(NAME uim-open-progress COMMAND uim_open_progress_test)
   set_tests_properties(uim-open-progress PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_open_progress_ok")
+
+  # I1223f: support download consent gate + button label/status model.
+  add_executable(uim_support_test uimodel/support_test.c)
+  target_include_directories(uim_support_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(uim_support_test PRIVATE selecta_uimodel selecta_library selecta_registry selecta_core ${CMAKE_THREAD_LIBS_INIT})
+  add_test(NAME uim-support COMMAND uim_support_test)
+  set_tests_properties(uim-support PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_support_ok")
   add_executable(uim_title_test uimodel/title_test.c)
   target_link_libraries(uim_title_test PRIVATE selecta_uimodel selecta_core)
   add_test(NAME uim-title COMMAND uim_title_test)

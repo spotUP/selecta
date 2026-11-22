@@ -242,3 +242,33 @@ sel_support_result sel_support_get(const char* cache_dir, const sel_support_entr
     free(b.data);
     return r;
 }
+
+unsigned sel_support_get_plugin(const char* cache_dir, const char* plugin, int consent, unsigned* total,
+                                sel_support_result* worst) {
+    sel_support_entry m[SEL_SUPPORT_MAX];
+    unsigned n = sel_support_manifest(m, SEL_SUPPORT_MAX), i, have = 0, all = 0;
+    sel_support_result w = SEL_SUPPORT_OK;
+    for (i = 0; i < n; i++) {
+        sel_support_result r;
+        if (strcmp(m[i].plugin, plugin) != 0) {
+            continue;
+        }
+        all++;
+        r = sel_support_get(cache_dir, &m[i], consent);
+        if (r == SEL_SUPPORT_OK) {
+            have++;
+        } else if (w == SEL_SUPPORT_OK) {
+            w = r;
+        }
+    }
+    if (all == 0) {
+        w = SEL_SUPPORT_UNKNOWN;
+    }
+    if (total != NULL) {
+        *total = all;
+    }
+    if (worst != NULL) {
+        *worst = w;
+    }
+    return have;
+}
