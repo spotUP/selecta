@@ -9926,10 +9926,15 @@ static int search_sync_start(desk* d, const char* id) {
         return desk_add_folder(d);
     }
     if (act == 2u) { /* I1481: Sync Sources = every remote source the engine can sync */
+        uint32_t started = 0u;
         for (k = 0; k < d->src_n; k++) {
             if (sel_uim_src_syncable(&d->src[k])) {
                 src_sync_send(d, k);
+                started++;
             }
+        }
+        if (started == 0u) { /* I1486: nothing syncable, same words as the text UI and MUI */
+            desk_toast(d, sel_uim_sync_all_status(0u));
         }
         d->search_sync_clicks++;
         d->repaint = 1;
