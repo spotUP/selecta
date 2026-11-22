@@ -230,12 +230,12 @@ static void hvsc_folder_artist(const char* key, char* out, size_t cap) {
 }
 
 /* I1440h: the song's DeepSID key. The songs row gives source, path and md5; a key with no row is split at its first colon (md5 unknown). */
-static int art_ds_key(sqlite3* db, const sel_art_op* op) {
-    char key[1024], src[64], path[1024], md5[64];
+/* `key` is already a song key (a dz_key row stores one; hvsc keys are not resolvable by sel_song_key_of before the hvsc plugin registers). */
+static int ds_key_of_key(sqlite3* db, const char* key, char* out, size_t cap) {
+    char src[64], path[1024], md5[64];
     sqlite3_stmt* st = NULL;
     const char* colon;
 
-    if (op->data == NULL || op->cap < 8u || !sel_song_key_of(op->ref, key, sizeof key)) return 0;
     src[0] = path[0] = md5[0] = '\0';
     if (sqlite3_prepare_v2(db, "SELECT source, path, COALESCE(md5, '') FROM songs WHERE key = ?1", -1, &st, NULL) == SQLITE_OK) {
         sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
@@ -250,7 +250,59 @@ static int art_ds_key(sqlite3* db, const sel_art_op* op) {
         snprintf(src, sizeof src, "%.*s", (int)(colon - key), key);
         snprintf(path, sizeof path, "%s", colon + 1);
     }
-    return sel_deepsid_key(db, src, path, md5, (char*)op->data, op->cap) != SEL_DEEPSID_NONE;
+    return sel_deepsid_key(db, src, path, md5, out, cap) != SEL_DEEPSID_NONE;
+}
+
+static int art_ds_key(sqlite3* db, const sel_art_op* op) {
+    char key[1024];
+
+    if (op->data == NULL || op->cap < 8u || !sel_song_key_of(op->ref, key, sizeof key)) return 0;
+    return ds_key_of_key(db, key, (char*)op->data, op->cap);
+}
+
+/* 1 when the ds_composer JSON names a real photo (the placeholder composer.png is not one); same rule as composer_art in art_scrape.c. */
+static int ds_has_photo(const char* js) {
+    const char* p = strstr(js, "\"photo\"");
+
+    if (p == NULL) return 0;
+    p += 7;
+    while (*p == ' ' || *p == ':') p++;
+    return *p == '"' && p[1] != '"' && strncmp(p + 1, "composer.png\"", 13) != 0;
+}
+
+/* I1488c: covers scraped before the cover_photo marker existed. A cover counts as a composer photo when its stills were written under the
+ * song key (dz_key) and that song's DeepSID composer row names a real photo: composer_art runs first, so the photo is the first still stored.
+ * shortcut: a photo fetch that failed back then left a screenshot as the cover, which this also marks; only a refetch could tell. Idempotent
+ * (INSERT OR IGNORE); returns the rows added. Album art and folder covers have no dz_key row and are never marked. */
+int sel_art_photo_backfill(sqlite3* db) {
+    sqlite3_stmt *st = NULL, *ins = NULL, *get = NULL;
+    int added = 0;
+
+    if (sqlite3_prepare_v2(db, "SELECT k.album_id, CAST(k.data AS TEXT) FROM artwork k WHERE k.kind = 'dz_key' AND EXISTS (SELECT 1 FROM artwork c WHERE c.album_id = k.album_id AND c.kind = 'cover') AND NOT EXISTS (SELECT 1 FROM artwork m WHERE m.album_id = k.album_id AND m.kind = 'cover_photo')", -1, &st, NULL) != SQLITE_OK) return 0;
+    if (sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO artwork(album_id, kind, data) VALUES(?1, 'cover_photo', '1')", -1, &ins, NULL) == SQLITE_OK &&
+        sqlite3_prepare_v2(db, "SELECT CAST(data AS TEXT) FROM artwork WHERE album_id = ?1 AND kind = 'ds_composer'", -1, &get, NULL) == SQLITE_OK) {
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            const char* key = (const char*)sqlite3_column_text(st, 1);
+            char dk[1100];
+            char* slash;
+            int has = 0;
+
+            if (key == NULL) continue;
+            if (!ds_key_of_key(db, key, dk, sizeof dk) || (slash = strrchr(dk, '/')) == NULL) continue;
+            *slash = '\0';
+            sqlite3_bind_int(get, 1, sel_art_dz_id(dk));
+            if (sqlite3_step(get) == SQLITE_ROW && sqlite3_column_text(get, 0) != NULL) has = ds_has_photo((const char*)sqlite3_column_text(get, 0));
+            sqlite3_reset(get);
+            if (!has) continue;
+            sqlite3_bind_int(ins, 1, sqlite3_column_int(st, 0));
+            if (sqlite3_step(ins) == SQLITE_DONE) added += sqlite3_changes(db);
+            sqlite3_reset(ins);
+        }
+    }
+    sqlite3_finalize(get);
+    sqlite3_finalize(ins);
+    sqlite3_finalize(st);
+    return added;
 }
 
 static int art_meta_key(sqlite3* db, const sel_art_op* op) {
