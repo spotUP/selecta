@@ -2193,12 +2193,16 @@ static int cover_draw(desk* d, sel_gui_rect ar, const char* key, int32_t radius)
 }
 
 /* I1488: an artist or composer photo cover big enough (Now Playing panel and page) reads like a record cover: a dark scrim over its bottom third,
- * the artist small above the song title large. Not for screenshots or album art (no cover_photo marker), not for small covers. */
+ * the artist small above the song title large. Not for screenshots or album art (no cover_photo marker), not while the slide show shows one of
+ * the album's screenshots (I1488d), not for small covers. */
 static void cover_overlay_text(desk* d, sel_gui_rect ar, const char* key, const char* artist, const char* title) {
     int32_t fh = ar.h / 3, n, i, pad = lpx(d, 12), th = lpx(d, 30), ah = lpx(d, 18);
     uint32_t sc = ARGB(d->theme.token[SEL_GUI_TOKEN_SCRIM]) & 0xFFFFFFu;
+    const sel_state* ps = sel_engine_state(d->engine);
+    uint32_t shown = 0u; /* I1488d: the still cover_draw showed; only the playing song's slide show moves off the cover (same rule as cover_draw) */
 
-    if (d->art == NULL || key == NULL || ar.w < lpx(d, 200) || !art_is_photo(d->art, key) || title == NULL || title[0] == '\0') return;
+    if (d->art != NULL && key != NULL && ps->song.path != NULL && strcmp(ps->song.path, key) == 0 && art_frames(d->art, key) > 1u && strcmp(d->slide.key, key) == 0) shown = d->slide.idx;
+    if (d->art == NULL || key == NULL || ar.w < lpx(d, 200) || !art_is_photo(d->art, key, shown) || title == NULL || title[0] == '\0') return;
     n = fh / lpx(d, 2) > 0 ? fh / lpx(d, 2) : 1;
     for (i = 0; i < n; i++) { /* the np_fade strip pattern: transparent at the top of the third, 85 percent at the bottom */
         sel_gui_scrim(d->canvas, rect_of(ar.x, ar.y + ar.h - fh + i * fh / n, ar.w, (i + 1) * fh / n - i * fh / n), sc, (uint32_t)(217 * (i + 1) / n));

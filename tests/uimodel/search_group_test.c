@@ -1,5 +1,6 @@
 /* I1019d: sel_uim_search_group (heading kinds 1..4) and sel_uim_search_all_line (SOURCE_SEARCH * "<q>"). */
 #include <selecta/uimodel.h>
+#include <selecta/ui.h>
 #include <selecta/uimodel/sources.h>
 #include <stdio.h>
 #include <string.h>
@@ -76,6 +77,8 @@ static void shared_lift_cases(void) {
     CHECK(sel_uim_search_row_hidden(r, 8, 1, 0u, 1u) == 1);  /* and Songs */
     CHECK(sel_uim_art_frames(0u) == 1u && sel_uim_art_frames(0x105u) == 2u);
     CHECK(sel_uim_art_frame_kind(0x105u, 1u) == 2u);
+    CHECK(sel_uim_art_photo_shown(0x003u | SEL_ART_KIND_PHOTO, 0u) && !sel_uim_art_photo_shown(0x003u | SEL_ART_KIND_PHOTO, 1u)); /* I1488d: photo cover, dz1 screenshot */
+    CHECK(!sel_uim_art_photo_shown(0x003u, 0u) && !sel_uim_art_photo_shown(SEL_ART_KIND_PHOTO, 0u));
     CHECK(sel_uim_slide_period_ms("3") == 3000u && sel_uim_slide_period_ms("x") == 6000u && sel_uim_slide_period_ms(NULL) == 6000u);
     memset(&sl, 0, sizeof sl);
     CHECK(!sel_uim_slide_step(&sl, "a", 3u, 1, 100u, 1000u));

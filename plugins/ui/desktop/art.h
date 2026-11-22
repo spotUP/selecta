@@ -44,8 +44,9 @@ const uint32_t* art_big(desk_art* a, const char* title, int32_t edge);
 uint32_t art_frames(desk_art* a, const char* title);
 const uint32_t* art_big_frame(desk_art* a, const char* title, int32_t edge, uint32_t n);
 const char* art_video(desk_art* a, const char* title);
-/* I1488: 1 when the cover of the album of `title` is an artist/composer photo (the kinds mask has SEL_ART_KIND_PHOTO). */
-int art_is_photo(desk_art* a, const char* title);
+/* I1488: 1 when still `frame` of the album of `title` is its cover and that cover is an artist/composer photo (I1488d: the slide show's
+ * screenshots of a photo-cover album are not). */
+int art_is_photo(desk_art* a, const char* title, uint32_t frame);
 /* I678e: the dominant colour (0xAARRGGBB) of the cover of the album of the song at `title`; 0 when it has no artwork. Computed once per art
  * entry and cached; art_dominants counts the computations. */
 int art_dominant(desk_art* a, const char* title, uint32_t* argb);

@@ -491,10 +491,10 @@ uint32_t art_frames(desk_art* a, const char* title) {
     return e == NULL || e->album == 0 ? 0u : sel_uim_art_frames(e->kmask);
 }
 
-int art_is_photo(desk_art* a, const char* title) {
+int art_is_photo(desk_art* a, const char* title, uint32_t frame) {
     art_entry* e = a != NULL ? find_entry(a, title) : NULL;
 
-    return e != NULL && e->album != 0 && (e->kmask & SEL_ART_KIND_PHOTO) != 0u;
+    return e != NULL && e->album != 0 && sel_uim_art_photo_shown(e->kmask, frame);
 }
 
 const char* art_video(desk_art* a, const char* title) {
