@@ -3779,9 +3779,15 @@ static void cmd_OPEN(sel_engine* e, const sel_message* m) {
         return;
     }
     if (playlist_key_play(e, m->args[0].v.s, "OPEN", 1)) return; /* I1389: never hand a .prg playlist to the replayer lookup */
-    search_pin(e, m->args[0].v.s);
+    char url_key[SEL_DEFERRED_PATH_MAX], url_src[SEL_SOURCE_ID_MAX], url_path[SEL_DEFERRED_PATH_MAX];
+    /* I285b: a pasted youtube.com link becomes youtube:<id>; only a streams source's key replaces the URL (a modland URL still streams as given) */
+    int from_url = sel_song_key_of_url(m->args[0].v.s, url_key, sizeof url_key) && sel_song_key_split(url_key, url_src, sizeof url_src, url_path, sizeof url_path) &&
+                   sel_source_is_stream(url_src);
+    const char* arg = from_url ? url_key : m->args[0].v.s;
+
+    search_pin(e, arg);
     e->q_playing = 0;
-    e->open_failed = !begin_song(e, SEL_BEGIN_OPEN, m->args[0].v.s, SEL_SUBSONG_DEFAULT, 0);
+    e->open_failed = !begin_song(e, SEL_BEGIN_OPEN, arg, SEL_SUBSONG_DEFAULT, 0);
 }
 
 /* Starts the open song's file again in the idle slot: SUBSONG (n) or

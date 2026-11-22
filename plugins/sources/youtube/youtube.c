@@ -4,7 +4,9 @@
  * Defaults taken for the plan's open questions: Q-YT-1 Opus/WebM first (the resolve asks bestaudio[ext=webm]), Q-YT-2 songs
  * only (flat search entries, no playlist import), Q-YT-3 pinned rows are normal songs.
  * Missing yt-dlp: a search answers -1 with the line "youtube: yt-dlp not found" on stderr.
- * shortcut: no helper timeout (yt-dlp --socket-timeout only), no YouTube Music chip yet, no helper-run counter; plan rows I285b..f. */
+ * I285b: every helper spawn is counted and the last outcome kept (stats hook: helper_runs, state ok|missing|failed|idle); the helper
+ * runs under a 60 s wall-clock alarm (perl, when installed) on top of yt-dlp's --socket-timeout.
+ * shortcut: no YouTube Music chip yet; without perl the wall-clock alarm is skipped; plan rows I285c..f. */
 #include <selecta/host.h>
 #include <selecta/plugin.h>
 #include <selecta/source.h>
@@ -16,6 +18,10 @@
 
 #define ID_LEN 11u
 #define SEARCH_ROWS "25"
+#define HELPER_SECONDS "60"
+
+static uint32_t g_runs;
+static const char* g_state = "idle"; /* a string literal pointer: ok, missing, failed */
 
 static const sel_tag g_tags[] = {
     {SEL_TAG_END, 0},
@@ -65,13 +71,18 @@ static int quote_into(char* cmd, size_t n, const char* s) {
 
 /* Runs `yt-dlp <flags> <arg>` and returns its stdout stream (caller pclose). stderr is dropped: the exit status carries the failure. */
 static FILE* helper_open(const char* flags, const char* arg) {
-    char cmd[1024];
+    char cmd[2048];
 
-    snprintf(cmd, sizeof cmd, "yt-dlp --no-warnings --socket-timeout 15 %s ", flags);
+    /* exit 127 when yt-dlp is absent; t() ends a hung helper after HELPER_SECONDS (SIGALRM, so pclose reports a failure) */
+    snprintf(cmd, sizeof cmd,
+             "command -v yt-dlp >/dev/null 2>&1 || exit 127; t() { if command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV' "
+             HELPER_SECONDS " \"$@\"; else \"$@\"; fi; }; t yt-dlp --no-warnings --socket-timeout 15 %s ",
+             flags);
     if (!quote_into(cmd, sizeof cmd, arg) || strlen(cmd) + 12u > sizeof cmd) {
         return NULL;
     }
     strcat(cmd, " 2>/dev/null");
+    __atomic_fetch_add(&g_runs, 1u, __ATOMIC_RELAXED);
     return popen(cmd, "r");
 }
 
@@ -79,9 +90,13 @@ static int helper_close(FILE* f, const char* what) {
     int st = pclose(f);
 
     if (st != 0) {
-        fprintf(stderr, "youtube: yt-dlp %s failed (%s)\n", what, st == 127 << 8 ? "yt-dlp not found: install it, e.g. brew install yt-dlp" : "see yt-dlp");
+        int missing = st == 127 << 8;
+
+        __atomic_store_n(&g_state, missing ? "missing" : "failed", __ATOMIC_RELAXED);
+        fprintf(stderr, "youtube: yt-dlp %s failed (%s)\n", what, missing ? "yt-dlp not found: install it, e.g. brew install yt-dlp" : "see yt-dlp");
         return 0;
     }
+    __atomic_store_n(&g_state, "ok", __ATOMIC_RELAXED);
     return 1;
 }
 
@@ -243,6 +258,11 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
     return helper_close(f, "resolve") && len > 0u;
 }
 
+static void yt_stats(uint32_t* runs, const char** state) {
+    *runs = __atomic_load_n(&g_runs, __ATOMIC_RELAXED);
+    *state = __atomic_load_n(&g_state, __ATOMIC_RELAXED);
+}
+
 static int yt_url(const char* path, char* out, size_t n) {
     return path != NULL && id_ok(path) && snprintf(out, n, "https://www.youtube.com/watch?v=%s", path) < (int)n;
 }
@@ -298,5 +318,5 @@ static const sel_source g_youtube = {
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     (void)host_api;
-    return sel_source_plugin_descriptor("youtube", &g_youtube);
+    return sel_source_plugin_descriptor_stats("youtube", &g_youtube, (const void*)(uintptr_t)yt_stats);
 }

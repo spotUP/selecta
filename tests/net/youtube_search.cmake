@@ -9,6 +9,7 @@ file(REMOVE_RECURSE "${dir}")
 file(MAKE_DIRECTORY "${dir}/bin")
 file(WRITE "${dir}/bin/yt-dlp" "#!/bin/sh
 for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/argv.log\"; done
+case \" $* \" in *\" -g \"*) echo http://127.0.0.1:9/x.webm; exit 0;; esac
 echo '{\"entries\":[{\"id\":\"aaaaaaaaaaa\",\"title\":\"Chip Dream\",\"uploader\":\"up_one\",\"duration\":10},{\"id\":\"UCchannel\",\"title\":\"A channel\"},{\"id\":\"bbbbbbbbbbb\",\"title\":\"Second\",\"uploader\":null,\"channel\":\"ch_two\"}]}'
 ")
 file(CHMOD "${dir}/bin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
@@ -23,7 +24,7 @@ endfunction()
 
 set(realpath "$ENV{PATH}")
 set(ENV{PATH} "${dir}/bin:${realpath}")
-file(WRITE "${dir}/s.sel" "SOURCE_SEARCH youtube \"it's chip\"\n@search_wait\n@source_search\n")
+file(WRITE "${dir}/s.sel" "SOURCE_SEARCH youtube \"it's chip\"\n@search_wait\n@source_search\n@source_stats youtube\n")
 execute_process(COMMAND "${CLI}" script "${dir}/s.sel" --db "${db}"
   OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
 set(raw "${o}${e}")
@@ -38,13 +39,28 @@ need("done with the filtered count" "${raw}" "search_done[^\n]*2")
 if(raw MATCHES "UCchannel")
   message(FATAL_ERROR "I285a: a non-video entry became a row\n${raw}")
 endif()
+need("helper counter and state" "${raw}" "SOURCESTATS youtube known=1 helper_runs=1 state=ok")
 file(READ "${dir}/argv.log" argv)
 need("helper command" "${argv}" "--dump-single-json\n--flat-playlist\nytsearch25:it's chip\n")
+
+# I285b: OPEN of a pasted youtube.com / youtu.be link resolves through the helper (-g, the id), counted by STREAMSOURCE; the
+# stream itself (a dead local port) fails after the resolve, which is not what this row checks.
+foreach(link "https://www.youtube.com/watch?v=ccccccccccc&t=5" "https://youtu.be/ddddddddddd?si=x" "https://music.youtube.com/watch?v=eeeeeeeeeee")
+  file(REMOVE "${dir}/argv.log")
+  file(WRITE "${dir}/o.sel" "OPEN ${link}\n@sleep 300\n@stream_source\n@source_stats youtube\n")
+  execute_process(COMMAND "${CLI}" script "${dir}/o.sel" --db "${db}"
+    OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+  need("resolve ran for ${link}" "${o}${e}" "STREAMSOURCE resolves=1")
+  need("helper runs counted" "${o}${e}" "SOURCESTATS youtube known=1 helper_runs=1 ")
+  file(READ "${dir}/argv.log" argv)
+  need("resolve argv" "${argv}" "-g\n--no-playlist\n[c-e]+\n")
+endforeach()
 
 set(ENV{PATH} "/usr/bin:/bin")
 file(WRITE "${dir}/m.sel" "SOURCE_SEARCH youtube chip\n@search_wait\n")
 execute_process(COMMAND "${CLI}" script "${dir}/m.sel" --db "${db}"
   OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
 need("missing yt-dlp" "${o}${e}" "search_failed")
+need("missing state" "${o}${e}" "yt-dlp not found")
 file(REMOVE_RECURSE "${dir}")
 message(STATUS "youtube_search_ok")
