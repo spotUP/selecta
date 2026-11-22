@@ -102,7 +102,7 @@ int main(void) {
     { /* I1465b5: a song whose ds_file and ds_csdb are cached gets its dz_video from the cached answer, without a fetch */
         static const char REF[] = "modland:pub/modules/HVSC/MUSICIANS/T/Test/vid.sid"; /* a Modland path maps to the hvsc DeepSID key */
         char dk[1100], vid[200];
-        static const char FILE_YT[] = "{\"id\":7,\"csdbId\":null,\"youtube\":[{\"videoId\":\"vidZ9\",\"subtune\":1,\"isDefault\":true}]}";
+        static const char FILE_YT[] = "{\"id\":7,\"csdbId\":null,\"tags\":[{\"name\":\"Arp\"},{\"name\":\"Cover\"}],\"youtube\":[{\"videoId\":\"vidZ9\",\"subtune\":1,\"isDefault\":true}]}";
         sel_art_op op;
         sel_message reply;
         sel_scrape_stats ss;
@@ -142,6 +142,7 @@ int main(void) {
         check(reply.args[0].v.i > 0 && strcmp(vid, "https://www.youtube.com/watch?v=vidZ9") == 0, "cached song gets dz_video");
         sel_library_scrape_stats(lib, &ss);
         check((int)ss.requests == reqs, "the fill pass fetches nothing");
+        { char tg[64] = ""; check(sel_library_sticker_get(lib, dk, "deepsid.tags", tg, sizeof tg) && strcmp(tg, "Arp, Cover") == 0, "cached song gets the tags sticker"); }
     }
 
     sel_library_close(lib);

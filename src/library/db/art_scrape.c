@@ -907,6 +907,7 @@ static int ds_step(sel_library* lib, const char* ref, sel_scrape_stats* st) {
         if (r > 0) { /* I1454: a cached file whose CSDb fetch failed (route missing, network) asks again, else its SID never gets the release stills */
             js.data[r < (int)js.cap ? r : (int)js.cap] = '\0';
             base_url("SELECTA_DEEPSID_URL", "https://hippoplayer.se", base, sizeof base);
+            ds_tags(lib, key, (const char*)js.data); /* I1465b: songs cached before the tags sticker existed get it too, no fetch */
             ds_video(lib, key, (const char*)js.data); /* I1465b5: local parse of the cached answer, no fetch; fills songs cached before ds_video existed */
             if (dz_has(lib, id, "ds_csdb", NULL, 0) <= 0) ds_csdb_step(lib, base, key, &js, st);
         }
