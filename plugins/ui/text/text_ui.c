@@ -18,6 +18,7 @@
 
 #include "grid.h"
 #include <selecta/uimodel/sidestack.h>
+#include <selecta/uimodel/support.h>
 #include <selecta/uimodel/open_progress.h>
 #include <selecta/uimodel/nppanel.h>
 /* browse.h #defines SEL_UIM_SIDE_CHIPS (the chip count) and shadows the side-stack kind of that name: take the kind first. */
@@ -135,7 +136,7 @@ typedef struct tui {
     uint32_t lib_mode;                     /* I1187: the Library mode (sel_uim_libmode_name) the last mode key or Library opening set */
     int lib_mode_on;                       /* I1187: lib_mode is in force (cleared when Browse, Folders or Home take the pane) */
     uint32_t mode_keys, scope_keys;        /* I1187 sentinels: library mode keys and queue scope keys taken */
-    uint32_t set_focus, set_opens, set_sets; /* I1188: the Settings row under the cursor; openings; PREF_SET lines its keys sent */
+    uint32_t set_focus, set_opens, set_sets, sup_sends, sup_asked; /* sup_*: I1223f Support Files row (sends, count asked) */ /* I1188: the Settings row under the cursor; openings; PREF_SET lines its keys sent */
     int set_edit;                          /* I1188: a string row is being typed into set_buf */
     char set_buf[96];
     sel_route_hist rh;                     /* I1189: the page history (route.h) */
@@ -543,17 +544,34 @@ static void tui_settings_step(tui* u, const sel_uim_pref_row* r, int dir) {
     }
 }
 
+/* I1223f: the Support Files row sits after the shared pref rows (the desktop row; the button is Enter, Right or Space). */
+static int tui_support_consent(const tui* u) {
+    return strcmp(tui_pref(u, "library.support_downloads"), "on") == 0;
+}
+
+static void tui_support_press(tui* u) {
+    const sel_state* st = sel_engine_state(u->engine);
+    if (sel_uim_support_enabled(tui_support_consent(u), st->support_have, st->support_total)) {
+        tui_send(u, "SUPPORT_GET \"beepola\" \"get\"");
+        u->sup_sends++;
+    }
+}
+
 static void tui_settings_open(tui* u) {
+    if (!u->sup_asked) {
+        u->sup_asked = 1;
+        tui_send(u, "SUPPORT_GET \"beepola\" \"count\"");
+    }
     u->overlay = 3;
     u->set_edit = 0;
     u->set_opens++;
-    if (u->set_focus >= sel_uim_pref_row_count()) {
+    if (u->set_focus > sel_uim_pref_row_count()) {
         u->set_focus = 0;
     }
 }
 
 static void tui_settings_key(tui* u, const txt_key* k) {
-    uint32_t n = sel_uim_pref_row_count();
+    uint32_t n = sel_uim_pref_row_count() + 1u; /* + the Support Files row */
     const sel_uim_pref_row* r = sel_uim_pref_row_at(u->set_focus);
     size_t len = strlen(u->set_buf);
     if (u->set_edit) {
@@ -580,6 +598,8 @@ static void tui_settings_key(tui* u, const txt_key* k) {
         u->set_focus = 0;
     } else if (k->code == TXT_KEY_END && n > 0) {
         u->set_focus = n - 1u;
+    } else if (r == NULL && (k->code == TXT_KEY_RIGHT || k->code == 'l' || k->code == 13u || k->code == ' ')) {
+        tui_support_press(u);
     } else if (r != NULL && (k->code == TXT_KEY_LEFT || k->code == 'h')) {
         tui_settings_step(u, r, -1);
     } else if (r != NULL && (k->code == TXT_KEY_RIGHT || k->code == 'l' || k->code == 13u || k->code == ' ')) {
@@ -2592,7 +2612,7 @@ static void tui_overlay(tui* u) {
 /* I1188: the Settings screen, one row per shared table row: the label, then the value. */
 static void tui_settings(tui* u) {
     const uint32_t ox = u->ov_x, oy = u->ov_y;
-    uint32_t n = sel_uim_pref_row_count(), cols = u->ov_w, rows = u->ov_h > 2u ? u->ov_h - 2u : 1u;
+    uint32_t n = sel_uim_pref_row_count() + 1u, cols = u->ov_w, rows = u->ov_h > 2u ? u->ov_h - 2u : 1u;
     uint32_t i, first = 0, y = 2, lw = 26;
     txt_style nrm = tui_style(u, TXT_ROLE_NORMAL), dim = tui_style(u, TXT_ROLE_DIM), cur = tui_style(u, TXT_ROLE_CURSOR);
     char line[160];
@@ -2605,10 +2625,16 @@ static void tui_settings(tui* u) {
     }
     for (i = first; i < n && y < rows + 1u; i++, y++) {
         const sel_uim_pref_row* r = sel_uim_pref_row_at(i);
-        const char* v = tui_pref(u, r->key);
+        const char* v = r != NULL ? tui_pref(u, r->key) : "";
         txt_style st = i == u->set_focus ? cur : nrm;
         char shown[64];
-        if (r->ui == (uint32_t)SEL_UIM_PREF_CYCLE) {
+        if (r == NULL) {
+            const sel_state* ss = sel_engine_state(u->engine);
+            int consent = tui_support_consent(u);
+            char status[96];
+            sel_uim_support_status(consent, ss->support_have, ss->support_total, (int)ss->support_result, status, sizeof status);
+            snprintf(line, sizeof line, "[%s]  %s", sel_uim_support_label(ss->support_have, ss->support_total), status);
+        } else if (r->ui == (uint32_t)SEL_UIM_PREF_CYCLE) {
             sel_uim_pref_choice(r->choices, sel_uim_pref_choice_index(r->choices, v), shown, sizeof shown);
             snprintf(line, sizeof line, "< %s >", shown);
         } else if (r->ui == (uint32_t)SEL_UIM_PREF_CHECK) {
@@ -2635,7 +2661,7 @@ static void tui_settings(tui* u) {
             snprintf(line, sizeof line, "%s", v[0] != '\0' ? v : "(default)");
         }
         txt_grid_fill(&u->grid, ox + 0, oy + (y) - 1u, cols, 1, ' ', st);
-        txt_grid_text(&u->grid, ox + 2, oy + (y) - 1u, r->label, lw, st);
+        txt_grid_text(&u->grid, ox + 2, oy + (y) - 1u, r != NULL ? r->label : "Support Files", lw, st);
         txt_grid_text(&u->grid, ox + 2u + lw + 2u, oy + (y) - 1u, line, cols > lw + 6u ? cols - lw - 6u : 1u, st);
     }
     txt_grid_text(&u->grid, ox + 2, oy + (rows + 1u) - 1u, "Up Down move   Left Right change   Enter edit text   Esc close", cols - 4u, dim);
@@ -3576,7 +3602,7 @@ static const sel_tag* tui_stats(void* state) {
     u->stats[22].value = u->scope_keys << 16 | u->mode_keys << 8 | (u->lib_mode_on ? u->lib_mode : 15u) << 4 |
                          sel_uim_scope_index(sel_engine_state(u->engine)->options[SEL_OPT_SCOPE]);
     u->stats[23].tag = SEL_UI_STAT_SETTINGS;
-    u->stats[23].value = u->set_focus << 16 | u->set_opens << 8 | u->set_sets;
+    u->stats[23].value = (uintptr_t)u->sup_sends << 24 | u->set_focus << 16 | u->set_opens << 8 | u->set_sets;
     u->stats[24].tag = SEL_UI_STAT_PAGES;
     u->stats[24].value = (u->pg_opens_shelf & 0xFFu) | (u->pg_opens_coll & 0xFFu) << 8 | (u->pg_rows & 0xFFu) << 16 | ((uint32_t)u->pg & 0xFu) << 24;
     u->stats[25].tag = SEL_UI_STAT_MENU;

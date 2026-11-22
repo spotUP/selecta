@@ -5214,6 +5214,7 @@ if(NOT SEL_AMIGA)
       "-DKEYS_A=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings_a.keys"
       "-DKEYS_B=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings_b.keys"
       "-DKEYS_C=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings_c.keys"
+      "-DKEYS_D=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings_d.keys"
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/text_settings"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings.cmake")
   set_tests_properties(text-ui-settings PROPERTIES LABELS m3)
