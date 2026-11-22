@@ -25,6 +25,7 @@
 #include <selecta/uimodel/about.h>
 #include <selecta/uimodel/doors.h>
 #include <selecta/uimodel/siinfo.h>
+#include <selecta/uimodel/support.h>
 #include <selecta/uimodel/drill.h>
 #include <selecta/uimodel/failtext.h>
 #include <selecta/uimodel/libfilter.h>
@@ -135,6 +136,7 @@ static void mui_requester(const char* text); /* I1352b */
 #define MUI_HELP_MAX 160 /* MUI-P4-14: most help rows shown (one per action table row) */
 #define MUI_STATS_MAX 24u /* rows of the Statistics window; the engine's stats buffer holds far fewer */
 #define CTL_STATS_MORE 0x280AL /* I1181: the Statistics window's More / Less button */
+#define CTL_SUPPORT_GET 0x281BL /* I1223f: the Download Support Files button of Settings */
 #define CTL_OFFER_NOTNOW 0x280BL /* I1182: the first-start sync offer, Not now */
 #define CTL_OFFER_SYNC 0x280CL   /* its Sync now button */
 #define CTL_OFFER_NEVER 0x280DL  /* I1308c: its Never button */
@@ -313,6 +315,8 @@ typedef struct mui_state {
     char status_buf[160];
     Object* set_win;                /* MUI-P4-10: the Settings window, created on the first click on Settings */
     Object* set_ctl[MUI_PREF_MAX];
+    Object* sup_status;             /* I1223f: the Support Files row status text and button */
+    Object* sup_btn;
     char set_choice[MUI_PREF_MAX][80];
     const char* set_entry[MUI_PREF_MAX][10];
     const sel_ui_art* art;          /* I1440q3: the library cover source, NULL without a library */
@@ -725,6 +729,7 @@ static int mui_style_line(mui_state* s, const char* line) {
 
 static void mui_stats_window(mui_state* s);
 static void mui_stats_sync(mui_state* s);
+static void mui_support_sync(mui_state* s);
 static void mui_offer_window(mui_state* s);
 static void mui_acct_follow(mui_state* s);
 static void mui_acct_open(mui_state* s, const char* why);
@@ -3793,6 +3798,7 @@ static void mui_refresh(mui_state* s) {
         mui_mode_apply(s, want);
     }
     mui_stats_sync(s); /* I1181 */
+    mui_support_sync(s); /* I1223f */
     mui_offer_window(s); /* I1182 */
     if (sel_uim_sync_all_done(&s->sync_all, sel_engine_sources_pending(s->engine))) { /* I1486: the SOURCES answer is complete */
         uint32_t started = mui_srcs_sync_all(&s->srcs, mui_p8_send, s);
@@ -4808,6 +4814,33 @@ static Object* mui_settings_with_about(Object* grid) {
     return col;
 }
 
+/* I1223f: the Support Files row (the desktop Settings row): consent from library.support_downloads, have/total/result from the engine
+ * state through the shared uimodel text; the button is disabled while consent is off or nothing is missing. */
+static int mui_support_consent(mui_state* s) {
+    const sel_host* host = sel_engine_plugin_host(s->engine);
+    const char* v = host != NULL && host->config_get != NULL ? host->config_get(host, "library.support_downloads", "off") : "off";
+    return v != NULL && strcmp(v, "on") == 0;
+}
+
+static void mui_support_sync(mui_state* s) {
+    const sel_state* st = sel_engine_state(s->engine);
+    char status[96];
+    ULONG open = 0;
+    int consent;
+    if (s->set_win == NULL || s->sup_status == NULL || st == NULL) {
+        return;
+    }
+    GetAttr(MUIA_Window_Open, s->set_win, &open);
+    if (!open) {
+        return;
+    }
+    consent = mui_support_consent(s);
+    sel_uim_support_status(consent, st->support_have, st->support_total, (int)st->support_result, status, sizeof status);
+    mui_aatext_set(s->sup_status, status);
+    mui_aabtn_set_caption(s->sup_btn, sel_uim_support_label(st->support_have, st->support_total));
+    set(s->sup_btn, MUIA_Disabled, sel_uim_support_enabled(consent, st->support_have, st->support_total) ? FALSE : TRUE);
+}
+
 static void mui_settings_open(mui_state* s) {
     uint32_t i, n = sel_uim_pref_row_count();
     Object* grid;
@@ -4829,6 +4862,17 @@ static void mui_settings_open(mui_state* s) {
             DoMethod(grid, OM_ADDMEMBER, mui_aatext(r->label, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_RIGHT, 0));
             DoMethod(grid, OM_ADDMEMBER, g);
         }
+        s->sup_status = mui_aatext_sized("", "Download failed: offline or server error", MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT, 0);
+        s->sup_btn = mui_make_button_i("Download Support Files", "Download Missing Support Files", NULL, NULL, CTL_SUPPORT_GET, 0, 0, MUI_AA_ROLE_NORMAL);
+        if (s->sup_status != NULL && s->sup_btn != NULL) {
+            Object* g = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, TAG_DONE);
+            if (g != NULL) {
+                DoMethod(g, OM_ADDMEMBER, s->sup_status);
+                DoMethod(g, OM_ADDMEMBER, s->sup_btn);
+                DoMethod(grid, OM_ADDMEMBER, mui_aatext("Support Files", MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_RIGHT, 0));
+                DoMethod(grid, OM_ADDMEMBER, g);
+            }
+        }
         grid = mui_settings_with_about(grid);
         if (grid == NULL) {
             return;
@@ -4841,6 +4885,8 @@ static void mui_settings_open(mui_state* s) {
         mui_close_on_request(s->set_win);
     }
     set(s->set_win, MUIA_Window_Open, TRUE);
+    mui_engine_line(s, "SUPPORT_GET \"beepola\" \"count\""); /* the desktop asks again on each page open */
+    mui_support_sync(s);
 }
 
 /* A Settings gadget changed: build the value the pref row expects and send PREF_SET key "value". */
@@ -5517,6 +5563,11 @@ static void mui_control_fire(mui_state* s, LONG id) {
         }
     } else if (id >= CTL_SM_BASE && id < CTL_SM_BASE + (LONG)SEL_UIM_SONG_MENU_ITEMS) {
         mui_song_menu_fire(s, (uint32_t)(id - CTL_SM_BASE));
+    } else if (id == CTL_SUPPORT_GET) {
+        const sel_state* sst = sel_engine_state(s->engine);
+        if (sel_uim_support_enabled(mui_support_consent(s), sst->support_have, sst->support_total)) { /* disabled otherwise; the desktop also sends nothing */
+            mui_engine_line(s, "SUPPORT_GET \"beepola\" \"get\"");
+        }
     } else if (id >= CTL_PREF_BASE && id < CTL_PREF_BASE + (LONG)MUI_PREF_MAX) {
         mui_pref_fire(s, (uint32_t)(id - CTL_PREF_BASE));
     } else if (id >= CTL_P4_BASE && id < CTL_P4_BASE + (LONG)P4_COUNT) {
