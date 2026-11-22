@@ -417,6 +417,7 @@ typedef struct desk {
     sel_gui_rect np_watch;   /* the Watch demo button (Now Playing page), w = 0 when the song has no video link */
     uint32_t watch_clicks;
     char watch_last[256];
+    uint32_t cover_overlay; /* I1488: artist-photo covers that got the artist and title text over them */
     uint32_t cover_np, cover_bar, cover_side; /* I692: real covers (art_tile) drawn by the Now Playing panel and page, the player bar, the sidebar rows */
     sel_gui_rect np_title;      /* the Now Playing title and artist lines, w 0 = not drawn: a song row of the song menu (I372) */
     sel_gui_rect np_like, np_rate[5]; /* click targets of the like button and the five rating marks */
@@ -2188,6 +2189,24 @@ static int cover_draw(desk* d, sel_gui_rect ar, const char* key, int32_t radius)
     sel_gui_set_region(d->canvas, SEL_GUI_RGN_UI);
     if (wait) cover_spinner(d, ar);
     return 1;
+}
+
+/* I1488: an artist or composer photo cover big enough (Now Playing panel and page) reads like a record cover: a dark scrim over its bottom third,
+ * the artist small above the song title large. Not for screenshots or album art (no cover_photo marker), not for small covers. */
+static void cover_overlay_text(desk* d, sel_gui_rect ar, const char* key, const char* artist, const char* title) {
+    int32_t fh = ar.h / 3, n, i, pad = lpx(d, 12), th = lpx(d, 30), ah = lpx(d, 18);
+    uint32_t sc = ARGB(d->theme.token[SEL_GUI_TOKEN_SCRIM]) & 0xFFFFFFu;
+
+    if (d->art == NULL || key == NULL || ar.w < lpx(d, 200) || !art_is_photo(d->art, key) || title == NULL || title[0] == '\0') return;
+    n = fh / lpx(d, 2) > 0 ? fh / lpx(d, 2) : 1;
+    for (i = 0; i < n; i++) { /* the np_fade strip pattern: transparent at the top of the third, 85 percent at the bottom */
+        sel_gui_scrim(d->canvas, rect_of(ar.x, ar.y + ar.h - fh + i * fh / n, ar.w, (i + 1) * fh / n - i * fh / n), sc, (uint32_t)(217 * (i + 1) / n));
+    }
+    draw_text(d, rect_of(ar.x + pad, ar.y + ar.h - pad - th, ar.w - 2 * pad, th), title, 1, 24, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]));
+    if (artist != NULL && artist[0] != '\0') {
+        draw_text(d, rect_of(ar.x + pad, ar.y + ar.h - pad - th - ah, ar.w - 2 * pad, ah), artist, 0, 14, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]));
+    }
+    d->cover_overlay++;
 }
 
 /* A grid or cover flow tile (I691d): the real art of the row first (precedence, design section 4), else the platform cover of its
@@ -8632,6 +8651,7 @@ static const char* library_dump_build(desk* d) {
     o = dump_put(d, o, "cover_tiles np=%u bar=%u side=%u\n", (unsigned)d->cover_np, (unsigned)d->cover_bar, (unsigned)d->cover_side);
     o = dump_put(d, o, "cover_slide of=%u frame=%u switches=%u hash=%08x watch=%d,%d,%d clicks=%u last=%s\n", (unsigned)d->slide_of, (unsigned)d->slide.idx,
                  (unsigned)d->slide.switches, (unsigned)d->slide_hash, (int)d->np_watch.x + (int)d->np_watch.w / 2, (int)d->np_watch.y + (int)d->np_watch.h / 2, (int)d->np_watch.w, (unsigned)d->watch_clicks, d->watch_last);
+    o = dump_put(d, o, "cover_overlay n=%u\n", (unsigned)d->cover_overlay);
     o = dump_put(d, o, "nowplaying fade %u\n", (unsigned)d->np_fade);
     o = dump_put(d, o, "platform_covers np=%s bar=%s page=%s tile0=%s draws=%u shelf=%s grid=%s flow=%s side=%s header=%s\n", pc_name(d->pc_np), pc_name(d->pc_bar),
                  pc_name(d->pc_page), pc_name(d->pc_tile0), (unsigned)d->pc_draws, pc_name(d->pc_shelf), pc_name(d->pc_grid), pc_name(d->pc_flow),
@@ -13710,6 +13730,7 @@ static void draw_nowplaying(desk* d) {
                           (uint32_t)(255 * (i + 1) / n));
         }
     }
+    if (d->pc_np == 0u) cover_overlay_text(d, ar, st->song.path, al != NULL ? al->val : NULL, tl->val); /* I1488 */
     y = ar.y + ar.h + sp;
     {
         int32_t bd = lpx(d, 32), tw = side - bd - sp; /* I619: the round add button sits beside the big title, the title keeps the rest */
@@ -13965,6 +13986,7 @@ static void draw_nowplaypage(desk* d) {
     if (cover_draw(d, ar, st->song.path, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]))) { /* I692 */
         d->cover_np++;
         d->pc_page = 0;
+        cover_overlay_text(d, ar, st->song.path, f->artist, f->title); /* I1488 */
     } else {
         song_platform_cover(d, ar, st->song.path, f->title, &d->pc_page);
         if (st->song.path != NULL && cover_pending(d)) cover_spinner(d, ar); /* I1455/I1459: the cover is still downloading or decoding */

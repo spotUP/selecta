@@ -561,7 +561,10 @@ static int composer_art(sel_library* lib, const char* key, int id, sel_scrape_st
                 img.cap = DZ_IMAGE_MAX;
                 img.len = 0;
                 if (scrape_get(url, &img, st) == 1 && img.len < DZ_IMAGE_MAX && is_image(&img)) {
+                    int first = dz_has(lib, id, "cover", NULL, 0) <= 0; /* I1488: only a photo that becomes the cover is marked; the overlay draws over the cover */
+
                     ok = still_add(lib, id, key, img.data, img.len);
+                    if (ok && first) dz_put(lib, id, "cover_photo", "1", 1);
                 }
             }
         }
