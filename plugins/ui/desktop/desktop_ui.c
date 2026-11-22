@@ -2155,7 +2155,6 @@ static void cover_spinner(desk* d, sel_gui_rect ar) {
 
 static int cover_draw(desk* d, sel_gui_rect ar, const char* key, int32_t radius) {
     const uint32_t* art;
-    int wait = 0;
     if (d->art == NULL || key == NULL || key[0] == '\0') {
         return 0;
     }
@@ -2187,12 +2186,10 @@ static int cover_draw(desk* d, sel_gui_rect ar, const char* key, int32_t radius)
             sel_gui_set_region(d->canvas, SEL_GUI_RGN_UI);
             return 1;
         }
-        wait = cover_pending(d);
     }
     sel_gui_blit_image_round(d->canvas, ar, art, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE, radius);
     sel_gui_set_region(d->canvas, SEL_GUI_RGN_UI);
-    if (wait) cover_spinner(d, ar);
-    return 1;
+    return 1; /* I1488e: a cover (tile) is on screen, so no spinner; cover_pending is global (any art batch or fetch) and spun over a shown portrait */
 }
 
 /* I1488: an artist or composer photo cover big enough (Now Playing panel and page) reads like a record cover: a dark scrim over its bottom third,
