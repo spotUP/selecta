@@ -56,9 +56,9 @@
 #if !defined(__amigaos__) && !defined(AMIGA)
 #include <pthread.h>
 #include <sched.h>
+#define SEL_LI_THREAD 1
 #else
 #include <proto/dos.h> /* I1223e: GetVar for BBMP_BEEPOLA_DATA, the seg has no usable getenv */
-#define SEL_LI_THREAD 1
 #endif
 #include "db.h"
 #include "sysfile.h"
