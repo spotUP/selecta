@@ -58,6 +58,8 @@ typedef struct sel_uim_sync_all {
 void sel_uim_sync_all_start(sel_uim_sync_all* s);
 void sel_uim_sync_all_row(sel_uim_sync_all* s, const sel_uim_src_row* r);
 int sel_uim_sync_all_done(sel_uim_sync_all* s, int pending);
+/* I1486b: the status line once the ask is answered; n = sources queued. "Syncing sources" while they run, "Nothing to sync" when none was queued. */
+const char* sel_uim_sync_all_status(uint32_t n);
 /* "last synced N days ago" or "never synced" (synced = unix time, 0 never). */
 uint32_t sel_uim_sync_age(int64_t synced, int64_t now, char* out, size_t cap);
 /* Status text of a row: "Local, switched on", "Remote, switched off", "Remote, search only", "Remote, Syncing", "Remote, sync failed",

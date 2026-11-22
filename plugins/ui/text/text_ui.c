@@ -3480,6 +3480,7 @@ static int tui_wait(void* state, uint32_t timeout_ms) {
         for (q = 0; q < u->sync_all.n; q++) {
             tui_send(u, u->sync_all.q[q]);
         }
+        snprintf(u->cmd.status, sizeof u->cmd.status, "%s", sel_uim_sync_all_status(u->sync_all.n));
         u->dirty = 1;
     }
     tui_briefs_follow(u);

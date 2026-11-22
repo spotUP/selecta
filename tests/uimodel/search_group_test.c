@@ -132,6 +132,14 @@ int main(void) {
         CHECK(sel_uim_sync_all_done(&s, 1) == 0);  /* answer still pending */
         CHECK(sel_uim_sync_all_done(&s, 0) == 1 && s.n == 0u && s.active == 0);
         CHECK(sel_uim_sync_all_done(&s, 0) == 0);
+        CHECK(strcmp(sel_uim_sync_all_status(s.n), "Nothing to sync") == 0);
+        /* one syncable row still queues and completes */
+        snprintf(r.kind, sizeof r.kind, "remote");
+        snprintf(r.path, sizeof r.path, "https://m");
+        r.syncable = 1;
+        sel_uim_sync_all_start(&s);
+        sel_uim_sync_all_row(&s, &r);
+        CHECK(sel_uim_sync_all_done(&s, 0) == 1 && s.n == 1u && strcmp(sel_uim_sync_all_status(s.n), "Syncing sources") == 0);
     }
     char tiny[8];
     CHECK(sel_uim_search_group("Songs (12)") == 1u);

@@ -52,6 +52,10 @@ int sel_uim_sync_all_done(sel_uim_sync_all* s, int pending) {
     return 1;
 }
 
+const char* sel_uim_sync_all_status(uint32_t n) {
+    return n != 0u ? "Syncing sources" : "Nothing to sync";
+}
+
 uint32_t sel_uim_sync_notnow_line(int64_t now, char* out, uint32_t cap) {
     return done(snprintf(out, cap, "PREF_SET library.sync_notice_at %lld", (long long)now), cap);
 }
