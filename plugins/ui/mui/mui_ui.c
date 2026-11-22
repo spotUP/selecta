@@ -3795,7 +3795,10 @@ static void mui_refresh(mui_state* s) {
     mui_stats_sync(s); /* I1181 */
     mui_offer_window(s); /* I1182 */
     if (sel_uim_sync_all_done(&s->sync_all, sel_engine_sources_pending(s->engine))) { /* I1486: the SOURCES answer is complete */
-        (void)mui_srcs_sync_all(&s->srcs, mui_p8_send, s);
+        uint32_t started = mui_srcs_sync_all(&s->srcs, mui_p8_send, s);
+        snprintf(s->status_buf, sizeof s->status_buf, "%s", sel_uim_sync_all_status(started));
+        mui_toast_show(&s->toast, s->status_buf, 0, mui_now_ms());
+        mui_text_set(s->status, s->status_buf);
     }
     mui_acct_follow(s);  /* I1469m */
     if (mui_toast_tick(&s->toast, mui_now_ms())) { /* MUI-P4-11: the toast went away after 3 s (6 s for an error) */
