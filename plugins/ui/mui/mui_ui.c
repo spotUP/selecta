@@ -28,6 +28,7 @@
 #include <selecta/uimodel/support.h>
 #include <selecta/uimodel/drill.h>
 #include <selecta/uimodel/failtext.h>
+#include <selecta/uimodel/signup.h>
 #include <selecta/uimodel/libfilter.h>
 #include <selecta/uimodel/open_progress.h>
 #include <selecta/uimodel/briefs.h>
@@ -4429,8 +4430,8 @@ static void mui_acct_sync(mui_state* s) {
     mui_caption_set(s->acct_toggle, s->acct_signup ? "Log In Instead" : "Create Account Instead");
     mui_caption_set(s->acct_cancel, in ? "Close" : sel_uim_dlg_cancel_label());
     mui_caption_set(s->acct_submit, in ? "Log Out"
-                                       : s->acct_busy ? (s->acct_signup ? "Creating..." : "Logging In...")
-                                                      : s->acct_signup ? "Create Account" : "Log In");
+                                       : s->acct_busy ? "Logging In..."
+                                                      : s->acct_signup ? "Open DEViLBOX" : "Log In");
 }
 
 static int mui_acct_build(mui_state* s) {
@@ -4519,6 +4520,12 @@ static void mui_acct_submit(mui_state* s) {
         mui_acct_toast(s, "Logged out");
         return;
     }
+    if (s->acct_signup) { /* I1495: the server refuses signups; point to DEViLBOX instead of posting */
+        sel_uim_signup_text(s->acct_err_buf, sizeof s->acct_err_buf);
+        mui_open_url(sel_uim_signup_url());
+        mui_acct_sync(s);
+        return;
+    }
     (void)mui_str_utf8(mui_acct_inner(s->acct_name), name, sizeof name);
     (void)mui_str_utf8(mui_acct_inner(s->acct_pass), pass, sizeof pass);
     if (name[0] == '\0' || pass[0] == '\0') {
@@ -4558,7 +4565,7 @@ static void mui_acct_follow(mui_state* s) {
         (void)sel_engine_account_user(s->engine, s->acct_user, sizeof s->acct_user);
         s->acct_err_buf[0] = '\0';
         mui_acct_close(s);
-        mui_acct_toast(s, s->acct_signup ? "Account created, logged in" : "Logged in");
+        mui_acct_toast(s, "Logged in");
     }
     mui_acct_sync(s);
 }
@@ -5431,6 +5438,7 @@ static void mui_control_fire(mui_state* s, LONG id) {
     } else if (id == CTL_ACCT_TOGGLE) {
         s->acct_signup = !s->acct_signup;
         s->acct_err_buf[0] = '\0';
+        if (s->acct_signup) sel_uim_signup_text(s->acct_err_buf, sizeof s->acct_err_buf);
         mui_acct_sync(s);
     } else if (id == CTL_ACCT_CANCEL) {
         mui_acct_close(s);

@@ -26,6 +26,7 @@ static const sel_uim_side_kind TUI_SIDE_KIND_CHIPS = SEL_UIM_SIDE_CHIPS;
 #include <selecta/uimodel/browse.h>
 #include <selecta/uimodel/doors.h>
 #include <selecta/uimodel/failtext.h>
+#include <selecta/uimodel/signup.h>
 #include <selecta/uimodel/libfilter.h>
 #include <selecta/uimodel/siinfo.h>
 #include <selecta/uimodel/cmdline.h>
@@ -1399,7 +1400,13 @@ static void tui_acct_key(tui* u, uint32_t code) {
     if (u->cmd_mode == 7) {
         if (code == (uint32_t)'l' || code == (uint32_t)'L' || code == (uint32_t)'c' || code == (uint32_t)'C') {
             u->ac_signup = code == (uint32_t)'c' || code == (uint32_t)'C';
-            u->cmd_mode = 8;
+            if (u->ac_signup) { /* I1495: the server refuses signups; say where to create the account */
+                u->ac_signup = 0;
+                u->cmd_mode = 0;
+                sel_uim_signup_text(u->cmd.status, sizeof u->cmd.status);
+            } else {
+                u->cmd_mode = 8;
+            }
         } else {
             u->cmd_mode = 0;
         }
@@ -1431,7 +1438,7 @@ static void tui_acct_follow(tui* u) {
     u->dirty = 1;
     if (ok) {
         (void)sel_engine_account_user(u->engine, u->ac_user, sizeof u->ac_user);
-        snprintf(u->cmd.status, sizeof u->cmd.status, "%s %s", u->ac_signup ? "Account created, logged in as" : "Logged in as", u->ac_user);
+        snprintf(u->cmd.status, sizeof u->cmd.status, "%s %s", "Logged in as", u->ac_user);
     } else {
         snprintf(u->cmd.status, sizeof u->cmd.status, "%s failed: %s", u->ac_signup ? "Create Account" : "Log In", err[0] != '\0' ? err : "no answer from the server");
     }

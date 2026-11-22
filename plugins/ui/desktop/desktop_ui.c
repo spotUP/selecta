@@ -39,6 +39,7 @@
 #include <selecta/uimodel/open_progress.h>
 #include <selecta/uimodel/cols.h>
 #include <selecta/uimodel/failtext.h>
+#include <selecta/uimodel/signup.h>
 #include <selecta/uimodel/libfilter.h>
 #include <selecta/uimodel/nppanel.h>
 #include <selecta/uimodel/csdb.h>
@@ -3876,7 +3877,10 @@ static void acct_submit(desk* d) {
         desk_toast(d, "Logged out");
         return;
     }
-    if (d->acct_name_len == 0u || d->acct_pass_len == 0u) {
+    if (d->acct_signup) { /* I1495: the server refuses signups; point to DEViLBOX instead of posting */
+        sel_uim_signup_text(d->acct_error, sizeof d->acct_error);
+        desk_open_url(sel_uim_signup_url());
+    } else if (d->acct_name_len == 0u || d->acct_pass_len == 0u) {
         snprintf(d->acct_error, sizeof d->acct_error, "Type a username and a password.");
     } else if (sel_engine_account_post(d->engine, d->acct_signup, d->acct_name, d->acct_pass)) {
         d->acct_busy = 1;
@@ -3904,7 +3908,7 @@ static void acct_follow(desk* d) {
         if (d->dlg_open == DLG_ACCOUNT) {
             acct_close(d);
         }
-        desk_toast(d, d->acct_signup ? "Account created, logged in" : "Logged in");
+        desk_toast(d, "Logged in");
     }
     d->repaint = 1; d->uim.dirty |= SEL_UIM_DIRTY_ALL;
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;
@@ -3949,7 +3953,7 @@ static void acct_draw(desk* d, sel_gui_rect p, const sel_gui_atlas* head, const 
             }
         }
         draw_button(d, acct_toggle_rect(d), ARGB(d->theme.token[SEL_GUI_TOKEN_TRACK]), d->acct_signup ? "Log In Instead" : "Create Account Instead", 14, ink);
-        submit = d->acct_busy ? (d->acct_signup ? "Creating..." : "Logging In...") : d->acct_signup ? "Create Account" : "Log In";
+        submit = d->acct_busy ? "Logging In..." : d->acct_signup ? "Open DEViLBOX" : "Log In";
     }
     if (d->acct_error[0] != '\0') {
         sel_gui_text_wrap(d->canvas, body, rect_of(p.x + m, p.y + lpx(d, 196), p.w - 2 * m, body->line_height * 2), d->acct_error, ink, 2, &d->text);
@@ -3970,6 +3974,7 @@ static int acct_pointer(desk* d, const sel_gui_input* ev) {
     } else if (d->acct_user[0] == '\0' && in_rect(acct_toggle_rect(d), ev->x, ev->y)) {
         d->acct_signup = !d->acct_signup;
         d->acct_error[0] = '\0';
+        if (d->acct_signup) sel_uim_signup_text(d->acct_error, sizeof d->acct_error);
         d->repaint = 1; d->uim.dirty |= SEL_UIM_DIRTY_ALL;
     } else {
         for (i = 0; i < 2; i++) {
