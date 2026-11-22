@@ -2197,21 +2197,46 @@ static int cover_draw(desk* d, sel_gui_rect ar, const char* key, int32_t radius)
 /* I1488: an artist or composer photo cover big enough (Now Playing panel and page) reads like a record cover: a dark scrim over its bottom third,
  * the artist small above the song title large. Not for screenshots or album art (no cover_photo marker), not while the slide show shows one of
  * the album's screenshots (I1488d), not for small covers. */
+/* I1488f: the weight (Q16) the artist-photo overlay has while the slide show crossfades: it follows the same tween as the pixels, so the text
+ * and scrim fade in with a photo still and out with a screenshot instead of jumping when slide.idx flips. */
+static int32_t cover_overlay_weight(desk* d, const char* key, uint32_t shown, uint32_t n) {
+    int32_t t = sel_gui_tween_value(&d->tl, ANIM_KEY_SLIDE, 65536);
+    int cur = art_is_photo(d->art, key, shown) != 0;
+    if (t >= 65536 || d->slide_prev == shown || d->slide_prev >= n) return cur ? 65536 : 0;
+    return (int32_t)(((int64_t)(cur ? t : 0) + (int64_t)(art_is_photo(d->art, key, d->slide_prev) ? 65536 - t : 0)));
+}
+/* I1488f: the largest size (down to 12) at which `s` fits `w`, so a long title shrinks before it is ellipsized. */
+static int overlay_fit_px(desk* d, int semibold, int px, int32_t w, const char* s) {
+    for (; px > 12; px--) {
+        const sel_gui_atlas* at = desk_font(d, semibold, px);
+        if (at == NULL || sel_gui_text_width(at, s, strlen(s)) <= w) break;
+    }
+    return px;
+}
 static void cover_overlay_text(desk* d, sel_gui_rect ar, const char* key, const char* artist, const char* title) {
-    int32_t fh = ar.h / 3, n, i, pad = lpx(d, 12), th = lpx(d, 30), ah = lpx(d, 18);
-    uint32_t sc = ARGB(d->theme.token[SEL_GUI_TOKEN_SCRIM]) & 0xFFFFFFu;
+    int32_t fh = ar.h / 3, n, i, pad = lpx(d, 12), th = lpx(d, 30), ah = lpx(d, 18), w;
+    uint32_t sc = ARGB(d->theme.token[SEL_GUI_TOKEN_SCRIM]) & 0xFFFFFFu, frames = 0u;
     const sel_state* ps = sel_engine_state(d->engine);
     uint32_t shown = 0u; /* I1488d: the still cover_draw showed; only the playing song's slide show moves off the cover (same rule as cover_draw) */
 
-    if (d->art != NULL && key != NULL && ps->song.path != NULL && strcmp(ps->song.path, key) == 0 && art_frames(d->art, key) > 1u && strcmp(d->slide.key, key) == 0) shown = d->slide.idx;
-    if (d->art == NULL || key == NULL || ar.w < lpx(d, 200) || !art_is_photo(d->art, key, shown) || title == NULL || title[0] == '\0') return;
+    if (d->art != NULL && key != NULL && ps->song.path != NULL && strcmp(ps->song.path, key) == 0) frames = art_frames(d->art, key);
+    if (frames > 1u && strcmp(d->slide.key, key) == 0) shown = d->slide.idx;
+    if (d->art == NULL || key == NULL || ar.w < lpx(d, 200) || title == NULL || title[0] == '\0') return;
+    w = cover_overlay_weight(d, key, shown, frames > 1u ? frames : 0u);
+    if (w <= 0) return;
     n = fh / lpx(d, 2) > 0 ? fh / lpx(d, 2) : 1;
     for (i = 0; i < n; i++) { /* the np_fade strip pattern: transparent at the top of the third, 85 percent at the bottom */
-        sel_gui_scrim(d->canvas, rect_of(ar.x, ar.y + ar.h - fh + i * fh / n, ar.w, (i + 1) * fh / n - i * fh / n), sc, (uint32_t)(217 * (i + 1) / n));
+        sel_gui_scrim(d->canvas, rect_of(ar.x, ar.y + ar.h - fh + i * fh / n, ar.w, (i + 1) * fh / n - i * fh / n), sc, (uint32_t)((int64_t)(217 * (i + 1) / n) * w >> 16));
     }
-    draw_text(d, rect_of(ar.x + pad, ar.y + ar.h - pad - th, ar.w - 2 * pad, th), title, 1, 24, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]));
-    if (artist != NULL && artist[0] != '\0') {
-        draw_text(d, rect_of(ar.x + pad, ar.y + ar.h - pad - th - ah, ar.w - 2 * pad, ah), artist, 0, 14, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]));
+    {
+        uint32_t aw = (uint32_t)((int64_t)255 * w >> 16);
+        uint32_t ink = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), mut = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+        ink = (ink & 0xFFFFFFu) | (((ink >> 24) * aw / 255u) << 24);
+        mut = (mut & 0xFFFFFFu) | (((mut >> 24) * aw / 255u) << 24);
+        draw_text(d, rect_of(ar.x + pad, ar.y + ar.h - pad - th, ar.w - 2 * pad, th), title, 1, overlay_fit_px(d, 1, 24, ar.w - 2 * pad, title), ink);
+        if (artist != NULL && artist[0] != '\0') {
+            draw_text(d, rect_of(ar.x + pad, ar.y + ar.h - pad - th - ah, ar.w - 2 * pad, ah), artist, 0, overlay_fit_px(d, 0, 14, ar.w - 2 * pad, artist), mut);
+        }
     }
     d->cover_overlay++;
 }
@@ -14445,6 +14470,7 @@ static void hover_paint_region(desk* d, int region) {
 /* Repaints the regions of the hovered control and of the one the pointer just left, each once, and no other region. */
 static void hover_repaint(desk* d) {
     unsigned mask = hover_region_mask(d, d->hover_box) | hover_region_mask(d, d->hover_prev);
+    if (sel_gui_tween_value(&d->tl, ANIM_KEY_SLIDE, 65536) < 65536 && d->uim.layout != SEL_UIM_LAYOUT_VISUAL) mask |= 1u << HR_DETAIL; /* I1488f: the slide crossfade steps the panel cover */
     int r;
     for (r = HR_SIDEBAR; r <= HR_PLAYER; r++) {
         if ((mask & (1u << r)) != 0u) {
@@ -14461,7 +14487,8 @@ static int hover_main_painted(const desk* d) {
         return 0;
     }
     return d->hover_tile > 0 || ((hover_region_mask(d, d->hover_box) | hover_region_mask(d, d->hover_prev)) & (1u << HR_MAIN)) != 0u ||
-           sel_gui_tween_value(&d->tl, ANIM_KEY_VIEW, 65536) < 65536 || sel_gui_tween_value(&d->tl, ANIM_KEY_FLOW, 65536) < 65536 || nav_animating(d);
+           sel_gui_tween_value(&d->tl, ANIM_KEY_VIEW, 65536) < 65536 || sel_gui_tween_value(&d->tl, ANIM_KEY_FLOW, 65536) < 65536 || nav_animating(d) ||
+           sel_gui_tween_value(&d->tl, ANIM_KEY_SLIDE, 65536) < 65536; /* I1488f: the Now Playing page cover crossfades */
 }
 
 /* The next due time of the three UI timers (tooltip delay, search debounce, toast), 0 when none is pending. One place for
