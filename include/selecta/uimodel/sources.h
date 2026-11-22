@@ -37,13 +37,15 @@ const char* sel_uim_sync_status(int pending, int failed, int64_t synced);
 /* One SOURCES row as every UI holds it (I1197): the parse of the SEL_SRC_* tags of a LIBRARY_RESULT and the status text live here,
  * so the desktop, the MUI and any other UI read and word a row the same way. Plain bytes: a row may be memcmp'd for a change. */
 typedef struct sel_uim_src_row {
-    char key[32], kind[16], name[64], path[256];
+    char key[32], kind[16], name[64], path[256], state[16]; /* state: helper outcome word (I285c), "" when the source has none */
     int enabled, searchable, syncable, due;
     uint32_t count;
     int64_t synced, snooze;
 } sel_uim_src_row;
 /* Fill `r` from the tags of one SOURCES row (SEL_SRC_KEY present); absent tags read as an enabled, unsynced, empty local row. */
 void sel_uim_src_parse(const sel_tag* t, sel_uim_src_row* r);
+/* I285c: the install hint a UI shows in place of results when the source's helper program is missing (YouTube: yt-dlp); 0 when there is none. */
+uint32_t sel_uim_src_hint(const sel_uim_src_row* r, char* out, size_t cap);
 int sel_uim_src_remote(const sel_uim_src_row* r);   /* kind "remote" */
 int sel_uim_src_syncable(const sel_uim_src_row* r); /* a remote source the engine can sync: a search-only source has no Sync and no sync status */
 /* I1481b: the LIBRARY_SYNC line of one SOURCES row for the empty-library Sync Sources action; 0 (nothing written) unless the row is a switched-on syncable remote. */
@@ -97,8 +99,8 @@ uint32_t sel_uim_offer_snooze_line(const sel_uim_src_row* r, uint32_t n, uint32_
  * ("" scope) from any other. The one place that decides the scope a page implies. */
 const char* sel_uim_search_scope_of_source(const sel_uim_src_row* r, uint32_t n, const char* page_key);
 
-/* Search source Cycle: Library, Web, Demozoo. Choosing one sends PREF_SET search.source "<name>"; the stored value selects the entry. */
-#define SEL_UIM_SEARCH_SOURCES 3u
+/* Search source Cycle: Library, Web, Demozoo, YouTube. Choosing one sends PREF_SET search.source "<name>"; the stored value selects the entry. */
+#define SEL_UIM_SEARCH_SOURCES 4u
 const char* sel_uim_search_source_name(uint32_t i);
 uint32_t sel_uim_search_source_line(uint32_t i, char* out, uint32_t cap);
 uint32_t sel_uim_search_source_find(const char* stored); /* index of the stored name, 0 when unknown */

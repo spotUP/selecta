@@ -480,6 +480,7 @@ typedef struct desk {
     uint32_t scope_mask;     /* I1456: the source chips on, one bit per d->src row (union); 0 = read the single key in scope */
     int scope_filtered;      /* I1224: the scope is a source chip clicked over All results already shown: the grouped view stays and only that source's From section is drawn; no new query */
     char scope[24];          /* I1019f: the source chip in force: "" All sources (the fan-out, every launch), SEARCH_SCOPE_LIBRARY the library alone, else the id of one online source (SOURCE_SEARCH). Never persisted */
+    char scope_hint[128];    /* I285c: the install hint of the source in scope (yt-dlp missing), "" when none */
     uint32_t on_waits;       /* I406a: headless naps spent waiting for the online search answer */
     uint32_t art_waits;      /* I906c: headless naps spent waiting for the background cover batches */
     uint32_t open_waits;     /* I1460: scripted naps spent before a `wait` for a song open in flight */
@@ -8748,6 +8749,7 @@ static const char* library_dump_build(desk* d) {
     o = dump_put(d, o, "pastes %u\n", (unsigned)d->pastes); /* I999 */
     o = dump_put(d, o, "qsel anchor %u caret %u copies %u mouse %u clip %s\n", (unsigned)d->qsel.anchor, (unsigned)d->qsel.caret, (unsigned)d->copies, (unsigned)d->sel_mouse, d->clip_out); /* I1243 */
     o = dump_put(d, o, "online_filter filtered=%d queries=%u\n", d->scope_filtered, (unsigned)d->searches); /* I1224 */
+    o = dump_put(d, o, "online_hint %s\n", d->scope_hint); /* I285c: the install hint drawn in place of the results, empty when none */
     o = dump_put(d, o, "online scope=%s searches=%u rows=%u drawn=%u state=%u plays=%u radio_plays=%u saves=%u\n", d->scope[0] != '\0' ? d->scope : "-",
                  (unsigned)d->on_searches, (unsigned)d->on_n, (unsigned)d->on_drawn, (unsigned)d->on_state, (unsigned)d->on_plays, (unsigned)d->on_radio_plays, (unsigned)d->on_saves);
     {
@@ -10426,6 +10428,18 @@ static int desk_scope_online(const desk* d) {
     return d->scope[0] != '\0' && strcmp(d->scope, SEARCH_SCOPE_LIBRARY) != 0 && !d->scope_filtered;
 }
 
+/* I285c: the empty-result text of the source in scope: its helper's install hint when the helper is missing (sel_uim_src_hint), else `plain`. */
+static const char* scope_empty_text(desk* d, const char* plain) {
+    uint32_t i;
+    d->scope_hint[0] = '\0';
+    for (i = 0; d->scope[0] != '\0' && i < d->src_n && i < sizeof d->src / sizeof d->src[0]; i++) {
+        if (strcmp(d->src[i].key, d->scope) == 0) {
+            sel_uim_src_hint(&d->src[i], d->scope_hint, sizeof d->scope_hint);
+        }
+    }
+    return d->scope_hint[0] != '\0' ? d->scope_hint : plain;
+}
+
 /* I1456: the source rows whose chips are on: scope_mask, else the one source the scope names. */
 static uint32_t scope_cur_mask(const desk* d) {
     uint32_t i;
@@ -10628,7 +10642,7 @@ static void online_draw_results(desk* d, sel_gui_rect mn, int32_t y) {
         return;
     }
     if (d->on_state == 2u && d->on_n == 0u) {
-        draw_empty_state(d, mn, y, "No results");
+        draw_empty_state(d, mn, y, scope_empty_text(d, "No results"));
         return;
     }
     if (d->on_state == 0u) {
@@ -11219,7 +11233,7 @@ static void draw_search(desk* d) {
             }
         }
         if (drawn_all == 0u && d->search_on && d->qlen > 0u) { /* I1206: every category hid; one line says why (a pending one reads Searching) */
-            draw_empty_state(d, mn, top, desk_search_out(d) ? "Searching" : "No results");
+            draw_empty_state(d, mn, top, desk_search_out(d) ? "Searching" : scope_empty_text(d, "No results"));
         }
         d->search_drawn = drawn_all;
     } else if (!d->search_on) { /* no query yet: a muted hint under the chips */

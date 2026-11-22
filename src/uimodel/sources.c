@@ -70,6 +70,7 @@ void sel_uim_src_parse(const sel_tag* t, sel_uim_src_row* r) {
     snprintf(r->kind, sizeof r->kind, "%s", (const char*)sel_tag_find(t, SEL_SRC_KIND, (uintptr_t)""));
     snprintf(r->name, sizeof r->name, "%s", (const char*)sel_tag_find(t, SEL_SRC_NAME, (uintptr_t)""));
     snprintf(r->path, sizeof r->path, "%s", (const char*)sel_tag_find(t, SEL_SRC_PATH, (uintptr_t)""));
+    snprintf(r->state, sizeof r->state, "%s", (const char*)sel_tag_find(t, SEL_SRC_STATE, (uintptr_t)""));
     r->enabled = sel_tag_find(t, SEL_SRC_ENABLED, 1) != 0;
     r->searchable = sel_tag_find(t, SEL_SRC_SEARCHABLE, 0) != 0;
     r->syncable = sel_tag_find(t, SEL_SRC_SYNCABLE, 0) != 0;
@@ -77,6 +78,13 @@ void sel_uim_src_parse(const sel_tag* t, sel_uim_src_row* r) {
     r->count = (uint32_t)sel_tag_find(t, SEL_SRC_COUNT, 0);
     r->synced = (int64_t)sel_tag_find(t, SEL_SRC_SYNCED, 0);
     r->snooze = (int64_t)sel_tag_find(t, SEL_SRC_SNOOZED, 0);
+}
+
+uint32_t sel_uim_src_hint(const sel_uim_src_row* r, char* out, size_t cap) {
+    int n = strcmp(r->key, "youtube") == 0 && strcmp(r->state, "missing") == 0
+                ? snprintf(out, cap, "yt-dlp not found. Install it: brew install yt-dlp")
+                : 0;
+    return n < 0 ? 0u : (uint32_t)n;
 }
 
 int sel_uim_src_remote(const sel_uim_src_row* r) { return strcmp(r->kind, "remote") == 0; }
@@ -196,7 +204,7 @@ uint32_t sel_uim_offer_snooze_line(const sel_uim_src_row* r, uint32_t n, uint32_
     return w < 0 || (uint32_t)w >= cap ? 0u : (uint32_t)w;
 }
 
-static const char* const k_search_sources[SEL_UIM_SEARCH_SOURCES] = {"Library", "Web", "Demozoo"};
+static const char* const k_search_sources[SEL_UIM_SEARCH_SOURCES] = {"Library", "Web", "Demozoo", "YouTube"};
 
 const char* sel_uim_search_source_name(uint32_t i) { return i < SEL_UIM_SEARCH_SOURCES ? k_search_sources[i] : NULL; }
 

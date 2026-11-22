@@ -1,0 +1,55 @@
+# dui-search-youtube (I285c): the desktop Search page has a YouTube source chip (the plugin's SRC_SEARCHABLE row, no UI change per
+# source), a click + typed query sends SOURCE_SEARCH youtube, and the helper state reaches the UI in the SOURCES rows.
+# No network: a fake yt-dlp first on PATH (pattern of tests/net/youtube_search.cmake). -DSELECTA -DSONGS -DWORK
+#  1. yt-dlp answers (2 playable entries): scope=youtube rows=2 and no install hint;
+#  2. no yt-dlp on PATH: the search fails, the engine republishes the SOURCES row with state=missing, and the page draws
+#     the install hint (online_hint "yt-dlp not found...") in place of the result list.
+get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
+include("${HERE}/dui_run.cmake")
+file(REMOVE_RECURSE "${WORK}")
+file(MAKE_DIRECTORY "${WORK}/bin")
+file(WRITE "${WORK}/bin/yt-dlp" "#!/bin/sh
+echo '{\"entries\":[{\"id\":\"aaaaaaaaaaa\",\"title\":\"Chip Dream\",\"uploader\":\"up_one\",\"duration\":10},{\"id\":\"bbbbbbbbbbb\",\"title\":\"Second\",\"channel\":\"ch_two\"}]}'
+")
+file(CHMOD "${WORK}/bin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+set(ENV{SELECTA_CACHE_DIR} "${WORK}/cache")
+set(base_path "/usr/bin:/bin")
+if(EXISTS "/usr/bin/yt-dlp" OR EXISTS "/bin/yt-dlp")
+  message(FATAL_ERROR "SELECTA_SKIP: a real yt-dlp sits in the system path")
+endif()
+
+function(sy_run outvar path input)
+  set(ENV{PATH} "${path}")
+  file(REMOVE_RECURSE "${WORK}/cfg")
+  file(REMOVE "${WORK}/library.db")
+  file(WRITE "${WORK}/in.txt" "${input}")
+  dui_run(o --db "${WORK}/library.db" --ui desktop --backend mem --view search --canvas 2000x800 --clock fixed --stats
+    --input "${WORK}/in.txt")
+  set(${outvar} "${o}" PARENT_SCOPE)
+endfunction()
+
+# Find the chip by the scope key the dump names (never by index: sources add chips).
+sy_run(base "${base_path}" "wait 300\n")
+if(NOT "${base}" MATCHES "online_chip [0-9]+ (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) scope=youtube\n")
+  message(FATAL_ERROR "I285c: no youtube online_chip on the Search page:\n${base}")
+endif()
+math(EXPR cx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
+math(EXPR cy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+set(typed "wait 300\nmove ${cx} ${cy}\nclick ${cx} ${cy}\nwait 20\nkey c\nkey h\nkey i\nkey p\nkey enter\n")
+foreach(i RANGE 1 5)
+  string(APPEND typed "wait 100\n")
+endforeach()
+
+sy_run(found "${WORK}/bin:${base_path}" "${typed}")
+if(NOT "${found}" MATCHES "online scope=youtube searches=([0-9]+) rows=2 ")
+  message(FATAL_ERROR "I285c: expected scope=youtube rows=2:\n${found}")
+endif()
+if("${found}" MATCHES "online_hint [^\n]+")
+  message(FATAL_ERROR "I285c: the install hint must not show while yt-dlp answers:\n${found}")
+endif()
+
+sy_run(missing "${base_path}" "${typed}")
+if(NOT "${missing}" MATCHES "online_hint yt-dlp not found")
+  message(FATAL_ERROR "I285c: no install hint with yt-dlp missing:\n${missing}")
+endif()
+message(STATUS "search_youtube_ok")
