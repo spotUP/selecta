@@ -2207,11 +2207,15 @@ static int32_t cover_overlay_weight(desk* d, const char* key, uint32_t shown, ui
 }
 /* I1488f: the largest size (down to 12) at which `s` fits `w`, so a long title shrinks before it is ellipsized. */
 static int overlay_fit_px(desk* d, int semibold, int px, int32_t w, const char* s) {
-    for (; px > 12; px--) {
-        const sel_gui_atlas* at = desk_font(d, semibold, px);
-        if (at == NULL || sel_gui_text_width(at, s, strlen(s)) <= w) break;
+    int i, best = 12; /* only sizes in g_sizes have an atlas: a size between them draws nothing */
+    for (i = DESK_SIZES - 1; i >= 0; i--) {
+        const sel_gui_atlas* at;
+        if (g_sizes[i] > px || g_sizes[i] < 12) continue;
+        at = desk_font(d, semibold, g_sizes[i]);
+        if (at != NULL && sel_gui_text_width(at, s, strlen(s)) <= w) return g_sizes[i];
+        best = g_sizes[i];
     }
-    return px;
+    return best < 12 ? 12 : best;
 }
 static void cover_overlay_text(desk* d, sel_gui_rect ar, const char* key, const char* artist, const char* title) {
     int32_t fh = ar.h / 3, n, i, pad = lpx(d, 12), th = lpx(d, 30), ah = lpx(d, 18), w;
