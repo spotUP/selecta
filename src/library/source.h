@@ -48,6 +48,8 @@ const char* sel_source_stream_name(const char* key);
  * has no search or the service cannot be reached. Counts calls in sel_source_search_runs() (sentinel). */
 int sel_source_search(const sel_host* host, const char* id, const char* query, sel_search_sink* out);
 uint32_t sel_source_search_runs(void);
+/* I285b: source `id`'s helper counters (the plugin hook SEL_SRC_STATS). 0 when the source is unknown or has none. */
+int sel_source_stats(const char* id, uint32_t* runs, const char** state);
 /* I406: a song file of a SEL_SOURCE_ZIPPED source (song key `<id>:<path>`) that still is a one-member zip is replaced
  * in place by that member. 1 unpacked, 0 nothing to do (other source, not a zip, several members; the file is
  * untouched, so a second call after a cache hit is harmless), -1 the file could not be rewritten. */
