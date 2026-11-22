@@ -116,7 +116,9 @@ bool load_data(const DataFile& f, std::vector<u8>& out) {
   const char* dir = std::getenv("BBMP_BEEPOLA_DATA");
   if (!dir || !*dir) dir = g_data_dir.c_str();
   if (!*dir) return false;
-  const std::string path = std::string(dir) + "/" + f.name;
+  // AmigaDOS: "SYS:bp/" + "/" is "//" = parent dir, and "SYS:" + "/" too; join only after a plain name
+  const char last = dir[std::strlen(dir) - 1];
+  const std::string path = std::string(dir) + (last == '/' || last == ':' ? "" : "/") + f.name;
   FILE* fp = std::fopen(path.c_str(), "rb");
   if (!fp) return false;
   std::vector<u8> d(f.size + 1);
