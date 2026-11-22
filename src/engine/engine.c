@@ -61,6 +61,7 @@
 #include "db.h"
 #include "sysfile.h"
 #include "cache.h"
+#include "support.h"
 #include "sysfile_fetch.h"
 #include "composer.h"
 #include "meta_utf8.h"
@@ -164,6 +165,7 @@
     X(SOURCE_PIN)                                                                             \
     X(SYSFILE_INSTALL)                                                                        \
     X(SYSFILE_RETRY)                                                                          \
+    X(SUPPORT_GET)                                                                            \
     X(SOURCE_SEARCH)                                                                          \
     X(SOURCES)                                                                                \
     X(LIKE)                                                                                   \
@@ -777,6 +779,15 @@ struct sel_engine {
     int pk_reload; /* I1082e: set by a UI-thread take in snapshot mode; the pump posts the folder reload (atomic) */
     int rdc_filled; /* I1266: the page build filled an unfetched Hippo list; coll_publish posts the folder reload */
     int pk_filled; /* I1058e: the worker fetched an unfetched Hippo list; the pump reloads the folder rows when it takes the answer */
+    /* I1223f: the Download Support Files action. sup_state 0 idle, 1 running, 2 answer ready (the pump publishes it). */
+    int sup_state;
+    int sup_consent;
+    char sup_plugin[32], sup_cache[512];
+    unsigned sup_have, sup_total;
+    int sup_result;
+#if defined(SEL_LI_THREAD)
+    pthread_t sup_thread;
+#endif
     uint32_t pk_id, pk_n;
     char* pk_out;
     size_t pk_cap;
@@ -3708,6 +3719,52 @@ static void cmd_SYSFILE_RETRY(sel_engine* e, const sel_message* m) {
         en->state = SEL_SYSF_ST_FETCHING;
         e->sf_fetches++;
     }
+}
+
+static void support_run(sel_engine* e) {
+    sel_support_result worst = SEL_SUPPORT_OK;
+    e->sup_have = sel_support_get_plugin(e->sup_cache, e->sup_plugin, e->sup_consent, &e->sup_total, &worst);
+    e->sup_result = (int)worst;
+    __atomic_store_n(&e->sup_state, 2, __ATOMIC_RELEASE);
+}
+
+#if defined(SEL_LI_THREAD)
+static void* support_job(void* arg) {
+    support_run((sel_engine*)arg);
+    return NULL;
+}
+#endif
+
+/* I1223f: mode "get" downloads the plugin's missing files when the pref library.support_downloads is on (no request
+ * otherwise); mode "count" never requests, it only counts what the cache holds. One run at a time. */
+static void cmd_SUPPORT_GET(sel_engine* e, const sel_message* m) {
+    sel_cache cache;
+    if (__atomic_load_n(&e->sup_state, __ATOMIC_ACQUIRE) != 0) return;
+    sel_cache_init(&cache, NULL, 0);
+    if (snprintf(e->sup_cache, sizeof e->sup_cache, "%s", cache.dir) >= (int)sizeof e->sup_cache ||
+        snprintf(e->sup_plugin, sizeof e->sup_plugin, "%s", m->args[0].v.s) >= (int)sizeof e->sup_plugin) {
+        sel_engine_report_error(e, "unknown_support", m->args[0].v.s);
+        return;
+    }
+    e->sup_consent = strcmp(m->args[1].v.s, "get") == 0 && strcmp(e->prefs.value[SEL_PREF_LIBRARY_SUPPORT], "on") == 0;
+#if defined(SEL_LI_THREAD)
+    __atomic_store_n(&e->sup_state, 1, __ATOMIC_RELEASE);
+    if (pthread_create(&e->sup_thread, NULL, support_job, e) == 0) return;
+#endif
+    support_run(e); /* no thread (Amiga, or creation failed): answered in this call */
+}
+
+/* The pump takes a finished run and publishes it in sel_state. */
+static void support_take(sel_engine* e) {
+    if (__atomic_load_n(&e->sup_state, __ATOMIC_ACQUIRE) != 2) return;
+#if defined(SEL_LI_THREAD)
+    (void)pthread_join(e->sup_thread, NULL);
+#endif
+    e->state.support_have = e->sup_have;
+    e->state.support_total = e->sup_total;
+    e->state.support_result = (uint32_t)e->sup_result;
+    e->state.support_serial++;
+    __atomic_store_n(&e->sup_state, 0, __ATOMIC_RELEASE);
 }
 
 static void cmd_OPEN(sel_engine* e, const sel_message* m) {
@@ -10630,6 +10687,7 @@ static void lib_reads_collect(sel_engine* e) {
         txt_publish(e);
     }
     txt_post(e);
+    support_take(e);
     /* Only the pump clears pk_reload, so load + store needs no read-modify-write (68020 gcc has no inline exchange and
      * no libatomic): a take that sets the flag after the load is covered by the reload below, one after the store by
      * the next pump. */
@@ -12223,6 +12281,11 @@ void sel_engine_destroy(sel_engine* e) {
             (void)pthread_join(e->li_thread, NULL);
 #endif
             free(e->li_rows);
+        }
+        if (__atomic_load_n(&e->sup_state, __ATOMIC_ACQUIRE) != 0) { /* I1223f: end the in-flight support download */
+#if defined(SEL_LI_THREAD)
+            (void)pthread_join(e->sup_thread, NULL);
+#endif
         }
         if (__atomic_load_n(&e->br_state, __ATOMIC_ACQUIRE) != 0) { /* I948a: end the in-flight song_briefs read */
 #if defined(SEL_LI_THREAD)

@@ -31,6 +31,7 @@
 #include <selecta/gui/gui_input.h>
 #include <selecta/gui/gui_edit.h>
 #include <selecta/uimodel/about.h>
+#include <selecta/uimodel/support.h>
 #include <selecta/uimodel/drill.h>
 #include <selecta/uimodel/grid.h>
 #include <selecta/uimodel/flow.h>
@@ -456,6 +457,9 @@ typedef struct desk {
     int32_t set_y_q16;       /* I799a: Settings scroll offset in logical pixels, Q16 */
     int32_t set_focus;       /* I799a: the string row being edited, -1 when none */
     char set_buf[160];       /* I799a: the text of that row */
+    sel_gui_rect sup_btn;       /* I1223f: the Download Support Files button of Settings (empty off the page) */
+    int sup_asked;              /* I1223f: the "count" request for this Settings visit went out */
+    uint32_t sup_sends;         /* I1223f sentinel: "get" requests the button sent */
     sel_gui_rect set_reset[24]; /* MPS-1c: the Reset to Bundled button of a ROM row (empty on every other row) */
     char rom_err[SEL_UIM_ROM_COUNT][96]; /* MPS-1c: why the last ROM pick of that slot was refused */
     uint32_t rom_loads, rom_resets, rom_refused; /* MPS-1c sentinels: ROM files installed, resets, picks refused for size or read errors */
@@ -8762,6 +8766,9 @@ static const char* library_dump_build(desk* d) {
         o = dump_put(d, o, "settings draws=%u rows=%u table=%u sets=%u clicks=%u entry_clicks=%u entry %d %d %d %d\n", (unsigned)d->set_draws, (unsigned)d->set_rows,
                      (unsigned)sel_uim_pref_row_count(), (unsigned)d->set_sets, (unsigned)d->set_clicks, (unsigned)d->set_entry_clicks, (int)se.x, (int)se.y,
                      (int)se.w, (int)se.h);
+        o = dump_put(d, o, "support btn %d %d %d %d sends=%u have=%u total=%u result=%u\n", (int)d->sup_btn.x, (int)d->sup_btn.y, (int)d->sup_btn.w,
+                     (int)d->sup_btn.h, (unsigned)d->sup_sends, (unsigned)sel_engine_state(d->engine)->support_have,
+                     (unsigned)sel_engine_state(d->engine)->support_total, (unsigned)sel_engine_state(d->engine)->support_result);
         o = dump_put(d, o, "about credits=%u first=%s\n", (unsigned)d->about.count, d->about.count > 0u ? d->about.credit[0].title : "");
         o = dump_put(d, o, "sysfile state=%u toasts=%u buttons=%u picks=%u retries=%u dlg=%d dlg_opens=%u\n", (unsigned)sel_engine_state(d->engine)->song.sysfile_state,
                      (unsigned)d->sysfile_toasts, (unsigned)d->np_note_buttons, (unsigned)d->sysfile_picks, (unsigned)d->sysfile_retries, d->dlg_open, (unsigned)d->dlg_opens); /* I710ga6 */
@@ -11230,6 +11237,7 @@ static void set_commit(desk* d) {
 static int32_t set_max_q16(const desk* d) {
     sel_gui_rect mn = region_rect(d, "main");
     int32_t over = lpx(d, 16 + SET_HEAD_H) + (int32_t)sel_uim_pref_row_count() * lpx(d, SET_ROW_H) + lpx(d, 16) - mn.h;
+    over += lpx(d, SET_ROW_H); /* I1223f: the support files row */
     over += d->about.count > 0u ? lpx(d, 2 * SET_HEAD_H) + (int32_t)d->about.count * lpx(d, SET_CREDIT_H) : lpx(d, SET_HEAD_H);
     return over > 0 ? (int32_t)(((int64_t)over << 16) / (lpx(d, 1) > 0 ? lpx(d, 1) : 1)) : 0;
 }
@@ -11326,6 +11334,26 @@ static void draw_settings(desk* d) {
         d->set_rows++;
         y += rh;
     }
+    /* I1223f: the support files row (Beepola ROM and tables): status text on the left, the button on the right. */
+    {
+        const sel_state* st = sel_engine_state(d->engine);
+        int consent = strcmp(desk_pref(d, "library.support_downloads", "off"), "on") == 0;
+        int can = sel_uim_support_enabled(consent, st->support_have, st->support_total);
+        char status[96];
+        sel_gui_rect row = rect_of(mn.x + margin, y, mn.w - 2 * margin, rh);
+        if (!d->sup_asked) {
+            d->sup_asked = 1;
+            desk_send(d, "SUPPORT_GET \"beepola\" \"count\"");
+        }
+        sel_uim_support_status(consent, st->support_have, st->support_total, (int)st->support_result, status, sizeof status);
+        d->sup_btn = rect_of(row.x + row.w - cw, y + (rh - lpx(d, 32)) / 2, cw, lpx(d, 32));
+        sel_gui_fill_rect(d->canvas, rect_of(row.x, y + rh - 1, row.w, 1), ARGB(d->theme.token[SEL_GUI_TOKEN_DIVIDER]));
+        draw_text(d, rect_of(row.x, y, row.w / 3, rh), "Support Files", 0, 14, text);
+        draw_text(d, rect_of(row.x + row.w / 3, y, row.w - cw - row.w / 3 - lpx(d, 16), rh), status, 0, 13, muted);
+        draw_button(d, d->sup_btn, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]), sel_uim_support_label(st->support_have, st->support_total), 13,
+                    can ? text : muted);
+        y += rh;
+    }
     /* I706d: About and Credits under the rows, one card per bundled module that credits its upstream (its CREDITS.txt). */
     y += lpx(d, 8);
     draw_text(d, rect_of(mn.x + margin, y, mn.w - 2 * margin, lpx(d, SET_HEAD_H)), sel_uim_about_heading(), 1, 24, text);
@@ -11384,6 +11412,15 @@ static int settings_click(desk* d, int32_t x, int32_t y) {
     uint32_t i, n = sel_uim_pref_row_count();
     if (d->set_focus >= 0) { /* a click elsewhere ends the edit and keeps the text */
         set_commit(d);
+    }
+    if (in_rect(d->sup_btn, x, y)) { /* I1223f: consent off or nothing missing: the button does nothing and sends no request */
+        const sel_state* st = sel_engine_state(d->engine);
+        d->set_clicks++;
+        if (sel_uim_support_enabled(strcmp(desk_pref(d, "library.support_downloads", "off"), "on") == 0, st->support_have, st->support_total)) {
+            d->sup_sends++;
+            desk_send(d, "SUPPORT_GET \"beepola\" \"get\"");
+        }
+        return 1;
     }
     for (i = 0; i < n && i < d->set_rows; i++) {
         const sel_uim_pref_row* r = sel_uim_pref_row_at(i);
@@ -11887,6 +11924,7 @@ static void desk_page_flags(desk* d, desk_page pg) {
         d->browse_filter = 0;
     }
     d->set_focus = -1; /* I799a: no Settings string row is being edited */
+    d->sup_asked = 0;  /* I1223f: the support file count is asked again on each page change */
     d->set_y_q16 = 0;
     d->open_tile = 0;
     d->hist_n = 0u; /* the view history is per page */

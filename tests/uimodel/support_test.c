@@ -9,6 +9,8 @@
 #include <string.h>
 #include <sys/stat.h>
 
+char* mkdtemp(char* tmpl); /* not declared under strict -std=c99; POSIX, in libc */
+
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 
