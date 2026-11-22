@@ -8,14 +8,7 @@
 
 #include <stddef.h>
 
-#include "mui_aabtn_class.h"
-#include "mui_aacycle_class.h"
-#include "mui_aafield_class.h"
-#include "mui_aalist_class.h"
-#include "mui_aapanel_class.h"
-#include "mui_aaslider_class.h"
-#include "mui_aatabs_class.h"
-#include "mui_aatext_class.h"
+#include "../mui_aawrap.h"
 
 #define MUI_AATAGMAP_CELL 256 /* bytes of one list cell as Latin-1 (I1139) */
 #define MUI_AATAGMAP_MAX 24 /* items every builder needs at most, TAG_DONE included */

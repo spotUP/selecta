@@ -87,19 +87,10 @@ static void mui_libs_close(void) {
         MUIMasterBase = NULL;
     }
 }
-#include "mui_aabtn_class.h"
-#include "mui_aapanel_class.h"
-#include "mui_aatabs_class.h"
-#include "mui_aabalance_class.h"
-#include "mui_aaslider_class.h"
+#include "mui_aawrap.h"
 #define MUI_SRC_CHIPS 6 /* I1456: From source chips (design D4) */
 #define MUI_SRC_LINES 3 /* I1463c: the From chips wrap onto more lines (the Mac flow); each line holds a twin of every chip. 3: two ~130 px chips fit any pane past ~270 px, so 6 chips never need a 4th */
-#include "mui_aacycle_class.h"
-#include "mui_aalist_class.h"
-#include "mui_aafield_class.h"
-#include "mui_aatext_class.h"
 #include "mui_text.h"
-#include "mui_aawrap.h"
 #include "mui_aa_draw.h"
 #include "mui_aatip.h"
 #include "map/mui_aa.h"
