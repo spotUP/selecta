@@ -392,6 +392,7 @@ typedef struct mui_state {
     char crumb_path[256];           /* the browse path the buttons were last labelled from */
     Object* state_txt;              /* MUI-P4-15: the empty-state line of the view (sel_uim_state_text) */
     char state_buf[96];
+    char hint_buf[96];              /* I285c: the install hint drawn in place of an empty search result */
     uint32_t list_sig;
     LONG list_active_set;
     mui_list_pending list_pending;  /* the clicked row until the engine snapshot shows it */
@@ -3954,6 +3955,9 @@ static void mui_refresh(mui_state* s) {
                 DoMethod((Object*)parent, MUIM_Group_ExitChange);
             }
             stxt = mui_view_is_empty(v) ? sel_uim_state_text(mui_state_view_of(v->source), SEL_UIM_ST_EMPTY) : NULL;
+            if (stxt != NULL && v->source == SEL_VIEW_SEARCH && sel_uim_src_hint_any(s->srcs.it, s->srcs.n, s->hint_buf, sizeof s->hint_buf) != 0u) {
+                stxt = s->hint_buf; /* I285c: a source's missing helper explains the empty result (the desktop's scope_empty_text) */
+            }
             if (stxt == NULL) {
                 stxt = "";
             }
