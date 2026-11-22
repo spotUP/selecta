@@ -87,6 +87,15 @@ uint32_t sel_uim_src_hint(const sel_uim_src_row* r, char* out, size_t cap) {
     return n < 0 ? 0u : (uint32_t)n;
 }
 
+/* I285c: the first install hint among the rows (a search with no scope fans out to every source). 0 when none has one. */
+uint32_t sel_uim_src_hint_any(const sel_uim_src_row* rows, uint32_t n, char* out, size_t cap) {
+    uint32_t i, len = 0;
+    for (i = 0; i < n && len == 0u; i++) {
+        len = sel_uim_src_hint(&rows[i], out, cap);
+    }
+    return len;
+}
+
 int sel_uim_src_remote(const sel_uim_src_row* r) { return strcmp(r->kind, "remote") == 0; }
 
 int sel_uim_src_syncable(const sel_uim_src_row* r) { return sel_uim_src_remote(r) && r->syncable; }

@@ -156,6 +156,7 @@ typedef struct tui {
     uint32_t mn_plkind;                    /* I1442b: SEL_LIB_ITEM_* the posted menu read lists (playlists, or sources for the source picker) */
     uint32_t mn_plwant, mn_plflight;       /* I1416g: the Add to Playlist read is wanted / posted and not yet taken */
     sel_engine_library_item mn_pls[TUI_MENU_MAX - 1u];
+    char src_hint[96];                     /* I285c: the install hint of a source whose helper is missing, from the SOURCES rows */
     int lib_empty_query;                   /* the last library query was empty (all songs) */
     const sel_ui_art* art;                 /* I1384b: the library art source, NULL without a library */
     char stills_key[256], stills_video[256]; /* song the cached still count and Demozoo video link belong to */
@@ -457,6 +458,7 @@ static void tui_search_submit(tui* u, const char* query) {
     u->lib_screen = 0;
     u->lib_mode_on = 0;
     tui_send(u, line);
+    tui_send(u, "SOURCES"); /* I285c: the rows say whether a helper is missing; tui_on_event keeps its hint */
     tui_send(u, "VIEW_SOURCE search");
     tui_send(u, "VIEW_WINDOW 256");
     u->lib_searches++;
@@ -1090,6 +1092,9 @@ static void tui_search_draw(tui* u, const sel_state* s, uint32_t width) {
         x += tui_ptext(u, x, y, buf, width - x, tui_style(u, on ? TXT_ROLE_CURSOR : TXT_ROLE_DIM));
     }
     y++;
+    if (v->row_count == 0 && u->src_hint[0] != '\0') {
+        tui_ptext(u, 1, y, u->src_hint, width - 1u, tui_style(u, TXT_ROLE_DIM)); /* I285c: the desktop's empty-result hint */
+    }
     for (i = 0; i <= v->row_n && y - 3u < rows; i++) {
         int end = i == v->row_n;
         const sel_view_row* r = end ? NULL : &v->rows[i];
@@ -3481,6 +3486,13 @@ static void tui_on_event(void* state, const sel_message* evt) {
         sel_uim_src_row r;
         sel_uim_src_parse(evt->args[0].v.t, &r);
         sel_uim_sync_all_row(&u->sync_all, &r);
+    }
+    if (evt->id == SEL_EVT_LIBRARY_RESULT && evt->argc > 0 && evt->args[0].type == SEL_ARG_TAGS && sel_tag_find(evt->args[0].v.t, SEL_SRC_KEY, 0) != 0) {
+        sel_uim_src_row r; /* I285c: one SOURCES row; a missing helper's hint replaces the empty search result */
+        sel_uim_src_parse(evt->args[0].v.t, &r);
+        if (sel_uim_src_hint(&r, u->src_hint, sizeof u->src_hint) == 0u && strcmp(r.key, "youtube") == 0) {
+            u->src_hint[0] = '\0';
+        }
     }
     if (evt->id == SEL_EVT_ERROR && evt->argc > 0) {
         /* I195g: an engine error (for example "open_failed http_status=404 <url>") shows on the status line. */
