@@ -56,6 +56,8 @@
 #if !defined(__amigaos__) && !defined(AMIGA)
 #include <pthread.h>
 #include <sched.h>
+#else
+#include <proto/dos.h> /* I1223e: GetVar for BBMP_BEEPOLA_DATA, the seg has no usable getenv */
 #define SEL_LI_THREAD 1
 #endif
 #include "db.h"
@@ -2512,6 +2514,9 @@ static const char* rp_config_get(const sel_host* h, const char* key, const char*
     if (have) return e->rp_value;
     if (strcmp(key, "support.dir") == 0) { /* I751d: where the support-file downloader keeps maker-owned files (Beepola ROM and samples) */
         sel_cache cache;
+#if defined(__amigaos__) || defined(AMIGA)
+        if (GetVar((STRPTR) "BBMP_BEEPOLA_DATA", (STRPTR)e->rp_value, (LONG)sizeof e->rp_value, 0) > 0) return e->rp_value;
+#endif
         sel_cache_init(&cache, NULL, 0);
         if (snprintf(e->rp_value, sizeof e->rp_value, "%s/support", cache.dir) < (int)sizeof e->rp_value) return e->rp_value;
     }
