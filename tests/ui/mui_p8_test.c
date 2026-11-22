@@ -417,9 +417,9 @@ static void test_sources(void) {
     CHECK(mui_offer_sync(s, 3, 0x3u, fake_send, &e) == 2u && strncmp(e.lines[0], "LIBRARY_SYNC local", 18) == 0 && strncmp(e.lines[1], "LIBRARY_SYNC modland", 20) == 0,
           "offer Sync sends one per ticked source");
     CHECK(strcmp(mui_search_source_label(0), "Library") == 0 && strcmp(mui_search_source_label(1), "Web") == 0 && strcmp(mui_search_source_label(2), "Demozoo") == 0 &&
-              mui_search_source_label(3) == NULL,
+              strcmp(mui_search_source_label(3), "YouTube") == 0 && mui_search_source_label(4) == NULL,
           "search source labels");
-    for (i = 0; i < 3u; i++) {
+    for (i = 0; i < 4u; i++) {
         char want[64];
         memset(&e, 0, sizeof e);
         mui_search_source_set(i, fake_send, &e);
@@ -427,7 +427,7 @@ static void test_sources(void) {
         CHECK(e.n == 1u && strcmp(e.lines[0], want) == 0, "search source line %u: %s", (unsigned)i, e.lines[0]);
         CHECK(sel_uim_search_source_find(mui_search_source_label(i)) == i, "remembered value %u not found again", (unsigned)i);
     }
-    CHECK(mui_source_fires() - base == 8u, "sentinel %u, want 8", (unsigned)(mui_source_fires() - base));
+    CHECK(mui_source_fires() - base == 9u, "sentinel %u, want 9", (unsigned)(mui_source_fires() - base));
 }
 
 /* mui-p8-infoline (MUI-P8-9) */

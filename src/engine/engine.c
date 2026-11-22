@@ -739,6 +739,7 @@ struct sel_engine {
     int follow_all;                /* I1130a: a publish since the last lib_models_follow moved more than the Recents order */
     uint32_t gen_pub_ms;           /* I1077c: host clock_ms of the last publish (SEL_LIB_GEN_MIN_MS during a scan or sync) */
     uint32_t followed_serial;      /* I1077c: library_changes the engine models (lib_models_follow) were last re-posted for */
+    char helper_state_pub[16];     /* I285c: the helper outcome last published in the SOURCES rows (one shortcut: a single source has a stats hook today) */
     uint32_t sources_asked;        /* I1077c: a client sent SOURCES once; from then on the rows are republished when the library changes */
     uint32_t gen_publishes;        /* I1077c: sentinel, publishes of library_serial (sel_engine_library_publishes) */
     uint32_t search_worker_runs;   /* searches that ran on a thread other than the command thread */
@@ -919,7 +920,7 @@ struct sel_engine {
     int rdt_rc;
     char art_want[SEL_ART_BLK], art_job[SEL_ART_BLK];
     uint32_t evt_dropped;                     /* events emit() could not queue because evt_q was full (I546) */
-    sel_tag src_tags[SEL_SOURCE_MAX][12];      /* one SOURCES row per registered source (the registry holds SEL_SOURCE_MAX) */
+    sel_tag src_tags[SEL_SOURCE_MAX][13];      /* one SOURCES row per registered source (the registry holds SEL_SOURCE_MAX) */
     char st_key[8][SEL_DEFERRED_PATH_MAX];
     char st_name[8][128];
     char st_value[8][SEL_STICKER_VALUE_MAX];
@@ -6511,8 +6512,15 @@ static void sources_row(void* ctx, const char* id, const char* name, const char*
     t[9].value = sel_source_find(id) != NULL && sel_source_find(id)->search != NULL ? 1u : 0u;
     t[10].tag = SEL_SRC_SYNCABLE; /* I814: the desktop draws Sync only for a source with a sync hook */
     t[10].value = sel_source_find(id) != NULL && sel_source_find(id)->sync != NULL ? 1u : 0u;
-    t[11].tag = SEL_TAG_END;
-    t[11].value = 0;
+    t[11].tag = SEL_SRC_STATE; /* I285c: the helper outcome of a source with a stats hook */
+    t[11].value = (uintptr_t)""; /* a tag with no value must still read as a string */
+    {
+        uint32_t runs = 0;
+        const char* st = NULL;
+        if (sel_source_stats(id, &runs, &st) && st != NULL) t[11].value = (uintptr_t)st;
+    }
+    t[12].tag = SEL_TAG_END;
+    t[12].value = 0;
     evt_init(&r, SEL_EVT_LIBRARY_RESULT);
     evt_tags(&r, t);
     emit(e, &r);
@@ -9671,6 +9679,18 @@ static void search_refresh(sel_engine* e) {
     search_start_next(e); /* nothing visible changed, so no search_view_changed; each landing rebuilds the view */
 }
 
+/* I285c: a helper outcome that changed (yt-dlp found missing) reaches the UI in the SOURCES rows. */
+static void search_helper_state_publish(sel_engine* e, const char* id) {
+    uint32_t runs = 0;
+    const char* st = NULL;
+
+    if (e->sources_asked && sel_source_stats(id, &runs, &st) && st != NULL && strcmp(st, e->helper_state_pub) != 0) {
+        snprintf(e->helper_state_pub, sizeof e->helper_state_pub, "%s", st);
+        cmd_SOURCES(e, NULL);
+        e->state.sources_serial++;
+    }
+}
+
 static void cmd_SOURCE_SEARCH(sel_engine* e, const sel_message* m) {
     search_run(e, m->args[0].v.s, m->args[1].v.s, "SOURCE_SEARCH");
 }
@@ -9682,6 +9702,7 @@ static void search_land_bucket(sel_engine* e, uint32_t b, const char* id, int rc
     uint32_t i;
 
     e->search_serial++;
+    search_helper_state_publish(e, id);
     e->search_bucket[b].held = 0; /* I1091: the new answer replaces the held one, whatever it is */
     e->search_bucket[b].ms = ms;
     e->search_bucket[b].at_ms = (uint32_t)(search_now_ms() - e->search_t0_ms);
@@ -9693,6 +9714,18 @@ static void search_land_bucket(sel_engine* e, uint32_t b, const char* id, int rc
     if (rc < 0) {
         e->search_bucket[b].state = SEARCH_FAILED;
         sel_engine_report_error(e, sel_source_find(id) == NULL ? "unknown_source" : "search_failed", e->search_bucket[b].id);
+        /* I285c: a failed search still ends the ask (search_done, count 0): the UI leaves "Searching" and can show the install hint */
+        e->search_bucket[b].done_tags[0].tag = SEL_SRC_KEY;
+        e->search_bucket[b].done_tags[0].value = (uintptr_t)e->search_bucket[b].id;
+        e->search_bucket[b].done_tags[1].tag = SEL_SRC_KIND;
+        e->search_bucket[b].done_tags[1].value = (uintptr_t) "search_done";
+        e->search_bucket[b].done_tags[2].tag = SEL_SRC_COUNT;
+        e->search_bucket[b].done_tags[2].value = 0;
+        e->search_bucket[b].done_tags[3].tag = SEL_TAG_END;
+        e->search_bucket[b].done_tags[3].value = 0;
+        evt_init(&r, SEL_EVT_LIBRARY_RESULT);
+        evt_tags(&r, e->search_bucket[b].done_tags);
+        emit(e, &r);
         return;
     }
     for (i = 0; i < n; i++) {
@@ -9808,6 +9841,7 @@ static void search_collect(sel_engine* e) {
     } else {
         b = e->search_cur;
         e->search_serial++;
+        search_helper_state_publish(e, e->search_source);
         e->search_bucket[b].held = 0; /* I1091: the new answer replaces the held one, whatever it is */
         if (e->search_rc == SEL_CATALOGUE_NOT_SYNCED) { /* I1053b: not a failure, no error event; the section offers the sync */
             e->search_bucket[b].n = 0u;
@@ -9816,6 +9850,18 @@ static void search_collect(sel_engine* e) {
             e->search_bucket[b].state = SEARCH_FAILED;
             sel_engine_report_error(e, sel_source_find(e->search_source) == NULL ? "unknown_source" : "search_failed",
                                     e->search_source);
+            /* I285c: a failed search still ends the ask, so the UI leaves "Searching" (and shows the helper's install hint when one is missing) */
+            e->search_done_tags[0].tag = SEL_SRC_KEY;
+            e->search_done_tags[0].value = (uintptr_t)e->search_bucket[b].id;
+            e->search_done_tags[1].tag = SEL_SRC_KIND;
+            e->search_done_tags[1].value = (uintptr_t)"search_done";
+            e->search_done_tags[2].tag = SEL_SRC_COUNT;
+            e->search_done_tags[2].value = 0;
+            e->search_done_tags[3].tag = SEL_TAG_END;
+            e->search_done_tags[3].value = 0;
+            evt_init(&r, SEL_EVT_LIBRARY_RESULT);
+            evt_tags(&r, e->search_done_tags);
+            emit(e, &r);
         } else {
             /* The events point into the bucket, not the landing: the next source's task starts below and rewrites the landing while these
              * events still sit in the queue. A bucket is rewritten only by a later query's collect. */
