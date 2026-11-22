@@ -1,5 +1,6 @@
 /* Shared view lines and texts for the desktop and MUI front ends (MUI-P4-3..P4-16): plain C99, no allocation. */
 #include <selecta/uimodel.h>
+#include <selecta/ui.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -145,6 +146,10 @@ uint32_t sel_uim_art_frame_kind(uint32_t kinds, uint32_t n) {
         if (((kinds >> k) & 1u) != 0u && n-- == 0u) return k;
     }
     return 0u;
+}
+
+int sel_uim_art_photo_shown(uint32_t kinds, uint32_t n) {
+    return (kinds & SEL_ART_KIND_PHOTO) != 0u && (kinds & 1u) != 0u && sel_uim_art_frame_kind(kinds, n) == 0u;
 }
 
 uint32_t sel_uim_search_action(const char* key) {

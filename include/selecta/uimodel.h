@@ -156,6 +156,8 @@ uint32_t sel_uim_slide_period_ms(const char* pref_value);
 uint32_t sel_uim_art_frames(uint32_t kinds);
 /* Bit index (0 = cover, k = dz<k>) of the n-th still of `kinds`; 0 when the mask is empty. */
 uint32_t sel_uim_art_frame_kind(uint32_t kinds, uint32_t n);
+/* I1488d: 1 when the n-th still of `kinds` is the cover and the cover is an artist/composer photo (SEL_ART_KIND_PHOTO); a screenshot still of the slide show is not. */
+int sel_uim_art_photo_shown(uint32_t kinds, uint32_t n);
 /* Flips the category of `heading` between folded and expanded. */
 void sel_uim_search_fold_toggle(const char* heading);
 /* Song context menu (DUI-P4-16): five items on every page; item 4 is Remove from Queue on the Queue page. */
