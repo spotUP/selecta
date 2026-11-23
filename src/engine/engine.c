@@ -374,9 +374,12 @@ static void wq_sticker_set_run(sel_library* lib, sel_wq_op* op);
 static int playlist_key_play(sel_engine* e, const char* key, const char* why, int start);
 static void wq_cache_drop_run(sel_library* lib, sel_wq_op* op);
 
+/* I285e: googlevideo URLs run 1000-1300 chars; a 1024 buffer cut them and every YouTube song answered HTTP 403. */
+#define SEL_STREAM_URL_MAX 2048u
+
 /* I1416a: result of the network half of read_song. */
 typedef struct sel_net_read {
-    char path[SEL_BROWSE_PATH_MAX]; /* the station URL when station is set */
+    char path[SEL_STREAM_URL_MAX];  /* the station URL when station is set */
     const char* source;             /* station source name, or NULL */
     uint8_t* data;                  /* live head or whole stream; NULL when nothing was read */
     size_t size;
@@ -2231,7 +2234,7 @@ static void net_station(sel_engine* e, const char* path, sel_net_read* r) {
 /* `path` is the URL or pipe to read (after the station and file cache steps); `start` is the cancel_served value live streams are
  * cancelled against; `in_rd` marks the rd_play thread, where open_cancel also ends the waits. Fills r->data / live / fail / status. */
 static void net_stream(sel_engine* e, const char* path, int want_live, unsigned start, int in_rd, sel_net_read* r) {
-    char resolved[SEL_BROWSE_PATH_MAX];
+    char resolved[SEL_STREAM_URL_MAX];
     int seekable = r->seekable;
     int station = r->station;
     (void)station;
@@ -2329,7 +2332,7 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
     file_path[0] = '\0';
     char cached[SEL_BROWSE_PATH_MAX];
     char best[SEL_BROWSE_PATH_MAX];
-    char resolved[SEL_BROWSE_PATH_MAX];
+    char resolved[SEL_STREAM_URL_MAX];
     /* D-M3-14 (I184): a library song with twins of the same md5 plays its best source. */
     const sel_play_meta* pm = play_meta_find(e, path);
     /* I1416d: begin_song_run waits for the rd_play read (play_meta_ready), so a library song always has its entry: no library call here. */

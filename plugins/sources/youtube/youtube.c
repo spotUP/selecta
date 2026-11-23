@@ -256,6 +256,10 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
     while (fgetc(f) != EOF) {
     }
     len = strcspn(out, "\r\n");
+    /* a line that filled the buffer was cut: a truncated stream URL only earns an HTTP 403 */
+    if (len + 1u >= n) {
+        len = 0u;
+    }
     out[len] = '\0';
     return helper_close(f, "resolve") && len > 0u;
 }
