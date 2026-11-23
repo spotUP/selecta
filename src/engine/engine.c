@@ -13930,9 +13930,11 @@ int sel_engine_account_post(sel_engine* e, int signup, const char* user, const c
 }
 
 int sel_engine_account_take(sel_engine* e, int* ok, char* error, size_t cap) {
-    (void)e;
     if (__atomic_load_n(&g_acct.state, __ATOMIC_ACQUIRE) != 2) {
         return 0;
+    }
+    if (g_acct.ok) {
+        sel_library_rating_push(e->lib); /* ratings clicked while logged out stay queued: send them now (I1500) */
     }
     if (ok != NULL) {
         *ok = g_acct.ok;
