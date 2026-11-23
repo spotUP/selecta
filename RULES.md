@@ -16,6 +16,7 @@ The global rules (`~/.claude/CLAUDE.md`) apply; this file adds the project's. De
 7. **Text UI assumes xterm-256color + UTF-8** and nothing Amiga-specific; on the Amiga it runs inside UP-Term (`~/Code/UP-Term/vtcon`). Capabilities it may use: research doc `2026-10-22_upterm-text-ui-capabilities.md`.
 8. **Icons and labels:** text UI uses ASCII and Unicode box/block glyphs only, no emoji; GUI UIs use the project's SVG/bitmap icon set under `art/` (to be created with the first GUI).
 9. **Exemption, cover art in the text UI (I1222f):** the Now Playing panel of the text frame shows no cover image (a cell grid has no pictures; the UP-Term capabilities doc names no image protocol the Amiga side could use). The text panel draws every other line of `sel_uim_np_lines` (context, title, artist, like and rating, catalogue pairs, note, lyrics, Up Next). The desktop and MUI panels keep the cover. Reason: the three-UI parity rule (0b) needs a written exemption for each part a UI cannot draw. Design: `thoughts/shared/research/2026-11-09-text-frame-design.md` section 4.4.
+10. **Exemption, stereo width on the Amiga (I1504a):** `mix.stereo_width` / `MIX_STEREO_WIDTH` is a Mac and host control only; the Amiga build does not software-mix when it is not needed (kplayer and playsid go straight to Paula, nothing greyed out, no fallback). On the Amiga the command is a no-op, the stage keeps width 100 and the pref row is `SEL_UIM_MACH_HOST`. Reason: Johan 2026-11-23 decision, no width on the Amiga.
 
 ## Commands
 

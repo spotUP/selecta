@@ -1659,6 +1659,12 @@ static void cmd_FILTER_LED(sel_engine* e, const sel_message* m) {
 }
 
 static void cmd_MIX_STEREO_WIDTH(sel_engine* e, const sel_message* m) {
+#if defined(__amigaos__) || defined(AMIGA)
+    /* I1504a: no mid/side stage on the Amiga (no software mix when not needed); Mac and host keep it. */
+    (void)e;
+    (void)m;
+    return;
+#else
     const sel_arg* a = &m->args[0];
     int32_t v = (a->flags & SEL_ARG_RELATIVE) ? (int32_t)e->state.stereo_width + a->v.i : a->v.i;
     char text[16];
@@ -1673,6 +1679,7 @@ static void cmd_MIX_STEREO_WIDTH(sel_engine* e, const sel_message* m) {
     snprintf(text, sizeof text, "%d", (int)v);
     (void)sel_prefs_set(&e->prefs, "mix.stereo_width", text);
     stage_changed(e, SEL_PREF_MIX_STEREO_WIDTH);
+#endif
 }
 
 /* DSP <name> on|off. The chain only exists on the mixed path: a Paula-direct
@@ -12136,6 +12143,9 @@ sel_engine* sel_engine_create(const sel_host* host, const sel_engine_config* cfg
     if (e->state.stereo_width > 100u) {
         e->state.stereo_width = 100u;
     }
+#if defined(__amigaos__) || defined(AMIGA)
+    e->state.stereo_width = 100u; /* I1504a: a saved width pref does not show on the Amiga */
+#endif
     sel_engine_set_stage(e, e->state.led_on, e->state.stereo_width);
     copy_str(e->state.output, SEL_OUTPUT_NAME_MAX, "null");
     e->audio_list = cfg != NULL ? (const char*)sel_tag_find(cfg->machine, SEL_MACHINE_AUDIO, 0) : NULL;
@@ -12883,7 +12893,11 @@ void sel_engine_set_mix(sel_engine* e, uint32_t rate, uint32_t resampler) {
 
 void sel_engine_set_stage(sel_engine* e, uint32_t led_on, uint32_t width_percent) {
     sel_mix_stage_set_led(&e->stage, led_on);
+#if defined(__amigaos__) || defined(AMIGA)
+    (void)width_percent; /* I1504a: width stays at SEL_WIDTH_FULL, the stage skips mid/side */
+#else
     sel_mix_stage_set_width(&e->stage, width_percent);
+#endif
 }
 
 void sel_engine_set_paula_output(sel_engine* e, uint32_t on) {
