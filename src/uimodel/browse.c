@@ -189,3 +189,75 @@ const char* sel_uim_side_empty(uint32_t chip, uint32_t n, int bitmap) {
 int sel_uim_side_card_shown(uint32_t chip, int filtered, uint32_t playlist_rows, int bitmap) {
     return chip <= 1u && !filtered && playlist_rows == 0u && !bitmap;
 }
+
+/* I1440p: the C64 SID tiles and drill kinds, shared by the desktop and text UIs (design 2026-11-16-i1440-deepsid.md 3.3, 3.4). */
+static const char* const k_ds_name[SEL_UIM_DS_TILES] = {"Tags", "Charts", "Collections", "Compos", "Groups", "Players"};
+static const char* const k_ds_kind[SEL_UIM_DS_TILES] = {"tags", "charts", "collections", "compos", "groups", "players"};
+
+int sel_uim_ds_tile(uint32_t i, char* label, size_t cap, char* arg, size_t arg_cap) {
+    if (i >= SEL_UIM_DS_TILES) {
+        return 0;
+    }
+    snprintf(label, cap, "C64 SID %s", k_ds_name[i]);
+    snprintf(arg, arg_cap, "deepsid\x1f%s", k_ds_kind[i]);
+    return 1;
+}
+
+int sel_uim_ds_child(const char* first, const char* name, char* out, size_t cap) {
+    static const char* const k[7][2] = {{"tags", "tag"},     {"charts", "chart"},   {"compos", "year"},       {"year", "event"},
+                                        {"groups", "group"}, {"players", "player"}, {"collections", "folder"}};
+    uint32_t i;
+    for (i = 0; i < 7u; i++) {
+        if (strcmp(first, k[i][0]) == 0 || (i == 6u && strcmp(first, "folder") == 0)) {
+            snprintf(out, cap, "%s\x1f%s", k[i][1], name);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+const char* sel_uim_ds_label(const char* first, const char* name) {
+    const char* slash = strrchr(name, '/');
+    return slash != NULL && (strcmp(first, "collections") == 0 || strcmp(first, "folder") == 0) ? slash + 1 : name;
+}
+
+/* I790: split the drill path at the unit separators; returns the part count. */
+static uint32_t drill_split(const char* path, char (*part)[96]) {
+    uint32_t n = 0u;
+    const char* p = path;
+    while (*p != '\0' && n < 3u) {
+        size_t len = strcspn(p, "\x1f");
+        snprintf(part[n], 96, "%.*s", (int)(len < 95u ? len : 95u), p);
+        n++;
+        p += len;
+        if (*p == '\x1f') p++;
+    }
+    return n;
+}
+
+/* I1440s: the rule moved from the Mac drl_child (I790); the C64 SID kinds go through sel_uim_ds_child. SEL_DRILL_PAGE_ROOT is 1. */
+int sel_uim_drill_child(const char* drill_path, uint32_t drill_page, const char* name, char* out, size_t cap) {
+    char part[3][96];
+    uint32_t np = drill_split(drill_path, part);
+    out[0] = '\0';
+    if (drill_page == 1u) {
+        snprintf(out, cap, "%s", name);
+    } else if (np >= 1u && sel_uim_ds_child(part[0], name, out, cap)) {
+    } else if (np == 1u && strcmp(part[0], "formats") == 0) {
+        snprintf(out, cap, "format\x1f%s", name);
+    } else if (np == 1u && strcmp(part[0], "artists") == 0) {
+        snprintf(out, cap, "artist\x1f%s", name);
+    } else if (np == 1u && strcmp(part[0], "platforms") == 0) {
+        snprintf(out, cap, "platform\x1f%s", name);
+    } else if (np == 2u && strcmp(part[0], "platform") == 0) {
+        snprintf(out, cap, "format\x1f%s", name);
+    } else if (np == 2u && strcmp(part[0], "format") == 0) {
+        snprintf(out, cap, "format\x1f%s\x1f%s", part[1], name);
+    }
+    return out[0] != '\0';
+}
+
+void sel_uim_drill_row_label(const char* drill_path, const char* name, char* out, size_t cap) {
+    char part[3][96];
+    snprintf(out, cap, "%s", drill_split(drill_path, part) > 0u ? sel_uim_ds_label(part[0], name) : name);
+}

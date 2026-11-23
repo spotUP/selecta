@@ -16,7 +16,7 @@
 #include <selecta/uimodel/libfilter.h>
 #include <selecta/uimodel/panels.h>
 #include <selecta/uimodel/sources.h>
-#include "mui_aa.h" /* mui_aabtn_minmax lives in the class package map */
+#include "mui_aa.h"
 
 /* The view styles the MUI UI offers. An RTG screen offers every style (6). A planar screen shows artwork and grid tiles
  * as cached 1-bit dithered images (MUI-P5-7, I509), so all but cover flow (5); the classic three alone no longer fit. */
@@ -106,7 +106,7 @@ enum { MUI_PLAYER_COMPACT_MAX_H = 36, MUI_PLAYER_COMPACT_PAD = 4 };
 /* I973 (design 2026-11-02-I973-mui-player-bar-design.md sections 3, 4, 6a): the bar is ONE row in both classes: [subsong] transport
  * clock | seek | length speaker volume, every child on one centre line; art + title/artist only from MUI_PLAYER_LEFT_MIN_W px (the Mac
  * rule). No Stop, no remaining time, no status or format text, no heart, no album/speed extras on the bar (menu only). */
-enum { MUI_PLAYER_LEFT_MIN_W = 900, MUI_PLAYER_CLOCK_W = 64 /* "00:00:00" at MUI_FONT_W */, MUI_PLAYER_SUB_LABEL_W = 56, MUI_PLAYER_TITLES_W = 160, MUI_VOLUME_FIX_W = 96, MUI_BAR_TRANSPORT_N = 5 };
+enum { MUI_PLAYER_LEFT_MIN_W = 900, MUI_PLAYER_CLOCK_W = 64 /* "00:00:00" at MUI_FONT_W */, MUI_PLAYER_SUB_LABEL_W = 56, MUI_PLAYER_TITLES_W = 160, MUI_VOLUME_FIX_W = 96, MUI_BAR_TRANSPORT_N = 6 };
 typedef struct mui_player_band_t {
     uint8_t compact;      /* 1 = the compact class (640x256 class screen) */
     uint8_t band_n;       /* bands: always 1 */
@@ -118,7 +118,7 @@ typedef struct mui_player_band_t {
     uint32_t btn_w;       /* width in pixels of the same button: btn_px x aspect / 256, so it is a square on screen (tall pixels: wider in px) */
     uint32_t btn_gap;     /* spacing inside the transport group */
     uint32_t gap;         /* spacing between the bar groups */
-    uint32_t n_transport; /* 5: Shuffle, Previous, Play, Next, Repeat (no Stop) */
+    uint32_t n_transport; /* 6: Shuffle, Replay, Previous, Play, Next, Repeat (no Stop) */
     uint32_t show_left;   /* 1 = art and title/artist are children of the bar (bar_w >= MUI_PLAYER_LEFT_MIN_W) */
     uint32_t sub_w;       /* width of the subsong group (label + minus + plus); the group is shown only when the song has subsongs */
     uint32_t track_h;     /* seek and volume track height (centred in the slider box) */
@@ -191,8 +191,8 @@ uint32_t mui_layout_relayout(mui_layout_map_t* m, uint32_t width, uint32_t heigh
 /* MUI-P2-5: the transport row. Six buttons; the action each sends depends on the frame (Play/Pause on the play state,
  * Repeat cycles off, all, one, Random toggles). Labels and ids come from the action table, so the text is the full
  * English words of the desktop UI. Seek is a Slider 0..MUI_SEEK_MAX bound to progress_q16, volume 0..MUI_VOLUME_MAX. */
-#define MUI_TRANSPORT_ROW1 6u /* I667b5: Previous, Play, Next, Repeat and Random are icon-only, so all six buttons share the first row with the volume (row 1 is empty) */
-enum { MUI_BTN_PREV = 0, MUI_BTN_PLAY, MUI_BTN_NEXT, MUI_BTN_STOP, MUI_BTN_REPEAT, MUI_BTN_RANDOM, MUI_BTN_COUNT };
+#define MUI_TRANSPORT_ROW1 7u /* I667b5: Previous, Play, Next, Repeat and Random are icon-only, so all six buttons share the first row with the volume (row 1 is empty) */
+enum { MUI_BTN_PREV = 0, MUI_BTN_PLAY, MUI_BTN_NEXT, MUI_BTN_STOP, MUI_BTN_REPEAT, MUI_BTN_RANDOM, MUI_BTN_REPLAY, MUI_BTN_COUNT };
 #define MUI_SEEK_MAX 65536
 #define MUI_VOLUME_MAX 100
 /* Action id the button sends for this frame; NULL for an unknown button. */
@@ -203,7 +203,7 @@ const char* mui_transport_label(uint32_t button, const sel_uim_frame* f);
 const char* mui_transport_widest(uint32_t button);
 /* I667b5 (owner 2026-10-29): 1 when the transport button shows only its icon (all six, Stop too); the label is the tooltip. */
 int mui_transport_icon_only(uint32_t button);
-/* I796 (drift B3): the transport buttons left to right as the Mac player bar draws them (draw_transport: Shuffle, Previous, Play, Next,
+/* I796 (drift B3): the transport buttons left to right as the Mac player bar draws them (draw_transport: Shuffle, Replay, Previous, Play, Next,
  * Repeat); Stop has no Mac button and follows Repeat. Position k in 0..MUI_BTN_COUNT-1 gives the MUI_BTN_* index. */
 uint32_t mui_player_transport_at(uint32_t k);
 /* I796 (drift B1, B2): the player bar's three columns. Weights follow the Mac's 300 px player-left of a 900 px bar; the art frame is the
@@ -295,7 +295,7 @@ typedef struct mui_list_entry {
 } mui_list_entry;
 /* Fill out[] from the visible window only (at most window_rows and cap entries); *active is the List cursor
  * position inside the window, -1 when the cursor row is outside it. Returns the entries filled. */
-uint32_t mui_list_build(const mui_list_backend* be, mui_list_entry* out, uint32_t cap, const sel_view_state* v, int32_t* active);
+uint32_t mui_list_build(const mui_list_backend* be, mui_list_entry* out, uint32_t cap, const sel_view_state* v, int32_t* active, uint32_t facets, uint32_t src);
 /* I1174: library styles on the List. mui_style_kind maps a sel_view_style to how MUI shows it. mui_style_pack turns the window's
  * entries into the packed List rows (Grid: `cols` cells of `cell_chars` per row, cursor cell in [ ]; Cover Flow: one row, cursor cell
  * between its neighbours; Compact: one dense label per row) and returns the row count, 0 for a plain list style. The cell width is
@@ -304,6 +304,24 @@ uint32_t mui_list_build(const mui_list_backend* be, mui_list_entry* out, uint32_
  * clamps a step change (desktop pinch). mui_style_packs() counts packs (call-count sentinel). */
 enum { MUI_STYLE_LIST = 0, MUI_STYLE_GRID, MUI_STYLE_COVERFLOW, MUI_STYLE_COMPACT };
 uint32_t mui_style_kind(uint32_t style);
+/* I1473g6: Grid is drawn on the canvas (mui_style_canvas); only Cover Flow and Compact still pack into List rows (mui_style_packed). */
+uint32_t mui_style_canvas(uint32_t style);
+/* I1473g8: every MUI style switch (chooser and View > Style) goes through this; see mui_style.c. MUI_LIB_WINDOW_ROWS is the window the Library mode lines use. */
+enum { MUI_LIB_WINDOW_ROWS = 12 };
+uint32_t mui_style_fire(const char* line, uint32_t window_rows, int (*send)(void* ctx, const char* line), void* ctx, uint32_t* libmode);
+/* I1473g8: the Grid / Cover Flow / List chooser above the Library and Search list (design I1473g section 4, D4; the twin of the desktop
+ * lib_style_name / lib_style_cmd chooser, same words). Fills out[0..2] with the choices the view-style mask offers (a style outside the mask,
+ * Cover Flow on planar, is left out) and returns how many; 0 when the source is not Library (query) or Search. The click sends .cmd through
+ * the engine line path of the View > Style menu. selected: the choice that shows the current style (Grid, Cover Flow, else List). */
+typedef struct {
+    const char* label;
+    const char* icon_key; /* mui_icon_id key */
+    const char* cmd;
+    uint32_t slot; /* 0 Grid, 1 Cover Flow, 2 List: the button index */
+    uint32_t selected;
+} mui_style_choice;
+uint32_t mui_style_chooser(uint32_t source, uint32_t style, uint32_t mask, mui_style_choice out[3]);
+uint32_t mui_style_packed(uint32_t style);
 uint32_t mui_style_cell_chars(uint32_t step);
 uint32_t mui_style_grid_cols(uint32_t list_chars, uint32_t step);
 uint32_t mui_tile_step_move(uint32_t step, int dir);
@@ -393,8 +411,9 @@ uint32_t mui_shelf_find(const sel_view_state* v, uint32_t id, mui_shelf* out);
 /* I795 (P4): the Browse tiles, from the FORMATS_SHOW and COMPOSERS_SHOW answers in the engine state, then one Sources tile. */
 #define MUI_BROWSE_FORMATS 8u
 #define MUI_BROWSE_COMPOSERS 8u
-#define MUI_TILE_MAX (MUI_BROWSE_FORMATS + MUI_BROWSE_COMPOSERS + 1u)
-enum { MUI_TILE_FORMAT = 0, MUI_TILE_COMPOSER = 1, MUI_TILE_SOURCES = 2 };
+#define MUI_BROWSE_DEEPSID SEL_UIM_DS_TILES /* I1440s: the C64 SID tiles */
+#define MUI_TILE_MAX (MUI_BROWSE_FORMATS + MUI_BROWSE_COMPOSERS + MUI_BROWSE_DEEPSID + 1u)
+enum { MUI_TILE_FORMAT = 0, MUI_TILE_COMPOSER = 1, MUI_TILE_SOURCES = 2, MUI_TILE_DEEPSID = 3 };
 typedef struct mui_btile {
     uint32_t kind, count;
     char label[48], arg[96];
@@ -404,7 +423,6 @@ void mui_tile_caption(const mui_btile* t, char* out, size_t cap);
 
 /* I795 (P5): the engine line a Search facet chip sends: VIEW_CURSOR on the heading of that group of results (facet 0, All: the top).
  * Returns 1 when `out` holds a line, 0 when the results have no such group. The names are sel_uim_search_facets. */
-uint32_t mui_search_facet_line(const sel_view_state* v, uint32_t facet, char* out, size_t cap);
 
 /* MUI-P4-0: the sidebar doors, built from the shared uimodel door table (include/selecta/uimodel/doors.h). The label is the
  * table's; the line is the engine line that switches the main view to the door's page, NULL for a page the MUI shows in
@@ -723,7 +741,10 @@ void mui_srcs_asked(mui_srcs* m);
 int mui_srcs_event(mui_srcs* m, const sel_message* evt); /* 1 when the event was a SOURCES row */
 uint32_t mui_srcs_row(const mui_srcs* m, uint32_t i, char* out, size_t cap);
 uint32_t mui_srcs_toggle(mui_srcs* m, uint32_t i, mui_send_fn send, void* ctx); /* lines sent, 0 for a row that is not there */
-uint32_t mui_srcs_sync(mui_srcs* m, uint32_t i, mui_send_fn send, void* ctx);   /* 0 unless the row is a switched-on syncable remote */
+uint32_t mui_srcs_sync(mui_srcs* m, uint32_t i, mui_send_fn send, void* ctx);
+uint32_t mui_srcs_sync_all(mui_srcs* m, mui_send_fn send, void* ctx); /* I1481b: Sync Sources of the empty-library search: mui_srcs_sync of every row; the count started */   /* 0 unless the row is a switched-on syncable remote */
+uint32_t mui_srcs_open(const mui_srcs* m, uint32_t i, char* key, size_t kcap, char* name, size_t ncap); /* I1442b: the source id and name Open routes with; 0 for no row */
+uint32_t mui_srcs_page(const mui_srcs* m, const char* key, char* out, size_t cap, int* sync_on); /* I1482: a source page's row index (m->n: none), status text, Sync shown */
 
 /* I1182: the first-start sync offer window, the desktop's nag dialog (nagdlg_*) on the shared sel_uim_offer model. It opens once per
  * launch when the SOURCES rows hold a due source; one check per due source, all ticked; Sync sends what the desktop's Sync now sends
@@ -821,6 +842,7 @@ typedef struct mui_sidebar_row {
     char mark[4], title[96], subtitle[96], type[16];
     char added[24], played[24]; /* I1166b: the wide table columns, sel_uim_relative_time (desktop draw_side_lib) */
     uint32_t kind, id;
+    uint32_t item; /* I1480: index into in->items, what a row click routes on */
 } mui_sidebar_row;
 typedef struct mui_sidebar_model {
     char brand[16], brand_icon[8];            /* I797 (S1): the "Selecta" title and the logo icon key; the icon is "" on the bitmap tier (text only) */
@@ -849,5 +871,19 @@ int mui_sidebar_chips_single(int bitmap, uint32_t sidebar_px, int aspect_q8);
 uint32_t mui_sidebar_builds(void);
 /* I949c: sentinel, the builds that took the rail path (no Your Library block). */
 uint32_t mui_sidebar_rail_builds(void);
+
+
+/* I1442b: the source drill page rows. mui_drill_filter fills `ord` with the visible group indices (the local filter; engine-find levels
+ * arrive narrowed) and returns how many; mui_drill_rows is the list count with the Previous and Next rows; mui_drill_pick maps a list row
+ * to a group index or MUI_DRILL_PREV / NEXT / NONE; mui_drill_text is the row text ("Label  N songs"); mui_drill_find_line the
+ * COLLECTION_OPEN line an engine-find level sends on each filter change (skip 0, no history entry). */
+#define MUI_DRILL_PREV (-1L)
+#define MUI_DRILL_NEXT (-2L)
+#define MUI_DRILL_NONE (-3L)
+uint32_t mui_drill_filter(const sel_collection_page* pg, const char* find, uint32_t* ord, uint32_t cap);
+uint32_t mui_drill_rows(const sel_collection_page* pg, uint32_t skip, uint32_t vn);
+long mui_drill_pick(const sel_collection_page* pg, uint32_t skip, const uint32_t* ord, uint32_t vn, long row);
+void mui_drill_text(const sel_collection_page* pg, uint32_t skip, const uint32_t* ord, uint32_t vn, long row, char* out, size_t cap);
+uint32_t mui_drill_find_line(const char* source, const char* path, const char* find, char* out, size_t cap);
 
 #endif

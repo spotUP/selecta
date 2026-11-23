@@ -354,22 +354,6 @@ static sqlite3_stmt* prepare_arm(sel_library* lib, const char* sql, const char* 
     return st;
 }
 
-/* Adds the hits of `arm` after `after` to job->truncated: the rows of a search whose keys did not fit. */
-static void count_rest(sel_library* lib, const char* arm, const char* match, const char* after, sel_lib_job* job) {
-    sqlite3_stmt* st = prepare_arm(lib, "SELECT count(*) FROM (%s) WHERE key > :after", arm, match, job);
-
-    if (st == NULL) {
-        return;
-    }
-    sqlite3_bind_text(st, sqlite3_bind_parameter_index(st, ":after"), after, -1, SQLITE_STATIC);
-    if (sqlite3_step(st) == SQLITE_ROW) {
-        job->truncated += (uint32_t)sqlite3_column_int64(st, 0);
-    } else {
-        set_sql_error(job, lib->db);
-    }
-    sqlite3_finalize(st);
-}
-
 /* One paged statement over one schema. `after` is the last key taken from it (a copy in job->out). */
 typedef struct {
     const char* arm;
@@ -452,6 +436,7 @@ static void collect(sel_library* lib, const char* arm, const char* arm_idx, cons
     int rows = page_rows(lib), ok = 1;
     char* wrapped = NULL;
     char* wrapped_idx = NULL;
+    char* limited[2] = {NULL, NULL};
 
     memset(arms, 0, sizeof arms);
     /* I1094c: hide every copy but the best, in SQL before paging so a page stays full. An index arm (idx.songs) carries the
@@ -479,6 +464,22 @@ static void collect(sel_library* lib, const char* arm, const char* arm_idx, cons
     }
     arms[0].arm = wrapped != NULL ? wrapped : arm;
     arms[1].arm = wrapped_idx != NULL ? wrapped_idx : arm_idx;
+    if (max_hits > 0 && match != NULL) {
+        /* I1416s2: a capped FTS query takes the first max_hits+1 hits in index order (no sort), then the paging sorts only those:
+         * ORDER BY key over every hit of "mod*" walked hundreds of thousands of rows per page. The +1 is how the cap shows truncated. */
+        limited[0] = sqlite3_mprintf("SELECT key FROM (%s LIMIT %u)", arms[0].arm, (unsigned)max_hits + 1u);
+        limited[1] = arm_idx != NULL ? sqlite3_mprintf("SELECT key FROM (%s LIMIT %u)", arms[1].arm, (unsigned)max_hits + 1u) : NULL;
+        if (limited[0] == NULL || (arm_idx != NULL && limited[1] == NULL)) {
+            sqlite3_free(limited[0]);
+            sqlite3_free(limited[1]);
+            sqlite3_free(wrapped);
+            sqlite3_free(wrapped_idx);
+            set_error(job, "out_of_memory");
+            return;
+        }
+        arms[0].arm = limited[0];
+        arms[1].arm = limited[1];
+    }
     for (i = 0; i < narms && ok; i++) {
         arms[i].after = "";
         arms[i].st = prepare_arm(lib, PAGE, arms[i].arm, match, job);
@@ -509,10 +510,9 @@ static void collect(sel_library* lib, const char* arm, const char* arm_idx, cons
                 break;
             }
             if (used + n > job->out_cap) {
-                /* the rest of each arm after its last key taken, this key included */
-                for (i = 0; i < narms; i++) {
-                    count_rest(lib, arms[i].arm, match, arms[i].after, job);
-                }
+                /* This key did not fit: at least one more, not counted. Counting the rest was a second full scan
+                 * of every hit (60 s on 672259 songs for "mod", I1416s). */
+                job->truncated = 1;
                 break;
             }
             memcpy(job->out + used, k, n);
@@ -528,12 +528,17 @@ static void collect(sel_library* lib, const char* arm, const char* arm_idx, cons
     for (i = 0; i < narms; i++) {
         sqlite3_finalize(arms[i].st);
     }
+    sqlite3_free(limited[0]);
+    sqlite3_free(limited[1]);
     sqlite3_free(wrapped);
     sqlite3_free(wrapped_idx);
 }
 
-/* Fills job->meta with title, artist, format, duration and album for each key collected into job->out.
- * A row that does not fit, or has no match, gets five empty fields so the rows stay aligned. */
+/* I1408: albums.id of the song's album ("" when it has none), the seventh meta field; the Search Albums rows carry it so a click opens the album page. */
+#define ALB_ID(t) "(SELECT id FROM albums a WHERE a.name = " #t ".album AND a.artist IS " #t ".artist ORDER BY a.id LIMIT 1)"
+
+/* Fills job->meta with title, artist, format, duration, album, copies and albums.id for each key collected into job->out.
+ * A row that does not fit, or has no match, gets seven empty fields so the rows stay aligned. */
 static void collect_meta(sel_library* lib, sel_lib_job* job) {
     sqlite3_stmt* st = NULL;
     const char* key = job->out;
@@ -546,17 +551,17 @@ static void collect_meta(sel_library* lib, sel_lib_job* job) {
     if (sqlite3_prepare_v2(lib->db,
                            lib->has_index
                                ? (lib->idx_dup
-                                      ? "SELECT name, artist, format, duration_ms, album, dup_members FROM songs WHERE key = ?1"
-                                        " UNION ALL SELECT name, artist, format, duration_ms, album, dup_members FROM idx.songs WHERE key = ?1"
-                                      : "SELECT name, artist, format, duration_ms, album, dup_members FROM songs WHERE key = ?1"
-                                        " UNION ALL SELECT name, artist, format, duration_ms, album, 0 FROM idx.songs WHERE key = ?1")
-                               : "SELECT name, artist, format, duration_ms, album, dup_members FROM songs WHERE key = ?1",
+                                      ? "SELECT name, artist, format, duration_ms, album, dup_members, "ALB_ID(songs)" FROM songs WHERE key = ?1"
+                                        " UNION ALL SELECT name, artist, format, duration_ms, album, dup_members, "ALB_ID(idx.songs)" FROM idx.songs WHERE key = ?1"
+                                      : "SELECT name, artist, format, duration_ms, album, dup_members, "ALB_ID(songs)" FROM songs WHERE key = ?1"
+                                        " UNION ALL SELECT name, artist, format, duration_ms, album, 0, "ALB_ID(idx.songs)" FROM idx.songs WHERE key = ?1")
+                               : "SELECT name, artist, format, duration_ms, album, dup_members, "ALB_ID(songs)" FROM songs WHERE key = ?1",
                            -1, &st, NULL) != SQLITE_OK) {
         st = NULL;
     }
     for (i = 0; i < job->count; i++) {
         const char* f[3] = {"", "", ""}, *album = "";
-        char dur[32] = "", copies[16] = ""; /* copies: the group size when the song has several copies, else empty (I1094c) */
+        char dur[32] = "", copies[16] = "", aid[24] = ""; /* copies: the group size when the song has several copies, else empty (I1094c) */
         /* two long long fields: 19 + 1 + 19 digits would not fit 16 */
         size_t need;
         int k;
@@ -577,16 +582,19 @@ static void collect_meta(sel_library* lib, sel_lib_job* job) {
                 if (sqlite3_column_int64(st, 5) > 1) {
                     snprintf(copies, sizeof copies, "%lld", (long long)sqlite3_column_int64(st, 5));
                 }
+                if (sqlite3_column_int64(st, 6) > 0) {
+                    snprintf(aid, sizeof aid, "%lld", (long long)sqlite3_column_int64(st, 6));
+                }
             }
         }
-        need = strlen(f[0]) + strlen(f[1]) + strlen(f[2]) + strlen(dur) + strlen(album) + strlen(copies) + 6u;
+        need = strlen(f[0]) + strlen(f[1]) + strlen(f[2]) + strlen(dur) + strlen(album) + strlen(copies) + strlen(aid) + 7u;
         if (used + need > job->meta_cap) {
-            if (used + 6u > job->meta_cap) {
+            if (used + 7u > job->meta_cap) {
                 break;
             }
             f[0] = f[1] = f[2] = album = "";
-            dur[0] = copies[0] = '\0';
-            need = 6u;
+            dur[0] = copies[0] = aid[0] = '\0';
+            need = 7u;
         }
         for (k = 0; k < 3; k++) {
             size_t n = strlen(f[k]) + 1u;
@@ -599,6 +607,8 @@ static void collect_meta(sel_library* lib, sel_lib_job* job) {
         used += (uint32_t)strlen(album) + 1u;
         memcpy(job->meta + used, copies, strlen(copies) + 1u);
         used += (uint32_t)strlen(copies) + 1u;
+        memcpy(job->meta + used, aid, strlen(aid) + 1u);
+        used += (uint32_t)strlen(aid) + 1u;
         key += strlen(key) + 1u;
         job->meta_used = used;
     }
@@ -687,6 +697,8 @@ static void fts_match_build(sel_library* lib, const char* text, char* match, siz
     *nlong_out = nlong;
 }
 
+enum { SHORT_QUERY_LETTERS = 3, SHORT_QUERY_HITS = 2000 };
+
 void sel_library_search(sel_library* lib, sel_lib_job* job) {
     sel_library_test_slow("SELECTA_LIB_SEARCH_SLOW_MS"); /* I906g test knob: a search on a busy worker */
     lib->search_runs++;
@@ -724,7 +736,14 @@ void sel_library_search(sel_library* lib, sel_lib_job* job) {
             snprintf(arm_idx, sizeof arm_idx, "SELECT songs.key AS key FROM idx.songs AS songs WHERE 1%s", CHECK);
             job->used_fts = 0;
         }
-        collect(lib, arm, lib->has_index ? arm_idx : NULL, match, nterms == 0 ? job->scan_max : 0, job, 1);
+        {
+            /* I1416s2: a 1-3 letter search matches hundreds of thousands of rows; it returns the first SHORT_QUERY_HITS (truncated is set) */
+            uint32_t cap = nterms == 0 ? job->scan_max : 0;
+            size_t len = strlen(job->text);
+            while (len > 0 && job->text[len - 1] == ' ') len--;
+            if (len <= SHORT_QUERY_LETTERS && (cap == 0 || cap > SHORT_QUERY_HITS)) cap = SHORT_QUERY_HITS;
+            collect(lib, arm, lib->has_index ? arm_idx : NULL, match, cap, job, 1);
+        }
     } else {
         lib->view_used = 0;
         if (!sel_query_compile(job->text, job->now, view_lookup, lib, &lib->query)) {

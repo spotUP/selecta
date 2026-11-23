@@ -94,7 +94,7 @@ static ULONG aabtn_cleanup(struct IClass* cl, Object* obj, Msg msg) {
 }
 
 /* Size from the widest caption. Runs at every layout (AskMinMax), so a fit button (no widest in its spec, e.g. a breadcrumb) grows with
- * the caption mui_aabtn_set_caption gave it inside the caller's InitChange/ExitChange. */
+ * the caption UPA_Button_Caption gave it inside the caller's InitChange/ExitChange. */
 static void aabtn_measure(Object* obj, aabtn_data* d) {
     int tw = 0;
     if (!d->icon_only) {
@@ -359,9 +359,26 @@ static ULONG __attribute__((used)) aabtn_dispatch_c(struct IClass* cl, Object* o
     switch (msg->MethodID) {
     case OM_NEW:
         return aabtn_new(cl, obj, (struct opSet*)msg);
-    case OM_SET:
+    case OM_SET: {
+        struct TagItem* ti = FindTagItem(UPA_Button_On, ((struct opSet*)msg)->ops_AttrList);
+        if (ti != NULL) {
+            mui_aabtn_set_on(obj, (int)ti->ti_Data);
+        }
+        ti = FindTagItem(UPA_Button_Alt, ((struct opSet*)msg)->ops_AttrList);
+        if (ti != NULL) {
+            mui_aabtn_set_alt(obj, (int)ti->ti_Data);
+        }
+        ti = FindTagItem(UPA_Button_Caption, ((struct opSet*)msg)->ops_AttrList);
+        if (ti != NULL && ti->ti_Data != 0) {
+            mui_aabtn_set_caption(obj, (const char*)(uintptr_t)ti->ti_Data);
+        }
         return aatip_super_set(cl, obj, (struct opSet*)msg, offsetof(aabtn_data, tip));
+    }
     case OM_GET:
+        if (((struct opGet*)msg)->opg_AttrID == UPA_Button_Caption) {
+            *((struct opGet*)msg)->opg_Storage = (ULONG)(uintptr_t)((aabtn_data*)INST_DATA(cl, obj))->caption;
+            return TRUE;
+        }
         if (aatip_get((struct opGet*)msg, &((aabtn_data*)INST_DATA(cl, obj))->tip)) {
             return TRUE;
         }
@@ -420,6 +437,18 @@ uint32_t mui_aabtn_made(void) {
     return g_made;
 }
 
+/* U2: a changed caption or icon can change the minimum size; ask the parent group to lay out again (no parent or no window yet: nothing to do). */
+static void aabtn_relayout(Object* obj) {
+    Object* parent = NULL;
+    if (!aa_live(obj)) {
+        return;
+    }
+    GetAttr(MUIA_Parent, obj, (ULONG*)&parent);
+    if (parent != NULL && DoMethod(parent, MUIM_Group_InitChange)) {
+        DoMethod(parent, MUIM_Group_ExitChange);
+    }
+}
+
 void mui_aabtn_set_caption(Object* obj, const char* caption) {
     aabtn_data* d = INST_DATA(g_class->mcc_Class, obj);
     if (strcmp(d->caption, caption) == 0) {
@@ -431,6 +460,7 @@ void mui_aabtn_set_caption(Object* obj, const char* caption) {
         d->widest[sizeof d->widest - 1] = '\0';
     }
     SetAttrs(obj, MUIA_ShortHelp, (ULONG)d->caption, TAG_DONE); /* icon-only buttons: the state text is the tooltip */
+    aabtn_relayout(obj);
     MUI_Redraw(obj, MADF_DRAWOBJECT);
 }
 
@@ -451,6 +481,7 @@ void mui_aabtn_set_alt(Object* obj, int alt) {
         return;
     }
     d->alt = alt != 0;
+    aabtn_relayout(obj); /* the two icons may differ in size; a redraw alone would clip */
     MUI_Redraw(obj, MADF_DRAWOBJECT);
 }
 

@@ -13,7 +13,7 @@ static const struct {
     int icon;
 } k_icons[] = {
     /* transport and extra actions (uimodel action ids) */
-    {"prev", SEL_GUI_ICON_SKIP_BACK}, {"play", SEL_GUI_ICON_PLAY}, {"pause", SEL_GUI_ICON_PAUSE}, {"next", SEL_GUI_ICON_SKIP_FORWARD},
+    {"prev", SEL_GUI_ICON_SKIP_BACK}, {"replay", SEL_GUI_ICON_ROTATE_CCW}, {"play", SEL_GUI_ICON_PLAY}, {"pause", SEL_GUI_ICON_PAUSE}, {"next", SEL_GUI_ICON_SKIP_FORWARD},
     {"stop", SEL_GUI_ICON_SQUARE}, {"repeat_all", SEL_GUI_ICON_REPEAT}, {"repeat_one", SEL_GUI_ICON_REPEAT}, {"repeat_off", SEL_GUI_ICON_REPEAT},
     {"random_on", SEL_GUI_ICON_SHUFFLE}, {"random_off", SEL_GUI_ICON_SHUFFLE}, {"next_album", SEL_GUI_ICON_CHEVRON_RIGHT},
     {"prev_album", SEL_GUI_ICON_CHEVRON_LEFT}, {"pitch_up", SEL_GUI_ICON_CHEVRON_UP}, {"pitch_down", SEL_GUI_ICON_CHEVRON_DOWN},
@@ -30,6 +30,8 @@ static const struct {
     {"New Playlist", SEL_GUI_ICON_PLUS}, {"New Folder", SEL_GUI_ICON_FOLDER}, {"check", SEL_GUI_ICON_CHECK}, {"close", SEL_GUI_ICON_X},
     /* I973j: player bar speaker and subsong buttons pass the gui_icons.h file names directly */
     {"volume-2", SEL_GUI_ICON_VOLUME_2}, {"minus", SEL_GUI_ICON_MINUS}, {"plus", SEL_GUI_ICON_PLUS},
+    /* I1473g8: the library style chooser, the same icons as the desktop segments */
+    {"style_grid", SEL_GUI_ICON_LAYOUT_GRID}, {"style_coverflow", SEL_GUI_ICON_GALLERY_HORIZONTAL}, {"style_list", SEL_GUI_ICON_LIST},
     /* breadcrumb */
     {"crumb", SEL_GUI_ICON_CHEVRON_RIGHT},
 };

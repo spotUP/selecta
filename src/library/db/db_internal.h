@@ -59,6 +59,7 @@ struct sel_library {
     const sel_host* host;
     uint32_t account;
     sqlite3* db;
+    char uade_dir[SEL_PIN_PATH]; /* I774m: directory of library.db; the UADE bake files (songlengths.bin, uadeinfo.bin, uadecredits.bin, ...) sit beside it */
     int has_index;     /* a read-only index is attached as schema idx (index.c) */
     int idx_dup;       /* the attached index has dup_of / dup_members (exported at schema v18 or later; I1094c) */
     char src_off[160]; /* comma separated ids of the switched-off sources (library.sources_off, I265); read by search and radio */
@@ -99,6 +100,8 @@ struct sel_library {
     unsigned scrape_pending; /* a pass has albums left; threads: a kick restarts it from id 0 (under job_lock) */
     int scrape_off;          /* set_enabled(0): kick does nothing */
     int dz_off;              /* I1303c: art.demozoo off: demozoo_kick does nothing */
+    char ds_list[1200];      /* I1440m: list spec (what US arg) waiting for a DeepSID list fetch, same rules as ds_key */
+    char ds_key[1200];       /* I1440h: song key waiting for a DeepSID fetch, same rules as dz_key */
     char dz_key[1200];       /* I1303c: song key waiting for a Demozoo lookup, last one wins; threads: under job_lock */
     unsigned long scrape_mb_ms; /* sel_net_now_ms of the last MusicBrainz request, for the 1 request per second limit */
     sel_scrape_stats scrape_stats; /* under job_lock when threads exist */
@@ -206,6 +209,13 @@ int sel_dup_regroup(sqlite3* db, const char* md5);
 int sel_dup_rebuild(sqlite3* db);
 /* I1276: the `hvsc:` key owning the STIL stickers of a modland-HVSC or hvsc.c64.org URL key; any other key maps to itself. */
 void sel_stil_owner_key(const char* key, char* out, size_t cap);
+/* I1440g: the DeepSID key `hvsc:<path>` of a SID song, by route (design 2.1). Returns SEL_DEEPSID_*; out is empty on NONE. */
+enum { SEL_DEEPSID_NONE, SEL_DEEPSID_HVSC, SEL_DEEPSID_MODLAND, SEL_DEEPSID_MD5, SEL_DEEPSID_SUFFIX, SEL_DEEPSID_TWIN };
+int sel_deepsid_key(sqlite3* db, const char* source, const char* path, const char* md5, char* out, size_t cap);
+/* I1465a: the meta key of song key `key` (design 3), the key all artwork and metadata of the song hangs off; written to out, cached in song_meta_key.
+ * Returns the route (SEL_META_*); SEL_META_OWN: out is the song's own key. */
+enum { SEL_META_OWN, SEL_META_SID, SEL_META_HASH, SEL_META_TWIN };
+int sel_meta_key(sqlite3* db, const char* key, char* out, size_t cap);
 /* I1094b: the single-row writers' two halves. sel_dup_md5_of reads the md5 of song `key` ("" when no row or none) BEFORE the write;
  * sel_dup_after regroups that old md5 and the md5 `key` has AFTER the write (a delete leaves no row: only the old group moves). */
 void sel_dup_md5_of(sqlite3* db, const char* key, char out[33]);
@@ -246,6 +256,14 @@ int sel_json_string(const char* json, const char* name, char* out, size_t cap);
 
 /* songdb.c (I182): worker half of the SEL_SONGDB_* / SEL_COMPOSER_NEXT genre ops, and the caller half that
  * resolves one song (cache or endpoint, then song_composers). 0 on a library error. */
+/* I1420: SEL_COMPOSER_NEXT queries (?1 canon, ?2 after id). The old single query OR-ed the unknown branch into one LEFT JOIN from songs,
+ * so SQLite scanned the whole songs table once per page (5.6 s for 532 songs on 672k); the canon index drives the named one (0.3 s). */
+#define SEL_COMPOSER_NEXT_SQL \
+    "SELECT songs.id, songs.key, COALESCE(songs.name, ''), c.display FROM song_composers c" \
+    " JOIN songs ON songs.key = c.song_key WHERE c.canon = ?1 AND songs.id > ?2 ORDER BY songs.id LIMIT 1"
+#define SEL_COMPOSER_NEXT_UNKNOWN_SQL \
+    "SELECT songs.id, songs.key, COALESCE(songs.name, ''), '" SEL_COMPOSER_UNKNOWN_DISPLAY "' FROM songs" \
+    " LEFT JOIN song_composers c ON c.song_key = songs.key WHERE c.song_key IS NULL AND songs.id > ?2 ORDER BY songs.id LIMIT 1"
 int sel_library_tag_composer(sqlite3* db, const char* key, const char* author); /* I296: scan's author tag row */
 int sel_library_songdb_op(sel_library* lib, const sel_genre_op* op, int* found, int64_t* id);
 int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, int64_t* id); /* I678a, items.c */
@@ -259,6 +277,9 @@ void sel_home_chip_sql(uint32_t chip, const char* col, char* out, size_t cap);
 typedef void (*sel_home_item_fn)(void* ctx, uint32_t kind, const char* key, const char* name, const char* sub);
 int sel_home_items(sqlite3* db, uint32_t shelf, uint32_t chip, uint32_t limit, sel_home_item_fn fn, void* ctx);
 int sel_library_collection_op(sel_library* lib, const sel_genre_op* op, int* found, int64_t* id); /* I678f, items.c */
+/* I774m: fills the blank cache columns and song_composers of song `song_key` from the bake files beside library.db (D2). `ukey` NULL reads
+ * songs.uade_key. *hit = 1 when the key is in the bake. Returns an SQLite code. */
+int sel_library_uade_fill(sel_library* lib, const char* song_key, const char* ukey, int* hit);
 int sel_library_songdb_resolve(sel_library* lib, const char* ukey, const char* path, const char* song_key,
                                sel_genre_stats* stats);
 
@@ -276,9 +297,13 @@ void sel_library_user(sel_library* lib, const sel_user_op* op, sel_message* repl
  * "tag.<col>") over the scanned value. Every songs upsert uses it, so the edit survives a rescan. */
 #define SEL_SONG_TAG_KEEP(col) SEL_SONG_TAG_KEEP_AT(col, "excluded.key", "excluded." #col)
 /* I1314a, I1314a2: true when the title expression `name` is empty or the scan's file-name placeholder (the last component of `path`
- * after '/' or ':', src/library/sources/local.c sel_browse_basename). The play-time fill and the scan upsert share it. */
+ * after '/' or ':', src/library/sources/local.c sel_browse_basename). The play-time fill and the scan upsert share it.
+ * I1414: that file name without its last extension counts too: synced sources (Aminet "m_jazz" for m_jazz.lha) store the stem, and
+ * the module's own title must replace it on the first play and survive the next sync. */
+#define SEL_SONG_NAME_LEAF(path) "substr(" path ", length(rtrim(" path ", replace(replace(" path ", '/', ''), ':', ''))) + 1)"
 #define SEL_SONG_NAME_PLACEHOLDER(name, path)                                                                                  \
-    "(COALESCE(" name ", '') = '' OR " name " = substr(" path ", length(rtrim(" path ", replace(replace(" path ", '/', ''), ':', ''))) + 1))"
+    "(COALESCE(" name ", '') = '' OR " name " = " SEL_SONG_NAME_LEAF(path) " OR (substr(" SEL_SONG_NAME_LEAF(path) ", 1, length(" name \
+    ") + 1) = " name " || '.' AND instr(substr(" SEL_SONG_NAME_LEAF(path) ", length(" name ") + 2), '.') = 0))"
 /* The same rule with the sticker key and the scanned value as SQL expressions, for a plain UPDATE (the MOVE
  * rekey, where the stickers still sit under the old key). */
 #define SEL_SONG_TAG_KEEP_AT(col, key, value) \
@@ -303,7 +328,8 @@ int sel_fetch_job_pending(sel_library* lib);  /* job_lock held */
 void sel_sysf_job_run(sel_library* lib);     /* job_lock held on entry and exit; one request per call */
 void sel_fetch_job_run(sel_library* lib);     /* job_lock held on entry and exit; drops it around the transfer */
 #endif
-int sel_art_dz_id(const char* key);                /* art.c: the artwork.album_id (negative, no albums row) that holds the Demozoo screenshots of song key `key` (I1303c) */
+int sel_art_photo_backfill(sqlite3* db);           /* art.c (I1488c): marks old composer-photo covers with 'cover_photo'; idempotent, returns rows added */
+int sel_art_dz_id(const char* key);               /* art.c: the artwork.album_id (negative, no albums row) that holds the Demozoo screenshots of song key `key` (I1303c) */
 void sel_pin_job_run(sel_library* lib);       /* I406b: writes the queued pinned hits as one SCAN_BATCH (no lock held) */
 void sel_rating_job_run(sel_library* lib);    /* sends every pending rating (no lock held) */
 
@@ -311,3 +337,5 @@ void sel_rating_job_run(sel_library* lib);    /* sends every pending rating (no 
 
 /* amiga_vfs.c: registers the AmigaDOS-path VFS as default (68k only; no-op on desktop). */
 void sel_library_vfs_init(void);
+
+int sel_deepsid_art_ask(sel_library* lib, const sel_art_op* op); /* I1440m: one artwork-row request on the library worker */

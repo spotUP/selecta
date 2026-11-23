@@ -10,7 +10,11 @@
  * song added first. */
 #include "db_internal.h"
 #include "../md5.h"
+#include "../xxh32.h"
+#include "../uadedb.h"
 #include "../source.h"
+#include "selecta/registry.h"
+#include "selecta/replayer.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,14 +66,19 @@ static int exec2(sqlite3* db, const char* sql, const char* a, const char* b) {
  * unhashed. */
 static int store_hash(sqlite3* db, const char* key, const char* path) {
     char hex[33];
-    int rc;
+    int rc = SQLITE_OK;
     char old[33];
+    char ukey[SEL_UADE_KEY_CHARS + 1u];
 
-    if (!md5_of_file(path, hex)) return SQLITE_OK;
     sel_dup_md5_of(db, key, old);
-    rc = exec2(db, "UPDATE songs SET md5 = ?2 WHERE key = ?1", key, hex);
-    if (rc == SQLITE_OK) rc = exec2(db, "UPDATE files SET md5 = ?2 WHERE source = 'local' AND path = ?1", path, hex);
-    if (rc == SQLITE_OK) rc = sel_dup_after(db, old, key);
+    if (old[0] == '\0') { /* I774m: a song hashed earlier only needs its UADE key, not a second md5 */
+        if (!md5_of_file(path, hex)) return SQLITE_OK;
+        rc = exec2(db, "UPDATE songs SET md5 = ?2 WHERE key = ?1", key, hex);
+        if (rc == SQLITE_OK) rc = exec2(db, "UPDATE files SET md5 = ?2 WHERE source = 'local' AND path = ?1", path, hex);
+        if (rc == SQLITE_OK) rc = sel_dup_after(db, old, key);
+    }
+    /* I774m: the UADE key (xxh32 of the head) names the song in the bake files; filled in the same pass. An unreadable file keeps NULL. */
+    if (rc == SQLITE_OK && sel_uade_key_file(path, ukey)) rc = exec2(db, "UPDATE songs SET uade_key = ?2 WHERE key = ?1", key, ukey);
     return rc;
 }
 
@@ -82,7 +91,7 @@ static int hash_next(sqlite3* db, int64_t after, int64_t size, const char* base,
     char path[1200];
     int rc = sqlite3_prepare_v2(
         db,
-        "SELECT id, key, path FROM songs WHERE source = 'local' AND COALESCE(md5, '') = '' AND id > ?1"
+        "SELECT id, key, path FROM songs WHERE source = 'local' AND (COALESCE(md5, '') = '' OR (?2 <= 0 AND ?3 IS NULL AND (uade_key IS NULL OR NOT EXISTS (SELECT 1 FROM song_strings WHERE key = songs.key)))) AND id > ?1"
         " AND (?2 <= 0 OR size = ?2) AND (?2 > 0 OR ?3 IS NULL OR substr(path, -length(?3)) = ?3) ORDER BY id LIMIT 1",
         -1, &st, NULL);
 
@@ -419,6 +428,117 @@ static int op_best(sqlite3* db, const sel_genre_op* op, int64_t* id) {
     return rc == SQLITE_DONE ? SQLITE_OK : rc;
 }
 
+/* I774m: after the idle pass stored the UADE key of song `id`, fills its blank columns from the bake files (D2). */
+static int uade_fill_id(sel_library* lib, int64_t id) {
+    sqlite3_stmt* st = NULL;
+    char key[1200];
+    int hit = 0;
+    int rc = sqlite3_prepare_v2(lib->db, "SELECT key FROM songs WHERE id = ?1 AND uade_key IS NOT NULL", -1, &st, NULL);
+
+    if (rc != SQLITE_OK) return rc;
+    sqlite3_bind_int64(st, 1, id);
+    rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) snprintf(key, sizeof key, "%s", (const char*)sqlite3_column_text(st, 0));
+    sqlite3_finalize(st);
+    if (rc != SQLITE_ROW) return rc == SQLITE_DONE ? SQLITE_OK : rc;
+    return sel_library_uade_fill(lib, key, NULL, &hit);
+}
+
+/* I774p: the sample and instrument names and the song message of local song `id`, from the first replayer whose probe
+ * accepts the file and that has an RP_STRINGS hook (loaded on demand). A row is stored even when empty, so the idle pass
+ * does not ask the same song twice. */
+#define STRINGS_MAX (64u * 1024u)
+#define STRINGS_FILE_MAX (16u * 1024u * 1024u)
+static int strings_fill_id(sel_library* lib, int64_t id) {
+    sqlite3_stmt* st = NULL;
+    char key[1200], path[1200];
+    uint8_t* data = NULL;
+    char* text = NULL;
+    size_t size = 0, n = 0;
+    uint32_t i, cnt;
+    FILE* f;
+    int rc = sqlite3_prepare_v2(lib->db, "SELECT key, path FROM songs WHERE id = ?1 AND source = 'local'", -1, &st, NULL);
+
+    if (rc != SQLITE_OK) return rc;
+    sqlite3_bind_int64(st, 1, id);
+    rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) {
+        snprintf(key, sizeof key, "%s", (const char*)sqlite3_column_text(st, 0));
+        snprintf(path, sizeof path, "%s", (const char*)sqlite3_column_text(st, 1));
+    }
+    sqlite3_finalize(st);
+    if (rc != SQLITE_ROW) return rc == SQLITE_DONE ? SQLITE_OK : rc;
+    text = calloc(1, STRINGS_MAX);
+    f = fopen(path, "rb");
+    if (f != NULL && text != NULL) {
+        fseek(f, 0, SEEK_END);
+        size = (size_t)ftell(f);
+        rewind(f);
+        if (size > 0 && size <= STRINGS_FILE_MAX && (data = malloc(size)) != NULL && fread(data, 1, size, f) != size) {
+            free(data);
+            data = NULL;
+        }
+    }
+    if (f != NULL) fclose(f);
+    cnt = data != NULL && lib->registry_count != NULL && lib->registry_get != NULL ? lib->registry_count() : 0u;
+    for (i = 0; i < cnt && n == 0; i++) {
+        const sel_tag* desc = lib->registry_get(i);
+        const sel_tag* hooks;
+        sel_rp_strings_fn fn;
+
+        if (sel_tag_find(desc, SEL_PLUGIN_KIND, 0) != SEL_PLUGIN_KIND_REPLAYER) continue;
+        hooks = (const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0);
+        if (sel_plugin_probe(&hooks, data, size, path) == SEL_PROBE_NO) continue;
+        hooks = sel_plugin_resolve(hooks);
+        fn = hooks != NULL ? (sel_rp_strings_fn)sel_tag_find(hooks, SEL_RP_STRINGS, 0) : NULL;
+        if (fn != NULL) n = fn(data, size, text, STRINGS_MAX);
+    }
+    free(data);
+    rc = sqlite3_prepare_v2(lib->db, "INSERT INTO song_strings(key, text) VALUES(?1, ?2)", -1, &st, NULL);
+    if (rc == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
+        sqlite3_bind_text(st, 2, text != NULL ? text : "", -1, SQLITE_STATIC);
+        rc = sqlite3_step(st);
+        sqlite3_finalize(st);
+        rc = rc == SQLITE_DONE ? SQLITE_OK : rc;
+    }
+    free(text);
+    return rc;
+}
+
+/* I774o R13: the other library songs whose UADE key sits in the same same-tune group as song `op->key`. Rows: song key. */
+static int op_same_tune(sel_library* lib, const sel_genre_op* op, int64_t* id) {
+    sqlite3_stmt* st = NULL;
+    char keys[16][13], ukey[SEL_UADE_KEY_CHARS + 1u];
+    int n, i, rc;
+    int64_t rows = 0;
+
+    *id = 0;
+    rc = sqlite3_prepare_v2(lib->db, "SELECT uade_key FROM songs WHERE key = ?1 AND uade_key IS NOT NULL", -1, &st, NULL);
+    if (rc != SQLITE_OK) return rc;
+    sqlite3_bind_text(st, 1, op->key, -1, SQLITE_STATIC);
+    ukey[0] = '\0';
+    if (sqlite3_step(st) == SQLITE_ROW) snprintf(ukey, sizeof ukey, "%s", (const char*)sqlite3_column_text(st, 0));
+    sqlite3_finalize(st);
+    n = ukey[0] != '\0' ? sel_uadesame_keys(lib->uade_dir, ukey, keys, 16) : 0;
+    for (i = 0; i < n; i++) {
+        rc = sqlite3_prepare_v2(lib->db, "SELECT key FROM songs WHERE uade_key = ?1 AND key <> ?2 ORDER BY id", -1, &st, NULL);
+        if (rc != SQLITE_OK) return rc;
+        sqlite3_bind_text(st, 1, keys[i], -1, SQLITE_STATIC);
+        sqlite3_bind_text(st, 2, op->key, -1, SQLITE_STATIC);
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            const char* f[1];
+
+            f[0] = (const char*)sqlite3_column_text(st, 0);
+            rows++;
+            if (op->row(op->row_ctx, f) != 0) break;
+        }
+        sqlite3_finalize(st);
+    }
+    *id = rows;
+    return SQLITE_OK;
+}
+
 int sel_library_duplicates_op(sel_library* lib, const sel_genre_op* op, int* found, int64_t* id) {
     int rc = SQLITE_MISUSE;
 
@@ -426,8 +546,14 @@ int sel_library_duplicates_op(sel_library* lib, const sel_genre_op* op, int* fou
     *id = 0;
     if (op->op == SEL_DUP_HASH) {
         rc = op_hash(lib->db, op, id);
+        if (rc == SQLITE_OK && *id != 0) {
+            rc = uade_fill_id(lib, *id); /* I774m: the key is now stored; fill the blanks from the bake */
+            if (rc == SQLITE_OK) rc = strings_fill_id(lib, *id); /* I774p */
+        }
     } else if (op->op == SEL_DUP_NEXT && op->row != NULL) {
         rc = op_dup_next(lib->db, op, id);
+    } else if (op->op == SEL_SAME_TUNE && op->key != NULL && op->row != NULL) {
+        rc = op_same_tune(lib, op, id);
     } else if (op->op == SEL_BEST_SOURCE && op->out != NULL && op->key != NULL) {
         rc = op_best(lib->db, op, id);
     } else if (op->op == SEL_DUP_PICK && op->out != NULL) {
@@ -627,8 +753,16 @@ void sel_library_hash_stats(sel_library* lib, sel_hash_stats* out) {
 
 typedef struct dup_sink {
     sel_dup_row_fn fn;
+    sel_same_tune_fn same;
     void* ctx;
 } dup_sink;
+
+static int same_row(void* ctx, const char* const* f) {
+    dup_sink* k = ctx;
+
+    k->same(k->ctx, f[0]);
+    return 0;
+}
 
 static int dup_row(void* ctx, const char* const* f) {
     dup_sink* k = ctx;
@@ -638,7 +772,7 @@ static int dup_row(void* ctx, const char* const* f) {
 }
 
 int sel_library_duplicates(sel_library* lib, sel_dup_row_fn fn, void* ctx) {
-    dup_sink k = {fn, ctx};
+    dup_sink k = {fn, NULL, ctx};
     sel_genre_op op;
     int64_t rows = 0;
 
@@ -646,6 +780,22 @@ int sel_library_duplicates(sel_library* lib, sel_dup_row_fn fn, void* ctx) {
     memset(&op, 0, sizeof op);
     op.op = SEL_DUP_NEXT;
     op.row = dup_row;
+    op.row_ctx = &k;
+    if (sel_genre_call(lib, &op, &rows) < 0) return -1;
+    return (int)rows;
+}
+
+int sel_library_same_tune(sel_library* lib, const char* song_key, sel_same_tune_fn fn, void* ctx) {
+    dup_sink k = {NULL, NULL, ctx};
+    sel_genre_op op;
+    int64_t rows = 0;
+
+    if (lib == NULL || song_key == NULL || fn == NULL) return -1;
+    k.same = fn;
+    memset(&op, 0, sizeof op);
+    op.op = SEL_SAME_TUNE;
+    op.key = song_key;
+    op.row = same_row;
     op.row_ctx = &k;
     if (sel_genre_call(lib, &op, &rows) < 0) return -1;
     return (int)rows;

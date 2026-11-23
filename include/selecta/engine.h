@@ -13,6 +13,8 @@
 #include <selecta/viz.h>
 #include <selecta/voices.h>
 
+struct sel_uim_si_input; /* include/selecta/uimodel/siinfo.h */
+
 SEL_EXTERN_C_BEGIN
 
 typedef enum sel_play_state { SEL_STOPPED = 0, SEL_PLAYING, SEL_PAUSED } sel_play_state;
@@ -230,6 +232,9 @@ typedef struct sel_collection_page {
     uint32_t shown;            /* rows in order (<= songs): the filtered count */
     uint32_t sort, descending; /* SEL_COLL_SORT_*, 0/1 */
     char filter[64];           /* the view this order was built for */
+    char tag[64];              /* I1440n2: the DeepSID tag filter of that view, "" for none */
+    char tags[1024];           /* I1440n2: the distinct DeepSID tags of this page's songs (cached ones), "name\0name\0", an extra NUL ends; the Tag chip's choices */
+    char about[2048];          /* I1440j: a composer page's DeepSID header as label NUL value NUL pairs, an empty label ends; empty block when none is cached yet */
 } sel_collection_page;
 
 typedef struct sel_state {
@@ -255,12 +260,16 @@ typedef struct sel_state {
     const char* panel;          /* I185: catalogue rows of the open song, "label\0value\0" pairs (library data: STIL note,
                                  * composer, release, year, genre, rating, play count; absent data has no row), NULL: none */
     uint32_t panel_rows;        /* rows in `panel` */
+    const struct sel_uim_si_input* songinfo; /* I774n R10: the UADE bake rows of the open song (credits, other sources, provenance; render with sel_uim_si_lines), NULL: key not in the bake. Read with `panel`, so it changes when panel_serial does */
     uint32_t panel_serial;      /* I288: counts panel loads; a change means `panel` was read again (a rating or sticker write) */
     uint32_t search_serial;     /* I994b: the SOURCE_SEARCH hit list's version (list=hits); a change means the hits the UI shows are gone */
     uint32_t library_serial;    /* I348: counts library changes (a scan, sync or fetch finished); a change means library listings are stale */
     uint32_t sources_serial;    /* I1077c: counts SOURCES republishes; the engine re-sends the SOURCES rows after a library change once a client has asked for them */
     uint32_t library_pins;      /* I1038: of the library_serial changes, those that only pinned played online hits (I406b); a result list showing those hits is not stale */
     uint32_t library_playlists; /* I906e: saved playlists, counted with library_songs on the same posted read */
+    uint32_t support_have, support_total; /* I1223f: support files of the last SUPPORT_GET (get or count) present / listed; total 0 before the first answer */
+    uint32_t support_result;    /* the first failure of that run as a sel_support_result number, 0 ok */
+    uint32_t support_serial;    /* counts SUPPORT_GET answers */
     uint32_t library_songs;     /* DUI-P4-18: songs in the catalogue, re-counted when library_serial changes (the Clear Library dialog names it) */
     const char* stats;          /* I192: the stats screen is open: "label\0value\0" pairs read from the stats SQL views, then "\0"; NULL: closed */
     const char* composers;      /* DUI-P4-3: the Library page is open: "canon\0display\0songs\0" per composer (decimal count), then "\0"; NULL: closed */
@@ -348,6 +357,28 @@ typedef struct sel_sync_progress {
     char source[40];
 } sel_sync_progress;
 void sel_engine_sync_progress(const sel_engine* e, sel_sync_progress* out);
+
+/* I1415: the song being opened (OPEN until SONG_OPENED), for the now-playing bar and the clicked row. Polled like the sync
+ * progress, no event. active 0 = no open in progress. done/total are bytes of the current file (total 0 = unknown: an
+ * indeterminate bar); file/files count the song and its companions (files 0 = unknown). elapsed_ms runs since the OPEN: the
+ * UIs show nothing below their own show threshold. path is the path of the OPEN, the row the user clicked. CANCEL_OPEN ends
+ * it and the song playing before keeps playing. */
+#define SEL_OPEN_PATH_MAX 1024u
+typedef enum sel_open_phase {
+    SEL_OPEN_IDLE = 0,
+    SEL_OPEN_CONNECTING,
+    SEL_OPEN_DOWNLOADING,
+    SEL_OPEN_UNPACKING,
+    SEL_OPEN_STARTING
+} sel_open_phase;
+typedef struct sel_open_progress {
+    uint32_t active, phase;
+    uint32_t done, total;
+    uint32_t file, files;
+    uint32_t elapsed_ms;
+    char path[SEL_OPEN_PATH_MAX];
+} sel_open_progress;
+void sel_engine_open_progress(const sel_engine* e, sel_open_progress* out);
 void sel_engine_sync_cancel(sel_engine* e);
 
 /* Counters of the last LIBRARY_SYNC (I161; test sentinels: listing_rows > 0 proves the sync code ran). */
@@ -390,6 +421,16 @@ typedef void (*sel_event_sink)(void* ctx, const sel_message* evt);
 /* I336: LIBRARY_SCAN runs on the library job thread and answers on a later pump. A caller with no loop of its own (the
  * CLI, --exec) pumps through this until the running scan has answered; 0 when no scan runs. */
 int sel_engine_scan_busy(const sel_engine* e);
+/* I1459: 1 while a cover image is being fetched over the network (library scraper); the desktop cover spinner shows from fetch start to decode end. */
+int sel_engine_cover_fetching(const sel_engine* e);
+/* I1469: account log in / create account on a worker (the UI never waits on the network). post: 0 while one runs.
+ * take: 1 once the result is in (ok, and the server's error text). user: the logged-in name, 0 when logged out.
+ * wanted: 1 when key is a DEViLBOX-shared song and no one is logged in (a rating there needs a login). */
+int sel_engine_account_post(sel_engine* e, int signup, const char* user, const char* password);
+int sel_engine_account_take(sel_engine* e, int* ok, char* error, size_t cap);
+int sel_engine_account_user(sel_engine* e, char* out, size_t cap);
+void sel_engine_account_logout(sel_engine* e);
+int sel_engine_account_wanted(sel_engine* e, const char* key);
 /* I1400b: how long a network search source may stay silent before its section lands as failed (tests shorten it). */
 void sel_engine_set_search_timeout_ms(sel_engine* e, uint32_t ms);
 void sel_engine_scan_wait(sel_engine* e, sel_event_sink sink, void* ctx);
@@ -572,6 +613,7 @@ typedef struct sel_engine_stats {
     uint32_t panel_reads;         /* panel reads that landed and were published (I906d sentinel) */
     uint32_t vote_reads;          /* view vote count reads that landed (I906g sentinel) */
     uint32_t play_meta_reads;     /* song-start reads (best source, config, loudness) that landed (I906g sentinel) */
+    uint32_t open_unpack_reads;   /* I1415: song-start reads that unpacked a folder archive (the pump only starts the replayer) */
     uint32_t open_fetch_reads;    /* I1225: remote song files the song-start read fetched into the cache off the pump (sentinel) */
     uint32_t open_fetch_ms_max;   /* I1225: longest remote-file fetch run on the pump thread inside an open, ms (0 after the fix on a cold cache) */
     uint32_t open_rp_ms_max;      /* I1225: longest replayer open (RP_OPEN) on the pump thread, ms */
@@ -712,7 +754,7 @@ int sel_engine_playlist_keys_take(sel_engine* e, uint32_t* id, char* out, size_t
 /* DUI-P4-18: the catalogue title of the song at `ref` (path or key) into out; 1 when it has one, else 0 (callers fall back to the file name). */
 /* I906e: cached song text for the desktop UI, never a library call on the caller. 1: text in out; 0: the song has none; -1: pending (the
  * read is queued; sel_engine_song_text_generation moves when it lands). Kinds: title, metadata (NUL separated). */
-enum { SEL_SONG_TEXT_TITLE = 0, SEL_SONG_TEXT_META = 1, SEL_SONG_TEXT_KINDS = 2 };
+enum { SEL_SONG_TEXT_TITLE = 0, SEL_SONG_TEXT_META = 1, SEL_SONG_TEXT_GROUP = 2, SEL_SONG_TEXT_KINDS = 3 }; /* I1416e: GROUP = the song_group text (album, else source) */
 /* I906e: the Queue page album groups of the whole queue in one posted read keyed by `key` (the UI's queue hash). 1: ready, *pool holds the
  * NUL separated names and (*name)[i] is the offset+1 of entry i's name, 0 for none; -1: pending (sel_engine_song_text_generation moves when it
  * lands); 0: no library. The arrays belong to the engine until the next call. */

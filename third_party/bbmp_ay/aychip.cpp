@@ -21,12 +21,12 @@ Psg::~Psg() {
 }
 
 void Psg::setup(int rate, double clock_hz, Chip chip, Layout layout, int chips) {
-  chips_ = std::clamp(chips, 1, 2);
+  chips_ = std::min(std::max(chips, 1), 2);
   // where the channels A, B and C sit between left (0) and right (1)
   static const double kPan[3][3] = {{0.5, 0.5, 0.5}, {0.2, 0.5, 0.8}, {0.2, 0.8, 0.5}};
   const double* pan = kPan[layout == Layout::ABC ? 1 : layout == Layout::ACB ? 2 : 0];
   for (int c = 0; c < chips_; ++c) {
-    if (!ayumi_configure(ay_[c], chip == Chip::YM, clock_hz, rate)) throw Refused("the AY chip can't be set up");
+    if (!ayumi_configure(ay_[c], chip == Chip::YM, clock_hz, rate)) fail(kRefused, "the AY chip can't be set up");
     for (int i = 0; i < 3; ++i) ayumi_set_pan(ay_[c], i, pan[i], 0);
   }
   // three channels at full volume give 1.5 on a side
@@ -56,13 +56,13 @@ void Psg::render(int16_t* out, int frames) {
       left += ay_[c]->left;
       right += ay_[c]->right;
     }
-    out[i * 2] = static_cast<int16_t>(std::clamp(std::lrint(left * gain_), -32768L, 32767L));
-    out[i * 2 + 1] = static_cast<int16_t>(std::clamp(std::lrint(right * gain_), -32768L, 32767L));
+    out[i * 2] = static_cast<int16_t>(std::min(std::max(::lrint(left * gain_), -32768L), 32767L));
+    out[i * 2 + 1] = static_cast<int16_t>(std::min(std::max(::lrint(right * gain_), -32768L), 32767L));
   }
 }
 
 void FrameEngine::setup(int rate, double frame_hz, double clock_hz, Chip chip, Layout layout, int chips) {
-  if (!(frame_hz > 1.0) || !(clock_hz > 1000.0)) throw Refused("no interrupt rate or chip clock");
+  if (!(frame_hz > 1.0) || !(clock_hz > 1000.0)) fail(kRefused, "no interrupt rate or chip clock");
   psg_.setup(rate, clock_hz, chip, layout, chips);
   per_frame_ = rate / frame_hz;
   owed_ = 0;

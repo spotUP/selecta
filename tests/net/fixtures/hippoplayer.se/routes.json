@@ -19,5 +19,66 @@
     "headers": {
       "Content-Type": "application/json"
     }
+  },
+  "/api/deepsid/file-by-path?path=MUSICIANS%2FH%2FHubbard_Rob%2FCommando.sid&full=1": {
+    "body": "{\"id\": 42, \"name\": \"Commando.sid\", \"tags\": [{\"name\": \"Cover\", \"type\": 0}, {\"name\": \"Remix\", \"type\": 1}], \"csdbId\": 7, \"csdbType\": \"release\"}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  },
+  "/api/deepsid/composer?path=MUSICIANS%2FH%2FHubbard_Rob": {
+    "body": "{\"fullname\": \"Rob Hubbard\", \"photo\": \"Rob_Hubbard.jpg\"}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  },
+  "/api/deepsid/csdb/42": {
+    "body": "{\"csdbId\": 7, \"releases\": [{\"id\": 7, \"name\": \"Commando\", \"screenshot\": \"http://fixture.test/dz/shot1.png\"}]}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  },
+  "/api/deepsid/file-by-path?path=MUSICIANS%2FN%2FNobody%2FNone.sid&full=1": {
+    "status": 404,
+    "body": "{\"error\": \"not found\"}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  },
+  "/api/deepsid/file-by-path?path=MUSICIANS%2FG%2FGiana_Co%2FGiana.sid&full=1": {
+    "body": "{\"id\": 77, \"name\": \"Giana.sid\", \"tags\": [], \"csdbId\": 9, \"csdbType\": \"release\"}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  },
+  "/api/deepsid/composer?path=MUSICIANS%2FG%2FGiana_Co": {
+    "body": "{\"fullname\": \"Giana Co\", \"photo\": \"composer.png\"}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  },
+  "/api/deepsid/file-by-path?path=MUSICIANS%2FG%2FGame_Co%2FUridium.sid&full=1": {
+    "body": "{\"id\": 91, \"name\": \"Uridium.sid\", \"title\": \"Uridium\", \"application\": \"RELEASE\", \"tags\": [{\"name\": \"Game\", \"type\": 0}], \"gb64\": \"a:2:{i:0;a:2:{s:4:\\\"name\\\";s:10:\\\"Uridium v2\\\";s:2:\\\"id\\\";s:5:\\\"11606\\\";}i:1;a:2:{s:4:\\\"name\\\";s:7:\\\"Uridium\\\";s:2:\\\"id\\\";s:4:\\\"2001\\\";}}\"}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  },
+  "/api/deepsid/file-by-path?path=MUSICIANS%2FG%2FGame_Co%2FLost.sid&full=1": {
+    "body": "{\"id\": 92, \"name\": \"Lost.sid\", \"title\": \"Lost Game\", \"application\": \"RELEASE\", \"tags\": [{\"name\": \"Game\", \"type\": 0}], \"gb64\": \"a:1:{i:0;a:2:{s:4:\\\"name\\\";s:9:\\\"Lost Game\\\";s:2:\\\"id\\\";s:4:\\\"9999\\\";}}\"}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  },
+  "/api/deepsid/file-by-path?path=MUSICIANS%2FG%2FGame_Co%2FDemo.sid&full=1": {
+    "body": "{\"id\": 93, \"name\": \"Demo.sid\", \"title\": \"Uridium\", \"application\": \"RELEASE\", \"tags\": [{\"name\": \"Demo\", \"type\": 0}], \"gb64\": \"a:1:{i:0;a:2:{s:4:\\\"name\\\";s:7:\\\"Uridium\\\";s:2:\\\"id\\\";s:4:\\\"2001\\\";}}\"}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  },
+  "/api/deepsid/csdb/77": {
+    "body": "{\"csdbId\": 9, \"releases\": [{\"id\": 9, \"name\": \"Giana\"}]}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
   }
 }

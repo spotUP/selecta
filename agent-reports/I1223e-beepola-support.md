@@ -1,0 +1,13 @@
+# I1223e: Beepola support data on Amiga (code only, UNBUILT, not seen on a rig)
+
+## Done
+- Env var: the seg has no dos base and no usable getenv, so the read is on the host side. `rp_config_get` (src/engine/engine.c, key "support.dir", which adapter.c setup_beepola_data already passes to bbay_set_data_dir) now answers `GetVar("BBMP_BEEPOLA_DATA")` first on Amiga, else `<cache>/support` as before. Pattern reused from plugins/ui/text/amiga/term.c env_value (GetVar flags 0, local then global). Needs proto/dos.h in engine.c under the existing Amiga #else; DOSBase must be open in the Selecta exe (it is for term.c; unverified for the engine TU link).
+- Searched for reuse: GetVar users (term.c, mui_ui.c, mui_log.c), sel_support_get callers, adapter.c, engine.c support.dir.
+
+## Fetch on first use: not implemented
+- Only apps/selecta-cli/support.c calls sel_support_get (manifest in src/library/support.c: zx48.rom, p1d-samples.bin, svg-table-tail.bin cut from beepola p1d.img/svg.img, sha-256 checked). Nothing calls it on first use, on any platform.
+- It needs the prefs consent `library.support`=on (licence says no passing on) and sel_http_request (HTTPS, 64 KB downloads) on the Amiga. Both are product decisions, so not "clearly small".
+- Smallest proposal: in rp_open path of the engine (before the Beepola probe), when kind is .bbsong and consent is on, call sel_support_get for the 3 entries with plugin "beepola" into cache.dir; with consent off, toast "Beepola needs support files: enable Library Support". Needs Johan: auto-fetch on play vs explicit button, and whether sel_http works over TLS on Amiga (else mirror on hippoplayer.se over HTTP per the mirror contract, checksum already protects). Interim: on the Amiga run `selecta-cli support get all --cache-dir <cache>` once from the host, or copy the files.
+
+## PLAY hang (noted, not fixed)
+Suspect: whole-song render inside open()/start (BBAY_NO_THREADS, cap 6M samples) on the 68020; earlier measure ~10 min for plastic_galaxy even with the integer sound path, and rp_open renders a probe AND rp_start renders again (open_engine called twice: rp_open at 44100, restart at the real rate), so double cost. Measure: (1) time bbay_open in rp_open vs restart separately via timer.device EClock logged to serial; (2) samples/s of ay render vs Beepola pass-1 vs pass-2 split; (3) whether the daemon is starved (task priority of the render task, no Delay/WaitPort yield) or deadlocked (Wait on a message reply) by checking `ps` state of the Selecta task; (4) cost with a short song (the 80 s song is 1.77M frames); (5) peak RAM during render. Cheap fix candidates later: skip the 44100 probe render (metadata only), render in slices from rp_render.

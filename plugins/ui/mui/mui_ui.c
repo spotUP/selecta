@@ -15,6 +15,7 @@
 #include <selecta/platform.h>
 
 #include "map/mui_map.h"
+#include "map/mui_grid_art.h"
 #include "map/mui_theme.h"
 #include "map/mui_fontprobe.h"
 #include "map/mui_pens.h"
@@ -23,17 +24,24 @@
 #include "map/mui_route.h"
 #include <selecta/uimodel/about.h>
 #include <selecta/uimodel/doors.h>
+#include <selecta/uimodel/siinfo.h>
+#include <selecta/uimodel/support.h>
+#include <selecta/uimodel/drill.h>
 #include <selecta/uimodel/failtext.h>
+#include <selecta/uimodel/signup.h>
 #include <selecta/uimodel/libfilter.h>
+#include <selecta/uimodel/open_progress.h>
 #include <selecta/uimodel/briefs.h>
 #include <selecta/uimodel/title.h>
 #include <selecta/uimodel/pages.h>
+#include <selecta/uimodel/csdb.h>
 #include <selecta/uimodel/theme.h>
 #include <selecta/uimodel/viewcmds.h>
 #include <selecta/tags.h>
 #include <selecta/library_item.h>
 
 #if defined(__amigaos__) || defined(AMIGA)
+#define MUI_ABOUT_MAX 12 /* I1440q: header rows of a composer page (the Mac ABOUT_MAX) */
 #define SEL_MUI_NATIVE 1
 #include <exec/types.h>
 #include <libraries/mui.h>
@@ -48,6 +56,11 @@
 #include <utility/hooks.h>
 #include <proto/exec.h>
 #include <proto/intuition.h>
+/* I1473h: asl.library base renamed like DiskfontBase below, else libnix opens it at program start and the vamos
+ * text UI runs exit 20 "asl.library failed to load". Opened only around the Add Folder requester. */
+#define AslBase sel_mui_AslBase
+#include <libraries/asl.h>
+#include <proto/asl.h>
 #include "mui_gfxbase.h"
 #include <graphics/displayinfo.h>
 #include <graphics/view.h>
@@ -60,6 +73,7 @@
 #include <proto/diskfont.h>
 struct Library* DiskfontBase;
 struct Library* MUIMasterBase;
+struct Library* AslBase; /* I1473h: open only around the Add Folder requester */
 /* I719: graphics.library, opened by mui_open (see mui_gfxbase.h); the base symbol is renamed so libnix does not
  * auto-open it at program start. */
 struct GfxBase* GfxBase;
@@ -74,23 +88,17 @@ static void mui_libs_close(void) {
         MUIMasterBase = NULL;
     }
 }
-#include "mui_aabtn_class.h"
-#include "mui_aapanel_class.h"
-#include "mui_aatabs_class.h"
-#include "mui_aabalance_class.h"
-#include "mui_aaslider_class.h"
-#include "mui_aacycle_class.h"
-#include "mui_aalist_class.h"
-#include "mui_aafield_class.h"
-#include "mui_aatext_class.h"
-#include "mui_text.h"
 #include "mui_aawrap.h"
-#include "mui_aa_draw.h"
+#define MUI_SRC_CHIPS 6 /* I1456: From source chips (design D4) */
+#define MUI_SRC_LINES 3 /* I1463c: the From chips wrap onto more lines (the Mac flow); each line holds a twin of every chip. 3: two ~130 px chips fit any pane past ~270 px, so 6 chips never need a 4th */
+#include "mui_text.h"
 #include "mui_aatip.h"
 #include "map/mui_aa.h"
 #include "map/mui_log.h"
 #include "mui_canvas_class.h"
+#include "mui_cover_image.h"
 #include "mui_vizarea_class.h"
+#include <selecta/gui/gui_draw.h>
 #include "mui_listview_class.h"
 #include "mui_keys_class.h"
 #include "mui_scrollgroup_class.h"
@@ -107,6 +115,11 @@ static void mui_libs_close(void) {
 
 /* MUI-P1-4: a distinct error on stderr (the shell keeps the text UI) and, on the Amiga, an EasyRequest. */
 static void mui_report(mui_fail why, const char* detail);
+/* The view styles this UI offers: the View > Style menu, the SEL_UI_VIEW_STYLES tag and the style chooser read this one value (I1473g8b4
+ * widens it for Cover Flow). */
+static int g_screen_rtg; /* defined here so the style mask can read it; see I684b below */
+static uint32_t mui_view_style_mask(void) { return mui_style_mask(g_screen_rtg); }
+
 #ifdef SEL_MUI_NATIVE
 static void mui_requester(const char* text); /* I1352b */
 #endif
@@ -114,10 +127,13 @@ static void mui_requester(const char* text); /* I1352b */
 #define MUI_HELP_MAX 160 /* MUI-P4-14: most help rows shown (one per action table row) */
 #define MUI_STATS_MAX 24u /* rows of the Statistics window; the engine's stats buffer holds far fewer */
 #define CTL_STATS_MORE 0x280AL /* I1181: the Statistics window's More / Less button */
+#define CTL_SUPPORT_GET 0x281BL /* I1223f: the Download Support Files button of Settings */
 #define CTL_OFFER_NOTNOW 0x280BL /* I1182: the first-start sync offer, Not now */
 #define CTL_OFFER_SYNC 0x280CL   /* its Sync now button */
 #define CTL_OFFER_NEVER 0x280DL  /* I1308c: its Never button */
 #define CTL_OFFER_ROW 0x2C00L    /* its per-source checks, CTL_OFFER_ROW + k (I1362: was 0x2900 = CTL_SIDE_BASE, so the offer branch swallowed the Your Library + and > presses; keep every base 0x100 apart) */
+#define MUI_GRID_ART_SLOTS 24 /* I1473g6: grid covers kept decoded */
+#define SEL_VIEW_WINDOW_DEFAULT_ROWS 20u /* the engine's default VIEW_WINDOW, restored on leaving Grid */
 #define MUI_ROWS_MAX 64 /* most rows one window of the list holds (MUI-P3-1: only the engine window is inserted) */
 
 /* One List entry. The title text comes first so that anything reading an entry as a string (the rig's gadget list) sees it. */
@@ -136,7 +152,7 @@ static const char* const p4_name[P4_COUNT] = {"search", "cmd", "like", "rating",
                                               "popen", "prename", "pdelete", "clearlib", "pnew", "help", "home", "toast", "crumb", "state", "settings",
                                               "songmenu", "np", "songinfo", "pref", "tracker", "vizpick", "vizframes", "dbl_race_injected", "nppage", "pfolder", "siwrong", "siskip", "sinote", "searchlive"};
 #define MUI_PREF_MAX SEL_UIM_PREF_ROWS_MAX /* MUI-P4-10: Settings row capacity; the table is checked against it at compile time (MPS-1b) */
-#define MUI_INFO_MAX 24u   /* MUI-P4-9: most song info rows */
+#define MUI_INFO_MAX 112u /* MUI-P4-9: most song info rows */
 #define MUI_TRK_ROWS 16u   /* MUI-P4-16: pattern rows shown */
 #define MUI_OFF_ROWS 6u    /* I1313d: most "Players Turned Off" rows */
 #define MUI_TRK_CHANNELS 4u /* MUI-P4-16: channel columns shown */
@@ -158,11 +174,12 @@ typedef struct mui_state {
     uint32_t row_plays;      /* list rows activated by double click (MUI-P3-1): stat row_plays */
     int dbl_race;            /* I724: ENV:Selecta/MUIDblRace was set at open: every double click first gets a forced list refresh (rig knob) */
     uint32_t drops;          /* AppWindow arguments sent to the engine (MUI-P5-6): stat drops */
-    sel_tag stats[8];
+    sel_tag stats[9];
+    char slide_stat[64];     /* I1454c: cover_slide stat value (of, frame, switches), filled by mui_cover_tick */
     char p4_stat[480];       /* MUI-P4: the sentinel printed as ui_p4: how often each P4 gadget sent its line */
     uint32_t p4[P4_COUNT];
     sel_uim uim;             /* the frame model the controls are driven from (MUI-P2-6) */
-    char list_stat[480];     /* the list sentinel printed as ui_list: back end, style, columns, rows (native List only) */
+    char list_stat[768];     /* the list sentinel printed as ui_list: back end, style, columns, rows (native List only) */
 #ifdef SEL_MUI_NATIVE
     Object* app;
     struct MsgPort* tport;          /* timer.device reply port: bounds the native wait by timeout_ms */
@@ -193,11 +210,52 @@ typedef struct mui_state {
     Object* col_page;               /* I794 (P3): album, artist or composer page: header, meta line and the song AAList; replaces the main list while shown */
     Object* col_list;
     Object* col_artist;             /* the Artist link of an album page (META_ARTIST) */
+    Object* col_tag;                /* I1440n3: the Tag button, "Tag" or "Tag: <name>", shown when the page has DeepSID tags */
+    char col_tag_buf[96];           /* the caption col_tag shows now */
+    Object* col_src_row;            /* I1482: a source page status row, the desktop draw_col_src: status text plus Sync */
+    Object* col_src_text;
+    Object* col_src_sync;
+    Object* col_src_switch;         /* I1484: the source on/off check, the desktop src_toggle_rect switch */
+    char col_src_buf[96];
+    uint32_t col_src_gen;           /* srcs.gen the row shows */
     Object* col_title;
     Object* col_meta;
+    Object* col_about_grp;          /* I1440q: the composer page's DeepSID header: one label / value row per about line, shown while it has a line */
+    Object* col_about_row[MUI_ABOUT_MAX];
+    Object* col_about_lab[MUI_ABOUT_MAX];
+    Object* col_about_val[MUI_ABOUT_MAX];
+    Object* col_about_open[MUI_ABOUT_MAX]; /* I1440q2: the Open button of a Link row (openurl.library) */
+    char col_about_url[MUI_ABOUT_MAX][192];
+    int8_t info_fk[MUI_INFO_MAX];   /* I774n R11b: the Found In kind index of a kind row, -1 for any other */
+    uint32_t si_found_open;         /* I774n R11b: bit k set = Found In kind k shows its names (as the Mac) */
+    int info_csdb[MUI_INFO_MAX];    /* I1440q2: the CSDb release id of an info row, 0 for any other */
+    uint8_t info_url[MUI_INFO_MAX]; /* I1465m: 1 when the row carries a video URL a click opens (sel_uim_si_url) */
+    /* I774n R11c (design I774 A3): list 0 = the tag / catalogue rows, 1..5 = Credits, Other Sources, Found In, Same Tune, Demozoo (sel_uim_si_sections).
+     * si_ptr[L] holds the rows of list L, si_idx[L] their index in info_buf (so info_fk / info_csdb stay by buffer row); a section without rows hides. */
+    Object* si_list[SEL_UIM_SI_SECTION_N + 1];
+    Object* si_grp[SEL_UIM_SI_SECTION_N + 1];
+    const char* si_ptr[SEL_UIM_SI_SECTION_N + 1][MUI_INFO_MAX + 1];
+    uint8_t si_idx[SEL_UIM_SI_SECTION_N + 1][MUI_INFO_MAX];
+    uint8_t info_sec[MUI_INFO_MAX]; /* the list (0..5) a buffer row belongs to */
+    uint8_t si_shown;               /* bit L set = group L is shown */
+    Object* fchip_btn[3];           /* I774n R11c: Format, Channels, Publisher chips (the Mac R9 chips 4-6) */
+    uint32_t search_chan;           /* the Channels chip state: 0 Any, 1 four, 2 more than four, 3 fewer than four */
     char col_title_buf[160];
     char col_meta_buf[224];
     uint32_t col_serial;            /* the collection serial the list shows */
+    char drl_src[64];               /* I1442b: the drill page's source id, window skip and typed filter (parsed from the page key) */
+    uint32_t drl_skip;
+    char drl_find[64];
+    uint32_t drl_ord[SEL_DRILL_WINDOW]; /* the group indexes the list shows (after the local filter), drl_vn of them */
+    uint32_t drl_vn;
+    Object* col_crumb_grp;          /* I1442b: crumb buttons (Source > Formats > Protracker), the last one disabled */
+    Object* col_crumb[4];
+    char col_crumb_buf[4][96];
+    char drl_cpath[4][160];         /* the path each crumb reopens */
+    uint32_t drl_cn;
+    Object* col_find;               /* I1442b: the drill filter field; ShowMe per sel_uim_drill_filterable */
+    uint32_t drl_find_due;          /* mui_now_ms() when the typed filter is applied, 0 = none pending (debounce) */
+    int drl_find_shown;
     sel_uim_briefs col_brf;         /* I1306b: the catalogued song titles of the page, one posted song_briefs read per page (shared model) */
     int col_shown;                  /* 1 while col_page replaces the list */
     Object* list;
@@ -223,7 +281,7 @@ typedef struct mui_state {
     Object* cyc_subsong;            /* MUI-P4-9 */
     Object* sub_grp;                /* I973c: the bar's subsong group (label + minus + plus), shown only when the song has subsongs */
     Object* sub_txt;                /* I973c: its "n/m" label */
-    char sub_buf[16];
+    char sub_buf[24];
     uint32_t sub_shown;
     Object* status;                 /* the last line a P4 gadget sent (MUI-P4-11: the one-line toast) */
     mui_toast toast;                /* MUI-P4-11 */
@@ -237,18 +295,43 @@ typedef struct mui_state {
     Object* offer_row[SEL_SOURCE_MAX];
     mui_offer_panel offer;
     int offer_asked;                /* SOURCES was requested once for the offer */
+    /* I1469m: the account window (design doc 9.2, D-M3-12), the twin of the desktop DLG_ACCOUNT; built on first open. */
+    Object *acct_win, *acct_btn, *acct_head, *acct_body, *acct_note, *acct_err, *acct_form, *acct_name, *acct_pass, *acct_toggle,
+        *acct_cancel, *acct_submit;
+    char acct_user[64]; /* the logged-in name; empty when logged out */
+    char acct_head_buf[32], acct_body_buf[160], acct_err_buf[160];
+    int acct_signup, acct_busy, acct_init;
     char help_buf[MUI_HELP_MAX][96];
     const char* help_ptr[MUI_HELP_MAX + 1];
     char status_buf[160];
     Object* set_win;                /* MUI-P4-10: the Settings window, created on the first click on Settings */
     Object* set_ctl[MUI_PREF_MAX];
+    Object* sup_status;             /* I1223f: the Support Files row status text and button */
+    Object* sup_btn;
     char set_choice[MUI_PREF_MAX][80];
     const char* set_entry[MUI_PREF_MAX][10];
+    const sel_ui_art* art;          /* I1440q3: the library cover source, NULL without a library */
+    Object* col_photo_box;          /* I1440q5: composer page photo panel (RTG and AGA, I1440q4) */
+    Object* col_photo;              /* I1440q5: its cover canvas holding the photo words */
+    int col_photo_have;             /* I1440q7: the photo panel holds a photo */
+    uint32_t col_photo_lib;         /* I1440q7: library_serial the photo was last looked up for */
+    char np_img_path[256];          /* I1440q3: the song whose real cover np_cover and bar_cover hold */
+    sel_uim_slide slide;            /* I1454: the playing song's cover slide show clock */
+    char slide_path[512];           /* I1454: the song slide_frames was counted for */
+    char slide_video[256];          /* I1465m: its Demozoo/DeepSID video link (artwork kind dz_video, stored under the song's meta key), empty when none */
+    uint32_t slide_frames;          /* I1454: stills of that song (1 = cover only) */
+    uint32_t slide_kinds;           /* I1502b: the album kinds mask slide_frames came from (photo marker bit) */
+    uint32_t slide_lib;             /* I1454: library_serial slide_frames was counted at */
+    uint32_t wait_cap_ms;           /* I1454/I1455: the wait turn is at most this long while a spinner or slide show runs, 0 = no cap */
     Object* np_cover;               /* I1399d: Now Playing art canvas, detail slot (NULL: placeholder) */
     Object* bar_cover;              /* I1399d: the same cover in the player bar */
     Object* np_title;               /* MUI-P4-8 Now Playing group in the detail slot */
     Object* np_artist;
     Object* np_album;
+    Object* np_prog;                /* I1415: progress bar + Cancel while a slow open runs, hidden otherwise */
+    Object* np_gauge;
+    uint32_t prog_on, prog_pct;     /* I1415: shown now / last percent written (also the list signature) */
+    char prog_path[SEL_OPEN_PATH_MAX]; /* I1415: the OPEN path of the shown progress, the list row that gets the percent */
     Object* np_note;                /* I1127c: "Sample bank not found" under the album line */
     Object* np_tabs;                /* I960d: the Now Playing page's tab strip (Lyrics, Info, Tracks) */
     Object* viz_area;               /* I684: the Now Playing visualizer (Selecta_VizArea) and its plugin picker */
@@ -280,8 +363,7 @@ typedef struct mui_state {
     int side_top_bar, side_single;  /* the top bar flag of the build; the chips-or-label decision the dyn group was built with */
     sel_engine_library_item side_items[MUI_SIDEBAR_ROWS]; /* the rows the shared filter pass (sel_uim_lfilter_pass) returned for lib_filter */
     uint32_t side_item_n;
-    char info_buf[MUI_INFO_MAX][128];
-    const char* info_ptr[MUI_INFO_MAX + 1];
+    char info_buf[MUI_INFO_MAX][192]; /* I1465m: a YouTube capture row is label + channel + URL, up to ~170 bytes */
     Object* trk_list;               /* MUI-P4-16 pattern rows, shown only when the engine answered with pattern data */
     Object* trk_group;
     char trk_buf[MUI_TRK_ROWS][160];
@@ -291,6 +373,17 @@ typedef struct mui_state {
     uint32_t sm_playlist;           /* MUI-P4-6: the playlist last opened or seen, the target of Add to Playlist */
     uint32_t sm_on_queue;           /* the Song menu item 4 title follows the cursor row (Remove from Queue) */
     Object* crumb;                  /* MUI-P3-3: the drilldown breadcrumb line above the list */
+    /* I1473g6: the Grid style on the canvas. The tile array stays put (the class keeps the pointer); list_base is "a list page is up",
+     * grid_on "the view's style is Grid", list_show / canvas_show the last ShowMe written to each. */
+    mui_tile grid_tiles[MUI_ROWS_MAX];
+    mui_grid_art* grid_art;
+    int32_t grid_edge;
+    uint32_t grid_on, grid_win, grid_n, grid_cols, list_base;
+    int flow_on;     /* I1473g8b4: the canvas is in Cover Flow mode (last mui_canvas_set_flow) */
+    int flow_gliding; /* the last mui_canvas_flow_tick left a glide running: the wait turn is capped */
+    mui_flag list_show, canvas_show;
+    Object* addfolder_row;          /* I1473h2: the Add Folder button of the Folders page header (Mac desk_add_folder title button), shown on SEL_VIEW_FOLDERS */
+    mui_flag addfolder_show;
     mui_flag crumb_show, nav_back_dis, nav_fwd_dis; /* I966: last ShowMe / Disabled written, so mui_refresh sets only on a change */
     char crumb_buf[128];
     Object* crumb_row;              /* MUI-P4-2: the Library breadcrumb buttons (browse path pieces), shown in the browse source */
@@ -299,6 +392,7 @@ typedef struct mui_state {
     char crumb_path[256];           /* the browse path the buttons were last labelled from */
     Object* state_txt;              /* MUI-P4-15: the empty-state line of the view (sel_uim_state_text) */
     char state_buf[96];
+    char hint_buf[96];              /* I285c: the install hint drawn in place of an empty search result */
     uint32_t list_sig;
     LONG list_active_set;
     mui_list_pending list_pending;  /* the clicked row until the engine snapshot shows it */
@@ -321,18 +415,30 @@ typedef struct mui_state {
     Object* facet_row;              /* I795 (P5): the Search facet chips above the results */
     Object* facet_btn[SEL_UIM_SEARCH_FACETS];
     uint32_t search_facet;
+    uint32_t search_src;              /* I1456: From chips mask, bit k = source chip k */
+    Object* src_btn[MUI_SRC_LINES][MUI_SRC_CHIPS]; /* I1463c: chip k on line l; only the twin on the chip's flow line shows */
+    Object* src_line[MUI_SRC_LINES];
+    int src_at[MUI_SRC_CHIPS];               /* I1463c: the line chip k shows on (sync cache) */
+    Object* src_row;                  /* I1463: the From chips' own row above the facet chips (the Mac order); shown while a chip is labelled */
+    char src_name[MUI_SRC_CHIPS][128]; /* I1456: caption each From chip shows (sync cache) */
+    int src_on[MUI_SRC_CHIPS];
     int home_shown, browse_shown, facet_shown, modes_shown, scope_shown;
     uint32_t scope_in_mode_row;     /* I1350: compact screens: the scope Cycle sits inside the mode row */
     Object* scope_row;              /* I1176: the Queue scope Cycle (Library, Album, Playlist) above the queue list */
     Object* cyc_scope;
     const char* scope_ent[MUI_SCOPE_COUNT + 1u];
     uint32_t scope_seen;            /* the scope index the Cycle shows, from st->options[SEL_OPT_SCOPE] */
+    sel_uim_sync_all sync_all;      /* I1486: the Sync Sources ask, waits for the whole SOURCES answer (shared with the text UI) */
     mui_srcs srcs;                  /* I1175: the Sources page rows (map/mui_sources.c), filled by mui_on_event on the engine pump */
     Object* src_page;               /* I1175: the Sources page: row list, Switch and Sync */
     Object* src_list;
     Object* src_switch;
     Object* src_sync;
+    Object* src_open;               /* I1442b: opens the picked source's drill root */
     Object* mode_row;               /* I1175: the Library mode Cycle above the list */
+    Object* style_btn[3];           /* I1473g8: the style chooser buttons in the mode row, hidden until a Library or Search list shows */
+    const char* style_cmd[3];       /* the engine line each button sends */
+    uint32_t style_sig;             /* shown bits | selected << 4 last written to the buttons */
     Object* cyc_libmode;
     const char* libmode_ent[MUI_LIBMODE_COUNT + 1u];
     int src_shown;
@@ -341,6 +447,14 @@ typedef struct mui_state {
     char src_rowbuf[128];
 #endif
 } mui_state;
+
+#ifdef SEL_MUI_NATIVE
+/* I1386m: the Cover Art visualizer's cover of the playing song, decoded at the drawn edge by the same loader as the Now Playing cover (size cap inside). */
+static uint32_t* mui_viz_cover_px(void* ctx, int32_t edge) {
+    mui_state* s = (mui_state*)ctx;
+    return s->np_img_path[0] != '\0' ? mui_cover_image(s->art, s->np_img_path, edge, 0u) : NULL;
+}
+#endif
 
 static mui_state g_state;
 static sel_tag g_hooks[10];
@@ -378,9 +492,11 @@ static const uint32_t g_tool_which[MUI_TOOL_BTNS] = {P4_LIKE, P4_QREMOVE, P4_QCL
 #define CTL_KEY_BASE 0x2B00L /* I1171: window action keys (Space, Enter, Home, End, M-*, C-*), CTL_KEY_BASE + mui_key_row index */
 #define CTL_SM_BASE 0x2500L /* MUI-P4-6: Song menu items, CTL_SM_BASE + item */
 #define CTL_PREF_BASE 0x2600L /* MUI-P4-10: Settings gadgets, CTL_PREF_BASE + pref row */
+#define CTL_ADD_FOLDER 0x2121L /* Library > Add Folder... (I1473h), outside the MENU_ID_BASE + row range */
 #define CTL_CLIP_COPY 0x2120L /* Edit > Copy Song Title (MUI-P5-6), outside the MENU_ID_BASE + row range */
 #define CTL_PANE_BASE 0x2130L /* I735: View > Visualizer Page, Pattern Page: CTL_PANE_BASE + mui_pane (MUI_PANE_VIZ, MUI_PANE_TRACKER) */
 static mui_menu_item g_menu[MENU_MAX];
+
 static char g_menu_sc[MENU_MAX][2];
 static uint32_t g_menu_n;
 
@@ -492,7 +608,7 @@ static Object* mui_menu_strip(void) {
     if (strip == NULL) {
         return NULL;
     }
-    g_menu_n = mui_menu_build_for(g_menu, MENU_MAX, mui_style_mask(0)); /* MUI-P3-8; RTG widening: MUI-P6 */
+    g_menu_n = mui_menu_build_for(g_menu, MENU_MAX, mui_view_style_mask()); /* MUI-P3-8 */
     if (g_menu_n > MENU_MAX) {
         g_menu_n = MENU_MAX;
     }
@@ -533,6 +649,16 @@ static Object* mui_menu_strip(void) {
             DoMethod(edit, OM_ADDMEMBER, copy);
             DoMethod(copy, MUIM_Notify, MUIA_Menuitem_Trigger, MUIV_EveryTime, MUIV_Notify_Application, 2,
                      MUIM_Application_ReturnID, (ULONG)CTL_CLIP_COPY);
+        }
+    }
+    {
+        /* I1473h: Library > Add Folder... (the Mac desk_add_folder) opens a drawer requester; mui_add_folder_ask scans the pick. */
+        Object* lib = menu_child(strip, 1, "Library", NULL, t_name, t_obj, &nt, "Library");
+        Object* add = MUI_NewObject((char*)MUIC_Menuitem, MUIA_Menuitem_Title, (ULONG) "Add Folder...", TAG_DONE);
+        if (lib != NULL && add != NULL) {
+            DoMethod(lib, OM_ADDMEMBER, add);
+            DoMethod(add, MUIM_Notify, MUIA_Menuitem_Trigger, MUIV_EveryTime, MUIV_Notify_Application, 2,
+                     MUIM_Application_ReturnID, (ULONG)CTL_ADD_FOLDER);
         }
     }
     {
@@ -582,15 +708,30 @@ static int mui_engine_line(mui_state* s, const char* line) {
     return ok;
 }
 
+static int mui_p8_send(void* ctx, const char* line);
+
+/* I1473g8: a style line (View > Style, the chooser) through the shared sequence; Grid and Cover Flow also put the Library mode Cycle on Composers. */
+static int mui_style_line(mui_state* s, const char* line) {
+    uint32_t mode = 0xFFFFFFFFu;
+    int ok = (int)mui_style_fire(line, MUI_LIB_WINDOW_ROWS, mui_p8_send, s, &mode);
+    if (mode != 0xFFFFFFFFu && s->cyc_libmode != NULL) {
+        SetAttrs(s->cyc_libmode, MUIA_NoNotify, TRUE, UPA_Cycle_Active, (ULONG)mode, TAG_DONE);
+    }
+    return ok;
+}
+
 static void mui_stats_window(mui_state* s);
 static void mui_stats_sync(mui_state* s);
+static void mui_support_sync(mui_state* s);
 static void mui_offer_window(mui_state* s);
+static void mui_acct_follow(mui_state* s);
+static void mui_acct_open(mui_state* s, const char* why);
 static int mui_route_send(void* ctx, const char* line);
 
 /* A fired Menuitem: the same line the desktop sends for the action id (MUI-P2-4). */
 static void mui_menu_fire(mui_state* s, uint32_t row) {
     const char* line = row < g_menu_n ? mui_menu_line(g_menu[row].id) : NULL;
-    if (mui_engine_line(s, line)) {
+    if (line != NULL && strncmp(line, "VIEW_STYLE ", 11) == 0 ? mui_style_line(s, line) : mui_engine_line(s, line)) {
         s->menu_sends++;
         if (mui_stats_menu(&s->stats_panel, g_menu[row].id)) {
             mui_stats_window(s);
@@ -605,10 +746,24 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
 #define CTL_VOLUME 0x2101L
 #define CTL_LIST_DBL 0x2110L
 #define CTL_LIST_SEL 0x2111L
+#define CTL_GRID_IN 0x2112L /* I1473g7: a key, wheel notch or click on the cover canvas, queued by the canvas class */
 #define CTL_NAV_BACK 0x2801L   /* I794: top bar Back */
 #define CTL_NAV_FWD 0x2802L    /* I794: top bar Forward */
 #define CTL_COL_LIST 0x2803L   /* I794: a song of the collection page was picked */
 #define CTL_COL_ARTIST 0x2804L /* I794: the Artist link of an album page */
+#define CTL_COL_CRUMB_BASE 0x2AE0L /* I1442b: the drill page crumb buttons, CTL_COL_CRUMB_BASE + i (up to 4) */
+#define CTL_STYLE_BASE 0x2AECL     /* I1473g8: the Grid / Cover Flow / List chooser, CTL_STYLE_BASE + slot (0..2) */
+#define CTL_COL_SRC_SYNC 0x2AE4L   /* I1482: the source page Sync button */
+#define CTL_COL_SRC_SWITCH 0x2AE5L /* I1484: the source page on/off check */
+#define CTL_COL_FIND 0x2AE8L       /* I1442b: the drill page find field changed (debounced in mui_drill_find_tick) */
+#define CTL_SRC_OPEN 0x2AC7L       /* I1442b: the Sources page Open button (opens the picked source's drill root) */
+#define CTL_ACCT_OPEN 0x2815L   /* I1469m: the top bar Log In / account button (the Mac avatar) */
+#define CTL_ACCT_NAME 0x2816L   /* the account window's Username String (Return moves to Password) */
+#define CTL_ACCT_PASS 0x2817L   /* its Password String (Return submits) */
+#define CTL_ACCT_TOGGLE 0x2818L /* Create Account Instead / Log In Instead */
+#define CTL_ACCT_SUBMIT 0x2819L /* Log In / Create Account / Log Out */
+#define CTL_ACCT_CANCEL 0x281AL /* Cancel / Close */
+#define CTL_COL_TAG 0x2814L   /* I1440n3: the Tag button of a collection page cycles the DeepSID tag filter (All Tags first) */
 #define CTL_NP_TOGGLE 0x2805L  /* I798 (T2, R3): Hide / Show Now Playing at the right end of the top bar */
 #define CTL_PAL_BTN 0x2806L    /* I798 (O1): the Commands button opening the palette window */
 #define CTL_PAL_STR 0x2807L    /* the palette window's query String */
@@ -622,15 +777,24 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
 #define CTL_SHELF_LIST_BASE 0x2A20L /* I795 (P1): a row of a shelf slot was picked */
 #define CTL_TILE_BASE 0x2A40L       /* I795 (P4): the Browse tiles, CTL_TILE_BASE + slot */
 #define CTL_FACET_BASE 0x2A80L      /* I795 (P5): the Search facet chips, CTL_FACET_BASE + facet */
+#define MUI_COL_PHOTO_PX 72 /* I1440q5: composer photo panel edge on the collection page header */
+#define MUI_COVER_EDGE 128 /* I1440q3: real cover words, square (cover frames are square) */
 #define CTL_LIBMODE 0x2AC0L         /* I1175: the Library mode Cycle (Composers, Tree, Columns, Files, History, Sources) */
 #define CTL_SRC_LIST 0x2AC1L        /* I1175: a row of the Sources page was picked */
 #define CTL_SRC_SWITCH 0x2AC2L      /* I1175: the Sources page Switch button (the per-source toggle) */
 #define CTL_SCOPE 0x2AC4L           /* I1176: the Queue scope Cycle */
+#define CTL_OPEN_CANCEL 0x2AC5L     /* I1415: the now-playing Cancel button, posts CANCEL_OPEN */
+#define CTL_SRC_BASE 0x2AC8L        /* I1456: the From source chips, CTL_SRC_BASE + k; I1463b: off 0x2AD8, which CTL_ABOUT_OPEN + 0..11 swallowed */
+#define CTL_SI_PICK_BASE 0x2AF0L    /* I774n R11c: CTL_SI_PICK_BASE + k, a row of Song Information section list k (1..5) was picked */
+#define CTL_FCHIP_BASE 0x2AF8L      /* I774n R11c: CTL_FCHIP_BASE + 0..2: the Format, Channels, Publisher chips */
+#define CTL_INFO_PICK 0x2AC6L       /* I1440q2: a Song Information row was picked (a CSDb release row opens csdb.dk) */
+#define CTL_ABOUT_OPEN 0x2AD0L      /* I1440q2: CTL_ABOUT_OPEN + i, the Open button of composer header row i */
 #define CTL_SRC_SYNC 0x2AC3L        /* I1175: the Sources page Sync button */
 #define CTL_DOOR_BASE 0x2200L /* MUI-P4-0: one button per sidebar door */
 #define MUI_DOOR_MAX 8u
 #define CTL_SIDE_BASE 0x2900L /* I793: the Your Library sidebar presses, CTL_SIDE_BASE + MUI_SIDE_* */
-enum { MUI_SIDE_TITLE = 0, MUI_SIDE_CREATE, MUI_SIDE_EXPAND, MUI_SIDE_CARD, MUI_SIDE_CHIP, MUI_SIDE_COUNT = MUI_SIDE_CHIP + 6 };
+enum { MUI_SIDE_TITLE = 0, MUI_SIDE_CREATE, MUI_SIDE_EXPAND, MUI_SIDE_CARD, MUI_SIDE_CHIP, MUI_SIDE_ROW = MUI_SIDE_CHIP + 6,
+       MUI_SIDE_COUNT = MUI_SIDE_ROW + MUI_SIDEBAR_ROWS }; /* I1480: the S6 rows, 26 ids, inside SPAN_CTL_SIDE_BASE 256 */
 #define CTL_CRUMB_BASE 0x2400L /* MUI-P4-2: one button per breadcrumb piece */
 #define CTL_P4_BASE 0x2300L /* MUI-P4: CTL_P4_BASE + P4_* */
 static const char* const p4_rating_entries[] = {"None", "1 star", "2 stars", "3 stars", "4 stars", "5 stars", NULL};
@@ -669,7 +833,7 @@ static struct Screen* g_scr;
 static mui_pens_plan g_plan;
 static LONG g_pen_held[MUI_PEN_TOTAL];
 static int g_pixel_aspect_q8 = 256; /* I949a: pixel height over width x 256 of the opened screen mode, read once in mui_screen_open */
-static int g_screen_rtg; /* I684b: the Workbench mode is a foreign (RTG) one; the own screen keeps that kind, planar stays planar */
+/* I684b: the Workbench mode is a foreign (RTG) one; the own screen keeps that kind, planar stays planar */
 
 /* I972: the own screen's font follows the tier (mui_aa_screen_font). MUI's stock objects and the PLAIN AA backend (no
  * ttengine or no Inter) draw in the screen font; without SA_Font they kept the 8 px Workbench font at 800x600. */
@@ -756,6 +920,14 @@ static void mui_trace(const char* phase) {
     if (g_trace_fn != NULL) {
         g_trace_fn(g_trace_host, phase);
     }
+}
+/* I1490b S-b: the package's log lines reach mui_trace through a struct Hook (UP_SetLogHook), not a C function pointer. */
+static struct Hook g_log_hook;
+static ULONG mui_log_hook(struct Hook* hook, Object* obj, const char* line) {
+    (void)hook;
+    (void)obj;
+    mui_trace(line);
+    return 0;
 }
 
 static void mui_screen_open(const uint32_t* tokens) {
@@ -930,14 +1102,38 @@ static int mui_theme_live_now(void) {
 
 /* I1139 (map/mui_text.h): uimodel text is UTF-8, MUI draws Latin-1. Selecta converts on its side of every handoff; the UP- classes
  * (plugins/shared/mcc) take Latin-1 untouched. These are the set calls and the read-back of a string gadget. */
+/* I1440q2: opens a URL through openurl.library (URL_OpenA, LVO -30: url in a0, tag list in a1); without the library nothing happens. No SDK header
+ * for it ships here, so the call is made by hand. */
+static void mui_open_url(const char* url) {
+    struct Library* b;
+    if (url == NULL || *url == '\0' || (b = OpenLibrary((CONST_STRPTR) "openurl.library", 1)) == NULL) {
+        return;
+    }
+    {
+        register struct Library* a6 __asm("a6") = b;
+        register const char* a0 __asm("a0") = url;
+        register const void* a1 __asm("a1") = NULL;
+        register LONG d0 __asm("d0");
+        __asm volatile("jsr -30(%%a6)" : "=r"(d0), "+r"(a0), "+r"(a1) : "r"(a6) : "d1", "memory", "cc"); /* d0-d1/a0-a1 scratch per LVO ABI */
+        (void)d0;
+    }
+    CloseLibrary(b);
+}
+
+/* I1490b S-b: the up-mcc public form of the old class setters (attributes through SetAttrs). */
+static void mui_btn_on(Object* obj, int on) { SetAttrs(obj, UPA_Button_On, (ULONG)(on != 0), TAG_DONE); }
+static void mui_btn_alt(Object* obj, int alt) { SetAttrs(obj, UPA_Button_Alt, (ULONG)(alt != 0), TAG_DONE); }
+static void mui_btn_caption(Object* obj, const char* caption) { SetAttrs(obj, UPA_Button_Caption, (ULONG)caption, TAG_DONE); }
+static void mui_text_raw(Object* obj, const char* contents) { SetAttrs(obj, UPA_Text_Contents, (ULONG)contents, TAG_DONE); }
+
 static void mui_text_set(Object* obj, const char* utf8) {
     char b[MUI_L1_TEXT];
-    mui_aatext_set(obj, mui_l1(b, sizeof b, utf8));
+    mui_text_raw(obj, mui_l1(b, sizeof b, utf8));
 }
 
 static void mui_caption_set(Object* obj, const char* utf8) {
     char b[MUI_L1_TEXT];
-    mui_aabtn_set_caption(obj, mui_l1(b, sizeof b, utf8));
+    mui_btn_caption(obj, mui_l1(b, sizeof b, utf8));
 }
 
 /* The string gadget's contents (Latin-1 as typed) as UTF-8 in buf[cap]. */
@@ -952,7 +1148,7 @@ static const char* mui_str_utf8(Object* str, char* buf, size_t cap) {
 
 /* I667b (design 2026-10-28-mui-custom-classes.md section 3.1): the one button constructor. Every Selecta button (transport,
  * extras, doors, toolbar, crumbs) is a Selecta_AAButton (mui_aabtn_class.c): flat rounded face in the role and state token
- * colour, baked Lucide icon, antialiased caption. alt_key names a second icon shown after mui_aabtn_set_alt (play/pause).
+ * colour, baked Lucide icon, antialiased caption. alt_key names a second icon shown after UPA_Button_Alt (play/pause).
  * icon_only buttons (dense rows) draw no caption so their row fits the smallest screen; the label stays the ShortHelp.
  * weight 100 shares the row, 0 sizes the button to its contents. Sizes come from mui_aa_metrics. */
 static Object* mui_make_button_ex(const char* label, const char* widest, const char* icon_key, const char* alt_key, LONG id, LONG weight, int icon_only, int role, int align, int fixed_w, int fixed_h) {
@@ -1201,7 +1397,7 @@ static void mui_side_text(Object* g, const char* text, int tone) {
 }
 
 /* I1166b: one table line of the expanded sidebar, four cells; the title cell is twice as wide as the others. */
-static void mui_side_cells(Object* g, const char* a, const char* b, const char* c, const char* d, int tone) {
+static void mui_side_cells(Object* g, const char* a, const char* b, const char* c, const char* d, int tone, LONG id) {
     Object* row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, TAG_DONE);
     const char* txt[4];
     uint32_t k;
@@ -1210,7 +1406,7 @@ static void mui_side_cells(Object* g, const char* a, const char* b, const char* 
         return;
     }
     for (k = 0; k < 4u; k++) {
-        Object* t = mui_aatext(txt[k], tone, MUI_AA_ALIGN_LEFT, 0);
+        Object* t = k == 0u && id != 0 ? mui_make_button_left(txt[k], NULL, id) : mui_aatext(txt[k], tone, MUI_AA_ALIGN_LEFT, 0); /* I1480: the title cell is the row's click */
         if (t != NULL) {
             SetAttrs(t, MUIA_HorizWeight, k == 0u ? 200 : 100, TAG_DONE);
             DoMethod(row, OM_ADDMEMBER, t);
@@ -1252,15 +1448,15 @@ static Object* mui_sidebar_dyn(const mui_sidebar_model* m) {
         mui_side_add(d, row);
     }
     if (m->wide) {
-        mui_side_cells(d, m->head[0], m->head[1], m->head[2], m->head[3], MUI_AA_TONE_MUTED);
+        mui_side_cells(d, m->head[0], m->head[1], m->head[2], m->head[3], MUI_AA_TONE_MUTED, 0);
     }
     for (i = 0; i < m->row_n; i++) { /* S6: mark, title, subtitle; the model rows are the filtered rows, the only row list */
         char line[200];
         snprintf(line, sizeof line, "%s  %s  %s", m->row[i].mark, m->row[i].title, m->row[i].subtitle);
         if (m->wide) { /* I1166b: Expand Library, the table: Title | Type | Date Added | Played (the Mac side_table rows) */
-            mui_side_cells(d, line, m->row[i].type, m->row[i].added, m->row[i].played, MUI_AA_TONE_NORMAL);
+            mui_side_cells(d, line, m->row[i].type, m->row[i].added, m->row[i].played, MUI_AA_TONE_NORMAL, CTL_SIDE_BASE + MUI_SIDE_ROW + (LONG)i);
         } else {
-            mui_side_text(d, line, MUI_AA_TONE_NORMAL);
+            mui_side_button(d, line, CTL_SIDE_BASE + MUI_SIDE_ROW + (LONG)i); /* I1480: a row opens its item page, desktop side_row_open */
         }
     }
     if (m->empty[0] != '\0') { /* S8 */
@@ -1344,7 +1540,7 @@ static Object* mui_sidebar_group(mui_state* s, int top_bar) {
         if (t != NULL) { DoMethod(hd, OM_ADDMEMBER, t); }
         if (c != NULL) { DoMethod(hd, OM_ADDMEMBER, c); }
         if (x != NULL) { DoMethod(hd, OM_ADDMEMBER, x); }
-        if (s != NULL) { s->side_expand_btn = x; if (x != NULL) { mui_aabtn_set_alt(x, s->lay.side_wide != 0u); } }
+        if (s != NULL) { s->side_expand_btn = x; if (x != NULL) { mui_btn_alt(x, s->lay.side_wide != 0u); } }
         DoMethod(g, OM_ADDMEMBER, hd);
     }
     if (s != NULL && !m.rail) {
@@ -1402,7 +1598,7 @@ static Object* mui_player_group(mui_state* s) {
     sub_prev = mui_make_button_fixed("Previous Subsong", "minus", NULL, CTL_SUB_PREV, MUI_AA_ROLE_NORMAL, (int)band.btn_w, (int)band.btn_px);
     sub_next = mui_make_button_fixed("Next Subsong", "plus", NULL, CTL_SUB_NEXT, MUI_AA_ROLE_NORMAL, (int)band.btn_w, (int)band.btn_px);
     s->sub_buf[0] = '\0';
-    s->sub_txt = mui_aatext_sized(s->sub_buf, "00/00", mui_pens_label_tone(MUI_LBL_CLOCK), MUI_AA_ALIGN_CENTRE, 0);
+    s->sub_txt = mui_aatext_sized(s->sub_buf, "Subsong 00/00", /* I1464 */ mui_pens_label_tone(MUI_LBL_CLOCK), MUI_AA_ALIGN_CENTRE, 0);
     if (sub_prev == NULL || sub_next == NULL || s->sub_txt == NULL) {
         return NULL;
     }
@@ -1442,7 +1638,7 @@ static Object* mui_player_group(mui_state* s) {
     return g;
 }
 
-/* I973c: show or hide the bar's subsong group and keep its "n/m" label on the frame. The text is touched only when it changes. */
+/* I973c: show or hide the bar's subsong group and keep its "Subsong n/m" label on the frame. The text is touched only when it changes. */
 static void mui_subsong_sync(mui_state* s, const sel_uim_frame* f) {
     char label[sizeof s->sub_buf];
     uint32_t show = mui_subsong_label(f->subsong, f->subsong_count, label, sizeof label);
@@ -1513,7 +1709,7 @@ static void mui_field_activate(Object* win, Object* field) {
     set(win, MUIA_Window_ActiveObject, str != 0 ? str : (ULONG)field);
 }
 
-static Object* mui_make_string(LONG id, int max_w, const char* placeholder) {
+static Object* mui_make_string_s(LONG id, int max_w, const char* placeholder, int secret) {
     /* I667h (design 3.4): every string gadget is a Selecta_AAField (mui_aafield_class.c). */
     mui_aafield_spec sp;
     sp.tokens = g_tokens;
@@ -1521,7 +1717,12 @@ static Object* mui_make_string(LONG id, int max_w, const char* placeholder) {
     sp.id = id;
     sp.max_w = max_w;
     sp.placeholder = placeholder;
+    sp.secret = secret; /* I1469m: the account password shows dots */
     return mui_aafield_new(&sp);
+}
+
+static Object* mui_make_string(LONG id, int max_w, const char* placeholder) {
+    return mui_make_string_s(id, max_w, placeholder, 0);
 }
 
 /* I684a: the initial entry goes in at OM_NEW. Setting the active entry before the object is in the application tree fires the
@@ -1548,6 +1749,18 @@ static void mui_search_live_notify(Object* field) {
     if (str != 0) {
         DoMethod((Object*)str, MUIM_Notify, MUIA_String_Contents, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID,
                  (ULONG)(CTL_P4_BASE + P4_SEARCHLIVE));
+    }
+}
+
+/* I1442b: the drill find field notifies per change (CTL_COL_FIND); mui_drill_find_tick applies it after a short pause. */
+static void mui_find_live_notify(Object* field) {
+    ULONG str = 0;
+    if (field == NULL) {
+        return;
+    }
+    GetAttr(UPA_Field_String, field, &str);
+    if (str != 0) {
+        DoMethod((Object*)str, MUIM_Notify, MUIA_String_Contents, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_COL_FIND);
     }
 }
 
@@ -1580,6 +1793,10 @@ static Object* mui_topbar_group(mui_state* s) {
     DoMethod(g, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, MUIA_FixWidth, 1, MUIA_Background, (ULONG)div_spec, TAG_DONE));
     DoMethod(g, OM_ADDMEMBER, mui_make_button_i("Browse", "Browse", "library", NULL, CTL_TOPBAR_BROWSE, 0, 1, MUI_AA_ROLE_NORMAL));
     DoMethod(g, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
+    s->acct_btn = mui_make_button_i("Log In", NULL, NULL, NULL, CTL_ACCT_OPEN, 0, 0, MUI_AA_ROLE_NORMAL); /* I1469m: the Mac avatar; the name once logged in */
+    if (s->acct_btn != NULL) {
+        DoMethod(g, OM_ADDMEMBER, s->acct_btn);
+    }
     s->pal_btn = mui_make_button_i("Commands", "Commands", "Help", NULL, CTL_PAL_BTN, 0, 1, MUI_AA_ROLE_NORMAL); /* I798 (O1) */
     s->np_btn = mui_make_button_i(sel_uim_tip_np_panel(0), sel_uim_tip_np_panel(0), "nav_forward", "nav_back", CTL_NP_TOGGLE, 0, 1, MUI_AA_ROLE_NORMAL); /* I798 (T2, R3): the right end */
     if (s->pal_btn != NULL) {
@@ -1757,6 +1974,11 @@ static Object* mui_string_aalist(void* ctx, long count, int rows, Object** list_
 
 /* I794 (P3): row `row` of the collection page (rows are "path\0plays\0" pairs): the song's catalogued title (I1306b), else the file name
  * of its path. */
+/* I1440s: a source drill page whose rows are groups ("name\0count\0size\0" triples, DeepSID Charts, Compos, Tags ...), not songs. */
+static int mui_col_groups(const sel_collection_page* pg) {
+    return pg != NULL && (pg->drill == (uint32_t)SEL_DRILL_PAGE_ROOT || pg->drill == (uint32_t)SEL_DRILL_PAGE_GROUPS);
+}
+
 static const char* mui_col_row(void* ctx, long row) {
     mui_state* s = (mui_state*)ctx;
     const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
@@ -1764,6 +1986,13 @@ static const char* mui_col_row(void* ctx, long row) {
     const char* base;
     static char tidy[256]; /* I1387: the row text is read at once by the list callback, one row at a time */
     long i;
+    if (pg != NULL && pg->rows != NULL && mui_col_groups(pg)) { /* I1442b: "label  count", Previous / Next rows (shared rules, map/mui_drill.c) */
+        if (row < 0 || (uint32_t)row >= mui_drill_rows(pg, s->drl_skip, s->drl_vn)) {
+            return "";
+        }
+        mui_drill_text(pg, s->drl_skip, s->drl_ord, s->drl_vn, row, tidy, sizeof tidy);
+        return tidy;
+    }
     if (pg == NULL || pg->rows == NULL || row < 0 || (uint32_t)row >= pg->songs) {
         return "";
     }
@@ -1822,11 +2051,16 @@ static Object* mui_col_page_group(mui_state* s) {
     Object* lg;
     Object* head = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, TAG_DONE);
     Object* g = MUI_NewObject((char*)MUIC_Group, MUIA_ShowMe, FALSE, TAG_DONE);
+    uint32_t i;
     snprintf(s->col_title_buf, sizeof s->col_title_buf, " ");
     snprintf(s->col_meta_buf, sizeof s->col_meta_buf, " ");
-    s->col_title = mui_aatext(s->col_title_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 1);
+    /* I1482: shown (4269a6a1 dropped the wrong argument and hid it). With photo, Artist and Tag hidden on a source page the head group had
+     * no visible child; its negative minimum and maximum (-16) aborted the window relayout at the col page and left the window half drawn. */
+    s->col_title = mui_aatext(s->col_title_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);
     s->col_meta = mui_aatext(s->col_meta_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);
     s->col_artist = mui_make_button_w("Artist", "Artist", CTL_COL_ARTIST, 0);
+    s->col_tag = mui_make_button_w("Tag", "Tag", CTL_COL_TAG, 0);
+    snprintf(s->col_tag_buf, sizeof s->col_tag_buf, "Tag");
     memset(&sp, 0, sizeof sp);
     sp.active = -1;
     sp.row = mui_col_row;
@@ -1834,14 +2068,81 @@ static Object* mui_col_page_group(mui_state* s) {
     sp.max_rows = 12;
     sp.double_pick = 1;
     lg = mui_aalist_new(&sp, &s->col_list);
-    if (g == NULL || head == NULL || s->col_title == NULL || s->col_meta == NULL || s->col_artist == NULL || lg == NULL || s->col_list == NULL) {
+    if (g == NULL || head == NULL || s->col_title == NULL || s->col_meta == NULL || s->col_artist == NULL || s->col_tag == NULL || lg == NULL || s->col_list == NULL) {
         return NULL;
     }
     DoMethod(s->col_list, MUIM_Notify, UPA_List_Picked, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_COL_LIST);
+    { /* I1440q5/q4: the composer photo (design 3.1), a canvas in a square panel on RTG and AGA; hidden until a photo decodes */
+        s->col_photo_box = mui_aapanel_wh(MUI_AA_PANEL_RAISED, MUI_COL_PHOTO_PX, MUI_COL_PHOTO_PX);
+        s->col_photo = mui_canvas_cover_new(g_screen_rtg);
+        if (s->col_photo_box != NULL && s->col_photo != NULL) {
+            DoMethod(s->col_photo_box, OM_ADDMEMBER, s->col_photo);
+            set(s->col_photo_box, MUIA_ShowMe, FALSE);
+            DoMethod(head, OM_ADDMEMBER, s->col_photo_box);
+        } else {
+            s->col_photo_box = s->col_photo = NULL;
+        }
+    }
     DoMethod(head, OM_ADDMEMBER, s->col_title);
     DoMethod(head, OM_ADDMEMBER, s->col_artist);
+    DoMethod(head, OM_ADDMEMBER, s->col_tag);
+    set(s->col_tag, MUIA_ShowMe, FALSE);
     DoMethod(g, OM_ADDMEMBER, head);
+    s->col_crumb_grp = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE); /* I1442b */
+    s->col_find = mui_make_string(CTL_COL_FIND, 0, "Filter");
+    if (s->col_crumb_grp == NULL || s->col_find == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < 4u; i++) {
+        s->col_crumb_buf[i][0] = '\0';
+        s->col_crumb[i] = mui_make_button_w("-", "tile", CTL_COL_CRUMB_BASE + (LONG)i, 0);
+        if (s->col_crumb[i] == NULL) {
+            return NULL;
+        }
+        set(s->col_crumb[i], MUIA_ShowMe, FALSE);
+        DoMethod(s->col_crumb_grp, OM_ADDMEMBER, s->col_crumb[i]);
+    }
+    DoMethod(s->col_crumb_grp, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
+    DoMethod(s->col_crumb_grp, OM_ADDMEMBER, s->col_find);
+    set(s->col_find, MUIA_ShowMe, FALSE);
+    mui_find_live_notify(s->col_find);
+    DoMethod(g, OM_ADDMEMBER, s->col_crumb_grp);
     DoMethod(g, OM_ADDMEMBER, s->col_meta);
+    s->col_src_buf[0] = '\0';
+    s->col_src_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE); /* I1482 */
+    s->col_src_text = mui_aatext(s->col_src_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);
+    s->col_src_sync = mui_make_button_w("Sync", "tile", CTL_COL_SRC_SYNC, 0);
+    s->col_src_switch = mui_make_check("On", 1, CTL_COL_SRC_SWITCH); /* I1484: last in the row, as the desktop switch right of Sync */
+    if (s->col_src_row == NULL || s->col_src_text == NULL || s->col_src_sync == NULL || s->col_src_switch == NULL) {
+        return NULL;
+    }
+    DoMethod(s->col_src_row, OM_ADDMEMBER, s->col_src_text);
+    DoMethod(s->col_src_row, OM_ADDMEMBER, s->col_src_sync);
+    DoMethod(s->col_src_row, OM_ADDMEMBER, s->col_src_switch);
+    DoMethod(g, OM_ADDMEMBER, s->col_src_row);
+    s->col_about_grp = MUI_NewObject((char*)MUIC_Group, MUIA_ShowMe, FALSE, TAG_DONE);
+    if (s->col_about_grp == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < MUI_ABOUT_MAX; i++) { /* I1440q: no photo (the MUI art object is the cover Canvas, no datatype image), no Compo Entries tab (no data) */
+        Object* row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE);
+        s->col_about_row[i] = row;
+        s->col_about_lab[i] = mui_aatext_sized(" ", "Compo placings", MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT, 0);
+        s->col_about_val[i] = mui_aatext(" ", MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);
+        if (row == NULL || s->col_about_lab[i] == NULL || s->col_about_val[i] == NULL) {
+            return NULL;
+        }
+        DoMethod(row, OM_ADDMEMBER, s->col_about_lab[i]);
+        DoMethod(row, OM_ADDMEMBER, s->col_about_val[i]);
+        s->col_about_open[i] = mui_make_button_w("Open", "tile", CTL_ABOUT_OPEN + (LONG)i, 0);
+        if (s->col_about_open[i] == NULL) {
+            return NULL;
+        }
+        set(s->col_about_open[i], MUIA_ShowMe, FALSE);
+        DoMethod(row, OM_ADDMEMBER, s->col_about_open[i]);
+        DoMethod(s->col_about_grp, OM_ADDMEMBER, row);
+    }
+    DoMethod(g, OM_ADDMEMBER, s->col_about_grp);
     DoMethod(g, OM_ADDMEMBER, lg);
     return g;
 }
@@ -1970,9 +2271,11 @@ static Object* mui_sources_page_group(mui_state* s) {
     lg = mui_aalist_new(&sp, &s->src_list);
     s->src_switch = mui_make_button_w("Switch On or Off", "tile", CTL_SRC_SWITCH, 0);
     s->src_sync = mui_make_button_w("Sync", "tile", CTL_SRC_SYNC, 0);
-    if (g == NULL || bar == NULL || lg == NULL || s->src_list == NULL || s->src_switch == NULL || s->src_sync == NULL) {
+    s->src_open = mui_make_button_w("Open", "tile", CTL_SRC_OPEN, 0);
+    if (g == NULL || bar == NULL || lg == NULL || s->src_list == NULL || s->src_switch == NULL || s->src_sync == NULL || s->src_open == NULL) {
         return NULL;
     }
+    DoMethod(bar, OM_ADDMEMBER, s->src_open);
     DoMethod(s->src_list, MUIM_Notify, UPA_List_Picked, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_SRC_LIST);
     DoMethod(bar, OM_ADDMEMBER, s->src_switch);
     DoMethod(bar, OM_ADDMEMBER, s->src_sync);
@@ -2000,6 +2303,19 @@ static Object* mui_mode_row_group(mui_state* s) {
         DoMethod(s->mode_row, OM_ADDMEMBER, s->scope_row);
         s->scope_in_mode_row = 1;
     }
+    {
+        mui_style_choice all[3];
+        uint32_t n = mui_style_chooser(SEL_VIEW_QUERY, SEL_VIEW_STYLE_REGULAR, SEL_VIEW_STYLES_ALL, all); /* the fixed three, every slot */
+        for (k = 0; k < n; k++) { /* I1473g8: Grid / Cover Flow / List, hidden until mui_style_chooser_sync shows them */
+            s->style_cmd[all[k].slot] = all[k].cmd;
+            s->style_btn[all[k].slot] = mui_make_button_ex(all[k].label, all[k].label, all[k].icon_key, NULL, CTL_STYLE_BASE + (LONG)all[k].slot, 0, 0, MUI_AA_ROLE_TAB, MUI_AA_ALIGN_CENTRE, 0, 0);
+            if (s->style_btn[all[k].slot] == NULL) {
+                return NULL;
+            }
+            set(s->style_btn[all[k].slot], MUIA_ShowMe, FALSE);
+            DoMethod(s->mode_row, OM_ADDMEMBER, s->style_btn[all[k].slot]);
+        }
+    }
     DoMethod(s->mode_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
     return s->mode_row;
 }
@@ -2023,10 +2339,100 @@ static Object* mui_scope_row_group(mui_state* s) {
     return s->scope_row;
 }
 
+/* I1456: a facet chip is on for All when no chip is, else when its bit (k-1) is set (the Mac rule). */
+static int mui_facet_on(uint32_t mask, uint32_t k) {
+    return k == 0u ? mask == 0u : (int)((mask >> (k - 1u)) & 1u);
+}
+
+/* I1456: a new search starts on All (the Mac and text UI rule); the From chips pick up search_src on the next refresh. */
+static void mui_search_chips_reset(mui_state* s) {
+    uint32_t k;
+    s->search_facet = s->search_src = 0u;
+    for (k = 0; k < SEL_UIM_SEARCH_FACETS; k++) {
+        mui_btn_on(s->facet_btn[k], mui_facet_on(0u, k));
+    }
+}
+
+/* I1456: the From chips follow the shown results: label and show one per source section, on-state from search_src.
+ * I1463c: full names, wrapped by sel_uim_chips_flow (the Mac rule) in the pane width, so no line asks MUI for more than the pane. */
+static void mui_src_chips_sync(mui_state* s) {
+    const sel_view_state* v = sel_engine_state(s->engine)->view;
+    uint32_t n = v != NULL && v->source == SEL_VIEW_SEARCH ? sel_uim_search_from_n(v->rows, v->row_n) : 0u;
+    ULONG pv = 0;
+    Object* pane;
+    struct RastPort* rp;
+    if (s->facet_row != NULL) {
+        GetAttr(MUIA_Parent, s->facet_row, &pv); /* the list pane: shown while searching, so its width is current (MUI 3.8 has no _parent) */
+    }
+    pane = (Object*)pv;
+    rp = pane != NULL ? _rp(pane) : NULL;
+    char name[MUI_SRC_CHIPS][128];
+    int32_t w[MUI_SRC_CHIPS], x[MUI_SRC_CHIPS], row[MUI_SRC_CHIPS];
+    uint32_t k, l;
+    int change = 0;
+    if (n > MUI_SRC_CHIPS) {
+        n = MUI_SRC_CHIPS;
+    }
+    for (k = 0; k < MUI_SRC_CHIPS; k++) {
+        name[k][0] = 0;
+        row[k] = 0;
+        if (k < n) {
+            sel_uim_search_from_name(v->rows, v->row_n, k, name[k], sizeof name[k]);
+        }
+        /* shortcut: window-font TextLength + 1/8 + 48 px chip padding (the AA font can run wider); measure the chip itself if a line still truncates */
+        w[k] = rp != NULL ? (int32_t)TextLength(rp, (STRPTR)name[k], (ULONG)strlen(name[k])) : 0;
+        w[k] += w[k] / 8 + 48;
+    }
+    if (rp != NULL && n > 0u && _mwidth(pane) > 0) {
+        sel_uim_chips_flow(w, n, 8, (int32_t)_mwidth(pane), x, row);
+    }
+    for (k = 0; k < MUI_SRC_CHIPS; k++) {
+        int on = (int)((s->search_src >> k) & 1u);
+        int at = row[k] < MUI_SRC_LINES ? (int)row[k] : MUI_SRC_LINES - 1; /* past the last line: it shares that line (truncates) */
+        if (strcmp(name[k], s->src_name[k]) != 0 || on != s->src_on[k] || at != s->src_at[k]) {
+            if (!change) {
+                DoMethod(s->facet_row, MUIM_Group_InitChange); /* I1463: one relayout for all chips, not one per ShowMe */
+                change = 1;
+            }
+            snprintf(s->src_name[k], sizeof s->src_name[k], "%s", name[k]);
+            s->src_on[k] = on;
+            s->src_at[k] = at;
+            for (l = 0; l < MUI_SRC_LINES; l++) {
+                if (name[k][0] != 0) {
+                    mui_btn_caption(s->src_btn[l][k], name[k]);
+                }
+                set(s->src_btn[l][k], MUIA_ShowMe, name[k][0] != 0 && (int)l == at ? TRUE : FALSE);
+                mui_btn_on(s->src_btn[l][k], on);
+            }
+        }
+    }
+    if (change) {
+        for (l = 0; l < MUI_SRC_LINES; l++) {
+            int any = 0;
+            for (k = 0; k < MUI_SRC_CHIPS; k++) {
+                any |= s->src_name[k][0] != 0 && s->src_at[k] == (int)l;
+            }
+            set(s->src_line[l], MUIA_ShowMe, any ? TRUE : FALSE);
+        }
+        set(s->src_row, MUIA_ShowMe, s->src_name[0][0] != 0 ? TRUE : FALSE); /* chips fill from 0, so chip 0 says whether any shows */
+        DoMethod(s->facet_row, MUIM_Group_ExitChange);
+    }
+}
+
 /* I795 (P5): the Search facet chips (sel_uim_search_facets: All, Songs, Albums, Artists), shown while the list's source is Search. */
 static Object* mui_facet_row_group(mui_state* s) {
-    uint32_t k;
-    s->facet_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE);
+    uint32_t k, l;
+    Object *chip_row, *fchip_row;
+    /* I1463: the From chips get their own row (the Mac puts source chips on a row above the facets): 4 facets + 6 From + 3 R11c chips in
+     * one row asked for more than the 800 px RTG screen, and MUI closes a window whose minimum passes the screen (the first search keystroke
+     * showed the row and the window vanished). The R11c chips get a third row: at 13 px each chip is ~44 px plus its caption, so the 4 facets
+     * (~320) and Format/Channels/Publisher (~385, "Channels: More than 4" is the widest caption) together pass the ~450 px main pane too. */
+    s->src_row = MUI_NewObject((char*)MUIC_Group, MUIA_ShowMe, FALSE, TAG_DONE); /* I1463c: the From lines, stacked */
+    chip_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, TAG_DONE);
+    fchip_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, TAG_DONE);
+    s->facet_row = s->src_row != NULL && chip_row != NULL && fchip_row != NULL
+                       ? MUI_NewObject((char*)MUIC_Group, MUIA_Group_Child, (ULONG)s->src_row, MUIA_Group_Child, (ULONG)chip_row, MUIA_Group_Child, (ULONG)fchip_row, MUIA_ShowMe, FALSE, TAG_DONE)
+                       : NULL;
     if (s->facet_row == NULL) {
         return NULL;
     }
@@ -2035,9 +2441,34 @@ static Object* mui_facet_row_group(mui_state* s) {
         if (s->facet_btn[k] == NULL) {
             return NULL;
         }
-        DoMethod(s->facet_row, OM_ADDMEMBER, s->facet_btn[k]);
+        DoMethod(chip_row, OM_ADDMEMBER, s->facet_btn[k]);
     }
-    DoMethod(s->facet_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
+    for (l = 0; l < MUI_SRC_LINES; l++) { /* I1463c: each line has a twin of every From chip (same id); the sync shows chip k on its flow line */
+        s->src_line[l] = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE);
+        if (s->src_line[l] == NULL) {
+            return NULL;
+        }
+        for (k = 0; k < MUI_SRC_CHIPS; k++) { /* I1456: From source chips, labelled by mui_src_chips_sync; NULL widest: sized to the full name */
+            s->src_btn[l][k] = mui_make_button_ex("From", NULL, "tile", NULL, CTL_SRC_BASE + (LONG)k, 100, 0, MUI_AA_ROLE_TAB, MUI_AA_ALIGN_CENTRE, 0, 0);
+            if (s->src_btn[l][k] == NULL) {
+                return NULL;
+            }
+            set(s->src_btn[l][k], MUIA_ShowMe, FALSE);
+            DoMethod(s->src_line[l], OM_ADDMEMBER, s->src_btn[l][k]);
+        }
+        DoMethod(s->src_line[l], OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
+        DoMethod(s->src_row, OM_ADDMEMBER, s->src_line[l]);
+    }
+    DoMethod(chip_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
+    for (k = 0; k < 3u; k++) { /* I774n R11c: the Mac R9 chips Format, Channels (cycles), Publisher; the same query terms (sel_uim_search_chan_apply) */
+        const char* cap = k == 0u ? "Format" : k == 1u ? sel_uim_search_chan_label[0] : "Publisher";
+        s->fchip_btn[k] = mui_make_button_ex(cap, k == 1u ? sel_uim_search_chan_label[2] : cap, "tile", NULL, CTL_FCHIP_BASE + (LONG)k, 100, 0, MUI_AA_ROLE_TAB, MUI_AA_ALIGN_CENTRE, 0, 0);
+        if (s->fchip_btn[k] == NULL) {
+            return NULL;
+        }
+        DoMethod(fchip_row, OM_ADDMEMBER, s->fchip_btn[k]);
+    }
+    DoMethod(fchip_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
     return s->facet_row;
 }
 
@@ -2082,6 +2513,17 @@ static Object* mui_main_group(mui_state* s) {
         DoMethod(g, OM_ADDMEMBER, tools);
     }
     DoMethod(g, OM_ADDMEMBER, s->crumb);
+    {
+        /* I1473h2: the Folders page header button, not a toolbar slot (MUI_TOOL_BTNS stays 13); the same CTL_ADD_FOLDER path as Library > Add Folder... */
+        Object* af = mui_make_button_w("Add Folder", "Add Folder", CTL_ADD_FOLDER, 0);
+        s->addfolder_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE);
+        if (af == NULL || s->addfolder_row == NULL) {
+            return NULL;
+        }
+        DoMethod(s->addfolder_row, OM_ADDMEMBER, af);
+        DoMethod(s->addfolder_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
+        DoMethod(g, OM_ADDMEMBER, s->addfolder_row);
+    }
     s->crumb_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE);
     s->state_txt = mui_aatext(" ", MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 1);
     if (s->crumb_row == NULL || s->state_txt == NULL) {
@@ -2124,10 +2566,18 @@ static Object* mui_main_group(mui_state* s) {
     DoMethod(g, OM_ADDMEMBER, s->listview);
     /* MUI-P5-1: the canvas object sits beside the list, hidden until the style switch (MUI-P3-5) shows it. */
     {
-        static const mui_grid_style grid = {0xFF101010u, 0xFF303030u, 0xFFFFA000u, 96, 8, 8};
+        uint32_t sw = 0, sh = 0;
+        int lc = 0;
+        mui_screen_size(&sw, &sh, &lc);
+        mui_grid_style grid = mui_grid_style_for((int32_t)sw, g_tokens[SEL_GUI_TOKEN_BACKGROUND] | 0xFF000000u, g_tokens[SEL_GUI_TOKEN_SURFACE] | 0xFF000000u, g_tokens[SEL_GUI_TOKEN_ACCENT] | 0xFF000000u);
+        grid.scrim = g_tokens[SEL_GUI_TOKEN_SCRIM] | 0xFF000000u;
+        s->grid_edge = grid.edge;
+        s->list_base = 1u;
         s->canvas = mui_canvas_new(&grid, g_screen_rtg);
         if (s->canvas != NULL) {
             DoMethod(g, OM_ADDMEMBER, s->canvas);
+            mui_canvas_input_set(s->canvas, (ULONG)CTL_GRID_IN);
+            set(s->canvas, MUIA_ContextMenu, (ULONG)mui_song_context_menu()); /* right click on a tile: the Song menu on the cursor tile */
         }
     }
     return g;
@@ -2163,6 +2613,13 @@ static Object* mui_detail_group(mui_state* s, int compact) {
     s->np_artist = mui_np_text(s->np_buf[1], sizeof s->np_buf[1], " ", MUI_LBL_ARTIST);
     s->np_album = mui_np_text(s->np_buf[2], sizeof s->np_buf[2], " ", MUI_LBL_ALBUM);
     s->np_note = mui_np_text(s->np_buf[3], sizeof s->np_buf[3], " ", MUI_LBL_UPCOMING);
+    /* I1415: the load bar (Selecta_AAProgress) and its Cancel button, shown by mui_open_sync after 300 ms of loading. */
+    s->np_gauge = mui_aaprogress_new(0, 100);
+    s->np_prog = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, (ULONG)TRUE, MUIA_ShowMe, (ULONG)FALSE, TAG_DONE);
+    if (s->np_prog != NULL && s->np_gauge != NULL) {
+        DoMethod(s->np_prog, OM_ADDMEMBER, s->np_gauge);
+        DoMethod(s->np_prog, OM_ADDMEMBER, mui_make_button_w("Cancel", NULL, CTL_OPEN_CANCEL, 0));
+    }
     {
         mui_aalist_spec sp;
         memset(&sp, 0, sizeof sp);
@@ -2173,10 +2630,34 @@ static Object* mui_detail_group(mui_state* s, int compact) {
         sp.no_select = 1; /* lyrics: one column, no selection, wheel only (design 3.6) */
         lyr_view = mui_aalist_new(&sp, &s->np_lyrics);
     }
-    s->info_ptr[0] = NULL;
     s->trk_ptr[0] = NULL;
-    info_g = mui_string_aalist(s->info_ptr, 0, 6, &s->info_list);
+    info_g = mui_string_aalist(s->si_ptr[0], 0, 6, &s->si_list[0]);
+    s->info_list = s->si_list[0];
+    s->si_ptr[0][0] = NULL;
+    if (info_g != NULL) { /* I774n R11c: the five section lists under the tag rows, one scrolling page; empty sections hide */
+        Object* contents = MUI_NewObject((char*)MUIC_Group, TAG_DONE);
+        if (contents != NULL) {
+            uint32_t k;
+            DoMethod(contents, OM_ADDMEMBER, info_g);
+            for (k = 1; k <= SEL_UIM_SI_SECTION_N; k++) {
+                Object* lst;
+                s->si_ptr[k][0] = NULL;
+                lst = mui_string_aalist(s->si_ptr[k], 0, k == 3u ? 6 : 4, &s->si_list[k]);
+                s->si_grp[k] = MUI_NewObject((char*)MUIC_Group, MUIA_ShowMe, (ULONG)FALSE, TAG_DONE);
+                if (lst != NULL && s->si_grp[k] != NULL) {
+                    DoMethod(s->si_grp[k], OM_ADDMEMBER, mui_aatext(sel_uim_si_sections[k - 1u], mui_pens_label_tone(MUI_LBL_SECTION), MUI_AA_ALIGN_LEFT, 0));
+                    DoMethod(s->si_grp[k], OM_ADDMEMBER, lst);
+                    DoMethod(s->si_list[k], MUIM_Notify, UPA_List_Picked, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)(CTL_SI_PICK_BASE + (LONG)k));
+                    DoMethod(contents, OM_ADDMEMBER, s->si_grp[k]);
+                }
+            }
+            info_g = mui_scroll_page(contents, 0);
+        }
+    }
     trk_g = mui_string_aalist(s->trk_ptr, 0, 8, &s->trk_list);
+    if (s->info_list != NULL) {
+        DoMethod(s->info_list, MUIM_Notify, UPA_List_Picked, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_INFO_PICK);
+    }
     s->trk_group = MUI_NewObject((char*)MUIC_Group, MUIA_ShowMe, FALSE, TAG_DONE);
     /* I1125 (design I973 6a Q6): the Like heart sits on the Now Playing panel like the Mac np_like, not in the player bar. */
     like = mui_make_button_icon("Like", "Like", CTL_P4_BASE + (LONG)P4_LIKE);
@@ -2193,6 +2674,9 @@ static Object* mui_detail_group(mui_state* s, int compact) {
         DoMethod(txt, OM_ADDMEMBER, s->np_artist);
         DoMethod(txt, OM_ADDMEMBER, s->np_album);
         DoMethod(txt, OM_ADDMEMBER, s->np_note);
+        if (s->np_prog != NULL) {
+            DoMethod(txt, OM_ADDMEMBER, s->np_prog);
+        }
         DoMethod(top, OM_ADDMEMBER, txt);
         if (like != NULL) {
             DoMethod(top, OM_ADDMEMBER, like);
@@ -2206,6 +2690,9 @@ static Object* mui_detail_group(mui_state* s, int compact) {
         DoMethod(g, OM_ADDMEMBER, s->np_artist);
         DoMethod(g, OM_ADDMEMBER, s->np_album);
         DoMethod(g, OM_ADDMEMBER, s->np_note);
+        if (s->np_prog != NULL) {
+            DoMethod(g, OM_ADDMEMBER, s->np_prog);
+        }
         if (like != NULL) {
             DoMethod(g, OM_ADDMEMBER, like);
         }
@@ -2213,6 +2700,7 @@ static Object* mui_detail_group(mui_state* s, int compact) {
     if (!compact && s->vizset.n > 0u) {
         s->cyc_viz = mui_make_cycle(s->vizset.name_, (LONG)s->vizset.sel, CTL_P4_BASE + P4_VIZPICK);
         s->viz_area = mui_vizarea_new(&s->vizset, g_tokens, g_screen_rtg, g_pixel_aspect_q8);
+        mui_vizarea_set_cover(s->viz_area, mui_viz_cover_px, s); /* I1386m */
         if (s->cyc_viz != NULL && s->viz_area != NULL) {
             DoMethod(g, OM_ADDMEMBER, s->viz_area);
             DoMethod(g, OM_ADDMEMBER, s->cyc_viz);
@@ -2330,6 +2818,7 @@ static Object* mui_main_pages(mui_state* s, Object* np_page) {
     if (s->vizset.n > 0u) {
         s->cyc_viz_page = mui_make_cycle(s->vizset.name_, (LONG)s->vizset.sel, CTL_P4_BASE + P4_VIZPICK);
         s->viz_page_area = mui_vizarea_new(&s->vizset, g_tokens, g_screen_rtg, g_pixel_aspect_q8);
+        mui_vizarea_set_cover(s->viz_page_area, mui_viz_cover_px, s); /* I1386m */
         mui_vizarea_set_tall(s->viz_page_area);
     }
     if (s->cyc_viz_page != NULL && s->viz_page_area != NULL) {
@@ -2443,6 +2932,10 @@ static void mui_detail_refresh(mui_state* s, const sel_state* st) {
             }
         }
     }
+    MUI_SIG(s->si_found_open);
+    for (k = 0; st->panel != NULL && st->panel[k] != '\0' && k < 8192u; k++) { /* the bake sections land after the song: a changed panel rebuilds the rows */
+        MUI_SIG(st->panel[k]);
+    }
     if (sig == s->detail_sig) {
         return;
     }
@@ -2475,6 +2968,20 @@ static void mui_detail_refresh(mui_state* s, const sel_state* st) {
         }
         if (s->bar_cover != NULL) {
             mui_canvas_set_cover(s->bar_cover, SEL_COVER_KIND_FORMAT, tint, dot != NULL ? dot + 1 : NULL, ttl);
+        }
+        /* I1440q3: the real cover (the DeepSID composer photo is a SID song's cover) over the generated one, once per song; RTG draws it */
+        if (strcmp(s->np_img_path, so->path != NULL ? so->path : "") != 0) {
+            uint32_t* px = so->path != NULL ? mui_cover_image(s->art, so->path, MUI_COVER_EDGE, 0u) : NULL;
+            snprintf(s->np_img_path, sizeof s->np_img_path, "%s", so->path != NULL ? so->path : "");
+            if (s->np_cover != NULL) {
+                mui_canvas_set_image(s->np_cover, px, MUI_COVER_EDGE);
+            }
+            if (s->bar_cover != NULL) {
+                mui_canvas_set_image(s->bar_cover, px, MUI_COVER_EDGE);
+            }
+            free(px);
+            mui_vizarea_cover_changed(s->viz_area); /* I1386m: Cover Art redraws for the new song */
+            mui_vizarea_cover_changed(s->viz_page_area);
         }
     }
     mui_text_set(s->np_title, s->np_buf[0]);
@@ -2540,17 +3047,105 @@ static void mui_detail_refresh(mui_state* s, const sel_state* st) {
             }
             sel_uim_tidy_info(lab, val, sizeof val); /* I1387b */
             snprintf(s->info_buf[rows], sizeof s->info_buf[rows], "%s: %s", lab, val);
-            s->info_ptr[rows] = s->info_buf[rows];
+            s->info_sec[rows] = 0u;
+            s->info_csdb[rows] = 0;
+            s->info_url[rows] = 0u;
+            s->info_fk[rows] = -1;
             rows++;
+        }
+        if (s->slide_video[0] != '\0' && so->path != NULL && rows < MUI_INFO_MAX - 1u) { /* I1465m: the song's video link, as the text UI's "Demo" line */
+            char vid[160];
+            mui_flat(vid, sizeof vid, s->slide_video);
+            snprintf(s->info_buf[rows], sizeof s->info_buf[rows], "Demo video: %s", vid);
+            s->info_sec[rows] = 0u;
+            s->info_csdb[rows] = 0;
+            s->info_url[rows] = 1u;
+            s->info_fk[rows] = -1;
+            rows++;
+        }
+        /* I1440r: the catalogue and DeepSID rows the engine took from the library (label NUL value NUL pairs, the Mac and text order: after the
+         * meta tags); CSDb releases are text rows, the thumbnails wait for a datatype image object. */
+        if (st->panel != NULL) {
+            const char* p = st->panel;
+            uint32_t seen = 0u, in_sect = 0u, r; /* as the Mac walk: bit 0 Release, bit 1 Year already shown above the sections */
+            int fk = -1;
+            uint32_t sec = 0u; /* the list the following rows go to */
+            for (r = 0; r < rows; r++) {
+                seen |= (strncmp(s->info_buf[r], "Release:", 8) == 0 ? 1u : 0u) | (strncmp(s->info_buf[r], "Year:", 5) == 0 ? 2u : 0u);
+            }
+            while (*p != '\0' && rows < MUI_INFO_MAX - 1u) {
+                const char* value = p + strlen(p) + 1;
+                const char* text;
+                int kind = (int)sel_uim_si_panel_kind(p, &text);
+                char val[176];
+                int8_t row_fk = -1;
+                mui_flat(val, sizeof val, value);
+                p = value + strlen(value) + 1;
+                in_sect |= kind == (int)SEL_UIM_SI_HEADING;
+                if (kind == (int)SEL_UIM_SI_CREDIT) {
+                    uint32_t bit = strcmp(text, "Release") == 0 ? 1u : strcmp(text, "Year") == 0 ? 2u : 0u;
+                    if (in_sect && (seen & bit) != 0u) { /* the tag or catalogue row above already shows it */
+                        continue;
+                    }
+                    seen |= bit;
+                }
+                if (kind == (int)SEL_UIM_SI_FOUND_KIND) {
+                    char cnt[24];
+                    fk = sel_uim_si_found_index(text);
+                    row_fk = (int8_t)fk;
+                    snprintf(cnt, sizeof cnt, "%s", val);
+                    snprintf(val, sizeof val, "%s (%s names)", cnt, fk >= 0 && (s->si_found_open & (1u << fk)) != 0u ? "hide" : "show");
+                } else if (kind == (int)SEL_UIM_SI_FOUND_NAME && (fk < 0 || (s->si_found_open & (1u << fk)) == 0u)) {
+                    continue;
+                } else if (kind == (int)SEL_UIM_SI_HEADING || kind == (int)SEL_UIM_SI_CREDIT) {
+                    fk = -1;
+                }
+                sel_uim_tidy_info(text, val, sizeof val); /* I1387b */
+                if (kind == (int)SEL_UIM_SI_HEADING) {
+                    int si = sel_uim_si_section_index(text);
+                    sec = si >= 0 ? (uint32_t)si + 1u : 0u;
+                    if (si >= 0) { /* the section list has its own heading object */
+                        continue;
+                    }
+                    snprintf(s->info_buf[rows], sizeof s->info_buf[rows], "%s", text);
+                } else if (text[0] == '\0') {
+                    snprintf(s->info_buf[rows], sizeof s->info_buf[rows], "    %s", val);
+                } else {
+                    snprintf(s->info_buf[rows], sizeof s->info_buf[rows], "%s: %s", text, val);
+                }
+                s->info_sec[rows] = (uint8_t)sec;
+                s->info_csdb[rows] = sel_csdb_row_id(value); /* I1440q2: a click on the row opens the release page */
+                s->info_url[rows] = kind == (int)SEL_UIM_SI_CREDIT && strstr(val, "https://") != NULL ? 1u : 0u; /* I1465m: a YouTube capture row opens its video */
+                s->info_fk[rows] = row_fk;
+                rows++;
+            }
         }
         if (so->path != NULL && so->subsong_count > 1u) {
             snprintf(s->info_buf[rows], sizeof s->info_buf[rows], "Subsong: %lu of %lu", (unsigned long)so->subsong + 1ul,
                      (unsigned long)so->subsong_count);
-            s->info_ptr[rows] = s->info_buf[rows];
+            s->info_sec[rows] = 0u;
+            s->info_csdb[rows] = 0;
+            s->info_url[rows] = 0u;
+            s->info_fk[rows] = -1;
             rows++;
         }
-        s->info_ptr[rows] = NULL;
-        set(s->info_list, UPA_List_Count, (ULONG)rows);
+        {   /* I774n R11c: spread the buffer rows over the six lists; an empty section hides */
+            uint32_t sec_n[SEL_UIM_SI_SECTION_N + 1] = {0}, r, L;
+            for (r = 0; r < rows; r++) {
+                L = s->info_sec[r];
+                s->si_ptr[L][sec_n[L]] = s->info_buf[r];
+                s->si_idx[L][sec_n[L]++] = (uint8_t)r;
+            }
+            for (L = 0; L <= SEL_UIM_SI_SECTION_N; L++) {
+                s->si_ptr[L][sec_n[L]] = NULL;
+                if (s->si_list[L] != NULL) {
+                    set(s->si_list[L], UPA_List_Count, (ULONG)sec_n[L]);
+                }
+                if (L > 0u && s->si_grp[L] != NULL) {
+                    set(s->si_grp[L], MUIA_ShowMe, sec_n[L] > 0u ? TRUE : FALSE);
+                }
+            }
+        }
         if (rows > 0u) {
             s->p4[P4_SONGINFO]++;
         }
@@ -2680,6 +3275,7 @@ static void mui_browse_fill(mui_state* s, const sel_state* st) {
 
 /* The page that shows in the main panel: the collection page (P3), the Home page and Show all page (P1), the Browse tile page (P4), else
  * the main list; and the Search facet chips (P5) above the list while its source is Search. */
+static void mui_list_pane_set(mui_state* s);
 static void mui_pages_sync(mui_state* s, const sel_state* st, const sel_route_entry* cur, int col) {
     const sel_view_state* v = st->view;
     char key[128];
@@ -2735,9 +3331,10 @@ static void mui_pages_sync(mui_state* s, const sel_state* st, const sel_route_en
         set(s->src_page, MUIA_ShowMe, srcp ? TRUE : FALSE);
         set(s->mode_row, MUIA_ShowMe, modes ? TRUE : FALSE);
         set(s->scope_row, MUIA_ShowMe, scope ? TRUE : FALSE);
-        set(s->listview, MUIA_ShowMe, col || home || browse || srcp ? FALSE : TRUE);
+        s->list_base = col || home || browse || srcp ? 0u : 1u; /* I1473g6: the list or the canvas, mui_list_pane_set */
+        mui_list_pane_set(s);
         for (k = 0; k < SEL_UIM_SEARCH_FACETS; k++) {
-            mui_aabtn_set_on(s->facet_btn[k], k == s->search_facet);
+            mui_btn_on(s->facet_btn[k], mui_facet_on(s->search_facet, k));
         }
         if (parent != 0) {
             DoMethod((Object*)parent, MUIM_Group_ExitChange);
@@ -2747,11 +3344,41 @@ static void mui_pages_sync(mui_state* s, const sel_state* st, const sel_route_en
 
 /* I1306b: the posted song_briefs read of the shown collection page (the text UI's model, uimodel/briefs.h). A landed answer redraws the
  * list (setting the count always redraws an AAList); a new page posts its read once. */
+/* I1440q: the about block into the header rows, through the shared sel_uim_about_line (the text UI's reader; numbers the Link rows). */
+static void mui_col_about_sync(mui_state* s, const sel_collection_page* pg) {
+    const char* about = pg->kind == (uint32_t)SEL_LIB_ITEM_COMPOSER ? pg->about : "";
+    char lab[48], val[192];
+    uint32_t i;
+    ULONG parent = 0;
+    GetAttr(MUIA_Parent, s->col_about_grp, &parent);
+    if (parent != 0) {
+        DoMethod((Object*)parent, MUIM_Group_InitChange);
+    }
+    DoMethod(s->col_about_grp, MUIM_Group_InitChange);
+    for (i = 0; i < MUI_ABOUT_MAX; i++) {
+        int on = sel_uim_about_line(about, i, MUI_ABOUT_MAX, lab, sizeof lab, val, sizeof val);
+        if (on) {
+            mui_text_set(s->col_about_lab[i], lab);
+            mui_text_set(s->col_about_val[i], val);
+            snprintf(s->col_about_url[i], sizeof s->col_about_url[i], "%s", strncmp(lab, "Link", 4) == 0 ? val : "");
+        } else {
+            s->col_about_url[i][0] = '\0';
+        }
+        set(s->col_about_open[i], MUIA_ShowMe, s->col_about_url[i][0] != '\0' ? TRUE : FALSE);
+        set(s->col_about_row[i], MUIA_ShowMe, on ? TRUE : FALSE);
+    }
+    set(s->col_about_grp, MUIA_ShowMe, *about != '\0' ? TRUE : FALSE);
+    DoMethod(s->col_about_grp, MUIM_Group_ExitChange);
+    if (parent != 0) {
+        DoMethod((Object*)parent, MUIM_Group_ExitChange);
+    }
+}
+
 static void mui_col_briefs(mui_state* s, const sel_collection_page* pg, int col) {
     if (sel_uim_briefs_take(&s->col_brf, s->engine) && col && pg != NULL && pg->serial == s->col_brf.serial) {
         SetAttrs(s->col_list, UPA_List_Count, (ULONG)pg->songs, TAG_DONE);
     }
-    if (!col || !sel_uim_briefs_due(&s->col_brf, s->engine, pg)) {
+    if (!col || mui_col_groups(pg) || !sel_uim_briefs_due(&s->col_brf, s->engine, pg)) { /* I1440s: group rows are not songs */
         return;
     }
     free(s->col_brf.buf);
@@ -2760,17 +3387,43 @@ static void mui_col_briefs(mui_state* s, const sel_collection_page* pg, int col)
     (void)sel_uim_briefs_post(&s->col_brf, s->engine, pg);
 }
 
+/* I1440q5: as the desktop (col_round_art): a composer page with a DeepSID header shows the cover of its first song. I1440q7: the cover blob
+ * may land after the page first synced (fetched on demand); every commit moves library_serial (the desktop's lib_serial_seen), so
+ * mui_route_sync calls this again for a page still without a photo when that serial moved. */
+static void mui_col_photo_sync(mui_state* s, const sel_collection_page* pg, uint32_t lib_serial) {
+    uint32_t* px;
+    ULONG par = 0;
+    if (s->col_photo == NULL) {
+        return;
+    }
+    s->col_photo_lib = lib_serial;
+    px = pg->kind == (uint32_t)SEL_LIB_ITEM_COMPOSER && pg->about[0] != '\0' && pg->songs > 0u && pg->rows != NULL && !mui_col_groups(pg)
+             ? mui_cover_image(s->art, pg->rows, MUI_COVER_EDGE, 0u) : NULL;
+    s->col_photo_have = px != NULL;
+    mui_canvas_set_image(s->col_photo, px, MUI_COVER_EDGE);
+    free(px);
+    GetAttr(MUIA_Parent, s->col_photo_box, &par);
+    if (par != 0) {
+        DoMethod((Object*)par, MUIM_Group_InitChange);
+    }
+    set(s->col_photo_box, MUIA_ShowMe, s->col_photo_have ? TRUE : FALSE);
+    if (par != 0) {
+        DoMethod((Object*)par, MUIM_Group_ExitChange);
+    }
+}
+
 /* I794: the route history drives the top bar Back / Forward state and which of the two main views shows: the collection page (P3) when
  * the history is on an album, artist or composer page the engine has built, else the main list (Home, Show all, doors). */
 static void mui_route_sync(mui_state* s, const sel_state* st) {
     const sel_collection_page* pg = st->collection;
     const sel_route_entry* cur = mui_route_cur(&s->route);
-    int col = cur != NULL && mui_route_on_collection(&s->route) && pg != NULL && pg->kind == cur->kind && strcmp(pg->key, cur->key) == 0;
+    int col = cur != NULL && mui_route_on_collection(&s->route) && pg != NULL && pg->kind == cur->kind &&
+              strncmp(pg->key, cur->key, strcspn(cur->key, "\x1f\x1e")) == 0 && pg->key[strcspn(cur->key, "\x1f\x1e")] == '\0'; /* I1440s: a source drill key is the source, US, the level */
     int lit = mui_route_lit_door(&s->route); /* I797 (S2): the door of the current page takes the SELECTED face, the others none */
     uint32_t dk;
     for (dk = 0; dk < MUI_SIDEBAR_DOORS; dk++) {
         if (s->door_btn[dk] != NULL) {
-            mui_aabtn_set_on(s->door_btn[dk], (int)dk == lit);
+            mui_btn_on(s->door_btn[dk], (int)dk == lit);
         }
     }
     if (s->nav_back != NULL) {
@@ -2781,6 +3434,25 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
         if (mui_flag_commit(&s->nav_fwd_dis, fwd_off)) {
             set(s->nav_fwd, MUIA_Disabled, fwd_off);
         }
+    }
+    ULONG chg = 0;
+    if (col && (pg->serial != s->col_serial || (pg->kind == (uint32_t)SEL_LIB_ITEM_SOURCE && s->srcs.gen != s->col_src_gen))) {
+        /* I1482: one relayout for every ShowMe below; unbatched, each one relaid the scroll page and left areas blank until hover */
+        GetAttr(MUIA_Parent, s->col_page, &chg);
+        if (chg != 0) {
+            DoMethod((Object*)chg, MUIM_Group_InitChange);
+        }
+        s->col_src_gen = s->srcs.gen;
+        if (pg->kind == (uint32_t)SEL_LIB_ITEM_SOURCE) { /* the desktop col_src_status + Sync; no dialog on the row click */
+            int on;
+            uint32_t row = mui_srcs_page(&s->srcs, pg->key, s->col_src_buf, sizeof s->col_src_buf, &on);
+            if (row < s->srcs.n) { /* I1484: the switch shows the source's state */
+                SetAttrs(s->col_src_switch, MUIA_NoNotify, TRUE, MUIA_Selected, (ULONG)(s->srcs.it[row].enabled != 0), TAG_DONE);
+            }
+            mui_text_set(s->col_src_text, s->col_src_buf);
+            set(s->col_src_sync, MUIA_ShowMe, on ? TRUE : FALSE);
+        }
+        set(s->col_src_row, MUIA_ShowMe, pg->kind == (uint32_t)SEL_LIB_ITEM_SOURCE ? TRUE : FALSE);
     }
     if (col && pg->serial != s->col_serial) {
         s->col_serial = pg->serial;
@@ -2793,13 +3465,77 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
         }
         mui_text_set(s->col_title, s->col_title_buf);
         mui_text_set(s->col_meta, s->col_meta_buf);
+        mui_col_about_sync(s, pg);
+        mui_col_photo_sync(s, pg, st->library_serial);
         set(s->col_artist, MUIA_ShowMe, pg->kind == (uint32_t)SEL_LIB_ITEM_ALBUM && pg->sub[0] != '\0' ? TRUE : FALSE);
-        SetAttrs(s->col_list, UPA_List_Count, (ULONG)pg->songs, UPA_List_Active, (ULONG)-1L, TAG_DONE);
+        if (mui_col_groups(pg)) { /* I1442b: skip, source and find come from the page key; the list shows the window plus Previous / Next */
+            char dpath[160];
+            sel_uim_drill_key_parse(pg->key, s->drl_src, sizeof s->drl_src, dpath, sizeof dpath, &s->drl_skip, s->drl_find, sizeof s->drl_find);
+            s->drl_vn = mui_drill_filter(pg, "", s->drl_ord, (uint32_t)SEL_DRILL_WINDOW);
+            s->drl_find_due = 0u;
+            if (s->drl_find[0] == '\0') {
+                SetAttrs(s->col_find, MUIA_String_Contents, (ULONG) "", TAG_DONE); /* a new level starts unfiltered */
+            }
+            {
+                char cl[4][96];
+                uint32_t k;
+                s->drl_cn = sel_uim_drill_crumbs(pg->title, pg->drill_path, cl, s->drl_cpath);
+                for (k = 0; k < 4u; k++) {
+                    if (k < s->drl_cn) {
+                        snprintf(s->col_crumb_buf[k], sizeof s->col_crumb_buf[k], "%s", cl[k]);
+                        mui_caption_set(s->col_crumb[k], s->col_crumb_buf[k]);
+                        set(s->col_crumb[k], MUIA_Disabled, k + 1u == s->drl_cn ? TRUE : FALSE);
+                    }
+                    set(s->col_crumb[k], MUIA_ShowMe, k < s->drl_cn ? TRUE : FALSE);
+                }
+                set(s->col_crumb_grp, MUIA_ShowMe, TRUE);
+            }
+        } else {
+            s->drl_skip = 0u;
+            s->drl_vn = 0u;
+            s->drl_cn = 0u;
+            set(s->col_crumb_grp, MUIA_ShowMe, FALSE);
+        }
+        {
+            int fshow = mui_col_groups(pg) && sel_uim_drill_filterable(pg->drill, pg->drill_path, pg->songs, s->drl_skip, s->drl_find);
+            set(s->col_find, MUIA_ShowMe, fshow ? TRUE : FALSE);
+        }
+        SetAttrs(s->col_list, UPA_List_Count, (ULONG)(mui_col_groups(pg) ? mui_drill_rows(pg, s->drl_skip, s->drl_vn) : pg->songs), UPA_List_Active, (ULONG)-1L, TAG_DONE);
         {
             int32_t first;
             if (mui_route_take_scroll(&s->route, &first)) { /* I1329i: Back or Forward: the list is where it was left */
                 SetAttrs(s->col_list, UPA_List_First, (ULONG)first, TAG_DONE);
             }
+        }
+    }
+    if (col && !s->col_photo_have && s->col_photo != NULL && st->library_serial != s->col_photo_lib) { /* I1440q7: a cover that landed later */
+        mui_col_photo_sync(s, pg, st->library_serial);
+    }
+    if (col) { /* I1440n3: the Tag button follows the page's tags and the active tag; shown only when there is something to pick or clear */
+        char tl[96];
+        int show = pg->tag[0] != '\0' || sel_uim_tag_count(pg) > 0u;
+        sel_uim_tagchip_label(pg->tag, tl, sizeof tl);
+        if (strcmp(tl, s->col_tag_buf) != 0) {
+            snprintf(s->col_tag_buf, sizeof s->col_tag_buf, "%s", tl);
+            mui_caption_set(s->col_tag, s->col_tag_buf);
+        }
+        set(s->col_tag, MUIA_ShowMe, show ? TRUE : FALSE);
+    }
+    if (chg != 0) {
+        DoMethod((Object*)chg, MUIM_Group_ExitChange);
+    }
+    if (col && s->drl_find_due != 0u && (int32_t)(mui_now_ms() - s->drl_find_due) >= 0 && mui_col_groups(pg)) { /* I1442b: the debounced filter */
+        char text[160];
+        s->drl_find_due = 0u;
+        mui_str_utf8(s->col_find, text, sizeof text);
+        if (sel_uim_drill_engine_find(pg->drill_path)) { /* the engine narrows these levels: reopen in place, no route entry */
+            char line[512];
+            if (strcmp(text, s->drl_find) != 0 && mui_drill_find_line(s->drl_src, pg->drill_path, text, line, sizeof line) != 0u) {
+                mui_engine_line(s, line);
+            }
+        } else { /* the level is one window: the shared local match narrows it */
+            s->drl_vn = mui_drill_filter(pg, text, s->drl_ord, (uint32_t)SEL_DRILL_WINDOW);
+            SetAttrs(s->col_list, UPA_List_Count, (ULONG)mui_drill_rows(pg, s->drl_skip, s->drl_vn), UPA_List_Active, (ULONG)-1L, TAG_DONE);
         }
     }
     mui_col_briefs(s, pg, col);
@@ -2849,8 +3585,221 @@ static void mui_on_event(void* state, const sel_message* evt) {
         }
     }
     if (s != NULL && evt != NULL) {
+        if (s->sync_all.active && evt->id == SEL_EVT_LIBRARY_RESULT && evt->argc > 0u && evt->args[0].type == SEL_ARG_TAGS &&
+            sel_tag_find(evt->args[0].v.t, SEL_SRC_KEY, 0) != 0) { /* I1486: a SOURCES row of the Sync Sources ask */
+            sel_uim_src_row row;
+            sel_uim_src_parse(evt->args[0].v.t, &row);
+            sel_uim_sync_all_row(&s->sync_all, &row);
+        }
         mui_srcs_event(&s->srcs, evt); /* I1175: SOURCES rows, sync completion and sync errors */
     }
+}
+
+/* I1415: poll the open progress on the refresh tick (a snapshot read, nothing blocks). Below 300 ms nothing shows. Shown: the phase
+ * text in the note line, the progress bar (empty while the total is unknown) and Cancel; the list row of the OPEN path gets the percent
+ * (mui_refresh reads prog_path and prog_pct). On the way out the note line is refilled by forcing mui_detail_refresh. */
+static void mui_open_sync(mui_state* s) {
+    sel_open_progress p;
+    int on;
+    if (s->np_prog == NULL) {
+        return;
+    }
+    sel_engine_open_progress(s->engine, &p);
+    on = p.active != 0u && p.elapsed_ms >= 300u;
+    if (on) {
+        char txt[sizeof s->np_buf[3]];
+        int32_t fr = sel_open_progress_fraction(&p);
+        uint32_t pct = fr < 0 ? 0u : (uint32_t)(((uint64_t)fr * 100u) >> 16);
+        sel_open_progress_text(&p, txt, sizeof txt);
+        if (strcmp(txt, s->np_buf[3]) != 0) {
+            snprintf(s->np_buf[3], sizeof s->np_buf[3], "%s", txt);
+            mui_text_set(s->np_note, s->np_buf[3]);
+        }
+        uint32_t key = fr < 0 ? 1000u : pct + 1u; /* 0 = none, 1000 = unknown total ("..." in the list) */
+        if (key != s->prog_pct) {
+            set(s->np_gauge, UPA_Progress_Value, (ULONG)pct);
+        }
+        s->prog_pct = key;
+        snprintf(s->prog_path, sizeof s->prog_path, "%s", p.path);
+    } else {
+        s->prog_pct = 0u;
+        s->prog_path[0] = '\0';
+    }
+    if (on != (int)s->prog_on) {
+        ULONG parent = 0;
+        s->prog_on = (uint32_t)on;
+        GetAttr(MUIA_Parent, s->np_prog, &parent);
+        if (parent != 0) {
+            DoMethod((Object*)parent, MUIM_Group_InitChange);
+        }
+        set(s->np_prog, MUIA_ShowMe, on ? TRUE : FALSE);
+        if (parent != 0) {
+            DoMethod((Object*)parent, MUIM_Group_ExitChange);
+        }
+        if (!on) {
+            s->detail_sig = ~s->detail_sig; /* mui_detail_refresh rewrites the note line */
+        }
+    }
+}
+
+/* I1455 / I1454: the Now Playing cover's download spinner and cover slide show, once per refresh. The spinner turns
+ * while a cover is fetched (the Mac draws the same ring); the slide show steps the playing song's stills (cover + dz<k>)
+ * every art.slideshow_seconds, and a hard cut to the next still (the crossfade and side scroll are not built). Both cap the
+ * wait turn so the clock is sampled. */
+static void mui_cover_tick(mui_state* s, const sel_state* st) {
+    const sel_song_state* so = &st->song;
+    const sel_host* host = sel_engine_plugin_host(s->engine);
+    int pend = so->path != NULL && sel_engine_cover_fetching(s->engine);
+    uint32_t shown = 0u;
+    s->wait_cap_ms = 0u;
+    if (s->np_cover != NULL) {
+        mui_canvas_set_spin(s->np_cover, pend ? (int)sel_gui_spinner_lead(mui_now_ms()) : -1,
+                            g_tokens[SEL_GUI_TOKEN_ACCENT] & 0xFFFFFFu, g_tokens[SEL_GUI_TOKEN_TEXT_MUTED] & 0xFFFFFFu);
+    }
+    if (pend) {
+        s->wait_cap_ms = g_screen_rtg ? 100u : 250u;
+    }
+    if (so->path == NULL || s->art == NULL || s->art->find == NULL || s->art->get == NULL || s->np_cover == NULL) {
+        if (s->np_cover != NULL) {
+            mui_canvas_set_overlay(s->np_cover, NULL, NULL, 0u, 0u, 0u); /* I1502b: a stopped player shows none */
+        }
+        return;
+    }
+    if (strcmp(s->slide_path, so->path) != 0 || st->library_serial != s->slide_lib) {
+        int64_t album = s->art->find(s->art->ctx, so->path);
+        uint32_t kinds = album != 0 && s->art->kinds != NULL ? s->art->kinds(s->art->ctx, album) : 0u;
+        char vid[sizeof s->slide_video];
+        uint32_t vn = album != 0 && (kinds & SEL_ART_KIND_VIDEO) != 0u ? (s->art->get)(s->art->ctx, album, "dz_video", (uint8_t*)vid, sizeof vid - 1u) : 0u;
+        snprintf(s->slide_path, sizeof s->slide_path, "%s", so->path);
+        s->slide_frames = sel_uim_art_frames(kinds);
+        s->slide_kinds = kinds;
+        s->slide_lib = st->library_serial;
+        vid[vn < sizeof vid ? vn : sizeof vid - 1u] = '\0';
+        if (strcmp(vid, s->slide_video) != 0) {
+            snprintf(s->slide_video, sizeof s->slide_video, "%s", vid);
+            s->detail_sig = ~s->detail_sig; /* the Song Information rows pick the link up */
+        }
+    }
+    if (s->slide_frames > 1u) {
+        const char* secs = host != NULL && host->config_get != NULL ? host->config_get(host, "art.slideshow_seconds", "6") : "6";
+        if (sel_uim_slide_step(&s->slide, so->path, s->slide_frames, st->play == SEL_PLAYING, mui_now_ms(), sel_uim_slide_period_ms(secs))) {
+            uint32_t* px = mui_cover_image(s->art, so->path, MUI_COVER_EDGE, s->slide.idx);
+            mui_canvas_set_image(s->np_cover, px, MUI_COVER_EDGE);
+            if (s->bar_cover != NULL) {
+                mui_canvas_set_image(s->bar_cover, px, MUI_COVER_EDGE);
+            }
+            free(px);
+        }
+        if (st->play == SEL_PLAYING && (s->wait_cap_ms == 0u || s->wait_cap_ms > 1000u)) {
+            s->wait_cap_ms = 1000u;
+        }
+    }
+    /* I1502b: the Mac rule (cover_overlay_text): the shown still is slide.idx only for the playing song with a slide show; the overlay
+     * rides the portrait still. Reached with slide_frames <= 1 too (a photo cover without screenshots). A blank placeholder is empty. */
+    if (s->slide_frames > 1u && strcmp(s->slide.key, so->path) == 0) {
+        shown = s->slide.idx;
+    }
+    {
+        int on = sel_uim_art_photo_shown(s->slide_kinds, shown) && s->np_buf[0][0] != ' ';
+        mui_canvas_set_overlay(s->np_cover, on ? (s->np_buf[1][0] != ' ' ? s->np_buf[1] : "") : NULL, on ? s->np_buf[0] : NULL,
+                               g_tokens[SEL_GUI_TOKEN_SCRIM] & 0xFFFFFFu, g_tokens[SEL_GUI_TOKEN_TEXT] & 0xFFFFFFu,
+                               g_tokens[SEL_GUI_TOKEN_TEXT_MUTED] & 0xFFFFFFu);
+    }
+    snprintf(s->slide_stat, sizeof s->slide_stat, "of=%u frame=%u switches=%u overlay=%u", (unsigned)s->slide_frames, (unsigned)s->slide.idx,
+             (unsigned)s->slide.switches, (unsigned)mui_canvas_overlay_shown(s->np_cover));
+}
+
+/* I1473g6: the list and the canvas share one slot; the list shows on a list page unless the style is Grid, the canvas on the opposite.
+ * Sets only on a change (I966). The caller holds the parent's InitChange. */
+static void mui_list_pane_set(mui_state* s) {
+    if (mui_flag_commit(&s->list_show, s->list_base && !s->grid_on)) {
+        set(s->listview, MUIA_ShowMe, s->list_base && !s->grid_on ? TRUE : FALSE);
+    }
+    if (s->canvas != NULL && mui_flag_commit(&s->canvas_show, s->list_base && s->grid_on)) {
+        set(s->canvas, MUIA_ShowMe, s->list_base && s->grid_on ? TRUE : FALSE);
+    }
+}
+
+static void mui_list_pane_sync(mui_state* s) {
+    ULONG parent = 0;
+    uint32_t list_on = s->list_base && !s->grid_on, canvas_on = s->list_base && s->grid_on;
+    if (s->canvas == NULL || (s->list_show.known && s->list_show.value == list_on && s->canvas_show.known && s->canvas_show.value == canvas_on)) {
+        return;
+    }
+    GetAttr(MUIA_Parent, s->canvas, &parent);
+    if (parent != 0) {
+        DoMethod((Object*)parent, MUIM_Group_InitChange);
+    }
+    mui_list_pane_set(s);
+    if (parent != 0) {
+        DoMethod((Object*)parent, MUIM_Group_ExitChange);
+    }
+}
+
+/* I1473g8: show the style chooser buttons the mask offers on a Library or Search list, mark the current style. Writes only on a change (I966). */
+static void mui_style_chooser_sync(mui_state* s, const sel_view_state* v, int list_page) {
+    mui_style_choice c[3];
+    uint32_t k, n = list_page ? mui_style_chooser(v->source, v->style, mui_view_style_mask(), c) : 0u, sig = 0;
+    for (k = 0; k < n; k++) {
+        sig |= (1u << c[k].slot) | (c[k].selected ? 16u << c[k].slot : 0u);
+    }
+    if (sig == s->style_sig || s->mode_row == NULL) {
+        return;
+    }
+    s->style_sig = sig;
+    DoMethod(s->mode_row, MUIM_Group_InitChange);
+    for (k = 0; k < 3u; k++) {
+        if (s->style_btn[k] != NULL) {
+            set(s->style_btn[k], MUIA_ShowMe, (sig & (1u << k)) != 0u ? TRUE : FALSE);
+            mui_btn_on(s->style_btn[k], (sig & (16u << k)) != 0u);
+        }
+    }
+    DoMethod(s->mode_row, MUIM_Group_ExitChange);
+}
+
+/* I1473g6: one Grid frame. The engine window is columns x (visible rows + 1) so the row below the fold is on hand; the tiles come from
+ * the window (headings skipped, so the cursor counts the non-heading rows before it); a cover that arrived redraws through
+ * mui_canvas_invalidate (the tiles, hence the signature, did not change). */
+static void mui_grid_refresh(mui_state* s, const sel_view_state* v) {
+    uint32_t cols = 0, rows = 0, want, n, cur = 0, k, in_win;
+    int flow;
+    flow = v->style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
+    if (s->grid_art != NULL && flow != s->flow_on) { /* I1473g8b6 D-F1: the one loader reopens at the style's edge (flow 144 / 12 slots) */
+        mui_grid_art_close(s->grid_art);
+        s->grid_art = NULL;
+    }
+    if (s->grid_art == NULL && s->art != NULL) {
+        s->grid_art = mui_grid_art_open(s->art, mui_cover_album_image, mui_flow_art_edge(s->grid_edge, flow), mui_flow_art_slots(MUI_GRID_ART_SLOTS, flow));
+    }
+    mui_canvas_grid_fit(s->canvas, &cols, &rows);
+    s->grid_cols = cols;
+    if (flow != s->flow_on) { /* I1473g8b4: set_flow resets the glide, so only on a change */
+        mui_canvas_set_flow(s->canvas, flow);
+        s->flow_on = flow;
+    }
+    want = flow ? MUI_ROWS_MAX : cols * (rows + 1u); /* the flow shows a strip around the cursor: the Mac's 64-row window */
+    if (want > MUI_ROWS_MAX) {
+        want = MUI_ROWS_MAX;
+    }
+    if ((cols != 0u || flow) && want != s->grid_win) {
+        char line[32];
+        snprintf(line, sizeof line, "VIEW_WINDOW %u", (unsigned)want);
+        mui_engine_line(s, line);
+        s->grid_win = want;
+    }
+    n = mui_grid_tiles(v, s->grid_tiles, MUI_ROWS_MAX);
+    in_win = v->cursor >= v->window_start && v->cursor - v->window_start < v->row_n;
+    for (k = 0; in_win && k < v->cursor - v->window_start; k++) {
+        cur += v->rows[k].kind != (uint32_t)SEL_ROW_HEADING;
+    }
+    if (!in_win || cur >= n) {
+        cur = n; /* no tile selected */
+    }
+    if (s->grid_art != NULL && mui_grid_art_tick(s->grid_art, s->grid_tiles, n) != 0) {
+        mui_canvas_invalidate(s->canvas);
+    }
+    mui_canvas_set_grid(s->canvas, s->grid_tiles, n, cur, s->grid_art != NULL ? mui_grid_art_get : NULL, s->grid_art);
+    s->grid_n = n;
 }
 
 static void mui_refresh(mui_state* s) {
@@ -2873,7 +3822,15 @@ static void mui_refresh(mui_state* s) {
         mui_mode_apply(s, want);
     }
     mui_stats_sync(s); /* I1181 */
+    mui_support_sync(s); /* I1223f */
     mui_offer_window(s); /* I1182 */
+    if (sel_uim_sync_all_done(&s->sync_all, sel_engine_sources_pending(s->engine))) { /* I1486: the SOURCES answer is complete */
+        uint32_t started = mui_srcs_sync_all(&s->srcs, mui_p8_send, s);
+        snprintf(s->status_buf, sizeof s->status_buf, "%s", sel_uim_sync_all_status(started));
+        mui_toast_show(&s->toast, s->status_buf, 0, mui_now_ms());
+        mui_text_set(s->status, s->status_buf);
+    }
+    mui_acct_follow(s);  /* I1469m */
     if (mui_toast_tick(&s->toast, mui_now_ms())) { /* MUI-P4-11: the toast went away after 3 s (6 s for an error) */
         snprintf(s->status_buf, sizeof s->status_buf, "Ready");
         mui_text_set(s->status, s->status_buf);
@@ -2920,20 +3877,23 @@ static void mui_refresh(mui_state* s) {
             if (s->btn[i] != NULL) {
                 const char* act = mui_transport_action(i, f);
                 mui_caption_set(s->btn[i], label);
-                mui_aabtn_set_on(s->btn[i], mui_transport_on((uint32_t)i, f));
-                mui_aabtn_set_alt(s->btn[i], i == MUI_BTN_PLAY && act != NULL && strcmp(act, "pause") == 0);
+                mui_btn_on(s->btn[i], mui_transport_on((uint32_t)i, f));
+                mui_btn_alt(s->btn[i], i == MUI_BTN_PLAY && act != NULL && strcmp(act, "pause") == 0);
                 mui_set_tip(s, MUI_TS_BTN + i, s->btn[i], MUI_TIP_TRANSPORT, i, f, 0); /* set_caption replaced the ShortHelp */
             }
         }
     }
     mui_subsong_sync(s, f);
     mui_palette_sync(s);
+    mui_open_sync(s);
     mui_detail_refresh(s, st);
+    mui_cover_tick(s, st);
+    mui_src_chips_sync(s);
     v = st->view;
     if (v != NULL) {
         int32_t active = -1;
-        uint32_t n = mui_list_build(mui_list_backend_pick(0, 0), s->entries, MUI_ROWS_MAX, v, &active);
-        uint32_t packed = mui_style_kind(v->style) != MUI_STYLE_LIST;
+        uint32_t n = mui_list_build(mui_list_backend_pick(0, 0), s->entries, MUI_ROWS_MAX, v, &active, s->search_facet, s->search_src);
+        uint32_t packed = mui_style_packed(v->style); /* I1473g6: Grid is on the canvas, not packed */
         /* The pending click holds a window position (mui_control_fire maps a packed row back), so it resolves before packing. */
         active = mui_list_pending_resolve(&s->list_pending, active);
         if (packed) { /* I1174: Grid, Cover Flow, Compact: pack the window into List rows; a click maps back through mui_style_row_index */
@@ -2952,7 +3912,18 @@ static void mui_refresh(mui_state* s) {
         } else {
             s->style_kind = MUI_STYLE_LIST;
         }
-        uint32_t sig = 2166136261u ^ v->window_start ^ (n << 20) ^ ((uint32_t)(active + 1) << 8) ^ (s->lay.breakpoint << 28) ^ (st->song.duration_ms * 2654435761u) ^ st->song.queue_id;
+        s->grid_on = mui_style_canvas(v->style) && s->canvas != NULL;
+        mui_list_pane_sync(s);
+        mui_style_chooser_sync(s, v, s->list_base);
+        if (s->grid_on) {
+            mui_grid_refresh(s, v);
+        } else if (s->grid_win != 0u) { /* left Grid: back to the default window */
+            char line[32];
+            snprintf(line, sizeof line, "VIEW_WINDOW %u", (unsigned)SEL_VIEW_WINDOW_DEFAULT_ROWS);
+            mui_engine_line(s, line);
+            s->grid_win = 0u;
+        }
+        uint32_t sig = 2166136261u ^ v->window_start ^ (n << 20) ^ ((uint32_t)(active + 1) << 8) ^ (s->lay.breakpoint << 28) ^ (st->song.duration_ms * 2654435761u) ^ st->song.queue_id ^ (sel_engine_song_text_generation(s->engine) * 40503u) ^ (s->prog_pct * 2654435761u);
         const char* c;
         if (s->lay.breakpoint != s->col_bp && s->lay.breakpoint < SEL_UIM_BP_COUNT) { /* MUI-P3-4: another column set */
             s->col_bp = s->lay.breakpoint;
@@ -2968,7 +3939,26 @@ static void mui_refresh(mui_state* s) {
                 mui_text_set(s->crumb, s->crumb_buf);
             }
             if (mui_flag_commit(&s->crumb_show, drill)) { /* I966: only on a change */
+                ULONG cpar = 0;
+                GetAttr(MUIA_Parent, s->crumb, &cpar); /* I1477: the ShowMe needs a relayout of the page group, as mui_pages_sync */
+                if (cpar != 0) {
+                    DoMethod((Object*)cpar, MUIM_Group_InitChange);
+                }
                 set(s->crumb, MUIA_ShowMe, drill ? TRUE : FALSE);
+                if (cpar != 0) {
+                    DoMethod((Object*)cpar, MUIM_Group_ExitChange);
+                }
+            }
+        }
+        if (mui_flag_commit(&s->addfolder_show, v->source == (uint32_t)SEL_VIEW_BROWSE)) { /* I1473h2: only on a change; I1473h3: browse is the Folders page (Mac SEL_UIM_PG_FOLDERS), folders is Playlists */
+            ULONG apar = 0;
+            GetAttr(MUIA_Parent, s->addfolder_row, &apar); /* I1477: relayout the page group on the ShowMe */
+            if (apar != 0) {
+                DoMethod((Object*)apar, MUIM_Group_InitChange);
+            }
+            set(s->addfolder_row, MUIA_ShowMe, v->source == (uint32_t)SEL_VIEW_BROWSE ? TRUE : FALSE);
+            if (apar != 0) {
+                DoMethod((Object*)apar, MUIM_Group_ExitChange);
             }
         }
         {
@@ -2996,6 +3986,9 @@ static void mui_refresh(mui_state* s) {
                 DoMethod((Object*)parent, MUIM_Group_ExitChange);
             }
             stxt = mui_view_is_empty(v) ? sel_uim_state_text(mui_state_view_of(v->source), SEL_UIM_ST_EMPTY) : NULL;
+            if (stxt != NULL && v->source == SEL_VIEW_SEARCH && sel_uim_src_hint_any(s->srcs.it, s->srcs.n, s->hint_buf, sizeof s->hint_buf) != 0u) {
+                stxt = s->hint_buf; /* I285c: a source's missing helper explains the empty result (the desktop's scope_empty_text) */
+            }
             if (stxt == NULL) {
                 stxt = "";
             }
@@ -3035,16 +4028,23 @@ static void mui_refresh(mui_state* s) {
                     s->entry_ptr[i] = (const char*)&s->cell[i];
                     continue;
                 }
-                snprintf(s->cell[i].artist, sizeof s->cell[i].artist, "%s", packed ? "" : mui_row_cell(&v->rows[ri], MUI_COL_ARTIST));
+                snprintf(s->cell[i].artist, sizeof s->cell[i].artist, "%s", packed || v->source == SEL_VIEW_SEARCH ? "" : mui_row_cell(&v->rows[ri], MUI_COL_ARTIST)); /* I1412: a search row carries its author in the title cell */
                 if (packed) {
                     memset(&s->cell[i].extra, 0, sizeof s->cell[i].extra);
                 } else {
                     char rpath[256], grp[64];
-                    grp[0] = '\0';
+                    grp[0] = rpath[0] = '\0';
                     if (sel_engine_view_row_path(s->engine, ri, rpath, sizeof rpath)) {
-                        (void)sel_engine_song_group(s->engine, rpath, grp, sizeof grp);
+                        (void)sel_engine_song_text(s->engine, SEL_SONG_TEXT_GROUP, rpath, grp, sizeof grp); /* I1416e: cached, batched; -1 pending, the list redraws when the generation moves */
                     }
                     mui_row_extra_fill(st, &v->rows[ri], grp, &s->cell[i].extra);
+                    if (s->prog_path[0] != '\0' && strcmp(rpath, s->prog_path) == 0) { /* I1415: the clicked row shows the percent in its Format cell */
+                        if (s->prog_pct >= 1000u) {
+                            snprintf(s->cell[i].extra.format, sizeof s->cell[i].extra.format, "...");
+                        } else {
+                            snprintf(s->cell[i].extra.format, sizeof s->cell[i].extra.format, "%u%%", (unsigned)(s->prog_pct - 1u));
+                        }
+                    }
                 }
                 if (!packed && v->rows[ri].kind == SEL_ROW_QUEUE && st->song.queue_id != 0u && v->rows[ri].id == st->song.queue_id) {
                     playing = (long)i;
@@ -3067,9 +4067,14 @@ static void mui_refresh(mui_state* s) {
             } else {
                 row0[0] = '\0';
             }
-            snprintf(s->list_stat, sizeof s->list_stat, "backend=%s style=%u cols=%u format=%s rows=%u indent=%u hook_calls=%u song_qid=%u song_ms=%u row0_id=%u header={%s} row0={%s}",
+            mui_flow_stats fs = {0u, 0u, 0u, 0u};
+            if (s->canvas != NULL) {
+                mui_canvas_flow_stats(s->canvas, &fs);
+            }
+            snprintf(s->list_stat, sizeof s->list_stat, "backend=%s style=%u cols=%u format=%s rows=%u grid_on=%u flow_on=%u grid_tiles=%u grid_cols=%u grid_win=%u grid_draws=%u mui_flow_draws=%u mui_flow_frames=%u mui_flow_ms_max=%u mui_flow_glide=%u art_decodes=%u canvas_shown=%u indent=%u hook_calls=%u song_qid=%u song_ms=%u row0_id=%u header={%s} row0={%s}",
                      mui_list_backend_pick(0, 0)->name, (unsigned)v->style, (unsigned)mui_columns_for(s->col_bp, (uint8_t[MUI_COL_COUNT]){0}),
-                     s->col_fmt, (unsigned)n, n > 1 ? (unsigned)(s->entries[n - 1].depth) : 0u, (unsigned)g_list_hook_calls, (unsigned)st->song.queue_id, (unsigned)st->song.duration_ms, n > 0 ? (unsigned)v->rows[0].id : 0u, head, row0);
+                     s->col_fmt, (unsigned)n, (unsigned)s->grid_on, (unsigned)s->flow_on, (unsigned)s->grid_n, (unsigned)s->grid_cols, (unsigned)s->grid_win,
+                     s->canvas != NULL ? (unsigned)mui_canvas_draws(s->canvas) : 0u, (unsigned)fs.draws, (unsigned)fs.frames, (unsigned)fs.ms_max, (unsigned)fs.glide, s->grid_art != NULL ? (unsigned)mui_grid_art_decodes(s->grid_art) : 0u, (unsigned)s->canvas_show.value, n > 1 ? (unsigned)(s->entries[n - 1].depth) : 0u, (unsigned)g_list_hook_calls, (unsigned)st->song.queue_id, (unsigned)st->song.duration_ms, n > 0 ? (unsigned)v->rows[0].id : 0u, head, row0);
         }
     }
 }
@@ -3118,6 +4123,50 @@ static void mui_clip_copy(mui_state* s) {
 static struct Hook g_drop_hook;
 static mui_state* g_drop_state;
 
+/* The one send of a dropped or picked path: QUEUE_ADD for a file, LIBRARY_SCAN for a drawer (the drop hook and Add Folder share it). */
+static int mui_drop_send(mui_state* s, const char* path, int is_dir) {
+    char line[320];
+    if (mui_drop_line(path, is_dir, line, sizeof line) != 0 && mui_engine_line(s, line)) {
+        s->drops++;
+        return 1;
+    }
+    return 0;
+}
+
+/* I1473h: Add Folder, the Mac desk_add_folder: an asl.library drawer requester, the pick is scanned like a drawer drop. */
+static void mui_add_folder_ask(mui_state* s) {
+    struct Library* asl = OpenLibrary((CONST_STRPTR) "asl.library", 37);
+    struct FileRequester* fr;
+    if (asl == NULL) {
+        fprintf(stderr, "selecta mui: Add Folder needs asl.library 37\n");
+        return;
+    }
+    AslBase = asl;
+    fr = (struct FileRequester*)AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG) "Add Folder", ASLFR_DrawersOnly, TRUE,
+                                                    ASLFR_RejectIcons, TRUE, TAG_DONE);
+    if (fr != NULL) {
+        if (AslRequest(fr, NULL) && fr->fr_Drawer != NULL && fr->fr_Drawer[0] != '\0') {
+            mui_drop_send(s, (const char*)fr->fr_Drawer, 1);
+        }
+        FreeAslRequest(fr);
+    }
+    AslBase = NULL;
+    CloseLibrary(asl);
+}
+
+/* I1481b: an action row of the empty-library search (sel_uim_search_action): Add Folder asks for a drawer, Sync Sources syncs every switched-on
+ * syncable source the Sources rows hold (the Mac search_sync_start). 1 when the key was one of those. */
+static int mui_search_action(mui_state* s, const char* key) {
+    uint32_t act = sel_uim_search_action(key);
+    if (act == 1u) {
+        mui_add_folder_ask(s);
+    } else if (act == 2u) {
+        sel_uim_sync_all_start(&s->sync_all); /* I1486: ask SOURCES first; the rows fill s->srcs, then mui_sync_all_follow syncs them */
+        (void)mui_route_send(s, "SOURCES");
+    }
+    return act != 0u;
+}
+
 static ULONG mui_drop_hook(struct Hook* hook, Object* obj, struct AppMessage** msgp) {
     struct AppMessage* am = msgp != NULL ? *msgp : NULL;
     struct FileInfoBlock* fib;
@@ -3130,7 +4179,7 @@ static ULONG mui_drop_hook(struct Hook* hook, Object* obj, struct AppMessage** m
     fib = (struct FileInfoBlock*)AllocDosObject(DOS_FIB, NULL);
     for (i = 0; fib != NULL && i < am->am_NumArgs; i++) {
         struct WBArg* a = &am->am_ArgList[i];
-        char path[256], line[320];
+        char path[256];
         int is_dir = 0;
         if (a->wa_Lock == 0 || !NameFromLock(a->wa_Lock, (STRPTR)path, sizeof path)) {
             continue;
@@ -3149,9 +4198,7 @@ static ULONG mui_drop_hook(struct Hook* hook, Object* obj, struct AppMessage** m
         } else {
             is_dir = 1; /* a drawer icon: the lock is the drawer itself */
         }
-        if (mui_drop_line(path, is_dir, line, sizeof line) != 0 && mui_engine_line(g_drop_state, line)) {
-            g_drop_state->drops++;
-        }
+        mui_drop_send(g_drop_state, path, is_dir);
     }
     if (fib != NULL) {
         FreeDosObject(DOS_FIB, fib);
@@ -3203,10 +4250,10 @@ static void mui_stats_sync(mui_state* s) {
         if (st == NULL || mui_stats_panel_row(&s->stats_panel, st->stats, i, &l, &v) == 0u) {
             l = v = "";
         }
-        mui_aatext_set(s->stats_lbl[i], l);
-        mui_aatext_set(s->stats_val[i], v);
+        mui_text_raw(s->stats_lbl[i], l);
+        mui_text_raw(s->stats_val[i], v);
     }
-    mui_aabtn_set_caption(s->stats_more, mui_stats_more_label(&s->stats_panel));
+    mui_btn_caption(s->stats_more, mui_stats_more_label(&s->stats_panel));
 }
 
 static void mui_stats_window(mui_state* s) {
@@ -3372,6 +4419,192 @@ static void mui_cmd_popup_show(mui_state* s) {
     mui_field_activate(s->cmd_win, s->str_cmd);
 }
 
+/* I1469m: the account window, the MUI twin of the desktop account dialog (desktop_ui.c acct_*; design doc 9.2, D-M3-12):
+ * Log In or Create Account with Username and Password, the server's error text, Log Out once logged in, driven by the same
+ * sel_engine_account_* calls. On Amiga there is no worker thread, so sel_engine_account_post answers before it returns and
+ * the next mui_acct_follow takes the result. The typed password lives in the String only until submit or close. */
+static Object* mui_acct_inner(Object* field) {
+    ULONG str = 0;
+    GetAttr(UPA_Field_String, field, &str);
+    return str != 0 ? (Object*)str : field;
+}
+
+static void mui_acct_toast(mui_state* s, const char* line) {
+    snprintf(s->status_buf, sizeof s->status_buf, "%s", line);
+    mui_toast_show(&s->toast, s->status_buf, 0, mui_now_ms());
+    mui_text_set(s->status, s->status_buf);
+}
+
+static void mui_acct_wipe(mui_state* s) {
+    if (s->acct_pass != NULL) {
+        set(s->acct_pass, MUIA_String_Contents, (ULONG) "");
+    }
+}
+
+/* The window follows the state: the title, the body line, the form (logged out only), the captions and the error. */
+static void mui_acct_sync(mui_state* s) {
+    int in = s->acct_user[0] != '\0';
+    if (s->acct_btn != NULL) {
+        mui_caption_set(s->acct_btn, in ? s->acct_user : "Log In");
+    }
+    if (s->acct_win == NULL) {
+        return;
+    }
+    snprintf(s->acct_head_buf, sizeof s->acct_head_buf, "%s", in ? "Account" : s->acct_signup ? "Create Account" : "Log In");
+    if (in) {
+        snprintf(s->acct_body_buf, sizeof s->acct_body_buf, "Logged in as %s. Your ratings and votes go to the DEViLBOX server.", s->acct_user);
+    } else {
+        snprintf(s->acct_body_buf, sizeof s->acct_body_buf, "%s", "Log in to send your ratings and votes to the DEViLBOX server.");
+    }
+    mui_text_set(s->acct_head, s->acct_head_buf);
+    mui_text_set(s->acct_body, s->acct_body_buf);
+    mui_text_set(s->acct_err, s->acct_err_buf);
+    set(s->acct_form, MUIA_ShowMe, (ULONG)!in);
+    set(s->acct_note, MUIA_ShowMe, (ULONG)!in);
+    set(s->acct_toggle, MUIA_ShowMe, (ULONG)!in);
+    mui_caption_set(s->acct_toggle, s->acct_signup ? "Log In Instead" : "Create Account Instead");
+    mui_caption_set(s->acct_cancel, in ? "Close" : sel_uim_dlg_cancel_label());
+    mui_caption_set(s->acct_submit, in ? "Log Out"
+                                       : s->acct_busy ? "Logging In..."
+                                                      : s->acct_signup ? "Open DEViLBOX" : "Log In");
+}
+
+static int mui_acct_build(mui_state* s) {
+    Object *root = mui_aapanel(MUI_AA_PANEL_RAISED, 0), *bar = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, TAG_DONE);
+    if (root == NULL || bar == NULL) {
+        return 0;
+    }
+    s->acct_head = mui_aatext_whole(s->acct_head_buf, MUI_AA_TONE_TITLE, MUI_AA_ALIGN_LEFT);
+    s->acct_body = mui_aatext_whole(s->acct_body_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT);
+    s->acct_form = MUI_NewObject((char*)MUIC_Group, TAG_DONE);
+    s->acct_name = mui_make_string(CTL_ACCT_NAME, 0, "Username");
+    s->acct_pass = mui_make_string_s(CTL_ACCT_PASS, 0, "Password", 1);
+    s->acct_toggle = mui_make_button_i("Create Account Instead", "Create Account Instead", NULL, NULL, CTL_ACCT_TOGGLE, 0, 0, MUI_AA_ROLE_NORMAL);
+    /* The library refuses to send a password over clear http (devilbox.c sel_devilbox_auth); say so before one is typed.
+     * shortcut: the plugin cannot see the library's SEL_TLS_AMISSL, so the AmiSSL build must define it for this plugin too. */
+#ifdef SEL_TLS_AMISSL
+    s->acct_note = MUI_NewObject((char*)MUIC_Rectangle, MUIA_FixHeight, 1, TAG_DONE);
+#else
+    s->acct_note = mui_aatext_whole("This Amiga build has no secure connection yet, so it does not send your password. Logging in works once a build with AmiSSL ships.",
+                                    MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT);
+#endif
+    s->acct_err = mui_aatext_whole(s->acct_err_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT);
+    s->acct_cancel = mui_make_button_i(sel_uim_dlg_cancel_label(), NULL, NULL, NULL, CTL_ACCT_CANCEL, 0, 0, MUI_AA_ROLE_NORMAL);
+    s->acct_submit = mui_make_button_i("Log In", NULL, NULL, NULL, CTL_ACCT_SUBMIT, 0, 0, MUI_AA_ROLE_NORMAL);
+    if (s->acct_head == NULL || s->acct_body == NULL || s->acct_form == NULL || s->acct_name == NULL || s->acct_pass == NULL || s->acct_toggle == NULL ||
+        s->acct_note == NULL || s->acct_err == NULL || s->acct_cancel == NULL || s->acct_submit == NULL) {
+        return 0;
+    }
+    DoMethod(root, OM_ADDMEMBER, s->acct_head);
+    DoMethod(root, OM_ADDMEMBER, s->acct_body);
+    DoMethod(s->acct_form, OM_ADDMEMBER, mui_aatext_whole("Username", MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT));
+    DoMethod(s->acct_form, OM_ADDMEMBER, s->acct_name);
+    DoMethod(s->acct_form, OM_ADDMEMBER, mui_aatext_whole("Password", MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT));
+    DoMethod(s->acct_form, OM_ADDMEMBER, s->acct_pass);
+    DoMethod(root, OM_ADDMEMBER, s->acct_form);
+    DoMethod(root, OM_ADDMEMBER, s->acct_note);
+    DoMethod(root, OM_ADDMEMBER, s->acct_err);
+    /* the Mac bottom row: the form toggle at the left, Cancel and the submit button at the right */
+    DoMethod(bar, OM_ADDMEMBER, s->acct_toggle);
+    DoMethod(bar, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
+    DoMethod(bar, OM_ADDMEMBER, s->acct_cancel);
+    DoMethod(bar, OM_ADDMEMBER, s->acct_submit);
+    DoMethod(root, OM_ADDMEMBER, bar);
+    s->acct_win = mui_dialog_window("Selecta Account", 0x41434354UL, root); /* 'ACCT' */
+    if (s->acct_win == NULL) {
+        return 0;
+    }
+    DoMethod(s->app, OM_ADDMEMBER, s->acct_win);
+    mui_close_on_request(s->acct_win);
+    return 1;
+}
+
+static void mui_acct_open(mui_state* s, const char* why) {
+    ULONG name = 0;
+    if (s->acct_win == NULL && !mui_acct_build(s)) {
+        s->acct_win = NULL;
+        return;
+    }
+    s->acct_signup = 0;
+    snprintf(s->acct_err_buf, sizeof s->acct_err_buf, "%s", why != NULL ? why : "");
+    mui_acct_sync(s);
+    set(s->acct_win, MUIA_Window_Open, TRUE);
+    GetAttr(MUIA_String_Contents, s->acct_name, &name);
+    if (s->acct_user[0] == '\0') { /* the Mac focus: Password once a name is typed, else Username */
+        mui_field_activate(s->acct_win, name != 0 && ((const char*)name)[0] != '\0' ? s->acct_pass : s->acct_name);
+    }
+}
+
+static void mui_acct_close(mui_state* s) {
+    mui_acct_wipe(s);
+    if (s->acct_win != NULL) {
+        set(s->acct_win, MUIA_Window_Open, FALSE);
+    }
+}
+
+static void mui_acct_submit(mui_state* s) {
+    char name[64], pass[128];
+    if (s->acct_busy || s->acct_win == NULL) {
+        return;
+    }
+    if (s->acct_user[0] != '\0') {
+        sel_engine_account_logout(s->engine);
+        s->acct_user[0] = '\0';
+        mui_acct_close(s);
+        mui_acct_sync(s);
+        mui_acct_toast(s, "Logged out");
+        return;
+    }
+    if (s->acct_signup) { /* I1495: the server refuses signups; point to DEViLBOX instead of posting */
+        sel_uim_signup_text(s->acct_err_buf, sizeof s->acct_err_buf);
+        mui_open_url(sel_uim_signup_url());
+        mui_acct_sync(s);
+        return;
+    }
+    (void)mui_str_utf8(mui_acct_inner(s->acct_name), name, sizeof name);
+    (void)mui_str_utf8(mui_acct_inner(s->acct_pass), pass, sizeof pass);
+    if (name[0] == '\0' || pass[0] == '\0') {
+        snprintf(s->acct_err_buf, sizeof s->acct_err_buf, "%s", "Type a username and a password.");
+    } else if (sel_engine_account_post(s->engine, s->acct_signup, name, pass)) {
+        s->acct_busy = 1;
+        s->acct_err_buf[0] = '\0';
+        mui_acct_wipe(s);
+    } else {
+        snprintf(s->acct_err_buf, sizeof s->acct_err_buf, "%s", "A request is already running.");
+    }
+    memset(pass, 0, sizeof pass);
+    mui_acct_sync(s);
+}
+
+/* Once per turn: the stored login on the first turn, then the result of a running request (the desktop acct_follow). */
+static void mui_acct_follow(mui_state* s) {
+    int ok = 0;
+    if (!s->acct_init) {
+        s->acct_init = 1;
+        (void)sel_engine_account_user(s->engine, s->acct_user, sizeof s->acct_user);
+        mui_acct_sync(s);
+    }
+    if (s->acct_win != NULL) {
+        ULONG open = 0, pass = 0;
+        GetAttr(MUIA_Window_Open, s->acct_win, &open);
+        GetAttr(MUIA_String_Contents, s->acct_pass, &pass);
+        if (!open && pass != 0 && ((const char*)pass)[0] != '\0') { /* closed with its close gadget or Esc: the password goes */
+            mui_acct_wipe(s);
+        }
+    }
+    if (!s->acct_busy || !sel_engine_account_take(s->engine, &ok, s->acct_err_buf, sizeof s->acct_err_buf)) {
+        return;
+    }
+    s->acct_busy = 0;
+    if (ok) {
+        (void)sel_engine_account_user(s->engine, s->acct_user, sizeof s->acct_user);
+        s->acct_err_buf[0] = '\0';
+        mui_acct_close(s);
+        mui_acct_toast(s, "Logged in");
+    }
+    mui_acct_sync(s);
+}
+
 /* I1337b: the name prompt for Rename, New Playlist, New Folder and the Song Information notes (not read from the command line).
  * Return replays the waiting P4 action with the typed name (name_go). */
 static void mui_name_prompt(mui_state* s, uint32_t which) {
@@ -3461,6 +4694,45 @@ static void mui_palette_choose(mui_state* s, long row) {
         mui_toast_show(&s->toast, s->status_buf, 0, mui_now_ms());
         set(s->pal_win, MUIA_Window_Open, FALSE);
     }
+}
+
+/* I1473g7: one queued canvas input (arrows, wheel, Enter, click, double click) as the engine lines the desktop sends: VIEW_CURSOR
+ * relative or absolute, VIEW_ACTIVATE, and an album, artist or composer tile routes to its page (sel_uim_tile_route, as the text UI). */
+static void mui_grid_input_fire(mui_state* s, const mui_grid_input* in) {
+    const sel_view_state* v = sel_engine_state(s->engine)->view;
+    char line[32];
+    int32_t row;
+    if (v == NULL) {
+        return;
+    }
+    if (in->kind == MUI_GIN_MOVE) {
+        snprintf(line, sizeof line, "VIEW_CURSOR %c%u", in->arg < 0 ? '-' : '+', (unsigned)(in->arg < 0 ? -in->arg : in->arg));
+        mui_engine_line(s, line);
+        return;
+    }
+    if (in->kind == MUI_GIN_PICK || in->kind == MUI_GIN_OPEN) {
+        row = mui_grid_tile_row(v, (uint32_t)in->arg);
+        if (row < 0) {
+            return;
+        }
+        snprintf(line, sizeof line, "VIEW_CURSOR %u", (unsigned)(v->window_start + (uint32_t)row));
+        mui_engine_line(s, line);
+        if (in->kind == MUI_GIN_PICK) {
+            return;
+        }
+    } else if (v->cursor < v->window_start || v->cursor - v->window_start >= v->row_n) {
+        return;
+    } else {
+        row = (int32_t)(v->cursor - v->window_start);
+    }
+    {
+        sel_uim_tile t;
+        if (sel_uim_tile_route(&v->rows[row], &t) && mui_route_click(&s->route, SEL_ROUTE_HOME_TILE, t.kind, t.id, t.key, t.name, t.sub, mui_route_send, s)) {
+            mui_list_pending_clear(&s->list_pending);
+            return;
+        }
+    }
+    mui_engine_line(s, "VIEW_ACTIVATE");
 }
 
 /* MUI-P4-6: one Song menu item fired, on the song under the list cursor. The lines come from the shared mapping. */
@@ -3575,6 +4847,33 @@ static Object* mui_settings_with_about(Object* grid) {
     return col;
 }
 
+/* I1223f: the Support Files row (the desktop Settings row): consent from library.support_downloads, have/total/result from the engine
+ * state through the shared uimodel text; the button is disabled while consent is off or nothing is missing. */
+static int mui_support_consent(mui_state* s) {
+    const sel_host* host = sel_engine_plugin_host(s->engine);
+    const char* v = host != NULL && host->config_get != NULL ? host->config_get(host, "library.support_downloads", "off") : "off";
+    return v != NULL && strcmp(v, "on") == 0;
+}
+
+static void mui_support_sync(mui_state* s) {
+    const sel_state* st = sel_engine_state(s->engine);
+    char status[96];
+    ULONG open = 0;
+    int consent;
+    if (s->set_win == NULL || s->sup_status == NULL || st == NULL) {
+        return;
+    }
+    GetAttr(MUIA_Window_Open, s->set_win, &open);
+    if (!open) {
+        return;
+    }
+    consent = mui_support_consent(s);
+    sel_uim_support_status(consent, st->support_have, st->support_total, (int)st->support_result, status, sizeof status);
+    mui_text_raw(s->sup_status, status);
+    mui_btn_caption(s->sup_btn, sel_uim_support_label(st->support_have, st->support_total));
+    set(s->sup_btn, MUIA_Disabled, sel_uim_support_enabled(consent, st->support_have, st->support_total) ? FALSE : TRUE);
+}
+
 static void mui_settings_open(mui_state* s) {
     uint32_t i, n = sel_uim_pref_row_count();
     Object* grid;
@@ -3596,6 +4895,17 @@ static void mui_settings_open(mui_state* s) {
             DoMethod(grid, OM_ADDMEMBER, mui_aatext(r->label, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_RIGHT, 0));
             DoMethod(grid, OM_ADDMEMBER, g);
         }
+        s->sup_status = mui_aatext_sized("", "Download failed: offline or server error", MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT, 0);
+        s->sup_btn = mui_make_button_i("Download Support Files", "Download Missing Support Files", NULL, NULL, CTL_SUPPORT_GET, 0, 0, MUI_AA_ROLE_NORMAL);
+        if (s->sup_status != NULL && s->sup_btn != NULL) {
+            Object* g = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, TAG_DONE);
+            if (g != NULL) {
+                DoMethod(g, OM_ADDMEMBER, s->sup_status);
+                DoMethod(g, OM_ADDMEMBER, s->sup_btn);
+                DoMethod(grid, OM_ADDMEMBER, mui_aatext("Support Files", MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_RIGHT, 0));
+                DoMethod(grid, OM_ADDMEMBER, g);
+            }
+        }
         grid = mui_settings_with_about(grid);
         if (grid == NULL) {
             return;
@@ -3608,6 +4918,8 @@ static void mui_settings_open(mui_state* s) {
         mui_close_on_request(s->set_win);
     }
     set(s->set_win, MUIA_Window_Open, TRUE);
+    mui_engine_line(s, "SUPPORT_GET \"beepola\" \"count\""); /* the desktop asks again on each page open */
+    mui_support_sync(s);
 }
 
 /* A Settings gadget changed: build the value the pref row expects and send PREF_SET key "value". */
@@ -3656,6 +4968,10 @@ static void mui_p4_fire(mui_state* s, uint32_t which) {
     case P4_SEARCH:
         mui_str_utf8(s->str_search, text, sizeof text);
         n = mui_search_lines(text, lines);
+        if (n > 0) {
+            mui_pane_show(s, SEL_UIM_PG_HOME); /* I1481c: the results show in the list pane; from Queue or Now Playing it must be on screen (the Mac goes to the Search page) */
+            mui_search_chips_reset(s);
+        }
         for (i = 0; i < n; i++) {
             mui_engine_line(s, lines[i]);
         }
@@ -3668,7 +4984,10 @@ static void mui_p4_fire(mui_state* s, uint32_t which) {
         break;
     case P4_SEARCHLIVE:
         mui_str_utf8(s->str_search, text, sizeof text);
-        n = mui_search_lines(text, lines);
+        n = mui_search_lines(text, lines); /* I1463: a keystroke refines the search, so the chips stay (the Mac and text UI reset on a new search only) */
+        if (n > 0) {
+            mui_pane_show(s, SEL_UIM_PG_HOME); /* I1481c: as P4_SEARCH */
+        }
         for (i = 0; i < n; i++) {
             mui_engine_line(s, lines[i]);
         }
@@ -3689,6 +5008,9 @@ static void mui_p4_fire(mui_state* s, uint32_t which) {
         break;
     case P4_RATING:
         GetAttr(UPA_Cycle_Active, s->cyc_rating, &act);
+        if (s->acct_user[0] == '\0' && sel_engine_account_wanted(s->engine, sel_engine_state(s->engine)->song.path)) {
+            mui_acct_open(s, "Log in to send this rating to the DEViLBOX server."); /* I1469: the rating still lands locally, as on Mac */
+        }
         mui_rating_line((uint32_t)act, line, sizeof line);
         if (mui_engine_line(s, line)) {
             mui_p4_note(s, which, line);
@@ -3834,6 +5156,16 @@ static void mui_p4_fire(mui_state* s, uint32_t which) {
     }
 }
 
+/* I1408: a Search Albums hit (album row with an albums.id) opens that album's page, the route a Home album tile takes (desk_item_open). */
+static int mui_album_row_open(mui_state* s, const sel_view_state* view, uint32_t v) {
+    sel_uim_tile t;
+    if (v >= view->row_n || !view->rows[v].album || view->rows[v].art_id == 0u || !sel_uim_tile_route(&view->rows[v], &t)) {
+        return 0;
+    }
+    mui_list_pending_clear(&s->list_pending);
+    return mui_route_click(&s->route, SEL_ROUTE_HOME_TILE, t.kind, t.id, t.key, t.name, t.sub, mui_route_send, s);
+}
+
 /* A Home row of the engine view is activated (list double click, quick tile, shelf entry): a shelf heading opens its Show all page, a
  * library tile its collection page (I794), a song plays and an album opens (MUI-P4-1). 1 when it was one of those. */
 static int mui_home_row_fire(mui_state* s, const sel_view_state* view, uint32_t v) {
@@ -3878,6 +5210,8 @@ static void mui_tile_fire(mui_state* s, uint32_t k) {
     t = &s->tile[k];
     if (t->kind == MUI_TILE_COMPOSER) {
         mui_route_click(&s->route, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_COMPOSER, 0u, t->arg, t->label, "", mui_route_send, s);
+    } else if (t->kind == MUI_TILE_DEEPSID) { /* I1440s: a C64 SID tile opens the drill of the source "deepsid" */
+        mui_route_click(&s->route, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, t->arg, t->label, "", mui_route_send, s);
     } else if (t->kind == MUI_TILE_FORMAT) {
         char q[120], lines[3][160], joined[512];
         uint32_t n, i;
@@ -3953,16 +5287,60 @@ static void mui_control_fire(mui_state* s, LONG id) {
         }
     } else if (id == CTL_NAV_BACK || id == CTL_NAV_FWD) {
         mui_route_walk(&s->route, id == CTL_NAV_BACK ? -1 : 1, mui_route_send, s); /* I794 (T1) */
+    } else if (id == CTL_COL_TAG) { /* I1440n3: All Tags, then each tag of the page, then All Tags again (MUI 3.8 has no popup; the button cycles) */
+        const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
+        char tag[64], tag_line[128];
+        if (pg != NULL && (pg->tag[0] != '\0' || sel_uim_tag_name(pg, 0u) != NULL)) { /* nothing to pick and nothing to clear: no line */
+            sel_uim_tag_next(pg, pg->tag, tag, sizeof tag);
+            sel_uim_tag_line(tag, tag_line, sizeof tag_line);
+            (void)mui_engine_line(s, tag_line);
+        }
     } else if (id == CTL_COL_ARTIST) {
         const sel_collection_page* pg = sel_engine_state(s->engine)->collection; /* META_ARTIST: the album page's artist link */
         if (pg != NULL && pg->sub[0] != '\0') {
             mui_route_click(&s->route, SEL_ROUTE_META_ARTIST, (uint32_t)SEL_LIB_ITEM_ARTIST, 0u, pg->sub, pg->sub, "", mui_route_send, s);
+        }
+    } else if (id == CTL_COL_FIND) { /* I1442b: restart the pause; mui_sync applies the text when it has passed */
+        s->drl_find_due = mui_now_ms() + 250u;
+        if (s->drl_find_due == 0u) {
+            s->drl_find_due = 1u;
+        }
+    } else if (id >= CTL_COL_CRUMB_BASE && id < CTL_COL_CRUMB_BASE + 4L) { /* I1442b: a crumb reopens that level of the source */
+        uint32_t k = (uint32_t)(id - CTL_COL_CRUMB_BASE);
+        const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
+        if (pg != NULL && k < s->drl_cn) {
+            char key[SEL_ROUTE_KEY_MAX];
+            sel_uim_drill_key(s->drl_src, s->drl_cpath[k], 0u, "", key, sizeof key);
+            mui_route_click(&s->route, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, key, pg->title, "", mui_route_send, s);
         }
     } else if (id == CTL_COL_LIST) {
         const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
         long picked = -1;
         char pl[512];
         GetAttr(UPA_List_Picked, s->col_list, (ULONG*)&picked);
+        if (mui_col_groups(pg) && picked >= 0) { /* I1442b: a group row opens the next level; Previous / Next move the window */
+            long g = mui_drill_pick(pg, s->drl_skip, s->drl_ord, s->drl_vn, picked);
+            char key[SEL_ROUTE_KEY_MAX];
+            if (g == MUI_DRILL_PREV || g == MUI_DRILL_NEXT) {
+                uint32_t sk = g == MUI_DRILL_NEXT ? s->drl_skip + (uint32_t)SEL_DRILL_WINDOW : (s->drl_skip > (uint32_t)SEL_DRILL_WINDOW ? s->drl_skip - (uint32_t)SEL_DRILL_WINDOW : 0u);
+                sel_uim_drill_key(s->drl_src, pg->drill_path, sk, s->drl_find, key, sizeof key);
+                mui_route_click(&s->route, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, key, pg->title, "", mui_route_send, s);
+            } else if (g >= 0) {
+                const char* r = pg->rows;
+                char child[160];
+                long i;
+                for (i = 0; i < g; i++) {
+                    r += strlen(r) + 1u;
+                    r += strlen(r) + 1u;
+                    r += strlen(r) + 1u;
+                }
+                if (sel_uim_drill_child(pg->drill_path, pg->drill, r, child, sizeof child) != 0) {
+                    sel_uim_drill_key(s->drl_src, child, 0u, "", key, sizeof key);
+                    mui_route_click(&s->route, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, key, pg->title, "", mui_route_send, s);
+                }
+            }
+            return;
+        }
         /* I1329h: PLAY_CONTEXT plays the row and queues the rest of the page behind it, named for the "Playing from" line (desk_play_context). */
         if (pg != NULL && picked >= 0 && mui_col_play_line(pg, (uint32_t)picked, pl, sizeof pl) != 0u && mui_engine_line(s, pl)) {
             s->row_plays++;
@@ -3990,7 +5368,7 @@ static void mui_control_fire(mui_state* s, LONG id) {
         ULONG act = 0;
         char joined[512];
         GetAttr(UPA_Cycle_Active, s->cyc_libmode, &act);
-        if (mui_libmode_joined((uint32_t)act, 12u, joined, sizeof joined) > 0u) {
+        if (mui_libmode_joined((uint32_t)act, MUI_LIB_WINDOW_ROWS, joined, sizeof joined) > 0u) {
             mui_route_door(&s->route, (uint32_t)MUI_DOOR_MAX + 4u, joined, mui_route_send, s);
         }
     } else if (id == CTL_SCOPE) { /* I1176: SCOPE <name> then re-read the queue window (mui_scope_fire, the shared scope line) */
@@ -4002,9 +5380,51 @@ static void mui_control_fire(mui_state* s, LONG id) {
         long picked = -1;
         GetAttr(UPA_List_Picked, s->src_list, (ULONG*)&picked);
         s->src_pick = picked;
+    } else if (id == CTL_SRC_OPEN) { /* I1442b: Open (or a double pick) shows the source's drill root, as the Mac Sources page Open */
+        char key[SEL_ROUTE_KEY_MAX], name[64];
+        if (s->src_pick >= 0 && mui_srcs_open(&s->srcs, (uint32_t)s->src_pick, key, sizeof key, name, sizeof name) != 0u) {
+            mui_route_click(&s->route, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, key, name, "", mui_route_send, s);
+        }
     } else if (id == CTL_SRC_SWITCH) {
         if (s->src_pick >= 0) {
             mui_srcs_toggle(&s->srcs, (uint32_t)s->src_pick, mui_p8_send, s);
+        }
+    } else if (id >= CTL_ABOUT_OPEN && id < CTL_ABOUT_OPEN + (LONG)MUI_ABOUT_MAX) { /* I1440q2: a composer Link row */
+        mui_open_url(s->col_about_url[id - CTL_ABOUT_OPEN]);
+    } else if (id == CTL_INFO_PICK || (id > CTL_SI_PICK_BASE && id <= CTL_SI_PICK_BASE + (LONG)SEL_UIM_SI_SECTION_N)) { /* I1440q2: a CSDb release row of Song Information; I774n R11c: any of the six lists */
+        uint32_t L = id == CTL_INFO_PICK ? 0u : (uint32_t)(id - CTL_SI_PICK_BASE);
+        long picked = -1;
+        GetAttr(UPA_List_Picked, s->si_list[L], (ULONG*)&picked);
+        if (picked >= 0 && (uint32_t)picked < MUI_INFO_MAX && s->si_ptr[L][picked] != NULL) {
+            uint32_t r = s->si_idx[L][picked];
+            if (s->info_fk[r] >= 0) { /* I774n R11b: a Found In count line expands or folds its names */
+                s->si_found_open ^= 1u << s->info_fk[r];
+            } else if (s->info_csdb[r] > 0) {
+                char url[64];
+                sel_csdb_url(s->info_csdb[r], url, sizeof url);
+                mui_open_url(url);
+            } else if (s->info_url[r] != 0u) { /* I1465m: a video row (Demo video, YouTube capture) */
+                char url[192];
+                if (sel_uim_si_url(s->info_buf[r], url, sizeof url) > 0u) {
+                    mui_open_url(url);
+                }
+            }
+        }
+    } else if (id == CTL_OPEN_CANCEL) { /* I1415 */
+        (void)mui_engine_line(s, "CANCEL_OPEN");
+    } else if (id == CTL_COL_SRC_SWITCH) { /* I1484: the shared off-list line (mui_srcs_toggle), as the desktop src_toggle_send */
+        const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
+        char tx[96];
+        int on;
+        if (pg != NULL) {
+            mui_srcs_toggle(&s->srcs, mui_srcs_page(&s->srcs, pg->key, tx, sizeof tx, &on), mui_p8_send, s);
+        }
+    } else if (id == CTL_COL_SRC_SYNC) { /* I1482: the source page Sync, the desktop col_src_click */
+        const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
+        char tx[96];
+        int on;
+        if (pg != NULL) {
+            mui_srcs_sync(&s->srcs, mui_srcs_page(&s->srcs, pg->key, tx, sizeof tx, &on), mui_p8_send, s);
         }
     } else if (id == CTL_SRC_SYNC) {
         if (s->src_pick >= 0) {
@@ -4013,18 +5433,50 @@ static void mui_control_fire(mui_state* s, LONG id) {
         }
     } else if (id >= CTL_TILE_BASE && id < CTL_TILE_BASE + (LONG)MUI_TILE_MAX) { /* I795 (P4): a Browse tile */
         mui_tile_fire(s, (uint32_t)(id - CTL_TILE_BASE));
+    } else if (id >= CTL_FCHIP_BASE && id < CTL_FCHIP_BASE + 3L) { /* I774n R11c: a filter chip writes its term into the search field */
+        uint32_t k = (uint32_t)(id - CTL_FCHIP_BASE);
+        char q[160], b[200];
+        mui_str_utf8(s->str_search, q, sizeof q);
+        if (k == 1u) {
+            s->search_chan = (s->search_chan + 1u) & 3u;
+            sel_uim_search_chan_apply(q, sizeof q, s->search_chan);
+            mui_btn_caption(s->fchip_btn[1], sel_uim_search_chan_label[s->search_chan]);
+        } else {
+            sel_uim_search_term_start(q, sizeof q, k == 0u ? "format" : "publisher");
+        }
+        set(s->str_search, MUIA_String_Contents, (ULONG)mui_l1(b, sizeof b, q));
+        if (k == 1u) {
+            mui_p4_fire(s, P4_SEARCH);
+        } else if (s->win != NULL) {
+            set(s->win, MUIA_Window_ActiveObject, (ULONG)s->str_search);
+        }
+    } else if (id >= CTL_STYLE_BASE && id < CTL_STYLE_BASE + 3L && s->style_cmd[id - CTL_STYLE_BASE] != NULL) { /* I1473g8: the same line as View > Style */
+        mui_style_line(s, s->style_cmd[id - CTL_STYLE_BASE]);
     } else if (id >= CTL_FACET_BASE && id < CTL_FACET_BASE + (LONG)SEL_UIM_SEARCH_FACETS) { /* I795 (P5): a Search facet chip */
-        const sel_view_state* view = sel_engine_state(s->engine)->view;
-        char fl[40];
         uint32_t k = (uint32_t)(id - CTL_FACET_BASE);
-        if (view != NULL && mui_search_facet_line(view, k, fl, sizeof fl) != 0u && mui_engine_line(s, fl)) {
-            s->search_facet = k;
-        }
+        s->search_facet = sel_uim_chip_toggle(s->search_facet, k); /* I1456: a chip toggles (All clears); the list filters on refresh */
         for (k = 0; k < SEL_UIM_SEARCH_FACETS; k++) {
-            mui_aabtn_set_on(s->facet_btn[k], k == s->search_facet);
+            mui_btn_on(s->facet_btn[k], mui_facet_on(s->search_facet, k));
         }
+    } else if (id >= CTL_SRC_BASE && id < CTL_SRC_BASE + (LONG)MUI_SRC_CHIPS) { /* I1456: a From chip toggles its source bit */
+        s->search_src = sel_uim_chip_toggle(s->search_src, (uint32_t)(id - CTL_SRC_BASE) + 1u);
     } else if (id == CTL_STATS_MORE) {
         mui_stats_more(&s->stats_panel);
+    } else if (id == CTL_ACCT_OPEN) {
+        mui_acct_open(s, NULL);
+    } else if (id == CTL_ACCT_NAME) {
+        if (s->acct_win != NULL) {
+            set(s->acct_win, MUIA_Window_ActiveObject, (ULONG)mui_acct_inner(s->acct_pass));
+        }
+    } else if (id == CTL_ACCT_PASS || id == CTL_ACCT_SUBMIT) {
+        mui_acct_submit(s);
+    } else if (id == CTL_ACCT_TOGGLE) {
+        s->acct_signup = !s->acct_signup;
+        s->acct_err_buf[0] = '\0';
+        if (s->acct_signup) sel_uim_signup_text(s->acct_err_buf, sizeof s->acct_err_buf);
+        mui_acct_sync(s);
+    } else if (id == CTL_ACCT_CANCEL) {
+        mui_acct_close(s);
     } else if (id == CTL_OFFER_NOTNOW) {
         (void)mui_offer_panel_not_now(&s->offer, &s->srcs, (int64_t)time(NULL), mui_route_send, s);
     } else if (id == CTL_OFFER_NEVER) {
@@ -4055,7 +5507,7 @@ static void mui_control_fire(mui_state* s, LONG id) {
     } else if (id == CTL_NP_TOGGLE) {
         uint32_t hidden = mui_np_toggle(&s->lay);
         mui_apply_layout(s);
-        mui_aabtn_set_alt(s->np_btn, hidden != 0u);
+        mui_btn_alt(s->np_btn, hidden != 0u);
         mui_set_tip(s, MUI_TS_NP, s->np_btn, MUI_TIP_NP_PANEL, 0, NULL, (int)hidden);
     } else if (id == CTL_LIB_PREV || id == CTL_LIB_NEXT) {
         mui_lib_press(s, id == CTL_LIB_NEXT ? 1 : -1, -1);
@@ -4066,7 +5518,16 @@ static void mui_control_fire(mui_state* s, LONG id) {
         mui_route_door(&s->route, (uint32_t)MUI_DOOR_MAX + 1u, joined, mui_route_send, s);
     } else if (id >= CTL_SIDE_BASE && id < CTL_SIDE_BASE + (LONG)MUI_SIDE_COUNT) {
         LONG k = id - CTL_SIDE_BASE;
-        if (k == MUI_SIDE_CREATE || k == MUI_SIDE_CARD) {
+        if (k >= MUI_SIDE_ROW) { /* I1480: SIDEBAR_ROW like the desktop side_row_open; the model maps the row to its s->side_items entry */
+            mui_sidebar_model m;
+            uint32_t r = (uint32_t)(k - MUI_SIDE_ROW);
+            mui_sidebar_model_for(s, s->side_top_bar, &m);
+            if (r < m.row_n && m.row[r].item < s->side_item_n) {
+                const sel_engine_library_item* it = &s->side_items[m.row[r].item];
+                mui_pane_show(s, SEL_UIM_PG_HOME); /* from Queue or Now Playing the page must be on screen, as CTL_TOPBAR_BROWSE */
+                mui_route_click(&s->route, SEL_ROUTE_SIDEBAR_ROW, it->kind, it->id, it->key, it->name, it->sub, mui_route_send, s);
+            }
+        } else if (k == MUI_SIDE_CREATE || k == MUI_SIDE_CARD) {
             /* I1335: show the playlists page first (as the desktop side_create_playlist goes to the collection page) so the click has a visible
              * effect, then PLAYLIST_CREATE as the Playlists page New button, then refresh the sidebar list so the new row appears. */
             mui_engine_line(s, mui_door_line(3));
@@ -4077,7 +5538,7 @@ static void mui_control_fire(mui_state* s, LONG id) {
         } else if (k == MUI_SIDE_EXPAND) {
             mui_side_wide_toggle(&s->lay); /* I1166b: Expand / Collapse Library, the layout gives the sidebar its widened weight (desktop side_wide_toggle) */
             mui_apply_layout(s);
-            mui_aabtn_set_alt(s->side_expand_btn, s->lay.side_wide != 0u);
+            mui_btn_alt(s->side_expand_btn, s->lay.side_wide != 0u);
             mui_sidebar_refresh(s);
         } else {
             mui_control_fire(s, CTL_DOOR_BASE + 3); /* the header opens the playlists page through the Playlists door (I673); I1362: also shows the list pane, the bare engine line changed nothing visible from Queue or Now Playing */
@@ -4118,6 +5579,11 @@ static void mui_control_fire(mui_state* s, LONG id) {
         }
     } else if (id >= CTL_KEY_BASE && id < CTL_KEY_BASE + (LONG)mui_key_row_count()) {
         const mui_key_row* kr = mui_key_row_at((uint32_t)(id - CTL_KEY_BASE)); /* I1171: the action rows; door and pane rows send their own ids */
+        const sel_view_state* kv = sel_engine_state(s->engine)->view;
+        if (kr != NULL && kr->kind == MUI_KEYROW_ACTION && strcmp(kr->id, "activate") == 0 && kv != NULL && kv->cursor >= kv->window_start &&
+            mui_album_row_open(s, kv, kv->cursor - kv->window_start)) { /* I1408: Enter on an Albums hit */
+            return;
+        }
         if (kr != NULL && kr->kind == MUI_KEYROW_ACTION) {
             mui_action_fire(kr->id, mui_p8_send, s);
         } else if (kr != NULL && kr->kind == MUI_KEYROW_OVERLAY) {
@@ -4131,10 +5597,17 @@ static void mui_control_fire(mui_state* s, LONG id) {
         }
     } else if (id >= CTL_SM_BASE && id < CTL_SM_BASE + (LONG)SEL_UIM_SONG_MENU_ITEMS) {
         mui_song_menu_fire(s, (uint32_t)(id - CTL_SM_BASE));
+    } else if (id == CTL_SUPPORT_GET) {
+        const sel_state* sst = sel_engine_state(s->engine);
+        if (sel_uim_support_enabled(mui_support_consent(s), sst->support_have, sst->support_total)) { /* disabled otherwise; the desktop also sends nothing */
+            mui_engine_line(s, "SUPPORT_GET \"beepola\" \"get\"");
+        }
     } else if (id >= CTL_PREF_BASE && id < CTL_PREF_BASE + (LONG)MUI_PREF_MAX) {
         mui_pref_fire(s, (uint32_t)(id - CTL_PREF_BASE));
     } else if (id >= CTL_P4_BASE && id < CTL_P4_BASE + (LONG)P4_COUNT) {
         mui_p4_fire(s, (uint32_t)(id - CTL_P4_BASE));
+    } else if (id == CTL_ADD_FOLDER) {
+        mui_add_folder_ask(s);
     } else if (id == CTL_CLIP_COPY) {
         mui_clip_copy(s);
     } else if (id == CTL_SEEK) {
@@ -4153,6 +5626,11 @@ static void mui_control_fire(mui_state* s, LONG id) {
             }
         }
         s->vol_set = v;
+    } else if (id == CTL_GRID_IN) {
+        mui_grid_input gin;
+        while (s->canvas != NULL && mui_canvas_input_take(s->canvas, &gin)) {
+            mui_grid_input_fire(s, &gin);
+        }
     } else if (id == CTL_LIST_SEL || id == CTL_LIST_DBL) {
         const sel_view_state* view = sel_engine_state(s->engine)->view;
         GetAttr(UPA_List_Active, s->list, (ULONG*)&v);
@@ -4177,6 +5655,9 @@ static void mui_control_fire(mui_state* s, LONG id) {
                 s->list_sig = 0u; /* the fold changed what the list shows */
                 return;
             }
+            if (id == CTL_LIST_DBL && ri < view->row_n && mui_search_action(s, view->rows[ri].key)) { /* I1481b: Add Folder / Sync Sources of the empty-library search */
+                return;
+            }
             v = (long)ri;
         }
         if (id == CTL_LIST_DBL && view->style == SEL_VIEW_STYLE_TREE && (uint32_t)v < view->row_n && view->rows[v].kind == SEL_ROW_NODE) {
@@ -4186,6 +5667,9 @@ static void mui_control_fire(mui_state* s, LONG id) {
             mui_engine_line(s, line);
             mui_list_toggle_line(&view->rows[v], line, sizeof line);
             mui_engine_line(s, line);
+            return;
+        }
+        if (id == CTL_LIST_DBL && mui_album_row_open(s, view, (uint32_t)v)) {
             return;
         }
         if (id == CTL_LIST_DBL && (uint32_t)v < view->row_n && mui_home_row_fire(s, view, (uint32_t)v)) {
@@ -4213,6 +5697,7 @@ static void mui_control_fire(mui_state* s, LONG id) {
  * breakpoint drops. No object is created or disposed here. */
 static void mui_apply_layout(mui_state* s) {
     uint32_t i;
+    DoMethod(s->root, MUIM_Group_InitChange); /* I1478: a weight change alone does not relayout the body group; one relayout for all slots */
     for (i = 0; i < MUI_SLOT_COUNT; i++) {
         set(s->slot[i], MUIA_ShowMe, s->lay.show[i] ? TRUE : FALSE);
         set(s->slot[i], MUIA_HorizWeight, s->lay.weight_w[i] > 0 ? s->lay.weight_w[i] : 1);
@@ -4225,6 +5710,7 @@ static void mui_apply_layout(mui_state* s) {
     }
     set(s->balance[0], MUIA_ShowMe, s->lay.balance_sidebar_main ? TRUE : FALSE);
     set(s->balance[1], MUIA_ShowMe, s->lay.balance_main_detail ? TRUE : FALSE);
+    DoMethod(s->root, MUIM_Group_ExitChange);
 }
 
 /* I671/I949b: the layout for the full screen the window asks for (D-M4-3), from the screen it opens on (the own SELECTA
@@ -4282,6 +5768,8 @@ static void* mui_open(const sel_ui_open_args* a) {
     int np_compact;
     mui_window_attrs_t wattr;
     s->engine = a != NULL ? a->engine : NULL;
+    s->art = a != NULL ? a->art : NULL;
+    s->np_img_path[0] = '\0';
     mui_route_init(&s->route);
     mui_route_set_leave(&s->route, mui_route_leave_cb, s); /* I1329i */
     s->find_plugin = a != NULL ? a->find_plugin : NULL;
@@ -4348,7 +5836,7 @@ static void* mui_open(const sel_ui_open_args* a) {
                     Child, s->slot[MUI_SLOT_DETAIL] = np_compact ? (Object*)MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE) : np_detail,
                 End,
                 Child, s->slot[MUI_SLOT_PLAYER] = mui_player_group(s),
-                Child, s->keys = mui_keys_new((ULONG)CTL_KEY_BASE, (ULONG)CTL_DOOR_BASE, (ULONG)CTL_PANE_BASE), /* I1165, I1171 */
+                Child, s->keys = mui_keys_new((ULONG)CTL_KEY_BASE, (ULONG)CTL_DOOR_BASE, (ULONG)CTL_PANE_BASE, (ULONG)CTL_NAV_BACK), /* I1165, I1171 */
             End, End, End;
     if (s->app == NULL) {
         if (strip != NULL) {
@@ -4374,7 +5862,9 @@ static void* mui_open(const sel_ui_open_args* a) {
      * never got that far. */
     /* I949b open ladder: the same window object is opened again after each refusal with the next more compact layout
      * (rig 2 proved MUI 3.8 reopens after ShowMe changes); the failure is reported only after the last step is refused. */
-    aa_trace_set(mui_trace); /* I625a6: the package's method-level lines land in the same --log */
+    g_log_hook.h_Entry = (__typeof__(g_log_hook.h_Entry))(void (*)(void))HookEntry;
+    g_log_hook.h_SubEntry = (__typeof__(g_log_hook.h_SubEntry))(void (*)(void))mui_log_hook;
+    UP_SetLogHook(&g_log_hook); /* I625a6: the package's method-level lines land in the same --log */
     for (step = 0; mui_layout_for_screen(s, step); step++) {
         {
             char tb[64];
@@ -4483,7 +5973,11 @@ static int mui_io_new_input(void* ctx, uint32_t* sigs) {
         LONG was_close = (id == CTL_WIN_CLOSE);
         char gad[32];
         mui_state* s = (mui_state*)ctx;
-        if (MUI_Request(s->app, s->win, 0, "Selecta", mui_dlg_gadgets(SEL_UIM_DLG_QUIT, gad, sizeof gad), "%s", (ULONG)sel_uim_dlg_text(SEL_UIM_DLG_QUIT)) != 1) {
+        if (!was_close && mui_route_can(&s->route, -1)) { /* I1423: Esc backs up one page; only the root reaches the quit question */
+            SetAttrs(s->win, MUIA_NoNotify, TRUE, MUIA_Window_CloseRequest, FALSE, TAG_DONE);
+            mui_route_walk(&s->route, -1, mui_route_send, s);
+            id = 0;
+        } else if (MUI_Request(s->app, s->win, 0, "Selecta", mui_dlg_gadgets(SEL_UIM_DLG_QUIT, gad, sizeof gad), "%s", (ULONG)sel_uim_dlg_text(SEL_UIM_DLG_QUIT)) != 1) {
             SetAttrs(s->win, MUIA_NoNotify, TRUE, MUIA_Window_CloseRequest, FALSE, TAG_DONE);
             id = 0;
         } else if (was_close) {
@@ -4562,6 +6056,15 @@ static uint32_t mui_io_wait(void* ctx, uint32_t mask, uint32_t timeout_ms) {
 static int mui_wait(void* state, uint32_t timeout_ms) {
     mui_state* s = (mui_state*)state;
     mui_wait_io io;
+    if (s->canvas != NULL && s->flow_on && s->grid_on) { /* I1473g8b4: a glide redraws every turn, so the turn is at most 40 ms while it runs; at rest the wait is untouched */
+        s->flow_gliding = mui_canvas_flow_tick(s->canvas);
+        if (s->flow_gliding && timeout_ms > 40u) {
+            timeout_ms = 40u;
+        }
+    }
+    if (s->wait_cap_ms != 0u && timeout_ms > s->wait_cap_ms) {
+        timeout_ms = s->wait_cap_ms; /* I1454/I1455: a spinner or slide show must get its refresh */
+    }
     io.new_input = mui_io_new_input;
     io.wait = mui_io_wait;
     io.break_mask = SIGBREAKF_CTRL_C;
@@ -4584,6 +6087,8 @@ static void mui_close(void* state) {
         MUI_DisposeObject(s->app); /* closes the window and frees the children */
         s->app = NULL;
         s->win = NULL;
+        mui_grid_art_close(s->grid_art); /* I1473g6: before the class goes */
+        s->grid_art = NULL;
         s->canvas = NULL;
         s->np_cover = s->bar_cover = NULL;
         mui_canvas_class_free();
@@ -4704,8 +6209,10 @@ static const sel_tag* mui_stats(void* state) {
     }
     s->stats[6].tag = SEL_UI_STAT_MUI_P4;
     s->stats[6].value = (uintptr_t)s->p4_stat;
-    s->stats[7].tag = SEL_TAG_END;
-    s->stats[7].value = 0;
+    s->stats[7].tag = SEL_UI_STAT_COVER_SLIDE; /* I1454c: the cover slide show, Mac spelling */
+    s->stats[7].value = (uintptr_t)s->slide_stat;
+    s->stats[8].tag = SEL_TAG_END;
+    s->stats[8].value = 0;
     return s->stats;
 }
 
@@ -4723,7 +6230,7 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     put_tag(&g_hooks[3], SEL_UI_CLOSE, SEL_TAG_FN(mui_close));
     put_tag(&g_hooks[4], SEL_UI_STATS, SEL_TAG_FN(mui_stats));
     /* Planar-safe mask: the descriptor is static, an RTG screen widens it when the window opens (MUI-P6). */
-    put_tag(&g_hooks[5], SEL_UI_VIEW_STYLES, mui_style_mask(0));
+    put_tag(&g_hooks[5], SEL_UI_VIEW_STYLES, mui_view_style_mask());
     /* MUI 3.8 absent: still registered so an explicit --ui mui reaches mui_open and its requester, but not listed
      * or auto-picked (MUI-P1-6, Johan 2026-10-27). */
     put_tag(&g_hooks[6], SEL_UI_PRESENT, (uintptr_t)(mui_present() != 0));

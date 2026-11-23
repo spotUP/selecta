@@ -24,8 +24,10 @@ static uint32_t g_heap_allocs;
  * I790 (D-M3-2): the V14 indexes songs_source_format and songs_source_artist plus the source_new table pushed the :memory:
  * scan past 544 KiB again (SQLITE_NOMEM in sel_library_scan_batch, peak ~333 KB); another 32 KiB makes the tier 576 KiB.
  * I848a (D-M3-2): the V16 partial indexes songs_md5 and songs_source_path (+ I838 item_formats) outgrew it again; 608 KiB
- * still failed (memsys5 power-of-two blocks), so the tier is 640 KiB. */
-#define HEAP_SMALL_BYTES (640u * 1024u)
+ * still failed (memsys5 power-of-two blocks), so the tier is 640 KiB.
+ * I1400c (songs_added) and I1417 (songs_artist_nocase): two more indexes, either one alone tips the :memory: scan over
+ * (peak 375200 of the 640 KiB heap part); +32 KiB makes the tier 672 KiB. */
+#define HEAP_SMALL_BYTES (672u * 1024u)
 
 /* Lookaside of the small tier: 32400 bytes, just under the 32 KiB memsys5 block (the default asks 48000 -> 64 KiB). */
 #define LOOKASIDE_SMALL_SLOT 1200
@@ -279,6 +281,27 @@ static int copy_template(const sel_host* host, const char* path) {
     return 1;
 }
 
+/* I1440u: --db may name a file in a drawer that does not exist yet (RAM:cfg/library.db). SQLite never makes the drawer, so the open
+ * failed with CANTOPEN and the fatal start-up report (an EasyRequest on the Amiga) waited for a click nobody gives on an unattended
+ * start. Make the drawer first, with DOS requesters off (sel_config_mkdir); a volume root ("RAM:x") has no drawer to make. */
+static void make_parent_drawer(const char* path) {
+    char dir[512];
+    size_t i, dirlen = 0;
+
+    if (path[0] == '\0' || strcmp(path, ":memory:") == 0 || strncmp(path, "file:", 5) == 0) {
+        return;
+    }
+    for (i = 0; path[i] != '\0'; i++) {
+        if (path[i] == '/') dirlen = i;
+    }
+    if (dirlen == 0 || dirlen >= sizeof dir || path[dirlen - 1] == ':') {
+        return;
+    }
+    memcpy(dir, path, dirlen);
+    dir[dirlen] = '\0';
+    (void)sel_config_mkdir(dir);
+}
+
 sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint32_t account, const char* path) {
     sel_library* lib = host->mem_alloc(host, sizeof *lib, SEL_MEM_FAST);
     char sql[80];
@@ -291,6 +314,16 @@ sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint
     lib->host = host;
     lib->account = account;
     lib->hide_dups = 1; /* library.hide_duplicates defaults on (I1094c) */
+    {   /* I774m: the bake files sit in the directory of library.db (a "/" on every host, a ":" for a device root on the Amiga) */
+        size_t n = strlen(path), cut = 0, i;
+
+        for (i = 0; i < n; i++) {
+            if (path[i] == '/' || path[i] == ':') cut = i + 1;
+        }
+        if (cut >= sizeof lib->uade_dir) cut = sizeof lib->uade_dir - 1u;
+        memcpy(lib->uade_dir, path, cut);
+        lib->uade_dir[cut] = '\0';
+    }
     lib->cache_budget = sel_cache_budget(machine);
     if (!heap_acquire(host, sel_library_heap_bytes(machine))) {
         host->mem_free(host, lib);
@@ -300,12 +333,14 @@ sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint
     lib->heap_allocs = g_heap_allocs;
     sel_library_trace(host, "sqlite heap acquired bytes", (int)g_heap_bytes);
     sel_library_trace(host, "open begin", 0);
+    make_parent_drawer(path);
     copy_template(host, path);
     if (sqlite3_open_v2(path, &lib->db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_URI, NULL) !=
             SQLITE_OK) {
         goto fail;
     }
     sel_library_trace(host, "sqlite3_open_v2 done", 0);
+    sel_query_set_fts5(sqlite3_compileoption_used("ENABLE_FTS5")); /* I774p: text: falls back to LIKE without FTS5 */
     sqlite3_busy_handler(lib->db, busy_wait, lib);
     /* I625a8f: one trace line per statement between open_v2 and "migrate begin", so the log says which one pays for the first
      * sqlite_master parse. */
@@ -318,6 +353,10 @@ sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint
         goto fail;
     }
     sel_library_trace(host, "migrate and regexp done", 0);
+    if (sqlite3_exec(lib->db, "INSERT INTO meta(key, value) SELECT 'cover_photo_backfill', '1' WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = 'cover_photo_backfill')", NULL, NULL, NULL) == SQLITE_OK &&
+        sqlite3_changes(lib->db) == 1) {
+        sel_art_photo_backfill(lib->db); /* I1488c: one-off over covers scraped before the marker; new photo covers are marked by composer_art */
+    }
     sqlite3_snprintf((int)sizeof sql, sql, "INSERT OR REPLACE INTO meta(key, value) VALUES('account', '%u')", account);
     sel_user_rating_pending_refresh(lib);
     sel_library_trace(host, "pending ratings refresh done", 0);
@@ -570,6 +609,22 @@ int sel_library_sticker_get(sel_library* lib, const char* key, const char* name,
     return user_call(lib, &op) == 2;
 }
 
+int sel_library_sticker_get_many(sel_library* lib, const char* name, const char* keys, char* out, uint32_t cap, uint32_t* done) {
+    sel_user_op op;
+    uint32_t n = 0;
+    if (out == NULL || cap < 2u || keys == NULL || name == NULL) return 0;
+    out[0] = '\0';
+    memset(&op, 0, sizeof op);
+    op.op = SEL_USER_STICKER_BATCH;
+    op.name = name;
+    op.value = keys;
+    op.out = out;
+    op.out_cap = cap;
+    if (user_call_rows(lib, &op, &n) <= 0) return 0;
+    if (done != NULL) *done = n;
+    return 1;
+}
+
 int sel_library_sticker_del(sel_library* lib, const char* key, const char* name) {
     sel_user_op op;
     memset(&op, 0, sizeof op);
@@ -596,7 +651,9 @@ int sel_library_song_panel(sel_library* lib, const char* key, char* out, uint32_
     op.key = key;
     op.out = out;
     op.out_cap = cap;
-    return user_call_rows(lib, &op, rows) > 0;
+    if (user_call_rows(lib, &op, rows) <= 0) return 0;
+    sel_library_deepsid_panel(lib, key, out, cap, rows); /* I1440k: SID songs add the DeepSID rows */
+    return 1;
 }
 
 int sel_library_stats(sel_library* lib, char* out, uint32_t cap, uint32_t* rows) {
@@ -1005,7 +1062,8 @@ int sel_library_history_add(sel_library* lib, const char* key, int64_t at, int s
     return user_call(lib, &op) > 0;
 }
 
-int sel_library_song_meta_fill(sel_library* lib, const char* key, const char* title, const char* author, int32_t duration_ms) {
+int sel_library_song_meta_fill(sel_library* lib, const char* key, const char* title, const char* author, const char* album, int32_t year,
+                               int32_t duration_ms) {
     sel_user_op op;
     memset(&op, 0, sizeof op);
     op.op = SEL_USER_META_FILL;
@@ -1013,6 +1071,8 @@ int sel_library_song_meta_fill(sel_library* lib, const char* key, const char* ti
     op.name = title;
     op.value = author;
     op.duration_ms = duration_ms;
+    op.album = album;
+    op.year = year;
     return user_call(lib, &op);
 }
 

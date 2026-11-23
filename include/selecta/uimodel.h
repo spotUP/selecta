@@ -113,18 +113,51 @@ size_t sel_uim_search_line(const char* text, char* out, size_t cap);
 size_t sel_uim_search_all_line(const char* text, char* out, size_t cap);
 /* I1019d: the kind of a search view heading row: 1 Songs, 2 Albums, 3 Artists, 4 "From <source>"; 0 for anything else. */
 uint32_t sel_uim_search_group(const char* heading);
+/* I1456: chip toggles over a bit set (facets: Songs 1, Albums 2, Artists 4; sources: one bit per chip); chip 0 = All clears. Desktop and text UI share this. */
+uint32_t sel_uim_chip_toggle(uint32_t mask, uint32_t chip);
+/* I1456: whether a search heading of `group` (sel_uim_search_group) is listed under the facet set (0 = all; several = union). With `scope_filtered` (source
+ * chips on over shown results) only a From section whose source is on (`source_named`) is listed. */
+int sel_uim_search_group_shown(uint32_t facets, int scope_filtered, uint32_t group, int source_named);
 /* I1206: whether the search view heading row at `heading` is a zero-hit category the UIs leave out (its rows too): "Songs/Albums/Artists (0)" and a
  * "From <source> (0)" whose only row is the keyless Searching or No results state. 0 for anything else, a failed or unsynced source included. */
 int sel_uim_search_section_hidden(const sel_view_row* rows, uint32_t row_n, uint32_t heading);
+/* I1481: the "Nothing synced yet" section of an empty library offers two keyed action rows (the engine emits them, every UI draws them as
+ * buttons). sel_uim_search_action: 1 Add Folder, 2 Sync Sources, 0 for any other key. */
+#define SEL_UIM_SEARCH_ACT_ADD_FOLDER "action:add_folder"
+#define SEL_UIM_SEARCH_ACT_SYNC_SOURCES "action:sync_sources"
+uint32_t sel_uim_search_action(const char* key);
 /* I1406: search categories fold to their first SEL_UIM_SEARCH_FOLD_ROWS rows with a Show all control. The fold state is per session (process
  * memory, never stored): a category the user expanded stays expanded on the next search. `heading` text is "Songs (12)" or "From X (3)"; the count is
  * ignored when keying, so the state outlives a changing count. */
 #define SEL_UIM_SEARCH_FOLD_ROWS 3u
+/* I1412: the divider between a result row title and its author (the row's artist field); every UI draws "Title - Author". */
+#define SEL_UIM_AUTHOR_SEP " - "
 /* Rows under the heading row at `heading` up to the next heading. */
 uint32_t sel_uim_search_section_rows(const sel_view_row* rows, uint32_t row_n, uint32_t heading);
 int sel_uim_search_expanded(const char* heading);
 /* 1 when row `i` is a result row a folded category hides (past SEL_UIM_SEARCH_FOLD_ROWS under a heading that is not expanded); headings never fold. The text and MUI lists skip these rows. */
 int sel_uim_search_row_folded(const sel_view_row* rows, uint32_t row_n, uint32_t i);
+/* I1456: number of "From <source>" sections in the shown search rows (one source chip each). */
+uint32_t sel_uim_search_from_n(const sel_view_row* rows, uint32_t row_n);
+/* I1456: name of the k-th From section (the text between "From " and " ("), into out. */
+void sel_uim_search_from_name(const sel_view_row* rows, uint32_t row_n, uint32_t k, char* out, size_t cap);
+/* I1456: 1 when row `i` sits under (or is) a heading the chips leave out: `facets` and `src` are the chip bit sets (0 = All). The text and MUI lists skip these rows. */
+int sel_uim_search_row_hidden(const sel_view_row* rows, uint32_t row_n, uint32_t i, uint32_t facets, uint32_t src);
+/* I1454: the cover slide show clock shared by every UI. `key` names the playing song (a change restarts at still 0); time only counts while `playing`;
+ * a step is capped at 5000 ms. Returns 1 when idx advanced on this call. */
+typedef struct sel_uim_slide {
+    char key[512];
+    uint32_t idx, acc_ms, last_ms, switches;
+} sel_uim_slide;
+int sel_uim_slide_step(sel_uim_slide* s, const char* key, uint32_t n, int playing, uint32_t now_ms, uint32_t period_ms);
+/* Pref art.slideshow_seconds ("6") to ms; under one second or unparsable gives 6000. */
+uint32_t sel_uim_slide_period_ms(const char* pref_value);
+/* Stills a `kinds` mask holds (bits 0..7: cover, dz1..dz7; the video bit is not a still); 1 when none, since a source without kinds holds the cover. */
+uint32_t sel_uim_art_frames(uint32_t kinds);
+/* Bit index (0 = cover, k = dz<k>) of the n-th still of `kinds`; 0 when the mask is empty. */
+uint32_t sel_uim_art_frame_kind(uint32_t kinds, uint32_t n);
+/* I1488d: 1 when the n-th still of `kinds` is the cover and the cover is an artist/composer photo (SEL_ART_KIND_PHOTO); a screenshot still of the slide show is not. */
+int sel_uim_art_photo_shown(uint32_t kinds, uint32_t n);
 /* Flips the category of `heading` between folded and expanded. */
 void sel_uim_search_fold_toggle(const char* heading);
 /* Song context menu (DUI-P4-16): five items on every page; item 4 is Remove from Queue on the Queue page. */
@@ -206,6 +239,13 @@ enum {
 /* I733: empty-field hint text, one source for the desktop and the MUI UI. */
 #define SEL_UIM_SEARCH_FACETS 4u
 extern const char* const sel_uim_search_facets[SEL_UIM_SEARCH_FACETS]; /* All, Songs, Albums, Artists */
+/* I774n R11c: the filter chips beside the facets (Mac R9): Format and Publisher start their term in the field; Channels cycles Any, 4, more than 4,
+ * fewer than 4. sel_uim_search_chan_apply drops the old channels token (keeping words typed after it) and appends the term of `chan` (0..3). */
+extern const char* const sel_uim_search_chan_label[4]; /* "Channels: Any" ... */
+extern const char* const sel_uim_search_chan_term[4];  /* "", "channels:4", "channels:>4", "channels:<4" */
+void sel_uim_search_chan_apply(char* query, size_t cap, uint32_t chan);
+/* Starts "format:" or "publisher:" at the end of the query (word = "format" / "publisher"). */
+void sel_uim_search_term_start(char* query, size_t cap, const char* word);
 #define SEL_UIM_CMD_HINT "Type a command"
 /* Search field hint: with a top bar "What do you want to play?", else "Search" plus the chip names after the leading All chip, lowercased
  * ("Search songs, albums, artists"). */

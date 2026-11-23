@@ -3,6 +3,7 @@
 #ifndef SELECTA_UIMODEL_BROWSE_H
 #define SELECTA_UIMODEL_BROWSE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -27,6 +28,16 @@ const char* sel_uim_scope_label(uint32_t i);
 uint32_t sel_uim_scope_index(const char* name);
 /* "SCOPE <name>" into out; returns the length, 0 for an index past the count. */
 uint32_t sel_uim_scope_line(uint32_t i, char* out, uint32_t cap);
+
+/* I1440p: the C64 SID Browse tiles, one model for every UI. Tile i (Tags, Charts, Collections, Compos, Groups, Players): its full
+ * English label "C64 SID Tags" and the drill key "deepsid" US kind (US 0x1f). Returns 0 past SEL_UIM_DS_TILES. */
+#define SEL_UIM_DS_TILES 6u
+int sel_uim_ds_tile(uint32_t i, char* label, size_t cap, char* arg, size_t arg_cap);
+/* The drill path of one click on row `name` of a DeepSID list whose drill path starts with `first` ("tags" -> "tag" US name); 0 when
+ * `first` is no DeepSID list. */
+int sel_uim_ds_child(const char* first, const char* name, char* out, size_t cap);
+/* The label of a DeepSID drill row: a folder path shows its leaf, every other row its name. */
+const char* sel_uim_ds_label(const char* first, const char* name);
 
 #define SEL_UIM_TILE_STEPS 5u
 /* The grid and home shelf tile size steps in logical pixels (96..208); 0 past the count. */
@@ -95,6 +106,12 @@ const char* sel_uim_side_text_get(sel_uim_side_text id);
 const char* sel_uim_side_empty(uint32_t chip, uint32_t n, int bitmap);
 /* I627, I678d: whether the "Create your first playlist" card shows: chip All or Playlists, no filter, no playlist row in the list, not the bitmap tier. */
 int sel_uim_side_card_shown(uint32_t chip, int filtered, uint32_t playlist_rows, int bitmap);
+
+/* I1440s: the drill path one click on drill group row `name` opens ("kind US name"), from the open page's drill path and SEL_DRILL_PAGE_* (the
+ * rule the Mac drill page used, shared with the MUI). 1 and `out` set, 0 and "" when the row is a leaf. */
+int sel_uim_drill_child(const char* drill_path, uint32_t drill_page, const char* name, char* out, size_t cap);
+/* I1440s: the text of a drill group row: a DeepSID folder path shows its leaf, the rest as given. */
+void sel_uim_drill_row_label(const char* drill_path, const char* name, char* out, size_t cap);
 
 #ifdef __cplusplus
 }

@@ -39,7 +39,7 @@ endforeach()
 if(SEL_AMIGA AND SELECTA_ICONBAKE_EXE)
   set(ICONBAKE_CMD "${SELECTA_ICONBAKE_EXE}")
   set(ICONBAKE_DEP "${SELECTA_ICONBAKE_EXE}")
-elseif(SEL_AMIGA)
+elseif(SEL_AMIGA OR EMSCRIPTEN) # I694a: emcc output cannot run as a build step
   sel_host_iconbake(ICONBAKE_CMD)
   set(ICONBAKE_DEP "${ICONBAKE_CMD}")
 else()
@@ -71,7 +71,7 @@ list(APPEND FONT_GEN "${CMAKE_CURRENT_BINARY_DIR}/gui_icons_baked.c")
 if(SEL_AMIGA AND SELECTA_FONTBAKE_EXE)
   set(FONTBAKE_CMD "${SELECTA_FONTBAKE_EXE}")
   set(FONTBAKE_DEP "${SELECTA_FONTBAKE_EXE}")
-elseif(SEL_AMIGA)
+elseif(SEL_AMIGA OR EMSCRIPTEN) # I694a: emcc output cannot run as a build step
   sel_host_fontbake(FONTBAKE_CMD)
   set(FONTBAKE_DEP "${FONTBAKE_CMD}")
 else()
@@ -112,12 +112,17 @@ if(NOT SEL_AMIGA)
   add_executable(dui_art_async_unit "${PROJECT_SOURCE_DIR}/tests/dui/art_async_unit.c" art.c posix/art_thread.c stb_impl.c)
   target_include_directories(dui_art_async_unit PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/ui/desktop"
     "${PROJECT_SOURCE_DIR}/third_party/stb")
-  target_link_libraries(dui_art_async_unit PRIVATE m selecta_gui selecta_archive Threads::Threads)
+  target_link_libraries(dui_art_async_unit PRIVATE m selecta_gui selecta_uimodel selecta_archive Threads::Threads)
   # dui-art-big (I1384d): art_big decodes the full cover at the size a big view draws it.
   add_executable(dui_art_big_unit "${PROJECT_SOURCE_DIR}/tests/dui/art_big_unit.c" art.c posix/art_thread.c stb_impl.c)
   target_include_directories(dui_art_big_unit PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/ui/desktop"
     "${PROJECT_SOURCE_DIR}/third_party/stb")
-  target_link_libraries(dui_art_big_unit PRIVATE m selecta_gui selecta_archive Threads::Threads)
+  target_link_libraries(dui_art_big_unit PRIVATE m selecta_gui selecta_uimodel selecta_archive Threads::Threads)
+  # dui-art-per-turn (I1416f): art.c with the Amiga (inline) thread shim decodes one cover per art_pump turn.
+  add_executable(dui_art_per_turn_unit "${PROJECT_SOURCE_DIR}/tests/dui/art_per_turn_unit.c" art.c amiga/art_thread.c stb_impl.c)
+  target_include_directories(dui_art_per_turn_unit PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/ui/desktop"
+    "${PROJECT_SOURCE_DIR}/third_party/stb")
+  target_link_libraries(dui_art_per_turn_unit PRIVATE m selecta_gui selecta_uimodel selecta_archive)
   # dui-amiga-font (I526-P1): the bitmap .font reader against hand-decoded rows.
   add_executable(dui_amiga_font_unit "${PROJECT_SOURCE_DIR}/tests/dui/amiga_font_unit.c" amiga_font.c)
   target_include_directories(dui_amiga_font_unit PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/ui/desktop")
@@ -218,6 +223,7 @@ endif()
 # gui headers only. The plugin sees it through SELECTA_DESKTOP_SDL.
 if(SELECTA_UI_DESKTOP)
   add_library(selecta_ui_desktop STATIC backend_sdl.c)
+  set_source_files_properties(backend_sdl.c PROPERTIES COMPILE_DEFINITIONS _DEFAULT_SOURCE) # strtok_r hidden by -std=c99 on musl/glibc (I694a)
   if(APPLE) # I1039: the system AirPlay picker (AVRoutePickerView) in the window
     enable_language(OBJC)
     target_sources(selecta_ui_desktop PRIVATE macos/route_picker.m)

@@ -9,7 +9,7 @@
 
 #define VIEW_DEPTH_MAX 8
 
-typedef enum { K_TEXT, K_INT, K_DUR, K_SIZE, K_TIME, K_BOOL, K_IN, K_VIEW, K_DUP, K_COPIES } key_kind;
+typedef enum { K_TEXT, K_INT, K_DUR, K_SIZE, K_TIME, K_BOOL, K_IN, K_VIEW, K_DUP, K_COPIES, K_PENDING, K_STRINGS } key_kind;
 
 typedef struct key_def {
     const char* name;
@@ -23,6 +23,12 @@ typedef struct key_def {
 
 static const key_def KEYS[] = {
     {"format", K_TEXT, "songs.format", 0},
+    {"channels", K_INT, "songs.channels", 0}, /* I774m: baked channel count, 0 = unknown */
+    {"publisher", K_TEXT, "songs.publisher", 0},
+    {"release", K_TEXT, "songs.album", 0}, /* I774m: the release the module came out on (the album column) */
+    {"found", K_PENDING, NULL, 0},         /* I774m: parse only until the provenance table is queryable (R11) */
+    {"sametune", K_PENDING, NULL, 0},      /* I774m: parse only until the tune groups are stored (R12) */
+    {"text", K_STRINGS, NULL, 0},          /* I774p: sample and instrument names and song message (song_strings) */
     {"artist", K_TEXT, "songs.artist", 0},
     {"album", K_TEXT, "songs.album", 0},
     {"genre", K_TEXT, "songs.genre", 0},
@@ -39,7 +45,7 @@ static const key_def KEYS[] = {
     {"played", K_TIME, LAST_PLAYED, 1},
     {"lastplayed", K_TIME, LAST_PLAYED, 1},
     {"added", K_TIME, "songs.added", 0},
-    {"liked", K_BOOL, "liked", 0},
+    {"liked", K_BOOL, "ratings.rating >= 4", 0}, /* I1432: the heart is a rating of 4 or 5 */
     {"kept", K_BOOL, "kept", 0},
     {"wrong", K_BOOL, "flags.wrong = 1", 0},
     {"skip", K_BOOL, "flags.skip = 1", 0},
@@ -270,8 +276,8 @@ static void bool_cond(pq* s, const key_def* kd, const char* v, size_t n) {
         return;
     }
     put(s, yes ? "EXISTS (SELECT 1 FROM " : "NOT EXISTS (SELECT 1 FROM ");
-    if (strchr(kd->expr, '.') != NULL) { /* "flags.wrong = 1" */
-        put(s, "flags WHERE flags.key = songs.key AND ");
+    if (strchr(kd->expr, '.') != NULL) { /* "flags.wrong = 1", "ratings.rating >= 4" */
+        put(s, strncmp(kd->expr, "ratings.", 8) == 0 ? "ratings WHERE ratings.key = songs.key AND " : "flags WHERE flags.key = songs.key AND ");
         put(s, kd->expr);
     } else {
         put(s, kd->expr);
@@ -304,6 +310,52 @@ static void copies_cond(pq* s, const char* v, size_t n) {
     put(s, "(songs.md5 <> '' AND songs.md5 = (SELECT g.md5 FROM songs g WHERE g.key = ?) OR songs.key = ?)");
     bind_text(s, v, n, 0);
     bind_text(s, v, n, 0);
+}
+
+/* I774m: a term whose data is not stored yet. The value is bound and checked non-empty, the condition matches nothing. */
+static void pending_cond(pq* s, const char* v, size_t n) {
+    if (n == 0) {
+        fail(s, "bad_value");
+        return;
+    }
+    put(s, "(0 AND ? IS NOT NULL)");
+    bind_text(s, v, n, 0);
+}
+
+/* I774p: text:<word> searches the sample/instrument names and the song message. With FTS5 it is a token-prefix MATCH on
+ * song_strings (the value is quoted as one phrase, its quotes doubled); without, a LIKE substring scan of the same table. */
+static int g_fts5 = 1;
+
+void sel_query_set_fts5(int present) {
+    g_fts5 = present != 0;
+}
+
+static void strings_cond(pq* s, const char* v, size_t n) {
+    char q[2 * 96 + 4];
+    size_t o = 0, i;
+
+    if (n == 0) {
+        fail(s, "bad_value");
+        return;
+    }
+    if (!g_fts5) {
+        put(s, "songs.key IN (SELECT key FROM song_strings WHERE text LIKE ? ESCAPE '\\')");
+        bind_text(s, v, n, 1);
+        return;
+    }
+    if (n > 96) {
+        fail(s, "too_complex");
+        return;
+    }
+    q[o++] = '"';
+    for (i = 0; i < n; i++) {
+        if (v[i] == '"') q[o++] = '"';
+        q[o++] = v[i];
+    }
+    q[o++] = '"';
+    q[o++] = '*';
+    put(s, "songs.key IN (SELECT key FROM song_strings WHERE song_strings MATCH ?)");
+    bind_text(s, q, o, 0);
 }
 
 static void in_cond(pq* s, const char* v, size_t n) {
@@ -490,6 +542,12 @@ static void parse_term(pq* s) {
             break;
         case K_COPIES:
             copies_cond(s, v, vlen);
+            break;
+        case K_STRINGS:
+            strings_cond(s, v, vlen);
+            break;
+        case K_PENDING:
+            pending_cond(s, v, vlen);
             break;
         default:
             num_cond(s, kd, v, vlen);

@@ -105,6 +105,14 @@ uint32_t mui_browse_tiles(const sel_state* st, mui_btile* out, uint32_t cap) {
             p = next_str(cnt);
         }
     }
+    {   /* I1440s: the C64 SID group, a drill of the source "deepsid" (the Mac browse_tiles list; design 2026-11-16-i1440-deepsid.md 3.3) */
+        for (k = 0; k < MUI_BROWSE_DEEPSID && n < cap; k++) {
+            out[n].kind = MUI_TILE_DEEPSID;
+            out[n].count = 0u;
+            (void)sel_uim_ds_tile((uint32_t)k, out[n].label, sizeof out[n].label, out[n].arg, sizeof out[n].arg); /* shared with Mac and text UI */
+            n++;
+        }
+    }
     if (n < cap) { /* the Sources tile: the SOURCES list */
         out[n].kind = MUI_TILE_SOURCES;
         out[n].count = 0u;
@@ -116,32 +124,10 @@ uint32_t mui_browse_tiles(const sel_state* st, mui_btile* out, uint32_t cap) {
 }
 
 void mui_tile_caption(const mui_btile* t, char* out, size_t cap) {
-    if (t->kind == MUI_TILE_SOURCES) {
+    if (t->kind == MUI_TILE_SOURCES || t->kind == MUI_TILE_DEEPSID) {
         snprintf(out, cap, "%s", t->label);
     } else {
         snprintf(out, cap, "%s - %u song%s", t->label, (unsigned)t->count, t->count == 1u ? "" : "s");
     }
 }
 
-uint32_t mui_search_facet_line(const sel_view_state* v, uint32_t facet, char* out, size_t cap) {
-    uint32_t k;
-    if (facet >= SEL_UIM_SEARCH_FACETS) {
-        return 0u;
-    }
-    if (facet == 0u) {
-        snprintf(out, cap, "VIEW_CURSOR 0");
-        return 1u;
-    }
-    if (v == NULL || v->rows == NULL) {
-        return 0u;
-    }
-    for (k = 0; k < v->row_n; k++) { /* the group headings are "Songs (N)", "Albums (N)", "Artists (N)" */
-        const sel_view_row* r = &v->rows[k];
-        const char* name = sel_uim_search_facets[facet];
-        if (r->kind == (uint32_t)SEL_ROW_HEADING && r->text != NULL && strncmp(r->text, name, strlen(name)) == 0) {
-            snprintf(out, cap, "VIEW_CURSOR %u", (unsigned)(v->window_start + k));
-            return 1u;
-        }
-    }
-    return 0u;
-}

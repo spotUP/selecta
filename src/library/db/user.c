@@ -5,7 +5,10 @@
 #include "folders.h"
 #include <selecta/gui/gui_genart.h>
 #include <selecta/library_item.h>
+#include "../composer.h"
 #include "../source.h"
+#include "../uadedb.h"
+#include <selecta/uimodel/siinfo.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -150,6 +153,220 @@ void sel_stil_owner_key(const char* key, char* out, size_t cap) {
     } else {
         snprintf(out, cap, "%s", norm);
     }
+}
+
+/* I1440g: one SID song -> its DeepSID key `hvsc:<path>` (design 2.1), written to out. Returns the route that found it (SEL_DEEPSID_*) or
+ * SEL_DEEPSID_NONE with out empty. DeepSID joins on the HVSC path, never on md5. Routes in order: the hvsc source row itself; a Modland
+ * `pub/modules/HVSC/<p>` path (sel_stil_owner_key, the one mapper); the full-file md5 of an hvsc row (songs_md5); the
+ * `MUSICIANS|DEMOS|GAMES/...` tail of a path, kept only when an hvsc row has exactly that path; the title + composer twin (hvsc_twin, I1465).
+ * shortcut: no `cgsc:` keys, the db holds no CGSC source rows yet; add the route when a cgsc source exists. */
+static int hvsc_path_exists(sqlite3* db, const char* path) {
+    sqlite3_stmt* st = NULL;
+    int found = 0;
+
+    if (sqlite3_prepare_v2(db, "SELECT 1 FROM songs WHERE source = 'hvsc' AND path = ?1", -1, &st, NULL) != SQLITE_OK) return 0;
+    sqlite3_bind_text(st, 1, path, -1, SQLITE_STATIC);
+    found = sqlite3_step(st) == SQLITE_ROW;
+    sqlite3_finalize(st);
+    return found;
+}
+
+/* 1 when `w` (n bytes) is one whole word of the space-joined canon `s`. */
+static int has_word(const char* s, const char* w, size_t n) {
+    while (*s != '\0') {
+        size_t m = strcspn(s, " ");
+
+        if (m == n && memcmp(s, w, n) == 0) return 1;
+        s += m;
+        while (*s == ' ') s++;
+    }
+    return 0;
+}
+
+/* 1 when two composer spellings hold the same words in any order: HVSC's "Huelsbeck Chris" is Modland's "Chris Huelsbeck". */
+static int same_words(const char* x, const char* y) {
+    char a[SEL_COMPOSER_MAX], b[SEL_COMPOSER_MAX];
+    const char* w = a;
+
+    if (x == NULL || y == NULL || !sel_composer_canon(x, a, sizeof a) || !sel_composer_canon(y, b, sizeof b) || strlen(a) != strlen(b)) return 0;
+    while (*w != '\0') {
+        size_t m = strcspn(w, " ");
+
+        if (!has_word(b, w, m)) return 0;
+        w += m;
+        while (*w == ' ') w++;
+    }
+    return 1;
+}
+
+/* I1465: a SID song of another source (a Modland RealSID rip, a local copy) with no md5 and a path that is not HVSC's: its twin is the one hvsc
+ * row with the same title (underscores as spaces, any case) and the same composer words in any order. Two or more such rows: no key (ambiguous).
+ * SidMon modules (.sid files on Amiga) are not SID songs. shortcut: the title compare scans the hvsc rows (no name index), once per art pass of a
+ * song; add an index when it shows in a profile. */
+static int hvsc_twin(sqlite3* db, const char* source, const char* path, char* out, size_t cap) {
+    char name[256], artist[256];
+    sqlite3_stmt* st = NULL;
+    int hits = 0;
+
+    name[0] = artist[0] = '\0';
+    if (source == NULL ||
+        sqlite3_prepare_v2(db,
+                           "SELECT name, artist FROM songs WHERE source = ?1 AND path = ?2 AND name <> '' AND artist <> ''"
+                           " AND (path LIKE '%.rsid' OR path LIKE '%.psid' OR (path LIKE '%.sid' AND COALESCE(format, '') NOT LIKE 'sidmon%'))",
+                           -1, &st, NULL) != SQLITE_OK) return 0;
+    sqlite3_bind_text(st, 1, source, -1, SQLITE_STATIC);
+    sqlite3_bind_text(st, 2, path, -1, SQLITE_STATIC);
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        snprintf(name, sizeof name, "%s", (const char*)sqlite3_column_text(st, 0));
+        snprintf(artist, sizeof artist, "%s", (const char*)sqlite3_column_text(st, 1));
+    }
+    sqlite3_finalize(st);
+    if (name[0] == '\0' ||
+        sqlite3_prepare_v2(db, "SELECT path, artist FROM songs WHERE source = 'hvsc' AND lower(replace(name, '_', ' ')) = lower(replace(?1, '_', ' '))",
+                           -1, &st, NULL) != SQLITE_OK) return 0;
+    sqlite3_bind_text(st, 1, name, -1, SQLITE_STATIC);
+    while (hits < 2 && sqlite3_step(st) == SQLITE_ROW) {
+        const char* p = (const char*)sqlite3_column_text(st, 0);
+
+        if (p != NULL && same_words(artist, (const char*)sqlite3_column_text(st, 1)) && ++hits == 1) snprintf(out, cap, "hvsc:%s", p);
+    }
+    sqlite3_finalize(st);
+    if (hits != 1) out[0] = '\0';
+    return hits == 1;
+}
+
+int sel_deepsid_key(sqlite3* db, const char* source, const char* path, const char* md5, char* out, size_t cap) {
+    static const char* const roots[] = {"MUSICIANS/", "DEMOS/", "GAMES/"};
+    char mk[SEL_SONG_KEY_MAX];
+    sqlite3_stmt* st = NULL;
+    size_t i;
+
+    if (cap == 0) return SEL_DEEPSID_NONE;
+    out[0] = '\0';
+    if (path == NULL) return SEL_DEEPSID_NONE;
+    if (source != NULL && strcmp(source, "hvsc") == 0) {
+        snprintf(out, cap, "hvsc:%s", path);
+        return SEL_DEEPSID_HVSC;
+    }
+    if (source != NULL && strcmp(source, "modland") == 0) {
+        snprintf(mk, sizeof mk, "modland:%s", path);
+        sel_stil_owner_key(mk, out, cap);
+        if (strncmp(out, "hvsc:", 5) == 0) return SEL_DEEPSID_MODLAND;
+        out[0] = '\0';
+    }
+    if (md5 != NULL && md5[0] != '\0' &&
+        sqlite3_prepare_v2(db, "SELECT path FROM songs WHERE md5 = ?1 AND source = 'hvsc' LIMIT 1", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, md5, -1, SQLITE_STATIC);
+        if (sqlite3_step(st) == SQLITE_ROW) snprintf(out, cap, "hvsc:%s", (const char*)sqlite3_column_text(st, 0));
+        sqlite3_finalize(st);
+        if (out[0] != '\0') return SEL_DEEPSID_MD5;
+    }
+    for (i = 0; i < sizeof roots / sizeof roots[0]; i++) {
+        const char* tail = path;
+        size_t rl = strlen(roots[i]);
+
+        while ((tail = strstr(tail, roots[i])) != NULL) {
+            if ((tail == path || tail[-1] == '/') && hvsc_path_exists(db, tail)) {
+                snprintf(out, cap, "hvsc:%s", tail);
+                return SEL_DEEPSID_SUFFIX;
+            }
+            tail += rl;
+        }
+    }
+    if (hvsc_twin(db, source, path, out, cap)) return SEL_DEEPSID_TWIN;
+    return SEL_DEEPSID_NONE;
+}
+
+/* I1465a (design 3): the one meta key of a song, the key its artwork, Demozoo and DeepSID rows hang off. Routes, first hit wins: the SID family
+ * (sel_deepsid_key -> `hvsc:<path>`); the same non-empty md5 (the hvsc, then amp, then lowest-key row of the group); the unique title + composer twin
+ * on the same platform family (the lower of the two keys, so both copies agree); else the song's own key. The answer is cached in song_meta_key.
+ * shortcut: no uade_key route (no index on uade_key, a scan per art pass); a cached row is not refreshed when a twin is added later, `DELETE FROM
+ * song_meta_key` re-resolves; the title compare scans songs once per song (cached). */
+static void meta_norm(const char* in, char* out, size_t cap) {
+    size_t i = 0;
+
+    for (; *in != '\0' && i + 1u < cap; in++) out[i++] = *in == '_' ? ' ' : (*in >= 'A' && *in <= 'Z' ? (char)(*in + 32) : *in);
+    out[i] = '\0';
+}
+
+static int meta_twin(sqlite3* db, const char* key, const char* name, const char* artist, char* out, size_t cap) {
+    char n[256];
+    const char* t = n;
+    sqlite3_stmt* st = NULL;
+    uint32_t fam = sel_platform_of_name(key);
+    int hits = 0;
+
+    if (name[0] == '\0' || artist[0] == '\0') return 0;
+    meta_norm(name, n, sizeof n);
+    if (strncmp(t, "the ", 4) == 0) t += 4;
+    if (sqlite3_prepare_v2(db, "SELECT key, artist FROM songs WHERE lower(replace(name, '_', ' ')) IN (?1, 'the ' || ?1) AND key <> ?2",
+                           -1, &st, NULL) != SQLITE_OK) return 0;
+    sqlite3_bind_text(st, 1, t, -1, SQLITE_STATIC);
+    sqlite3_bind_text(st, 2, key, -1, SQLITE_STATIC);
+    while (hits < 2 && sqlite3_step(st) == SQLITE_ROW) {
+        const char* k = (const char*)sqlite3_column_text(st, 0);
+
+        if (k != NULL && sel_platform_of_name(k) == fam && same_words(artist, (const char*)sqlite3_column_text(st, 1)) && ++hits == 1) {
+            snprintf(out, cap, "%s", strcmp(k, key) < 0 ? k : key);
+        }
+    }
+    sqlite3_finalize(st);
+    if (hits != 1) out[0] = '\0';
+    return hits == 1;
+}
+
+int sel_meta_key(sqlite3* db, const char* key, char* out, size_t cap) {
+    char src[64], path[1024], md5[64], name[256], artist[256];
+    const char* colon;
+    sqlite3_stmt* st = NULL;
+    int route = SEL_META_OWN;
+
+    if (cap == 0) return SEL_META_OWN;
+    out[0] = '\0';
+    if (sqlite3_prepare_v2(db, "SELECT meta_key, route FROM song_meta_key WHERE key = ?1", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            snprintf(out, cap, "%s", (const char*)sqlite3_column_text(st, 0));
+            route = sqlite3_column_int(st, 1);
+        }
+        sqlite3_finalize(st);
+        if (out[0] != '\0') return route;
+    }
+    src[0] = path[0] = md5[0] = name[0] = artist[0] = '\0';
+    if (sqlite3_prepare_v2(db, "SELECT source, path, COALESCE(md5, ''), COALESCE(name, ''), COALESCE(artist, '') FROM songs WHERE key = ?1", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            snprintf(src, sizeof src, "%s", (const char*)sqlite3_column_text(st, 0));
+            snprintf(path, sizeof path, "%s", (const char*)sqlite3_column_text(st, 1));
+            snprintf(md5, sizeof md5, "%s", (const char*)sqlite3_column_text(st, 2));
+            snprintf(name, sizeof name, "%s", (const char*)sqlite3_column_text(st, 3));
+            snprintf(artist, sizeof artist, "%s", (const char*)sqlite3_column_text(st, 4));
+        }
+        sqlite3_finalize(st);
+    }
+    if (path[0] == '\0' && (colon = strchr(key, ':')) != NULL && (size_t)(colon - key) < sizeof src) { /* a key with no row */
+        snprintf(src, sizeof src, "%.*s", (int)(colon - key), key);
+        snprintf(path, sizeof path, "%s", colon + 1);
+    }
+    if (sel_deepsid_key(db, src, path, md5, out, cap) != SEL_DEEPSID_NONE) {
+        route = SEL_META_SID;
+    } else if (md5[0] != '\0' && sqlite3_prepare_v2(db, "SELECT key FROM songs WHERE md5 = ?1 AND md5 <> '' ORDER BY (source = 'hvsc') DESC, (source = 'amp') DESC, key LIMIT 1",
+                                                    -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, md5, -1, SQLITE_STATIC);
+        if (sqlite3_step(st) == SQLITE_ROW) snprintf(out, cap, "%s", (const char*)sqlite3_column_text(st, 0));
+        sqlite3_finalize(st);
+        if (out[0] != '\0') route = SEL_META_HASH;
+    }
+    if (route == SEL_META_OWN && name[0] != '\0' && meta_twin(db, key, name, artist, out, cap)) route = SEL_META_TWIN;
+    if (route == SEL_META_OWN) snprintf(out, cap, "%s", key);
+    if (path[0] != '\0' && sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO song_meta_key(key, meta_key, route) VALUES(?1, ?2, ?3)", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
+        sqlite3_bind_text(st, 2, out, -1, SQLITE_STATIC);
+        sqlite3_bind_int(st, 3, route);
+        sqlite3_step(st);
+        sqlite3_finalize(st);
+    }
+    return route;
 }
 
 /* I185: appends one "label\0value\0" pair to a panel list unless the value is absent, empty or "0"; the list
@@ -654,6 +871,35 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
             sqlite3_finalize(st);
         }
         op->out[used] = '\0';
+    } else if (op->op == SEL_USER_STICKER_BATCH && op->name != NULL && op->value != NULL && op->out != NULL && op->out_cap > 0) {
+        sqlite3_stmt* st = NULL;
+        const char* k;
+        uint32_t used = 0;
+        op->out[0] = '\0';
+        rows = 0;
+        rc = sqlite3_prepare_v2(lib->db, "SELECT value FROM stickers WHERE key = ?1 AND name = ?2", -1, &st, NULL);
+        if (rc == SQLITE_OK) {
+            sqlite3_bind_text(st, 2, op->name, -1, SQLITE_STATIC);
+            for (k = op->value; *k != '\0'; k += strlen(k) + 1u) {
+                const unsigned char* v = NULL;
+                char ck[SEL_SONG_KEY_MAX];
+                size_t lv;
+                sqlite3_reset(st);
+                if (sel_song_key_of(k, ck, sizeof ck)) { /* the canonical key, as every other sticker op (I211) */
+                    sqlite3_bind_text(st, 1, ck, -1, SQLITE_STATIC);
+                    if (sqlite3_step(st) == SQLITE_ROW) v = sqlite3_column_text(st, 0);
+                }
+                lv = v != NULL ? strlen((const char*)v) : 0u;
+                if (used + lv + 1u > op->out_cap) break;
+                if (lv > 0) memcpy(op->out + used, v, lv);
+                op->out[used + lv] = '\0';
+                used += (uint32_t)(lv + 1u);
+                rows++;
+            }
+            sqlite3_finalize(st);
+            rc = SQLITE_OK;
+            found = 1;
+        }
     } else if (op->key == NULL || op->key[0] == '\0') {
         /* rc stays SQLITE_MISUSE */
     } else if (op->op == SEL_USER_NOTE) {
@@ -697,12 +943,12 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
                          " VALUES(?1, ?2, ?3, ?4, COALESCE((SELECT format FROM songs WHERE key = ?1), ?5))", op, 1);
     } else if (op->op == SEL_USER_LIKE) {
         sel_library_test_slow("SELECTA_LIB_WRITE_SLOW_MS"); /* I906f test knob: a library write on a busy worker */
-        rc = user_exec(lib->db, "INSERT OR REPLACE INTO liked(key, at) VALUES(?1, ?2)", op, 2);
+        rc = user_exec(lib->db, "INSERT INTO ratings(key, rating, synced) VALUES(?1, 5, 0) ON CONFLICT(key) DO UPDATE SET rating = 5, synced = 0", op, 0); /* I1432: a like is 5 stars, pushed to DEViLBOX like any rating change */
     } else if (op->op == SEL_USER_UNLIKE) {
-        rc = user_exec(lib->db, "DELETE FROM liked WHERE key = ?1", op, 0);
+        rc = user_exec(lib->db, "DELETE FROM ratings WHERE key = ?1 AND rating >= 4", op, 0);
     } else if (op->op == SEL_USER_LIKE_GET) {
         sqlite3_stmt* st = NULL;
-        rc = sqlite3_prepare_v2(lib->db, "SELECT 1 FROM liked WHERE key = ?1", -1, &st, NULL);
+        rc = sqlite3_prepare_v2(lib->db, "SELECT 1 FROM ratings WHERE key = ?1 AND rating >= 4", -1, &st, NULL);
         if (rc == SQLITE_OK) {
             sqlite3_bind_text(st, 1, op->key, -1, SQLITE_STATIC);
             found = sqlite3_step(st) == SQLITE_ROW;
@@ -711,7 +957,7 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
     } else if (op->op == SEL_USER_KEPT_GET) {
         sqlite3_stmt* st = NULL;
         rc = sqlite3_prepare_v2(lib->db,
-                                "SELECT 1 FROM kept WHERE key = ?1 UNION ALL SELECT 1 FROM liked WHERE key = ?1 LIMIT 1", -1,
+                                "SELECT 1 FROM kept WHERE key = ?1 UNION ALL SELECT 1 FROM ratings WHERE key = ?1 AND rating >= 4 LIMIT 1", -1,
                                 &st, NULL);
         if (rc == SQLITE_OK) {
             sqlite3_bind_text(st, 1, op->key, -1, SQLITE_STATIC);
@@ -770,7 +1016,7 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
     } else if (op->op == SEL_USER_PANEL && op->out != NULL && op->out_cap > 0) {
         /* I185: the catalogue rows of the module info panel, in display order; absent data adds no row. */
         sel_library_test_slow("SELECTA_LIB_PANEL_SLOW_MS"); /* I906d test knob: the song panel read on a busy worker */
-        static const char* const labels[] = {"STIL note", "STIL title", "STIL author", "Composer", "Release", "Year", "Genre", "Rating", "Play count", "Liked"};
+        static const char* const labels[] = {"STIL note", "STIL title", "STIL author", "Composer", "Release", "Year", "Genre", "Rating", "Play count"};
         sqlite3_stmt* st = NULL;
         uint32_t used = 0;
         op->out[0] = '\0';
@@ -783,8 +1029,7 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
             " (SELECT group_concat(display, ', ') FROM (SELECT display FROM song_composers WHERE song_key = ?1"
             "  ORDER BY display)),"
             " s.album, s.year, s.genre, (SELECT rating FROM ratings WHERE key = ?1),"
-            " (SELECT COUNT(*) FROM history WHERE key = ?1 AND skipped = 0),"
-            " (SELECT 'Yes' FROM liked WHERE key = ?1)" /* I306: the heart of Now Playing; absent when not liked */
+            " (SELECT COUNT(*) FROM history WHERE key = ?1 AND skipped = 0)" /* I1474: no Liked row, the Rating row already says it */
             " FROM (SELECT ?1 AS k) q LEFT JOIN songs s ON s.key = q.k",
             -1, &st, NULL);
         if (rc == SQLITE_OK) {
@@ -794,12 +1039,25 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
             sqlite3_bind_text(st, 2, stil_key, -1, SQLITE_STATIC);
             if (sqlite3_step(st) == SQLITE_ROW) {
                 int c;
-                for (c = 0; c < 10; c++) {
+                for (c = 0; c < 9; c++) {
                     rows += (int64_t)panel_put(op->out, op->out_cap, &used, labels[c],
                                                (const char*)sqlite3_column_text(st, c));
                 }
             }
             sqlite3_finalize(st);
+        }
+        if (rc == SQLITE_OK) { /* I774n R9: the UADE bake sections (Credits, Other Sources, Found In) of the song's uade_key, after the catalogue rows */
+            sqlite3_stmt* uk = NULL;
+            if (sqlite3_prepare_v2(lib->db, "SELECT uade_key FROM songs WHERE key = ?1 AND uade_key IS NOT NULL", -1, &uk, NULL) == SQLITE_OK) {
+                sqlite3_bind_text(uk, 1, op->key, -1, SQLITE_STATIC);
+                if (sqlite3_step(uk) == SQLITE_ROW) {
+                    static sel_uim_si_input si; /* the worker is one thread; the struct is ~4 KB */
+                    if (sel_uadesong_load(lib->uade_dir, (const char*)sqlite3_column_text(uk, 0), &si)) {
+                        rows += (int64_t)sel_uim_si_panel_put(&si, op->out, op->out_cap, &used);
+                    }
+                }
+                sqlite3_finalize(uk);
+            }
         }
     } else if (op->op == SEL_USER_CUE_SET) {
         sqlite3_stmt* st = NULL;
@@ -898,21 +1156,32 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
 #define META_FILL_NAME "(?2 IS NOT NULL AND ?2 IS NOT name AND " SEL_SONG_NAME_PLACEHOLDER("name", "path") " AND " META_FILL_TAG_FREE("name") ")"
 #define META_FILL_ARTIST "(?3 IS NOT NULL AND COALESCE(artist, '') = '' AND " META_FILL_TAG_FREE("artist") ")"
 #define META_FILL_LENGTH "(?4 IS NOT NULL AND COALESCE(duration_ms, 0) <= 0)"
+        /* I1443: the group (album) and year of a SID file's released field fill the same way */
+#define META_FILL_ALBUM "(?5 IS NOT NULL AND COALESCE(album, '') = '' AND " META_FILL_TAG_FREE("album") ")"
+#define META_FILL_YEAR "(?6 IS NOT NULL AND COALESCE(year, 0) <= 0 AND " META_FILL_TAG_FREE("year") ")"
         sqlite3_stmt* st = NULL;
         int fill_name = 0;
         int fill_artist = 0;
         int fill_length = 0;
-        rc = sqlite3_prepare_v2(lib->db, "SELECT " META_FILL_NAME ", " META_FILL_ARTIST ", " META_FILL_LENGTH " FROM songs WHERE key = ?1",
+        int fill_album = 0;
+        int fill_year = 0;
+        rc = sqlite3_prepare_v2(lib->db,
+                                "SELECT " META_FILL_NAME ", " META_FILL_ARTIST ", " META_FILL_LENGTH ", " META_FILL_ALBUM ", " META_FILL_YEAR
+                                " FROM songs WHERE key = ?1",
                                 -1, &st, NULL);
         if (rc == SQLITE_OK) {
             sqlite3_bind_text(st, 1, op->key, -1, SQLITE_STATIC);
             if (op->name != NULL && op->name[0] != '\0') sqlite3_bind_text(st, 2, op->name, -1, SQLITE_STATIC);
             if (op->value != NULL && op->value[0] != '\0') sqlite3_bind_text(st, 3, op->value, -1, SQLITE_STATIC);
             if (op->duration_ms > 0) sqlite3_bind_int64(st, 4, op->duration_ms);
+            if (op->album != NULL && op->album[0] != '\0') sqlite3_bind_text(st, 5, op->album, -1, SQLITE_STATIC);
+            if (op->year > 0) sqlite3_bind_int(st, 6, op->year);
             if (sqlite3_step(st) == SQLITE_ROW) {
                 fill_name = sqlite3_column_int(st, 0);
                 fill_artist = sqlite3_column_int(st, 1);
                 fill_length = sqlite3_column_int(st, 2);
+                fill_album = sqlite3_column_int(st, 3);
+                fill_year = sqlite3_column_int(st, 4);
             }
             sqlite3_finalize(st);
             st = NULL;
@@ -921,12 +1190,15 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
 #undef META_FILL_NAME
 #undef META_FILL_ARTIST
 #undef META_FILL_LENGTH
-        if (rc == SQLITE_OK && (fill_name || fill_artist || fill_length)) {
+#undef META_FILL_ALBUM
+#undef META_FILL_YEAR
+        if (rc == SQLITE_OK && (fill_name || fill_artist || fill_length || fill_album || fill_year)) {
             rc = sqlite3_exec(lib->db, "BEGIN", NULL, NULL, NULL);
             if (rc == SQLITE_OK) {
                 rc = sqlite3_prepare_v2(lib->db,
                                         "UPDATE songs SET name = CASE WHEN ?5 THEN ?2 ELSE name END, artist = CASE WHEN ?6 THEN ?3 ELSE artist END,"
-                                        " duration_ms = CASE WHEN ?7 THEN ?4 ELSE duration_ms END WHERE key = ?1",
+                                        " duration_ms = CASE WHEN ?7 THEN ?4 ELSE duration_ms END, album = CASE WHEN ?8 THEN ?5 ELSE album END,"
+                                        " year = CASE WHEN ?9 THEN ?6 ELSE year END WHERE key = ?1",
                                         -1, &st, NULL);
             }
             if (rc == SQLITE_OK) {
@@ -937,6 +1209,10 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
                 sqlite3_bind_int(st, 5, fill_name);
                 sqlite3_bind_int(st, 6, fill_artist);
                 sqlite3_bind_int(st, 7, fill_length);
+                if (fill_album) sqlite3_bind_text(st, 5, op->album, -1, SQLITE_STATIC);
+                if (fill_year) sqlite3_bind_int(st, 6, op->year);
+                sqlite3_bind_int(st, 8, fill_album);
+                sqlite3_bind_int(st, 9, fill_year);
                 rc = sqlite3_step(st) == SQLITE_DONE ? SQLITE_OK : SQLITE_ERROR;
                 found = rc == SQLITE_OK && sqlite3_changes(lib->db) > 0;
                 sqlite3_finalize(st);

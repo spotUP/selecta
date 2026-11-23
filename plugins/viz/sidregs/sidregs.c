@@ -15,14 +15,18 @@ typedef struct label {
     const char* text;
 } label;
 
-/* Per voice, relative to the voice column (the heading "Voice<n>" is per chip). */
+/* Per voice, relative to the voice column (the heading "Voice<n>" is per chip). Full words (I1466): at the glyph pixel scale
+ * sx = cw / 8 a glyph advances 5 * sx = 5/8 of a cell, so "Triangle" (8 glyphs, 39 sx) fills the 5 cells 6..10 and "Pulse Width"
+ * (11 glyphs, 54 sx) the 7 cells 0..6 before its bar. labels() drops the words when cw < 8 or the glyph pixel is wider than sx. */
 static const label k_voice_labels[] = {
-    {7, 0, "Flt"},  {0, 1, "Fr"},   {0, 2, "Pw"},   {0, 3, "Gate"}, {6, 3, "Tri"},  {0, 4, "Sync"},
-    {6, 4, "Saw"},  {0, 5, "Ring"}, {6, 5, "Pul"},  {0, 6, "Test"}, {6, 6, "Noi"},
+    {7, 0, "Filter"},    {0, 1, "Frequency"}, {0, 2, "Pulse Width"}, {0, 3, "Gate"},     {6, 3, "Triangle"},
+    {0, 4, "Sync"},      {6, 4, "Sawtooth"},  {0, 5, "Ring"},        {6, 5, "Pulse"},    {0, 6, "Test"},
+    {6, 6, "Noise"},
 };
-/* Per chip. */
+/* Per chip: Filter, cutoff bar (cols 5..9), Resonance (cols 11..16), its bar (17..18), then three mode blocks at 19, 26, 33 each
+ * followed by a 6 cell word ("High Pass" is 44 sx wide). */
 static const label k_chip_labels[] = {
-    {0, 7, "Filter"}, {16, 7, "Reso"}, {26, 7, "LP"}, {31, 7, "BP"}, {36, 7, "HP"},
+    {0, 7, "Filter"}, {11, 7, "Resonance"}, {20, 7, "Low Pass"}, {27, 7, "Band Pass"}, {34, 7, "High Pass"},
 };
 static const char* const k_headings[9] = {"Voice1", "Voice2", "Voice3", "Voice4", "Voice5",
                                           "Voice6", "Voice7", "Voice8", "Voice9"};
@@ -96,13 +100,15 @@ static uint32_t label_at(const grid* g, int32_t col, int32_t row, int32_t sx, in
     return vs_text_xy(g->s, cell_x(g, col), y, sx, sy, text, px);
 }
 
-/* Labels of one chip band; none on a small surface (rh < 6 or cw < 3). */
+/* Labels of one chip band; none on a small surface (rh < 7 or cw < 8). */
 static uint32_t labels(const grid* g, uint32_t chip, uint32_t px) {
     int32_t sx, sy;
     /* I950: the widest label ("Voice1", 6 glyphs) must stay inside its 7 columns, and the glyph pixel is square on screen. */
-    vs_glyph_scale(g->s, g->rh, (g->cw * 7) / (6 * VS_GLYPH_ADVANCE), &sx, &sy);
+    vs_glyph_scale(g->s, g->rh, g->cw / 8, &sx, &sy);
     uint32_t v, i, n = 0;
-    if (g->rh < VS_GLYPH_H + 1 || g->cw < 3) { /* I918: a glyph needs its rows plus a blank row; at rh 6 the text touched the cells and was unreadable */
+    /* I1466: the longest word ("Triangle") needs a glyph pixel of at most cw / 8 columns; a tall-pixel surface at a narrow cw
+     * rounds sx up past that, so the words are left out rather than abbreviated. */
+    if (g->rh < VS_GLYPH_H + 1 || g->cw < 8 || sx > g->cw / 8) { /* I918: a glyph needs its rows plus a blank row; at rh 6 the text touched the cells and was unreadable */
         return 0;
     }
     for (v = 0; v < 3; v++) {
@@ -130,7 +136,7 @@ static uint32_t chip_draw(grid* g, uint32_t chip, int32_t bh, const sel_viz_sid_
         const uint8_t* vr = &sc->reg[v * 7u];
         int32_t base = (int32_t)v * VOICE_COLS;
         int32_t eh = (int32_t)sc->env[v] * env_h / 64;
-        n += bar(g, base + 3, tiny ? 0 : 1, 8, freq_scaled(vr), 0xFFFFu);
+        n += bar(g, base + 7, tiny ? 0 : 1, 5, freq_scaled(vr), 0xFFFFu);
         if (eh > 0) {
             vs_rect(g->s, cell_x(g, base + 12), g->y0 + env_h - eh, g->cw, eh, g->c->primary);
             n++;
@@ -138,7 +144,7 @@ static uint32_t chip_draw(grid* g, uint32_t chip, int32_t bh, const sel_viz_sid_
         if (tiny) {
             continue;
         }
-        n += bar(g, base + 3, 2, 8, pulse_width(vr), 0xFFFu);
+        n += bar(g, base + 7, 2, 5, pulse_width(vr), 0xFFFu);
         n += block(g, base + 11, 0, (sc->reg[0x17] >> v) & 1, sc->glow[v][8]);
         for (i = 0; i < 8; i++) {
             n += block(g, base + k_flags[i].col, k_flags[i].row, (vr[4] >> k_flags[i].bit) & 1,
@@ -146,10 +152,10 @@ static uint32_t chip_draw(grid* g, uint32_t chip, int32_t bh, const sel_viz_sid_
         }
     }
     if (!tiny) {
-        n += bar(g, 7, 7, 8, cutoff(sc->reg), 0x7FFu);
-        n += bar(g, 21, 7, 2, (uint32_t)(sc->reg[0x17] >> 4), 15u);
+        n += bar(g, 5, 7, 5, cutoff(sc->reg), 0x7FFu);
+        n += bar(g, 17, 7, 2, (uint32_t)(sc->reg[0x17] >> 4), 15u);
         for (i = 0; i < 3; i++) {
-            n += block(g, 28 + 5 * (int32_t)i, 7, (sc->reg[0x18] >> (4 + i)) & 1, sc->mode_glow[i]);
+            n += block(g, 19 + 7 * (int32_t)i, 7, (sc->reg[0x18] >> (4 + i)) & 1, sc->mode_glow[i]);
         }
     }
     return n;
@@ -169,6 +175,7 @@ typedef struct pen_ctx {
     const sel_viz_pen* p;
     const sel_viz_colors* c;
     int32_t gap, rh, label_w, small_r, words; /* words: the rows are tall enough for labels */
+    int32_t cols;                              /* flag chip columns per voice card: 4, or 2 when 4 do not fit */
     uint32_t prims;
 } pen_ctx;
 
@@ -190,6 +197,16 @@ static void pen_word(pen_ctx* k, int32_t x, int32_t y, int32_t max_w, const char
     if (k->words && max_w > 0) {
         k->prims += k->p->draw_text(k->p->ctx, x, y, max_w, s, px, strong) > 0u ? 1u : 0u;
     }
+}
+
+/* Widest of n words taken every step entries from names, in the label font. */
+static int32_t pen_words_w(pen_ctx* k, const char* const* names, int32_t n, int32_t step) {
+    int32_t i, w, best = 0;
+    for (i = 0; i < n; i++) {
+        w = k->p->text_width(k->p->ctx, names[i * step], 0);
+        best = w > best ? w : best;
+    }
+    return best;
 }
 
 /* Text centred in a box of the row height. */
@@ -231,8 +248,20 @@ static void pen_voice(pen_ctx* k, int32_t x, int32_t y, int32_t w, int32_t h, co
                       uint32_t number, int live) {
     const uint8_t* vr = sc->reg + 7u * v;
     int32_t g = k->gap, cx = x + g, cy = y + g, ew = k->rh / 3 < 4 ? 4 : k->rh / 3;
-    int32_t cw = w - 3 * g - ew, fw, i, eh, ey, el;
-    int32_t chip_w = (cw - 3 * (g / 2)) / 4;
+    int32_t cw = w - 3 * g - ew, fw, i, eh, ey, el, nc = k->cols, spare = cw - (nc - 1) * (g / 2), colx[4], colw[4];
+    int32_t chip_w = spare / nc;
+    /* I1462: each chip column is as wide as its longest word plus the chip padding, and the room left is shared out;
+     * equal quarters cut "Triangle" and "Sawtooth" at 1280 wide (pen_band picks 2 columns when 4 do not fit). */
+    for (i = 0; i < nc; i++) {
+        colw[i] = k->words ? pen_words_w(k, k_flag_names + i, 8 / nc, nc) + g : chip_w;
+        if (k->words) {
+            spare -= colw[i];
+        }
+    }
+    for (i = 0; i < nc; i++) {
+        colw[i] += k->words ? spare / nc + (i == nc - 1 ? spare % nc : 0) : 0;
+        colx[i] = i == 0 ? cx : colx[i - 1] + colw[i - 1] + g / 2;
+    }
     pen_box(k, x, y, w, h, k->p->radius, k->p->card);
     /* heading row: name left, Filter chip right */
     fw = k->words ? k->p->text_width(k->p->ctx, "Filter", 0) + 2 * g : chip_w;
@@ -245,8 +274,8 @@ static void pen_voice(pen_ctx* k, int32_t x, int32_t y, int32_t w, int32_t h, co
     pen_bar(k, cx, cy, cw, "Pulse width", live ? pulse_width(vr) : 0u, 0xFFFu);
     cy += k->rh + g;
     for (i = 0; i < 8; i++) {
-        int32_t col = i % 4, row = i / 4;
-        pen_chip(k, cx + col * (chip_w + g / 2), cy + row * (k->rh + g / 2), chip_w, k_flag_names[i],
+        int32_t col = i % nc, row = i / nc;
+        pen_chip(k, colx[col], cy + row * (k->rh + g / 2), colw[col], k_flag_names[i],
                  live && ((vr[4] >> i) & 1), live ? sc->glow[v][i] : 0u);
     }
     /* envelope: a vertical track on the right edge, filled from the bottom */
@@ -264,7 +293,7 @@ static void pen_voice(pen_ctx* k, int32_t x, int32_t y, int32_t w, int32_t h, co
 
 static void pen_filter(pen_ctx* k, int32_t x, int32_t y, int32_t w, int32_t h, const sel_viz_sid_chip* sc, int live) {
     int32_t g = k->gap, cx = x + g, cy = y + g, cw = w - 2 * g, chip_w, bars_w, i;
-    chip_w = k->words ? k->p->text_width(k->p->ctx, "Band pass", 0) + 2 * g : cw / 9;
+    chip_w = k->words ? pen_words_w(k, k_mode_names, 3, 1) + 2 * g : cw / 9; /* I1462: the widest mode word */
     bars_w = cw - 3 * chip_w - 3 * g;
     pen_box(k, x, y, w, h, k->p->radius, k->p->card);
     pen_bar(k, cx, cy, bars_w * 3 / 5 - g, "Cutoff", live ? cutoff(sc->reg) : 0u, 0x7FFu);
@@ -297,9 +326,22 @@ static void pen_band(pen_ctx* k, const sel_surface* s, int32_t y0, int32_t bh, c
     k->words = k->rh >= p->line_h;
     k->small_r = p->radius / 2;
     k->label_w = p->text_width(p->ctx, "Pulse width", 0) + g;
-    vh = 5 * k->rh + 5 * g + g / 2; /* card padding, heading, two bars, two chip rows */
-    top = y0 + g + (h - (vh + g + k->rh + 2 * g)) / 2;
     vw = (w - 2 * g) / 3;
+    k->cols = 4;
+    if (k->words) {
+        /* I1462: 4 chip columns need their longest words side by side; when the voice card (about 218 px at the
+         * 1280 x 800 default) is narrower, 4 rows of 2, if the band is tall enough for them */
+        int32_t ew = k->rh / 3 < 4 ? 4 : k->rh / 3, need = 3 * (g / 2);
+        for (i = 0; i < 4; i++) {
+            need += pen_words_w(k, k_flag_names + i, 2, 4) + g;
+        }
+        if (need > vw - 3 * g - ew && 7 * k->rh + 5 * g + 3 * (g / 2) + g + k->rh + 2 * g <= h) {
+            k->cols = 2;
+        }
+    }
+    /* card padding, heading, two bars, 8 / cols chip rows */
+    vh = (3 + 8 / k->cols) * k->rh + 5 * g + (8 / k->cols - 1) * (g / 2);
+    top = y0 + g + (h - (vh + g + k->rh + 2 * g)) / 2;
     for (i = 0; i < 3; i++) {
         pen_voice(k, g + i * (vw + g), top, vw, vh, sc, (uint32_t)i, chip * 3u + (uint32_t)i, live);
     }

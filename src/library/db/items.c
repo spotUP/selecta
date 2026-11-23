@@ -22,7 +22,7 @@
 
 /* Columns of every part: 1 kind, 2 key, 3 name, 4 sub, 5 songs, 6 added, 7 last_played, 8 art_id, 9 pinned, 10 sort name, 11 tie, 12 opened (opened table, I678c). */
 #define PART_LIKED \
-    "SELECT 0,'liked','Liked Songs','',(SELECT COUNT(*) FROM liked),0,IFNULL((SELECT MAX(at) FROM liked),0),0,1,'',0,0"
+    "SELECT 0,'liked','Top Rated','',(SELECT COUNT(*) FROM ratings WHERE rating>=4),0,0,0,1,'',0,0"
 #define PART_RECENT \
     "SELECT 1,'recent','Recently Played','',(SELECT COUNT(DISTINCT key) FROM history),0," \
     "IFNULL((SELECT MAX(played_at) FROM history),0),0,1,'',0,0"
@@ -158,7 +158,7 @@ static const char* format_sql(uint32_t kind) {
     switch (kind) {
     case SEL_LIB_ITEM_ALBUM:
         return "SELECT s.path FROM songs s JOIN albums a ON a.id=CAST(?1 AS INTEGER) AND s.album IS a.name AND s.artist IS a.artist";
-    case SEL_LIB_ITEM_ARTIST: return "SELECT path FROM songs WHERE artist=?1";
+    case SEL_LIB_ITEM_ARTIST: return "SELECT path FROM songs WHERE artist=?1 COLLATE NOCASE";
     case SEL_LIB_ITEM_COMPOSER: /* I787: two branches; a CASE in one WHERE made every composer scan the whole songs table (600 000 rows each) */
         return "SELECT s.path FROM songs s WHERE ?1='" SEL_COMPOSER_UNKNOWN_CANON "' AND NOT EXISTS"
                " (SELECT 1 FROM song_composers c WHERE c.song_key=s.key)"
@@ -169,7 +169,7 @@ static const char* format_sql(uint32_t kind) {
         return "SELECT e.key FROM playlist_entries e WHERE e.playlist_id=CAST(?1 AS INTEGER)";
     case SEL_LIB_ITEM_LIKED: /* I1193: liked drives the join. Without ANALYZE statistics the planner scanned all of songs (600 000 rows, 5-8 s cold on the real library)
      * to probe three liked rows; CROSS JOIN pins the order. */
-    return "SELECT s.path FROM liked l CROSS JOIN songs s ON s.key=l.key";
+    return "SELECT s.path FROM ratings l CROSS JOIN songs s ON s.key=l.key WHERE l.rating>=4";
     case SEL_LIB_ITEM_RECENT: return "SELECT s.path FROM songs s WHERE s.key IN (SELECT key FROM history)";
     case SEL_LIB_ITEM_LOCAL: return "SELECT path FROM songs WHERE source='local'";
     case SEL_LIB_ITEM_SOURCE: return "SELECT path FROM songs WHERE source=?1";
@@ -210,7 +210,7 @@ static const char* stamp_sql(uint32_t kind) {
     switch (kind) {
     case SEL_LIB_ITEM_SOURCE: return "SELECT coalesce((SELECT n FROM source_songs WHERE source=?1),0)";
     case SEL_LIB_ITEM_LOCAL: return "SELECT coalesce((SELECT n FROM source_songs WHERE source='local'),0)";
-    case SEL_LIB_ITEM_ARTIST: return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs WHERE artist=?1)";
+    case SEL_LIB_ITEM_ARTIST: return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs WHERE artist=?1 COLLATE NOCASE)";
     case SEL_LIB_ITEM_COMPOSER: return "SELECT " FMT_SONGS_GEN "+coalesce((SELECT songs FROM composers WHERE canon=?1),0)";
     case SEL_LIB_ITEM_ALBUM: return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs s JOIN albums a ON a.id=CAST(?1 AS INTEGER)"
                                     " AND s.album=a.name AND s.artist IS a.artist)";
@@ -387,13 +387,13 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
         if (kind == SEL_LIB_ITEM_ALBUM) {
             return SONG_COLS " JOIN albums a ON a.id=CAST(?1 AS INTEGER) AND s.album IS a.name AND s.artist IS a.artist ORDER BY s.id";
         }
-        if (kind == SEL_LIB_ITEM_ARTIST) return SONG_COLS " WHERE s.artist=?1" BY_PLAYS;
+        if (kind == SEL_LIB_ITEM_ARTIST) return SONG_COLS " WHERE s.artist=?1 COLLATE NOCASE" BY_PLAYS;
         if (kind == SEL_LIB_ITEM_COMPOSER) {
             return SONG_COLS " WHERE CASE WHEN ?1='" SEL_COMPOSER_UNKNOWN_CANON "' THEN NOT EXISTS"
                              " (SELECT 1 FROM song_composers c WHERE c.song_key=s.key)"
                              " ELSE s.key IN (SELECT song_key FROM song_composers WHERE canon=?1) END" BY_PLAYS;
         }
-        if (kind == SEL_LIB_ITEM_LIKED) return SONG_COLS " WHERE s.key IN (SELECT key FROM liked) ORDER BY (SELECT l.at FROM liked l WHERE l.key=s.key) DESC, s.id"; /* I1193: seek songs by liked key, no songs scan */
+        if (kind == SEL_LIB_ITEM_LIKED) return SONG_COLS " WHERE s.key IN (SELECT key FROM ratings WHERE rating>=4) ORDER BY (SELECT l.rating FROM ratings l WHERE l.key=s.key) DESC, s.id"; /* I1193: seek songs by rated key, no songs scan; I1432: Top Rated, 5 stars first */
         if (kind == SEL_LIB_ITEM_RECENT) { /* I678g: newest play first; the number column is the time of the last play, not a play count */
             return "SELECT s.key,IFNULL(s.name,''),IFNULL(s.artist,''),IFNULL(s.album,''),h.t FROM songs s"
                    " JOIN (SELECT key, MAX(played_at) AS t FROM history GROUP BY key) h ON h.key=s.key ORDER BY h.t DESC, s.id";
@@ -408,10 +408,10 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
                    " FROM playlist_entries pe LEFT JOIN songs s ON s.key IN (pe.key,'local:'||pe.key) WHERE pe.playlist_id=CAST(?1 AS INTEGER) ORDER BY pe.pos";
         }
         return NULL;
-    case SEL_COLL_ALBUMS: return kind == SEL_LIB_ITEM_ARTIST ? ALBUM_COLS " WHERE a.artist=?1" NEWEST : NULL;
+    case SEL_COLL_ALBUMS: return kind == SEL_LIB_ITEM_ARTIST ? ALBUM_COLS " WHERE a.artist=?1 COLLATE NOCASE" NEWEST : NULL;
     case SEL_COLL_APPEARS:
         return kind == SEL_LIB_ITEM_ARTIST
-                   ? ALBUM_COLS " WHERE IFNULL(a.artist,'')<>?1 AND EXISTS (SELECT 1 FROM songs s WHERE s.album IS a.name AND s.artist=?1)" NEWEST
+                   ? ALBUM_COLS " WHERE IFNULL(a.artist,'')<>?1 COLLATE NOCASE AND EXISTS (SELECT 1 FROM songs s WHERE s.album IS a.name AND s.artist=?1 COLLATE NOCASE)" NEWEST
                    : NULL;
     case SEL_COLL_MORE:
         return kind == SEL_LIB_ITEM_ALBUM

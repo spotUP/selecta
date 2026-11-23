@@ -81,6 +81,7 @@ add_subdirectory(replayers/minimp3)
 add_subdirectory(replayers/stb_vorbis)
 add_subdirectory(replayers/dr_flac) # I436: FLAC, integer decoder
 add_subdirectory(replayers/arkos) # I433a: Arkos Tracker 3 song model + .aks importer (MIT, C, all targets)
+add_subdirectory(replayers/pt3) # I421a1: Pro Tracker 3 / Vortex Tracker II (own MIT engine on Ayumi)
 
 # Game Music Emu (I426): C++ library, desktop first (no 68k build yet).
 if(NOT SEL_AMIGA)
@@ -220,8 +221,8 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
 endif()
 
 # bbmp_ay (I709a): ZX Spectrum Flash Tracker (.fls), Fuxoft AY Language (.fxm, .amad) and Sound Tracker AY files (.strc), GPL-3.0 bbmp
-# engines on the MIT Ayumi chip, behind the GPL-plugin gate. Host only.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# engines on the MIT Ayumi chip, behind the GPL-plugin gate. Host module, or an Amiga LoadSeg module (I1223c).
+if(SELECTA_GPL_PLUGINS AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/bbmp_ay)
 endif()
 

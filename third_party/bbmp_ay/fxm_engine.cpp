@@ -36,7 +36,6 @@ const uint16_t kTable[0x54] = {
 const int kStack = 64;          // the original has room for 16 words per channel
 const int kSteps = 4096;        // commands in one interrupt before the song counts as broken
 
-struct Broken {};
 
 struct Channel {
   uint16_t address = 0;         // in the channel's program
@@ -73,11 +72,11 @@ struct Player {
   }
 
   static void push(Channel& c, uint16_t v) {
-    if (c.stack.size() >= kStack) throw Broken();
+    if (c.stack.size() >= kStack) fail(kBroken);
     c.stack.push_back(v);
   }
   static uint16_t pop(Channel& c) {
-    if (c.stack.empty()) throw Broken();
+    if (c.stack.empty()) fail(kBroken);
     const uint16_t v = c.stack.back();
     c.stack.pop_back();
     return v;
@@ -89,7 +88,7 @@ struct Player {
   void registers(Channel& c, bool first = false) {
     if (--c.sample_ticks == 0) {
       for (int steps = 0;; ++steps) {
-        if (steps > kSteps) throw Broken();
+        if (steps > kSteps) fail(kBroken);
         const uint8_t b = at(c.sample);
         if (b <= 0x1D) {
           c.volume = b;
@@ -109,7 +108,7 @@ struct Player {
     }
     if (c.tone != 0 && !first) {
       for (int steps = 0;; ++steps) {
-        if (steps > kSteps) throw Broken();
+        if (steps > kSteps) fail(kBroken);
         const uint8_t b = at(c.ornament);
         if (b == 0x80) { c.ornament = word(c.ornament + 1); continue; }
         if (b == 0x82) { ++c.ornament; c.semitones = true; continue; }
@@ -134,7 +133,7 @@ struct Player {
       return;
     }
     for (int steps = 0;; ++steps) {
-      if (steps > kSteps) throw Broken();
+      if (steps > kSteps) fail(kBroken);
       const uint8_t b = at(c.address);
       if (b < 0x80) {
         if (b != 0) {
@@ -172,7 +171,7 @@ struct Player {
           push(c, c.address);
           break;
         case 0x83: {
-          if (c.stack.size() < 2) throw Broken();
+          if (c.stack.size() < 2) fail(kBroken);
           uint16_t& count = c.stack[c.stack.size() - 2];
           --count;
           if ((count & 255) != 0) {
@@ -258,7 +257,7 @@ std::string text_at(const std::vector<uint8_t>& d, long at) {
 }
 
 long be16(const std::vector<uint8_t>& d, long at) {
-  if (at < 0 || static_cast<size_t>(at) + 2 > d.size()) throw Refused("the file ends too early");
+  if (at < 0 || static_cast<size_t>(at) + 2 > d.size()) fail(kRefused, "the file ends too early");
   return (d[at] << 8) | d[at + 1];
 }
 
@@ -281,7 +280,7 @@ class Fxm : public FrameEngine {
     uint8_t mask = 31;
     long said = 0;            // the length as the file says it, in interrupts
     if (data.size() >= 12 && std::memcmp(data.data(), "FXSM", 4) == 0) {
-      if (track != 0) throw Refused("no such track");
+      if (track != 0) fail(kRefused, "no such track");
       address = static_cast<uint16_t>(data[4] | (data[5] << 8));
       body = 6;
       info.type = "Fuxoft AY Language";
@@ -290,30 +289,30 @@ class Fxm : public FrameEngine {
       info.author = text_at(data, relative(data, 12));
       info.comment = text_at(data, relative(data, 14));
       info.tracks = data[16] + 1;
-      if (track >= info.tracks) throw Refused("no such track");
+      if (track >= info.tracks) fail(kRefused, "no such track");
       const long songs = relative(data, 18);
       const long entry = songs + track * 4;
       info.title = text_at(data, relative(data, entry));
       const long song = relative(data, entry + 2);
       address = static_cast<uint16_t>(be16(data, song));
-      if (static_cast<size_t>(song) + 14 > data.size()) throw Refused("the file ends too early");
+      if (static_cast<size_t>(song) + 14 > data.size()) fail(kRefused, "the file ends too early");
       mask = data[song + 2];
       said = static_cast<long>(data[song + 3]) * be16(data, song + 4);
       body = song + 14;
       info.type = "Fuxoft AY Language (Amadeus)";
     } else {
-      throw Refused("not a Fuxoft AY Language song");
+      fail(kRefused, "not a Fuxoft AY Language song");
     }
-    if (static_cast<size_t>(body) + 6 >= data.size()) throw Refused("the song has no data");
+    if (static_cast<size_t>(body) + 6 >= data.size()) fail(kRefused, "the song has no data");
     // the three pointers have to be inside the Spectrum's memory
-    if (address > 0x10000 - 6) throw Refused("not a Fuxoft AY Language song: it is loaded past the end of the memory");
+    if (address > 0x10000 - 6) fail(kRefused, "not a Fuxoft AY Language song: it is loaded past the end of the memory");
     const size_t length = std::min<size_t>(data.size() - body, 65536 - address);
     std::memcpy(mem_.data() + address, data.data() + body, length);
     // the three programs have to begin inside the data
     for (int i = 0; i < 3; ++i) {
       const unsigned p = mem_[address + i * 2] | (mem_[address + i * 2 + 1] << 8);
       if (p < static_cast<unsigned>(address) + 6 || p >= address + length)
-        throw Refused("not a Fuxoft AY Language song: a channel begins outside the data");
+        fail(kRefused, "not a Fuxoft AY Language song: a channel begins outside the data");
     }
 
     // once through without sound, for the end
@@ -325,7 +324,14 @@ class Fxm : public FrameEngine {
     std::unordered_map<std::string, long> seen_channel[3];
     long channel_from[3] = {-1, -1, -1}, channel_to[3] = {-1, -1, -1};
     std::vector<uint8_t> sounding;
-    try {
+    auto refuse = [&](const char* why) {  // fail() runs no destructors: free this frame's heap first
+      seen = {};
+      seen_but_noise = {};
+      for (auto& c : seen_channel) c = {};
+      sounding = std::vector<uint8_t>();
+      fail(kRefused, why);
+    };
+    if (caught(kBroken, [&] {
       for (long t = 0; t < kLongest; ++t) {
         const std::string state = p.state();
         const auto found = seen.emplace(state, t);
@@ -355,10 +361,9 @@ class Fxm : public FrameEngine {
         sounding.push_back(a);
         if (a) last_sound = t;
       }
-    } catch (const Broken&) {
-      throw Refused("the song's data is broken");
-    }
-    if (last_sound < 0) throw Refused("the song is silent");
+    }))
+      refuse("the song's data is broken");
+    if (last_sound < 0) refuse("the song is silent");
     if (loop_to < 0 && notes_to >= 0) {
       // The notes come round, but the noise is never the same again when they do
       // (songs that add to the noise's period): the notes decide.
@@ -404,11 +409,7 @@ class Fxm : public FrameEngine {
   bool tick() override {
     if (played_ >= length_) return false;
     Regs r;
-    try {
-      player_.tick(r);
-    } catch (const Broken&) {
-      return false;
-    }
+    if (caught(kBroken, [&] { player_.tick(r); })) return false;
     psg().write(0, r);
     ++played_;
     return true;

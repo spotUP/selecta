@@ -60,7 +60,9 @@ enum {
     SEL_COMPOSER_LIST,  /* DUI-P4-3: every composer (by display name, Unknown composer last) streamed through `row` in one request: canon, display, song count (decimal); reply [2] = row count (I528) */
     SEL_FORMAT_LIST,    /* I615c: every song format with its song count (most songs first) streamed through `row`: format, song count (decimal); reply [2] = row count */
     SEL_LIBRARY_ITEMS,  /* I678a: the Your Library list of the kinds in `mask`, rows [offset, offset + limit) streamed through `row`: kind, key, name, sub, songs, added, last played, art id, pinned, opened, majority format (I691c; decimal text except the last); reply [2] = total row count */
-    SEL_COLLECTION      /* I678f: one list of the collection page of item kind `offset`, key `key`: shelf `mask` (SEL_COLL_*) streamed through `row`: key, name, artist, year, number, majority format (I691c), added, duration_ms (I994d1; "0" outside a SEL_COLL_SONGS list; decimal text except the format); reply [2] = row count */
+    SEL_COLLECTION,     /* I678f: one list of the collection page of item kind `offset`, key `key`: shelf `mask` (SEL_COLL_*) streamed through `row`: key, name, artist, year, number, majority format (I691c), added, duration_ms (I994d1; "0" outside a SEL_COLL_SONGS list; decimal text except the format); reply [2] = row count */
+    SEL_UADE_FILL,    /* I774m: fills the blanks of song key `key` from the UADE bake files beside library.db (D2: tags and catalogue win): format, year, album, channels, publisher, song_composers; `value` = its UADE key (NULL: songs.uade_key); reply [0] = 1 when the key is in the bake */
+    SEL_SAME_TUNE     /* I774o R13: the other songs of song key `key` that sit in its UADE same-tune group (uadegroups.bin beside library.db) streamed through `row`: key; reply [2] = row count */
 };
 /* One albums/artwork operation (SEL_LIB_REQ_ART, DUI-P2-4). Reply INT [0]: SEL_ART_FIND the id of the albums row the song belongs to (0: none),
  * SEL_ART_GET the blob size (0: none; `data` holds min(size, cap) bytes), SEL_ART_PUT 1 when stored,
@@ -69,7 +71,9 @@ enum {
 enum { SEL_ART_FIND = 1, SEL_ART_GET, SEL_ART_PUT, SEL_ART_STORE, SEL_ART_ARTIST /* I476: albums.artist of `album` into data/cap, reply 1 when it has one */,
        SEL_ART_NEXT_MISSING /* I1003a: the first albums row after `album` with a name, an artist, no 'cover' artwork and no scrape_miss row newer than `len` (epoch seconds); data = "name\0artist\0"; reply = its id, 0 = none */,
        SEL_ART_KINDS /* I1384b: which stills the artwork of `album` holds: reply = mask, bit 0 = 'cover', bit n = 'dz<n>' (n 1..7), SEL_ART_KIND_VIDEO = a 'dz_video' link row */,
-       SEL_ART_SONG_META /* I1401: songs.name and songs.artist of the song `ref` into data/cap as "name\0artist\0"; reply 1 when both are non-empty */ };
+       SEL_ART_DS_KEY /* I1440h: the DeepSID key (`hvsc:<path>`, sel_deepsid_key) of the song `ref` into data/cap; reply 1 when it has one */,
+       SEL_ART_SONG_META /* I1401: songs.name and songs.artist of the song `ref` into data/cap as "name\0artist\0"; reply 1 when both are non-empty */,
+       SEL_ART_META_KEY /* I1465a: the meta key (sel_meta_key) of the song `ref` into data/cap; reply 1 */ };
 typedef struct sel_art_op {
     uint32_t op;       /* SEL_ART_* */
     const char* ref;   /* FIND: a queue path or song key; resolved to source + path of the songs row */
@@ -112,6 +116,7 @@ typedef struct sel_genre_stats {
     uint32_t songdb_lookups;    /* I182: requests sent to the DEViLBOX songdb endpoint */
     uint32_t songdb_cache_hits; /* I182: songs whose songdb answer came from songdb_cache */
     uint32_t composers_set;     /* I182: songs that got song_composers rows */
+    uint32_t bake_hits;         /* I774m: songs whose key is in the UADE bake files, so the songdb endpoint was not asked */
 } sel_genre_stats;
 
 /* One user-data operation (SEL_LIB_REQ_USER). The reply is INT [0] 0 = failed, 1 = done, 2 = done and a
@@ -166,6 +171,7 @@ enum {
     SEL_USER_LIKE_QUEUE,   /* I306: queues the pending_push "like" row of the key (value = "token mkey r"), replacing an older one */
     SEL_USER_KEPT_GET,     /* I829b: reply [0] = 2 when the key is kept or liked (the cache trim's protect test) */
     SEL_USER_TOP_PLAYED,   /* I829b: at = max keys; out = the most played unskipped keys (most first), each NUL terminated, then "\0"; reply [2] = keys */
+    SEL_USER_STICKER_BATCH, /* I1440n4: name = sticker name, value = song keys, each NUL terminated, then "\0"; out = per key its value, NUL terminated ("" when absent); reply [2] = keys answered */
     SEL_USER_META_FILL     /* I1314a: name = title, value = author, duration_ms = length (0 = unknown) the player reported at play time; fills
                             * only the EMPTY name, artist and duration_ms of the songs row, never one with a value; reply [0] = 2 when the row changed */
 };
@@ -186,6 +192,8 @@ typedef struct sel_user_op {
     int64_t to;          /* FOLDER_MOVE / PLAYLIST_MOVE: target folder id */
     int32_t skipped;     /* HISTORY: 1 = ended by the user before the natural end */
     int32_t duration_ms; /* HISTORY: 0 = unknown */
+    const char* album;   /* META_FILL: the group, NULL or "" = leave */
+    int32_t year;        /* META_FILL: 0 = leave */
     char* out;           /* STICKER_GET: value, "" when absent */
     uint32_t out_cap;
     uint32_t chip;       /* HOME: the Home chip (SEL_HOME_CHIP_*, I678j) */
@@ -245,12 +253,12 @@ typedef struct sel_lib_job {
     long long now;     /* SEARCH: seconds since the epoch for relative times */
     char* out;         /* SEARCH: keys, each NUL terminated */
     uint32_t out_cap;
-    char* meta;         /* SEARCH, optional: per key in `out`, six NUL terminated fields: title, artist, format, duration "m:ss" ("" unknown), album, copies (group size when above 1, else "") */
+    char* meta;         /* SEARCH, optional: per key in `out`, seven NUL terminated fields: title, artist, format, duration "m:ss" ("" unknown), album, copies (group size when above 1, else ""), albums.id of the album ("" none) */
     uint32_t meta_cap;
     uint32_t meta_used; /* out: bytes of `meta` written (whole rows) */
     uint32_t count;     /* out: keys stored (SEARCH), rows imported (IMPORT) */
     uint32_t scan_max;  /* in, SEARCH: 0 = none; else the most keys a per-row scan (no FTS term, e.g. one letter) returns (I198e) */
-    uint32_t truncated; /* out: keys that did not fit; a scan stopped at scan_max sets 1 (at least one more, not counted) */
+    uint32_t truncated; /* out: keys that did not fit; a search whose keys overflow, or a scan stopped at scan_max, sets 1 (at least one more, not counted) */
     uint32_t used_fts;  /* out: 1 when the FTS5 index served the query */
     char error[24];     /* out: "" or a query error code (unknown_key, unknown_view, ...) */
 } sel_lib_job;
@@ -334,14 +342,14 @@ enum {
 };
 
 /* Schema version this build writes (PRAGMA user_version after migration). */
-#define SEL_LIB_SCHEMA_VERSION 21
+#define SEL_LIB_SCHEMA_VERSION 27
 /* I625a8e: file name of the prebuilt empty database (tools/library_template_bake.c). sel_library_open copies it, from the directory
  * of the database path, when that database does not exist, instead of running the 65 DDL statements of SCHEMA_FINAL. */
 #define SEL_LIBTEMPLATE_NAME "library-template.db"
 
 /* Heap bytes for SQLite on a machine: the scaling table of D-M3-2 over fast + chip RAM
- * (<= 4 MiB: 640 KiB (512 KiB + 32 KiB I687c + 32 KiB I790 + 64 KiB I848a), <= 16 MiB: 2 MiB, <= 128 MiB: 8 MiB, above: 32 MiB). This is the ceiling:
- * sel_library_open halves it until the host grants one block, down to 640 KiB (sel_library_heap_size
+ * (<= 4 MiB: 672 KiB (512 KiB + 32 KiB I687c + 32 KiB I790 + 64 KiB I848a + 32 KiB I1417), <= 16 MiB: 2 MiB, <= 128 MiB: 8 MiB, above: 32 MiB). This is the ceiling:
+ * sel_library_open halves it until the host grants one block, down to 672 KiB (sel_library_heap_size
  * reports what it got). */
 uint32_t sel_library_heap_bytes(const sel_tag* machine);
 
@@ -381,6 +389,10 @@ int sel_library_run(sel_library* lib, uint32_t req, sel_lib_job* job);
 int sel_library_fetch_status(sel_library* lib); /* HTTP status of the last failed sel_library_fetch, 0 when none (I695b) */
 int sel_library_fetch_banks_missing(sel_library* lib); /* I1127c: 1 when the last sel_library_fetch found a companion bank on no mirror */
 int sel_library_fetch(sel_library* lib, const char* spec, const char* rules, char* out, size_t cap, uint32_t* files);
+/* I1415: the same with a watch (progress out, cancel in); a cancelled fetch returns 0 and leaves the .part file for a Range resume. */
+struct sel_cache_watch;
+int sel_library_fetch_ex(sel_library* lib, const char* spec, const char* rules, char* out, size_t cap, uint32_t* files,
+                         struct sel_cache_watch* watch);
 /* Cache counters; 0 when the handle served no fetch. */
 struct sel_cache_stats;
 /* Trim the file cache to `budget` bytes (0 = the machine's default, sel_cache_budget) by last access.
@@ -392,8 +404,9 @@ unsigned sel_library_cache_trim(sel_library* lib, uint32_t budget, struct sel_ca
 int sel_library_history_add(sel_library* lib, const char* key, int64_t at, int skipped);
 /* I1314a: fills the empty title (name), author (artist) and duration_ms of the song's row from what its player reported when it
  * played (a scan that described the song by signature left them empty). Fields with a value stay. 2 = the row changed, 1 = nothing to
- * fill, 0 = failed. NULL, "" or 0 skips a field. */
-int sel_library_song_meta_fill(sel_library* lib, const char* key, const char* title, const char* author, int32_t duration_ms);
+ * fill, 0 = failed. NULL, "" or 0 skips a field. I1443: album and year fill the same way (a SID file's group and release year). */
+int sel_library_song_meta_fill(sel_library* lib, const char* key, const char* title, const char* author, const char* album, int32_t year,
+                               int32_t duration_ms);
 int sel_library_like(sel_library* lib, const char* key, int64_t at);
 /* I306: takes the like back (1 on success, also when the song was not liked). sel_library_liked: 1 when `key` is liked. */
 int sel_library_unlike(sel_library* lib, const char* key, int64_t at);
@@ -427,6 +440,8 @@ int sel_library_tag_edit(sel_library* lib, const char* key, const char* field, c
 #define SEL_STICKER_VALUE_MAX 256u /* longest sticker value kept, with its NUL */
 int sel_library_sticker_set(sel_library* lib, const char* key, const char* name, const char* value);
 int sel_library_sticker_get(sel_library* lib, const char* key, const char* name, char* out, uint32_t cap);
+/* One sticker of many keys in one request: out gets one NUL terminated value per key ("" when absent), as many as fit; *done = keys answered. 1 on success. */
+int sel_library_sticker_get_many(sel_library* lib, const char* name, const char* keys, char* out, uint32_t cap, uint32_t* done);
 int sel_library_sticker_del(sel_library* lib, const char* key, const char* name);
 int sel_library_sticker_list(sel_library* lib, const char* key, char* out, uint32_t cap, uint32_t* rows);
 /* I185: the catalogue rows of the module info panel for song `key` (STIL note, composer, release, year, genre,
@@ -618,6 +633,52 @@ typedef struct sel_scrape_stats {
  * back to that id for a song with no album. Base URL SELECTA_ART_DZ_URL. Off when _demozoo_set_enabled(0) (pref art.demozoo) or SELECTA_ART_SCRAPE=off. */
 void sel_library_demozoo_set_enabled(sel_library* lib, int on);
 void sel_library_demozoo_kick(sel_library* lib, const char* ref);
+/* I1401d: remember the cover URL a source offers for song source:path (http/https only); dz_step fetches it as the song's cover. */
+/* I1440h: DeepSID data for a song on the same job thread (design 2026-11-16-i1440-deepsid.md 2.2). _deepsid_kick(ref) resolves the song to its `hvsc:<path>`
+ * key, then GET <base>/api/deepsid/file-by-path?path=<p>&full=1 (and /composer, /csdb/<id>), cached as artwork rows of sel_art_dz_id(key): 'ds_file' (server JSON),
+ * 'ds_composer' (on the folder key), 'ds_csdb', 'ds_miss2' (a JSON not-found answer only; epoch seconds; I1450 retired the old 'ds_miss' rows, retried after SEL_ART_SCRAPE_RETRY_DAYS). The tags also go to the sticker "deepsid.tags"
+ * of the key. Base URL SELECTA_DEEPSID_URL (default https://hippoplayer.se); off like Demozoo (SELECTA_ART_SCRAPE=off). */
+void sel_library_deepsid_kick(sel_library* lib, const char* ref);
+/* I1440k: Song Information rows from a DeepSID 'ds_file' answer (design 3.2). Appends "label\0value\0" pairs to a panel list `out` that already ends in an
+ * empty label (the list keeps ending in one): tag groups (Genre tags, Production tags, Origin tags, Digi tags, Other tags), Player, Editor, Chip, Clock, Technical
+ * (load, init and play address), Compo placings ("2nd at Assembly 1994, C64 music"), GB64 game. *rows grows by the rows added. Pure: no DB. Returns rows added. */
+uint32_t sel_deepsid_rows(const char* json, char* out, uint32_t cap, uint32_t* rows);
+/* I1465b (design D5a): the YouTube link of a ds_file answer's youtube[]: the isDefault capture, else the first, restricted to `subtune` when > 0 (0 = any). Writes
+ * https://www.youtube.com/watch?v=<id> to url; returns its length, 0 when none. Pure. The scraper stores it as 'dz_video' when Demozoo gave none; D5b lists every capture as "YouTube capture" rows of sel_deepsid_rows. */
+uint32_t sel_deepsid_youtube(const char* json, int subtune, char* url, uint32_t cap);
+/* I1440l: "CSDb release" rows (max 6) from a ds_csdb answer: name, group, year, type when present, and the csdb.dk release URL. Pure. Returns rows added. */
+uint32_t sel_deepsid_csdb_rows(const char* json, char* out, uint32_t cap, uint32_t* rows);
+/* I1440l2: the release ids (max 6) of a ds_csdb answer (row URL, id and artwork key helpers: selecta/uimodel/csdb.h). */
+uint32_t sel_deepsid_csdb_ids(const char* json, int* ids, uint32_t max);
+/* I1468 (design section 4): the release ids (max `max`) of a ds_csdb answer that are the tune's own production, judged with the ds_file answer: csdbType "release" -> the
+ * file's csdbId; csdbType "sid" -> a release whose year equals the copyright year and whose group is in the copyright or whose name equals the title / STIL game name. Pure. */
+uint32_t sel_deepsid_csdb_own(const char* file_json, const char* csdb_json, int* ids, uint32_t max);
+/* I1465f (design D3a): the DeepSID `gb64` field is a PHP-serialized list of related games (a:N:{i:0;a:2:{s:4:"name";s:..:"Uridium v2";s:2:"id";s:5:"11606";}...}). _parse reads
+ * up to `max` entries (a malformed entry ends the list, the ones before it stay); _pick takes the entry whose name equals `title` (letters and digits, case-insensitive), else
+ * starts with / contains it, else the first, returns its id (0 for none); _id does both for a ds_file answer, and only for a game tune (tags hold "Game", application
+ * "RELEASE"); the title is the STIL "[from the C64 game X]" name, else the file title. Pure. */
+typedef struct {
+    char name[64];
+    int id;
+} sel_gb64_entry;
+uint32_t sel_deepsid_gb64_parse(const char* php, sel_gb64_entry* out, uint32_t max);
+int sel_deepsid_gb64_pick(const sel_gb64_entry* e, uint32_t n, const char* title);
+int sel_deepsid_gb64_id(const char* file_json);
+/* I1440k: the same rows for the song `ref` from its cached ds_file row; a song with no row yet is kicked (sel_library_deepsid_kick) and shows them on the next read. */
+uint32_t sel_library_deepsid_panel(sel_library* lib, const char* ref, char* out, uint32_t cap, uint32_t* rows);
+/* I1440j: the composer page header rows (label/value pairs, an empty label ends) from the ds_composer row of the folder of the hvsc: song `ref`; none cached kicks the fetcher. */
+uint32_t sel_deepsid_composer_rows(const char* json, char* out, uint32_t cap);
+uint32_t sel_library_deepsid_composer(sel_library* lib, const char* ref, char* out, uint32_t cap);
+const char* sel_json_value(const char* p);
+const char* sel_json_str(const char* from, const char* key, char* out, size_t cap);
+
+/* I1440m: DeepSID list rows. Row fields by list: tags name,count,type,id; groups name,count; players title,0,developer,id; comps name,entries,year,eventId; folders path,files,leaf; files key,name,author,player. */
+typedef void (*sel_deepsid_row_fn)(void* ctx, const char* const* f);
+int sel_deepsid_list_parse(const char* what, const char* json, sel_deepsid_row_fn fn, void* ctx);
+/* what: tags | tag(arg id) | groups | group(arg name) | players | player(arg title) | folders(arg path) | tunes(arg path) | charts(arg new) | comps | placings(arg event id). Rows, or -1 when not cached yet (a fetch is queued). */
+int sel_library_deepsid_list(sel_library* lib, const char* what, const char* arg, sel_deepsid_row_fn fn, void* ctx);
+void sel_library_deepsid_list_kick(sel_library* lib, const char* spec);
+void sel_library_cover_url_put(sel_library* lib, const char* source, const char* path, const char* url);
 /* I1401: the lookup query for a song of any source. A Modland key goes as key=<key>; every other song goes as title=<title>&author=<artist> and
  * needs both non-empty. Writes the query (no leading '?') into out; 0 when there is nothing to ask (no title or artist) or it does not fit. */
 int sel_dz_query(const char* key, const char* title, const char* artist, const char* platform, char* out, size_t cap);
@@ -627,6 +688,8 @@ const char* sel_dz_family(uint32_t family);
 const char* sel_dz_pick(const char* js, const char* fam, const char** end);
 void sel_library_scrape_set_enabled(sel_library* lib, int on);
 void sel_library_scrape_kick(sel_library* lib);
+/* I1459: 1 while a cover scrape GET (MusicBrainz, Cover Art Archive, iTunes, Demozoo, DeepSID) is on the wire; the cover spinner shows it. */
+int sel_library_cover_fetching(sel_library* lib);
 int sel_library_scrape_poll(sel_library* lib);
 void sel_library_scrape_wait(sel_library* lib);
 void sel_library_scrape_stats(sel_library* lib, sel_scrape_stats* out);
@@ -693,6 +756,11 @@ void sel_library_lyrics_result(sel_library* lib, sel_lyrics_result* out); /* cop
 int sel_library_sysfile_request(sel_library* lib, const char* config_dir, const sel_sysfile_decl* d);
 int sel_library_sysfile_poll(sel_library* lib, const char* name);
 unsigned sel_library_sysfile_dups(sel_library* lib);
+/* I774o R12b: once per start, updates the UADE data set in config_dir from the server on the job thread (uadedata.h).
+ * Poll with sel_library_sysfile_poll(lib, SEL_UADEDATA_SLOT); the readers open the files per call, so a new set is seen
+ * at the next song info or library fill with no reload. Returns 1 when queued. */
+#define SEL_UADEDATA_SLOT "uadedata"
+int sel_library_uadedata_kick(sel_library* lib, const char* config_dir);
 int sel_library_cache_stats(const sel_library* lib, struct sel_cache_stats* out);
 /* Prints `cache_hits= fetches= companions= md5_mismatches= mirror_tries=` when a fetch was served. */
 void sel_library_cache_report(const sel_library* lib);
@@ -784,6 +852,9 @@ int sel_library_radio_next(sel_library* lib, const char* seed, uint32_t draw, co
  * library error. */
 typedef void (*sel_dup_row_fn)(void* ctx, const char* md5, int members, const char* best_key);
 int sel_library_duplicates(sel_library* lib, sel_dup_row_fn fn, void* ctx);
+/* I774o R13 Same tune: calls fn for every other library song in the UADE same-tune group of `song_key` (uadegroups.bin beside library.db). Returns the row count, -1 on error. */
+typedef void (*sel_same_tune_fn)(void* ctx, const char* song_key);
+int sel_library_same_tune(sel_library* lib, const char* song_key, sel_same_tune_fn fn, void* ctx);
 /* Hashes the local songs without an md5 (what the duplicates step needs). Returns how many files were looked
  * at, -1 on a library error. */
 int sel_library_hash_local(sel_library* lib);

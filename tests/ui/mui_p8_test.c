@@ -253,8 +253,8 @@ static void test_window_keys(void) {
     CHECK(action == expect, "%u action rows, mui_keys_build has %u handler keys", (unsigned)action, (unsigned)expect);
     /* 28 at I1171; I1184 added M-1..M-5 (repeat off/all/one, shuffle on/off) to the shared action table: 33;
        I1186 keyed the six VIEW_STYLE rows (M-6..M-0, M-c): 39; I1249 efe09613 added the Krakatoa Smoke visualizer
-       row (C-9) to the shared action table: 40. */
-    CHECK(action == 40u, "%u action rows, want 40", (unsigned)action);
+       row (C-9) to the shared action table: 40; c7220a9e added the Cover Art visualizer row: 41. */
+    CHECK(action == 41u, "%u action rows, want 41", (unsigned)action);
     CHECK(door == 4u && pane == 2u, "%u door rows, %u pane rows, want 4 and 2", (unsigned)door, (unsigned)pane);
     CHECK(mui_key_hits() - hits0 >= action + door + pane, "hit sentinel %u", (unsigned)(mui_key_hits() - hits0));
     CHECK(fired > 0u, "no row found by its own key");
@@ -417,9 +417,9 @@ static void test_sources(void) {
     CHECK(mui_offer_sync(s, 3, 0x3u, fake_send, &e) == 2u && strncmp(e.lines[0], "LIBRARY_SYNC local", 18) == 0 && strncmp(e.lines[1], "LIBRARY_SYNC modland", 20) == 0,
           "offer Sync sends one per ticked source");
     CHECK(strcmp(mui_search_source_label(0), "Library") == 0 && strcmp(mui_search_source_label(1), "Web") == 0 && strcmp(mui_search_source_label(2), "Demozoo") == 0 &&
-              mui_search_source_label(3) == NULL,
+              strcmp(mui_search_source_label(3), "YouTube") == 0 && mui_search_source_label(4) == NULL,
           "search source labels");
-    for (i = 0; i < 3u; i++) {
+    for (i = 0; i < 4u; i++) {
         char want[64];
         memset(&e, 0, sizeof e);
         mui_search_source_set(i, fake_send, &e);
@@ -427,7 +427,7 @@ static void test_sources(void) {
         CHECK(e.n == 1u && strcmp(e.lines[0], want) == 0, "search source line %u: %s", (unsigned)i, e.lines[0]);
         CHECK(sel_uim_search_source_find(mui_search_source_label(i)) == i, "remembered value %u not found again", (unsigned)i);
     }
-    CHECK(mui_source_fires() - base == 8u, "sentinel %u, want 8", (unsigned)(mui_source_fires() - base));
+    CHECK(mui_source_fires() - base == 9u, "sentinel %u, want 9", (unsigned)(mui_source_fires() - base));
 }
 
 /* mui-p8-infoline (MUI-P8-9) */
@@ -621,9 +621,9 @@ static void test_library_styles(void) {
         snprintf(want, sizeof want, "VIEW_STYLE %s", names[i]);
         CHECK(strcmp(e.lines[0], want) == 0, "%s sent '%s'", ids[i], e.lines[0]);
     }
-    /* the planar tier has no Cover Flow (written exemption: the art strip needs the RTG chunky canvas); Grid and Compact are offered on both */
+    /* I1473g8b4 (D-F5): every style on both tiers; Cover Flow draws on the canvas, planar included */
     CHECK((mui_style_mask(0) & SEL_VIEW_STYLE_BIT(SEL_VIEW_STYLE_GRID)) && (mui_style_mask(0) & SEL_VIEW_STYLE_BIT(SEL_VIEW_STYLE_COMPACT)) &&
-              !(mui_style_mask(0) & SEL_VIEW_STYLE_BIT(SEL_VIEW_STYLE_COVERFLOW)) && (mui_style_mask(1) & SEL_VIEW_STYLE_BIT(SEL_VIEW_STYLE_COVERFLOW)),
+              (mui_style_mask(0) & SEL_VIEW_STYLE_BIT(SEL_VIEW_STYLE_COVERFLOW)) && (mui_style_mask(1) & SEL_VIEW_STYLE_BIT(SEL_VIEW_STYLE_COVERFLOW)),
           "tier style masks");
     CHECK(mui_style_kind(SEL_VIEW_STYLE_REGULAR) == MUI_STYLE_LIST && mui_style_kind(SEL_VIEW_STYLE_TREE) == MUI_STYLE_LIST &&
               mui_style_kind(SEL_VIEW_STYLE_DRILLDOWN) == MUI_STYLE_LIST && mui_style_kind(SEL_VIEW_STYLE_GRID) == MUI_STYLE_GRID &&
@@ -713,7 +713,8 @@ static void test_queue_scope_ui(void) {
  * mui_make_check) plus label per source, as the desktop nagdlg_draw; no ghost buttons captioned "[x] text". mui_ui.c is Amiga only, so
  * the build is read from its source like queue-scope-ui. */
 static void test_offer_card(void) {
-    CHECK(src_count("Object *root = mui_aapanel(MUI_AA_PANEL_RAISED, 0), *bar") == 1, "the sync offer content is not in a raised card");
+    /* 2: the sync offer and the I1469m account window build the same raised card. */
+    CHECK(src_count("Object *root = mui_aapanel(MUI_AA_PANEL_RAISED, 0), *bar") == 2, "the sync offer content is not in a raised card");
     CHECK(src_count("s->offer_row[k] = mui_make_check(row, sel_uim_offer_ticked(&s->offer.o, k), CTL_OFFER_ROW + (LONG)k);") == 1,
           "the sync offer rows are not real checks");
     CHECK(src_count("\"[x] %s\"") == 0 && src_count("\"[%c] %s\"") == 0, "a fake [x] caption is left in mui_ui.c");
@@ -820,6 +821,33 @@ static sel_message src_event(const sel_tag* t) {
     return m;
 }
 
+/* I1481b: Sync Sources of the empty-library search (MUI): one LIBRARY_SYNC per switched-on syncable source, none for local or switched-off rows. */
+static void test_search_actions(void) {
+    static const sel_tag loc[] = {{SEL_SRC_KEY, (uintptr_t) "local"}, {SEL_SRC_KIND, (uintptr_t) "local"}, {SEL_SRC_NAME, (uintptr_t) "Library"}, {SEL_SRC_PATH, (uintptr_t) "/music"}, {SEL_SRC_ENABLED, 1}, {SEL_TAG_END, 0}};
+    static const sel_tag rem[] = {{SEL_SRC_KEY, (uintptr_t) "modland"}, {SEL_SRC_KIND, (uintptr_t) "remote"}, {SEL_SRC_NAME, (uintptr_t) "Modland"}, {SEL_SRC_PATH, (uintptr_t) "https://m"},
+                                  {SEL_SRC_ENABLED, 1}, {SEL_SRC_SYNCABLE, 1}, {SEL_TAG_END, 0}};
+    static const sel_tag off[] = {{SEL_SRC_KEY, (uintptr_t) "hvsc"}, {SEL_SRC_KIND, (uintptr_t) "remote"}, {SEL_SRC_NAME, (uintptr_t) "HVSC"}, {SEL_SRC_PATH, (uintptr_t) "https://h"},
+                                  {SEL_SRC_ENABLED, 0}, {SEL_SRC_SYNCABLE, 1}, {SEL_TAG_END, 0}};
+    static mui_srcs m;
+    const sel_tag* rows[3];
+    sel_message ev;
+    fake_engine e;
+    uint32_t i;
+    rows[0] = loc;
+    rows[1] = rem;
+    rows[2] = off;
+    memset(&m, 0, sizeof m);
+    memset(&e, 0, sizeof e);
+    mui_srcs_asked(&m);
+    for (i = 0; i < 3u; i++) {
+        ev = src_event(rows[i]);
+        mui_srcs_event(&m, &ev);
+    }
+    CHECK(mui_srcs_sync_all(&m, fake_send, &e) == 1u, "Sync Sources started the wrong number of sources");
+    CHECK(e.n == 2u && strcmp(e.lines[0], "LIBRARY_SYNC modland \"https://m\"") == 0 && strcmp(e.lines[1], "SOURCES") == 0, "Sync Sources lines '%s'", e.lines[0]);
+    CHECK(sel_uim_search_action(SEL_UIM_SEARCH_ACT_SYNC_SOURCES) == 2u, "Sync Sources key");
+}
+
 static void test_library_pages(void) {
     static const sel_tag loc[] = {{SEL_SRC_KEY, (uintptr_t) "local"}, {SEL_SRC_KIND, (uintptr_t) "local"}, {SEL_SRC_NAME, (uintptr_t) "Library"}, {SEL_SRC_PATH, (uintptr_t) "/music"}, {SEL_SRC_ENABLED, 1}, {SEL_TAG_END, 0}};
     static const sel_tag rem[] = {{SEL_SRC_KEY, (uintptr_t) "modland"}, {SEL_SRC_KIND, (uintptr_t) "remote"}, {SEL_SRC_NAME, (uintptr_t) "Modland"}, {SEL_SRC_PATH, (uintptr_t) "https://m"},
@@ -843,6 +871,12 @@ static void test_library_pages(void) {
     CHECK(strstr(row, "Modland") != NULL && strstr(row, "Remote, never synced") != NULL, "remote row text '%s'", row);
     mui_srcs_row(&m, 0, row, sizeof row);
     CHECK(strstr(row, "Library") != NULL && strstr(row, "Local, switched on") != NULL, "local row text '%s'", row);
+    { /* I1482: the source page status row; a drill key (source US path) finds its source, an unsynced remote offers Sync */
+        int sync_on = -1;
+        CHECK(mui_srcs_page(&m, "modland\x1f" "Formats", row, sizeof row, &sync_on) == 1u && sync_on == 1 && strcmp(row, "Remote, never synced") == 0, "source page row '%s'", row);
+        CHECK(mui_srcs_page(&m, "local", row, sizeof row, &sync_on) == 0u && sync_on == 0, "local page offers Sync");
+        CHECK(mui_srcs_page(&m, "mod", row, sizeof row, &sync_on) == m.n && sync_on == 0 && strcmp(row, "Not a registered source") == 0, "prefix matched '%s'", row);
+    }
     memset(&e, 0, sizeof e);
     CHECK(mui_srcs_sync(&m, 0, fake_send, &e) == 0u && e.n == 0u, "local row synced");
     CHECK(mui_srcs_sync(&m, 1, fake_send, &e) == 2u && strcmp(e.lines[0], "LIBRARY_SYNC modland \"https://m\"") == 0 && strcmp(e.lines[1], "SOURCES") == 0, "Sync lines '%s'", e.lines[0]);
@@ -873,6 +907,72 @@ static void test_library_pages(void) {
     CHECK(mui_view_fires() - vbase == 3u && mui_source_fires() - sbase == 3u, "sentinels view %u source %u", (unsigned)(mui_view_fires() - vbase), (unsigned)(mui_source_fires() - sbase));
 }
 
+/* mui-p8-drill-rows (I1442b MUI steps 2 and 3): the drill page row text ("Label  N songs"), Previous / Next rows and the row -> group map. */
+static sel_collection_page drill_page(uint32_t drill, const char* path, const char* rows, uint32_t n) {
+    sel_collection_page pg;
+    memset(&pg, 0, sizeof pg);
+    pg.drill = drill;
+    snprintf(pg.drill_path, sizeof pg.drill_path, "%s", path);
+    pg.rows = rows;
+    pg.songs = n;
+    return pg;
+}
+
+static void test_drill_rows(void) {
+    static const char root[] = "formats\0" "4\0" "0\0" "platforms\0" "3\0" "0\0";
+    static const char artists[] = "\0" "5\0" "0\0" "Jogeir\0" "7\0" "0\0";
+    static const char fmts[] = "Protracker\0" "1333\0" "0\0" "Fasttracker\0" "10\0" "0\0" "Impulse Tracker\0" "2\0" "0\0" "SID\0" "1\0" "0\0";
+    uint32_t ord[8], vn;
+    char out[96];
+    sel_collection_page pg = drill_page((uint32_t)SEL_DRILL_PAGE_ROOT, "", root, 2u);
+    vn = mui_drill_filter(&pg, "", ord, 8u);
+    mui_drill_text(&pg, 0u, ord, vn, 0, out, sizeof out);
+    CHECK(vn == 2u && strcmp(out, "Formats  4") == 0, "root row [%s] vn=%u", out, (unsigned)vn);
+    pg = drill_page((uint32_t)SEL_DRILL_PAGE_GROUPS, "formats", fmts, 4u);
+    vn = mui_drill_filter(&pg, "", ord, 8u);
+    mui_drill_text(&pg, 0u, ord, vn, 0, out, sizeof out);
+    CHECK(strcmp(out, "Protracker  1333 songs") == 0, "format row [%s]", out);
+    pg = drill_page((uint32_t)SEL_DRILL_PAGE_GROUPS, "artists", artists, 2u);
+    vn = mui_drill_filter(&pg, "", ord, 8u);
+    mui_drill_text(&pg, 0u, ord, vn, 0, out, sizeof out);
+    CHECK(strcmp(out, "Unknown artist  5 songs") == 0, "empty artist row [%s]", out);
+    CHECK(mui_drill_rows(&pg, 0u, vn) == 2u && mui_drill_pick(&pg, 0u, ord, vn, 2) == MUI_DRILL_NONE, "short level has no Next");
+    { /* a full window with skip 200: Previous first, Next last, row 1 is group 0 */
+        static char big[200 * 12 + 1];
+        char* w = big;
+        uint32_t i;
+        for (i = 0u; i < 200u; i++) {
+            w += sprintf(w, "A%u", (unsigned)i) + 1;
+            w += sprintf(w, "1") + 1;
+            w += sprintf(w, "0") + 1;
+        }
+        pg = drill_page((uint32_t)SEL_DRILL_PAGE_GROUPS, "artists", big, 200u);
+        vn = mui_drill_filter(&pg, "", ord, 0u);
+        CHECK(vn == 0u, "cap 0 holds nothing");
+        {
+            static uint32_t all[200];
+            vn = mui_drill_filter(&pg, "", all, 200u);
+            CHECK(vn == 200u && mui_drill_rows(&pg, 200u, vn) == 202u, "rows with Previous and Next: %u", (unsigned)mui_drill_rows(&pg, 200u, vn));
+            CHECK(mui_drill_pick(&pg, 200u, all, vn, 0) == MUI_DRILL_PREV && mui_drill_pick(&pg, 200u, all, vn, 1) == 0 && mui_drill_pick(&pg, 200u, all, vn, 201) == MUI_DRILL_NEXT, "pick map");
+            mui_drill_text(&pg, 200u, all, vn, 201, out, sizeof out);
+            CHECK(strcmp(out, "Next") == 0, "next text [%s]", out);
+            mui_drill_text(&pg, 200u, all, vn, 0, out, sizeof out);
+            CHECK(strcmp(out, "Previous") == 0, "previous text [%s]", out);
+            CHECK(mui_drill_rows(&pg, 0u, vn) == 201u, "no Previous at skip 0");
+        }
+    }
+    { /* step 5: the local filter narrows a non-engine level; the engine find line carries the text and the restore flag */
+        char line[256];
+        pg = drill_page((uint32_t)SEL_DRILL_PAGE_GROUPS, "platforms", fmts, 4u);
+        vn = mui_drill_filter(&pg, "tracker", ord, 8u);
+        CHECK(vn == 3u, "tracker leaves 3 of 4 (%u)", (unsigned)vn);
+        vn = mui_drill_filter(&pg, "pro", ord, 8u);
+        CHECK(vn == 1u && ord[0] == 0u, "pro leaves Protracker (%u)", (unsigned)vn);
+        CHECK(mui_drill_find_line("hvsc", "formats", "fmtl", line, sizeof line) != 0u && strncmp(line, "COLLECTION_OPEN 7 \"hvsc", 23) == 0 && strstr(line, "fmtl") != NULL &&
+                  strcmp(line + strlen(line) - 2u, " 1") == 0, "find line [%s]", line);
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         return 2;
@@ -881,6 +981,8 @@ int main(int argc, char** argv) {
         test_library_pages();
     } else if (strcmp(argv[1], "panels") == 0) {
         test_panels();
+    } else if (strcmp(argv[1], "search-actions") == 0) {
+        test_search_actions();
     } else if (strcmp(argv[1], "sources") == 0) {
         test_sources();
     } else if (strcmp(argv[1], "infoline") == 0) {
@@ -907,6 +1009,8 @@ int main(int argc, char** argv) {
         test_offer_never();
     } else if (strcmp(argv[1], "button-edge") == 0) {
         test_button_edge();
+    } else if (strcmp(argv[1], "drill-rows") == 0) {
+        test_drill_rows();
     } else if (strcmp(argv[1], "col-titles") == 0) {
         test_col_titles();
     } else if (strcmp(argv[1], "queue-scope") == 0) {

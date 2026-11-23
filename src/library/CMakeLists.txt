@@ -8,6 +8,8 @@ if(SEL_AMIGA)
 else()
   if(APPLE)
     set(SEL_WATCH_SOURCE ${PROJECT_SOURCE_DIR}/src/core/macos/watch.c)
+  elseif(EMSCRIPTEN) # I694a: no inotify in the browser
+    set(SEL_WATCH_SOURCE ${PROJECT_SOURCE_DIR}/src/core/web/watch.c)
   else()
     set(SEL_WATCH_SOURCE ${PROJECT_SOURCE_DIR}/src/core/linux/watch.c)
   endif()
@@ -27,7 +29,7 @@ target_include_directories(selecta_library PUBLIC ${PROJECT_SOURCE_DIR}/include 
 # SQLite, schema v1 with migrations, the memsys5 heap and the worker with its SPSC queues. The
 # Amiga build runs requests on the caller's task until the library subtask (Phase 12).
 add_subdirectory(${PROJECT_SOURCE_DIR}/third_party/sqlite ${CMAKE_BINARY_DIR}/third_party/sqlite)
-target_sources(selecta_library PRIVATE db/amiga_vfs.c db/appdir.c db/db.c db/index.c db/schema.c db/worker.c db/search.c db/search_cache.c db/scan.c db/user.c db/folders.c db/fetch.c db/rating_push.c db/pin.c db/vote_push.c db/lyrics_fetch.c db/job.c db/genre.c db/art.c db/songdb.c db/srcmirror.c db/items.c db/similar.c db/duplicates.c db/art_scrape.c db/testgen.c db/test_slow.c devilbox_loudness.c devilbox_lyrics.c stream_open.c record_name.c songlen.c meta_utf8.c radio.c composer.c xxh32.c lyrics.c query.c regex.c share.c)
+target_sources(selecta_library PRIVATE db/amiga_vfs.c db/appdir.c db/db.c db/index.c db/schema.c db/worker.c db/search.c db/search_cache.c db/scan.c db/user.c db/folders.c db/fetch.c db/rating_push.c db/pin.c db/vote_push.c db/lyrics_fetch.c db/job.c db/genre.c db/art.c db/songdb.c db/srcmirror.c db/items.c db/similar.c db/duplicates.c db/art_scrape.c db/deepsid_info.c db/deepsid_list.c db/testgen.c db/test_slow.c devilbox_loudness.c devilbox_lyrics.c stream_open.c record_name.c songlen.c uadedata.c meta_utf8.c radio.c composer.c uadedb.c siinfo_lines.c xxh32.c lyrics.c query.c regex.c share.c)
 target_include_directories(selecta_library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/db)
 # The test knobs and stream_open.c call usleep and popen, net/backoff.c calls nanosleep with struct timespec, and net/devilbox.c calls fchmod; -std=c99 hides all of them on glibc (I990b, I787 items.c, I1130b, CI run 42250330619 backoff.c, CI run 42254434695 devilbox.c); _DEFAULT_SOURCE restores them, ignored on macOS.
 set_source_files_properties(db/test_slow.c db/items.c stream_open.c net/backoff.c net/devilbox.c sources/sync_net.c PROPERTIES COMPILE_DEFINITIONS _DEFAULT_SOURCE)
@@ -39,6 +41,15 @@ endif()
 # Network (plan 2026-10-25-m3-library.md Phase 3, D-M3-4): the socket table with the guard and host
 # map (one file per OS under src/core/) and the HTTP/1.1 client on top of it.
 target_sources(selecta_library PRIVATE ${SEL_NET_SOURCE} net/netpolicy.c net/http.c net/tls_gate.c net/ftp.c net/mirrors.c net/backoff.c net/devilbox.c md5.c entropy.c support.c cache.c zip_member.c sysfile.c sysfile_fetch.c)
+# I1470: the saved DEViLBOX login in the Mac Keychain behind Touch ID; every other platform keeps the 0600 token file.
+if(APPLE)
+  enable_language(OBJC)
+  target_sources(selecta_library PRIVATE net/keystore_macos.m)
+  target_compile_options(selecta_library PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
+  target_link_libraries(selecta_library PUBLIC "-framework Foundation" "-framework Security" "-framework LocalAuthentication")
+else()
+  target_sources(selecta_library PRIVATE net/keystore_none.c)
+endif()
 if(SEL_AMIGA)
   # I899g: https through the user's AmiSSL v5, opened at runtime (tls_amissl.c); the SDK headers are fetched here.
   include(${PROJECT_SOURCE_DIR}/cmake/amissl_sdk.cmake)
@@ -108,10 +119,12 @@ target_link_libraries(selecta_library PUBLIC selecta_archive selecta_shared_arch
 # only installs the file) no file is made and every lookup finds nothing. The result is <build>/songlengths.bin,
 # to be installed as <config dir>/songlengths.bin.
 if(NOT SEL_AMIGA)
-  add_library(selecta_songlen_bake STATIC songlen_bake.c)
+  add_library(selecta_songlen_bake STATIC songlen_bake.c uadedb_bake.c)
   target_include_directories(selecta_songlen_bake PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
   add_executable(songlen_bake ${PROJECT_SOURCE_DIR}/tools/songlen_bake.c)
   target_link_libraries(songlen_bake PRIVATE selecta_songlen_bake)
+  add_executable(uadedb_bake ${PROJECT_SOURCE_DIR}/tools/songlen_bake.c) # I774k: same source, directory form
+  target_link_libraries(uadedb_bake PRIVATE selecta_songlen_bake)
   set(SELECTA_SONGLENGTHS_TSV "" CACHE FILEPATH "audacious-uade-tools songlengths.tsv (xxh32 pretty form) to bake into songlengths.bin")
   if(SELECTA_SONGLENGTHS_TSV AND EXISTS "${SELECTA_SONGLENGTHS_TSV}")
     add_custom_command(
@@ -123,6 +136,19 @@ if(NOT SEL_AMIGA)
   else()
     message(STATUS "Song length database skipped: pass -DSELECTA_SONGLENGTHS_TSV=<songlengths.tsv> to bake songlengths.bin")
   endif()
+  # I774o R12: with -DSELECTA_UADE_TOOLS_DIR=<audacious-uade-tools checkout> the uadedata target bakes the whole UADE data set
+  # (songlengths, uadeinfo, uademd5, uadecredits, uadeprov) into <build>/uadedata/, ready to bundle or serve; the in-app
+  # downloader (uadedata.c) only updates these files.
+  set(SELECTA_UADE_TOOLS_DIR "" CACHE PATH "audacious-uade-tools checkout to bake the UADE data set from")
+  if(SELECTA_UADE_TOOLS_DIR AND IS_DIRECTORY "${SELECTA_UADE_TOOLS_DIR}")
+    add_custom_command(
+      OUTPUT ${CMAKE_BINARY_DIR}/uadedata/uadeinfo.bin
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/uadedata
+      COMMAND uadedb_bake "${SELECTA_UADE_TOOLS_DIR}" ${CMAKE_BINARY_DIR}/uadedata
+      DEPENDS uadedb_bake
+      COMMENT "Baking the UADE data set")
+    add_custom_target(uadedata ALL DEPENDS ${CMAKE_BINARY_DIR}/uadedata/uadeinfo.bin)
+  endif()
 endif()
 
 # Prebuilt empty library database (I625a8e): a cold first start ran the 65 DDL statements of SCHEMA_FINAL, 3336 ms on a 68020
@@ -131,7 +157,7 @@ endif()
 # missing. Install it in the same directory as library.db (the config dir), like songlengths.bin. A SQLite file is platform
 # independent. The Amiga cross build cannot run a tool it builds, so it takes the host-built one:
 # -DSELECTA_TEMPLATEBAKE_EXE=<path to the host library_template_bake>; without it no file is made and the DDL path stays.
-if(NOT SEL_AMIGA)
+if(NOT SEL_AMIGA AND NOT EMSCRIPTEN) # I694a: the browser build takes the DDL path
   add_executable(library_template_bake ${PROJECT_SOURCE_DIR}/tools/library_template_bake.c)
   target_link_libraries(library_template_bake PRIVATE selecta_library selecta_core)
   set(LIBTEMPLATE_CMD library_template_bake)

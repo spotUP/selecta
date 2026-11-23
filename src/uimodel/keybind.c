@@ -14,7 +14,7 @@ static const char* const k_actions[] = {
     "remove_entry", "play_pause", "next_style",   "next_group",    "back",         "switch_view",   "focus_region",
     "subsong_prev", "subsong_next", "page_up",    "page_down",    "mark",
     "library",    "search",       "show_list",    "folders",     "home",
-    "stats",      "forward",    "lib_mode",   "queue_scope", "settings",
+    "stats",      "c64_sid",    "sources",    "forward",    "lib_mode",   "queue_scope", "settings", "account",
     "viz",        "pattern",    "solo",         "voice1",        "voice2",       "voice3",
     "voice4",     "voice5",     "voice6",       "voice7",        "voice8",       "voice9",
 };
@@ -165,9 +165,9 @@ static const struct {
     {"l", "@library"},          {"/", "@search"},
     {"f", "@folders"},         {"b", "@stats"},
     {"H", "@home"},          {"c", "@lib_mode"},
-    {"x", "@queue_scope"},    {"S", "@settings"},
+    {"x", "@queue_scope"},    {"S", "@settings"},   {"A", "@account"}, /* I1469t: Log In, Create Account, Log Out */
     {"e", "@artist_page"},   {"r", "@album_page"},
-    {"w", "@menu"},
+    {"w", "@menu"},         {"C", "@c64_sid"},   {"O", "@sources"},
     {"M-l", "FILTER_LED toggle"},
     /* Context rows. Left and Right page a list and seek when the pattern or viz panel fills the
        main pane; Alt+arrows seek everywhere. Terminal.app sends Option+Left and Option+Right as
@@ -186,6 +186,13 @@ static const struct {
     {"page:Escape", "@page_close"}, {"page:Backspace", "@page_close"},
     {"page:w", "@si_wrong"},   {"page:x", "@si_skip"},
     {"page:e", "@si_edit"},    {"page:Enter", "@si_save"},
+    /* I774n R10: n shows the Found In names; f c p search the song's Format, Channels, Publisher (query terms format: channels: publisher:) */
+    {"page:n", "@si_names"},   {"page:f", "@si_format"},
+    {"page:c", "@si_channels"}, {"page:p", "@si_publisher"},
+    /* I774s: line and page scrolling of the song info page */
+    {"page:Up", "@si_sup"},    {"page:Down", "@si_sdown"},
+    {"page:PageUp", "@si_spgup"}, {"page:PageDown", "@si_spgdn"},
+    {"page:Home", "@si_stop"}, {"page:End", "@si_send"},
 };
 
 static int find(const txt_bindings* b, uint32_t ctx, uint32_t code, uint32_t mods) {

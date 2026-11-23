@@ -18,22 +18,28 @@
 
 #include "grid.h"
 #include <selecta/uimodel/sidestack.h>
+#include <selecta/uimodel/support.h>
+#include <selecta/uimodel/open_progress.h>
 #include <selecta/uimodel/nppanel.h>
 /* browse.h #defines SEL_UIM_SIDE_CHIPS (the chip count) and shadows the side-stack kind of that name: take the kind first. */
 static const sel_uim_side_kind TUI_SIDE_KIND_CHIPS = SEL_UIM_SIDE_CHIPS;
 #include <selecta/uimodel/browse.h>
 #include <selecta/uimodel/doors.h>
 #include <selecta/uimodel/failtext.h>
+#include <selecta/uimodel/signup.h>
 #include <selecta/uimodel/libfilter.h>
+#include <selecta/uimodel/siinfo.h>
 #include <selecta/uimodel/cmdline.h>
 #include <selecta/uimodel/keybind.h>
 #include <selecta/uimodel.h>
+#include <selecta/uimodel/sources.h>
 #include <selecta/uimodel/keys.h>
 #include <selecta/uimodel/palette.h>
 #include <selecta/uimodel/briefs.h>
 #include <selecta/uimodel/title.h>
 #include <selecta/uimodel/pages.h>
 #include <selecta/uimodel/route.h>
+#include <selecta/uimodel/drill.h>
 #include <selecta/uimodel/viewcmds.h>
 #include <selecta/library_item.h>
 #include "spawn.h"
@@ -56,7 +62,7 @@ enum { TUI_INFO_NONE = 0, TUI_INFO_NOWPLAYING = 1, TUI_INFO_SONGINFO = 2 };
 #define TUI_MENU_MAX 10u
 
 /* Menu items (I1190): the song menu in sel_uim_song_menu_label order, the playlist menu, and the playlist picker. */
-enum { MN_PLAY, MN_NEXT, MN_QUEUE, MN_ADDPL, MN_REMOVE, MN_RENAME, MN_DELETE, MN_NEWFOLDER, MN_NEWPL, MN_PLPICK, MN_QUIT };
+enum { MN_PLAY, MN_NEXT, MN_QUEUE, MN_ADDPL, MN_REMOVE, MN_RENAME, MN_DELETE, MN_NEWFOLDER, MN_NEWPL, MN_PLPICK, MN_SRCPICK, MN_QUIT, MN_LOGOUT };
 
 typedef struct tui {
     sel_engine* engine;
@@ -86,6 +92,10 @@ typedef struct tui {
     int page;           /* 0 none, 1 Now Playing, 2 Song Information (I1191) */
     char si_note[TUI_NOTE_BYTES]; /* the Song Information note field */
     uint32_t si_actions, np_draws; /* I1191 sentinels */
+    int si_names;                  /* I774n R10: Found In shows the source names under each count */
+    uint32_t si_facets;            /* I774n R10 sentinel: facet searches started from the page */
+    uint32_t si_scroll, si_max, si_vis; /* I774s: first line shown, last legal first line and lines shown of the song info page (set by the draw) */
+    uint32_t si_off, si_top, si_bot;    /* I774s: row shift, first and end row of the scrolling area; 0, 0, 0 draw unscrolled (the side panel) */
     int splash_wanted;  /* no --exec was given: the start screen may show (row I355) */
     int splash_off;     /* a key or a song ended the start screen for good */
     int splash_shown;   /* the frame being drawn is the start screen */
@@ -118,20 +128,23 @@ typedef struct tui {
     uint32_t dot_rows, phase_points; /* I104d sentinels */
     uint32_t cmdline_runs, palette_opens; /* T28 sentinels */
     uint32_t lib_opens, lib_searches;      /* T98 sentinels */
+    uint32_t sfacets, ssrc;                /* I1456: search chips on, bit sets (facets Songs 1 Albums 2 Artists 4; one bit per From section in order); 0 = All */
     uint32_t folder_opens;                 /* T83 sentinel: openings of the playlist folder tree */
     uint32_t table_actions;                /* I1184 sentinel: keys that fired a line of the shared action table */
     char table_log[192];                   /* I1184: those lines in order, '|' separated (the tail is kept) */
+    char search_text[TXT_CMD_LINE];        /* the last submitted search, shown in the top bar field like the desktop's */
     int lib_screen;                        /* the query view is the Library screen */
     uint32_t lib_mode;                     /* I1187: the Library mode (sel_uim_libmode_name) the last mode key or Library opening set */
     int lib_mode_on;                       /* I1187: lib_mode is in force (cleared when Browse, Folders or Home take the pane) */
     uint32_t mode_keys, scope_keys;        /* I1187 sentinels: library mode keys and queue scope keys taken */
-    uint32_t set_focus, set_opens, set_sets; /* I1188: the Settings row under the cursor; openings; PREF_SET lines its keys sent */
+    uint32_t set_focus, set_opens, set_sets, sup_sends, sup_asked; /* sup_*: I1223f Support Files row (sends, count asked) */ /* I1188: the Settings row under the cursor; openings; PREF_SET lines its keys sent */
     int set_edit;                          /* I1188: a string row is being typed into set_buf */
     char set_buf[96];
     sel_route_hist rh;                     /* I1189: the page history (route.h) */
     int pg;                                /* I1189: page on screen, 0 none, 1 Shelf, 2 Collection */
     uint32_t pg_shelf, pg_cur, pg_serial, pg_kind, pg_opens_shelf, pg_opens_coll, pg_rows;
     char pg_key[128], pg_title[96];
+    char pg_find[64]; /* I1442b: the find text of the open source drill level (cmd_mode 6 types it) */
     /* I1306: the song titles of the open Collection page, from ONE posted song_briefs read (the shared model, I1306b). */
     sel_uim_briefs brf;
     /* I1190: the song and playlist menu (overlay 4), its name prompt (cmd_mode 3) and confirm prompt (cmd_mode 4) */
@@ -140,17 +153,35 @@ typedef struct tui {
     char mn_lab[TUI_MENU_MAX][64];
     uint32_t mn_id, mn_folder, mn_parent, mn_qid; /* playlist or folder under the cursor; folder to create in; queue entry id */
     char mn_title[96], mn_key[256], mn_log[192];
+    uint32_t mn_plkind;                    /* I1442b: SEL_LIB_ITEM_* the posted menu read lists (playlists, or sources for the source picker) */
+    uint32_t mn_plwant, mn_plflight;       /* I1416g: the Add to Playlist read is wanted / posted and not yet taken */
+    sel_engine_library_item mn_pls[TUI_MENU_MAX - 1u];
+    char src_hint[96];                     /* I285c: the install hint of a source whose helper is missing, from the SOURCES rows */
     int lib_empty_query;                   /* the last library query was empty (all songs) */
     const sel_ui_art* art;                 /* I1384b: the library art source, NULL without a library */
     char stills_key[256], stills_video[256]; /* song the cached still count and Demozoo video link belong to */
     uint32_t stills_n;
+    /* I1469t: the account prompts (design doc 9.2, D-M3-12): cmd_mode 7 picks Log In or Create Account, 8 types the
+     * username, 9 the password (shown as stars, kept out of the command history, wiped once posted or cancelled). */
+    char ac_name[64], ac_pass[128], ac_user[64], ac_why[96];
+    uint32_t ac_name_len, ac_pass_len;
+    int ac_signup, ac_busy, ac_init;
+    /* I1481b: Sync Sources of the empty-library search. The SOURCES answer fills sync_q with one LIBRARY_SYNC line per switched-on syncable
+     * source (tui_on_event); tui_wait sends them and ends the ask once the engine has no SOURCES answer pending. */
+    sel_uim_sync_all sync_all;
 } tui;
 
 /* ---- commands ---- */
 
 /* Sends one command line. The pool is decode scratch only: the engine copies string arguments on send (I1082b). */
+static int tui_loading(const tui* u, sel_open_progress* p);
+
+static void tui_acct_open(tui* u, const char* why);
 static void tui_send(tui* u, const char* line) {
     char pool[TUI_POOL_BYTES];
+    if (strncmp(line, "RATE ", 5) == 0 && u->cmd_mode == 0 && sel_engine_account_wanted(u->engine, sel_engine_state(u->engine)->song.path)) {
+        tui_acct_open(u, "Log in to send this rating to the DEViLBOX server."); /* I1469t: the rating still lands locally */
+    }
     sel_engine_send_line(u->engine, line, pool, sizeof pool);
 }
 
@@ -413,8 +444,12 @@ static void tui_library_search(tui* u, const char* query) {
     u->lib_empty_query = query[0] == '\0';
 }
 
+static void tui_songinfo_facet(tui* u, const char* label, const char* term); /* I774n R10, defined with the song info page */
+
 /* The search prompt: on the Library screen, or with an empty line, it filters the Library tree; elsewhere a query lists the categorized results (the desktop's Songs, Albums, Artists sections). */
 static void tui_search_submit(tui* u, const char* query) {
+    u->sfacets = u->ssrc = 0u;
+    snprintf(u->search_text, sizeof u->search_text, "%s", query);
     char line[TXT_CMD_LINE * 2 + 32];
     if (u->lib_screen || query[0] == '\0' || sel_uim_search_line(query, line, sizeof line) == 0u) {
         tui_library_search(u, query);
@@ -423,6 +458,7 @@ static void tui_search_submit(tui* u, const char* query) {
     u->lib_screen = 0;
     u->lib_mode_on = 0;
     tui_send(u, line);
+    tui_send(u, "SOURCES"); /* I285c: the rows say whether a helper is missing; tui_on_event keeps its hint */
     tui_send(u, "VIEW_SOURCE search");
     tui_send(u, "VIEW_WINDOW 256");
     u->lib_searches++;
@@ -511,17 +547,34 @@ static void tui_settings_step(tui* u, const sel_uim_pref_row* r, int dir) {
     }
 }
 
+/* I1223f: the Support Files row sits after the shared pref rows (the desktop row; the button is Enter, Right or Space). */
+static int tui_support_consent(const tui* u) {
+    return strcmp(tui_pref(u, "library.support_downloads"), "on") == 0;
+}
+
+static void tui_support_press(tui* u) {
+    const sel_state* st = sel_engine_state(u->engine);
+    if (sel_uim_support_enabled(tui_support_consent(u), st->support_have, st->support_total)) {
+        tui_send(u, "SUPPORT_GET \"beepola\" \"get\"");
+        u->sup_sends++;
+    }
+}
+
 static void tui_settings_open(tui* u) {
+    if (!u->sup_asked) {
+        u->sup_asked = 1;
+        tui_send(u, "SUPPORT_GET \"beepola\" \"count\"");
+    }
     u->overlay = 3;
     u->set_edit = 0;
     u->set_opens++;
-    if (u->set_focus >= sel_uim_pref_row_count()) {
+    if (u->set_focus > sel_uim_pref_row_count()) {
         u->set_focus = 0;
     }
 }
 
 static void tui_settings_key(tui* u, const txt_key* k) {
-    uint32_t n = sel_uim_pref_row_count();
+    uint32_t n = sel_uim_pref_row_count() + 1u; /* + the Support Files row */
     const sel_uim_pref_row* r = sel_uim_pref_row_at(u->set_focus);
     size_t len = strlen(u->set_buf);
     if (u->set_edit) {
@@ -548,6 +601,8 @@ static void tui_settings_key(tui* u, const txt_key* k) {
         u->set_focus = 0;
     } else if (k->code == TXT_KEY_END && n > 0) {
         u->set_focus = n - 1u;
+    } else if (r == NULL && (k->code == TXT_KEY_RIGHT || k->code == 'l' || k->code == 13u || k->code == ' ')) {
+        tui_support_press(u);
     } else if (r != NULL && (k->code == TXT_KEY_LEFT || k->code == 'h')) {
         tui_settings_step(u, r, -1);
     } else if (r != NULL && (k->code == TXT_KEY_RIGHT || k->code == 'l' || k->code == 13u || k->code == ' ')) {
@@ -569,7 +624,7 @@ static txt_style tui_style(const tui* u, txt_role r);
  * (sel_uim_home_shelves) and the tile route (sel_uim_tile_route) are the shared ones. The engine builds a Collection page:
  * COLLECTION_OPEN fills state.collection, which the page lists. */
 
-enum { TUI_PAGE_NONE = 0, TUI_PAGE_SHELF = 1, TUI_PAGE_COLLECTION = 2, TUI_SHELF_MAX = 8 };
+enum { TUI_PAGE_NONE = 0, TUI_PAGE_SHELF = 1, TUI_PAGE_COLLECTION = 2, TUI_PAGE_TILES = 3, TUI_SHELF_MAX = 8 }; /* I1440p: TILES is the C64 SID Browse tile list */
 
 static const char* const k_coll_shelf[SEL_COLLECTION_SHELVES] = {"Albums", "Appears On", "More by", "Spellings"};
 
@@ -609,8 +664,11 @@ static void tui_page_enter(tui* u, const sel_route_entry* e, int restore) {
         u->pg_kind = e->kind;
         snprintf(u->pg_key, sizeof u->pg_key, "%s", e->key);
         snprintf(u->pg_title, sizeof u->pg_title, "%s", e->name);
+        u->pg_find[0] = '\0';
         u->pg_opens_coll++;
         tui_collection_open(u, e->kind, e->key, restore);
+    } else if (e->page == (uint32_t)SEL_ROUTE_PAGE_OTHER_BASE + (uint32_t)TUI_PAGE_TILES) { /* I1440p2: the tiles page is a history entry, so Back from a drill returns to it */
+        u->pg = TUI_PAGE_TILES;
     } else {
         u->pg = TUI_PAGE_NONE;
     }
@@ -671,6 +729,35 @@ static int tui_coll_line(const sel_collection_page* pg, const sel_uim_briefs* br
     const char* r;
     *song = NULL;
     memset(tile, 0, sizeof *tile);
+    if (pg->drill == (uint32_t)SEL_DRILL_PAGE_ROOT || pg->drill == (uint32_t)SEL_DRILL_PAGE_GROUPS) { /* I790: rows name, count, size; the C64 SID lists (I1440p) open a deeper level */
+        char first[24], child[160];
+        size_t fl = strcspn(pg->drill_path, "\x1f");
+        for (r = pg->rows, k = 0; k < pg->songs && *r != '\0'; k++) {
+            const char* cnt = r + strlen(r) + 1u;
+            if (k == i) {
+                snprintf(first, sizeof first, "%.*s", (int)(fl < sizeof first - 1u ? fl : sizeof first - 1u), pg->drill_path);
+                snprintf(buf, cap, "%s  %s", sel_uim_ds_label(first, r), cnt);
+                if (strcmp(pg->key, "deepsid") == 0 && sel_uim_ds_child(first, r, child, sizeof child)) {
+                    tile->kind = (uint32_t)SEL_LIB_ITEM_SOURCE;
+                    snprintf(tile->key, sizeof tile->key, "%s\x1f%s", pg->key, child);
+                    snprintf(tile->name, sizeof tile->name, "%s", sel_uim_ds_label(first, r));
+                } else if (strcmp(pg->key, "deepsid") != 0) { /* I1442b: the shared source drill (formats, artists, platforms) */
+                    char lab[160];
+                    sel_uim_drill_label(pg->drill, pg->drill_path, r, lab, sizeof lab);
+                    snprintf(buf, cap, "%s  %s", lab, cnt);
+                    if (sel_uim_drill_child(pg->drill_path, pg->drill, r, child, sizeof child)) {
+                        tile->kind = (uint32_t)SEL_LIB_ITEM_SOURCE;
+                        snprintf(tile->key, sizeof tile->key, "%s\x1f%s", pg->key, child);
+                        snprintf(tile->name, sizeof tile->name, "%s", lab);
+                    }
+                }
+                return 1;
+            }
+            r = cnt + strlen(cnt) + 1u;
+            r += strlen(r) + 1u;
+        }
+        return 0;
+    }
     for (s = 0; s < SEL_COLLECTION_SHELVES; s++) {
         if (i < pg->shelf_n[s]) {
             const sel_engine_collection_row* row = &pg->shelf[s][i];
@@ -725,6 +812,9 @@ static void tui_briefs_follow(tui* u) {
 
 static uint32_t tui_page_count(const tui* u, const sel_state* s) {
     uint32_t n = 0, i;
+    if (u->pg == TUI_PAGE_TILES) {
+        return SEL_UIM_DS_TILES;
+    }
     if (u->pg == TUI_PAGE_SHELF) {
         sel_uim_shelf sh;
         return s->view != NULL && tui_page_shelf(u, s->view, &sh) ? sh.rows : 0u;
@@ -744,7 +834,12 @@ static void tui_page_activate(tui* u) {
     sel_uim_tile tile;
     char buf[320];
     const char* song;
-    if (u->pg == TUI_PAGE_SHELF) {
+    if (u->pg == TUI_PAGE_TILES) {
+        char label[64], arg[64];
+        if (sel_uim_ds_tile(u->pg_cur, label, sizeof label, arg, sizeof arg)) {
+            (void)tui_route(u, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, arg, label, "");
+        }
+    } else if (u->pg == TUI_PAGE_SHELF) {
         sel_uim_shelf sh;
         if (s->view == NULL || !tui_page_shelf(u, s->view, &sh) || u->pg_cur >= sh.rows) {
             return;
@@ -760,10 +855,32 @@ static void tui_page_activate(tui* u) {
         if (song != NULL) {
             snprintf(buf, sizeof buf, "QUEUE_ADD %s", song);
             tui_send(u, buf);
+        } else if (tile.kind == (uint32_t)SEL_LIB_ITEM_SOURCE) { /* I1440p: a C64 SID list row opens the next level */
+            (void)tui_route(u, SEL_ROUTE_BROWSE_TILE, tile.kind, 0u, tile.key, tile.name, "");
         } else if (tile.kind != 0u) {
             (void)tui_route(u, SEL_ROUTE_ALBUM_CARD, tile.kind, tile.id, tile.key, tile.name, tile.sub);
         }
     }
+}
+
+/* I1442b: a source drill level the find text narrows: the group levels and the artist's songs of a non-deepsid source (the engine filters
+ * formats and artists before windowing, a04fe076). */
+static int tui_drill_filterable(const sel_collection_page* pg) {
+    return pg != NULL && pg->kind == (uint32_t)SEL_LIB_ITEM_SOURCE && pg->drill != (uint32_t)SEL_DRILL_PAGE_NONE && strcmp(pg->key, "deepsid") != 0 &&
+           sel_uim_drill_engine_find(pg->drill_path); /* I1442b MUI: the shared rule; the engine ignores find text on other levels */
+}
+
+/* I1442b: reopens the open drill level with `find` in the key (no history entry; Back still leaves the page). */
+static void tui_drill_find(tui* u, const char* find) {
+    const sel_collection_page* pg = sel_engine_state(u->engine)->collection;
+    char key[192];
+    if (!tui_drill_filterable(pg)) {
+        return;
+    }
+    snprintf(u->pg_find, sizeof u->pg_find, "%s", find);
+    sel_uim_drill_key(pg->key, pg->drill_path, 0u, u->pg_find, key, sizeof key);
+    u->pg_cur = 0u;
+    tui_collection_open(u, pg->kind, key, 1);
 }
 
 /* Keys of an open page. Returns 1 when the page took the key. */
@@ -776,6 +893,24 @@ static int tui_page_key(tui* u, const txt_key* k) {
         u->pg_cur -= u->pg_cur > 0u;
     } else if (k->code == TXT_KEY_DOWN || k->code == 'j') {
         u->pg_cur += u->pg_cur + 1u < n;
+    } else if (k->code == '/' && u->pg == TUI_PAGE_COLLECTION && tui_drill_filterable(sel_engine_state(u->engine)->collection)) { /* I1442b: filter this source level */
+        txt_cmdline_open(&u->cmd);
+        u->cmd_mode = 6;
+    } else if ((k->code == 't' || k->code == 'x') && u->pg == TUI_PAGE_COLLECTION) { /* I1440n3: t = next tag (All Tags after the last), x = All Tags */
+        const sel_collection_page* pg = sel_engine_state(u->engine)->collection;
+        char tag[64], line[128];
+        if (pg == NULL) {
+            return 0;
+        }
+        if (k->code == 't') {
+            sel_uim_tag_next(pg, pg->tag, tag, sizeof tag);
+        } else {
+            tag[0] = '\0';
+        }
+        sel_uim_tag_line(tag, line, sizeof line);
+        tui_send(u, line);
+        u->pg_cur = 0u;
+        snprintf(u->cmd.status, sizeof u->cmd.status, "Tag filter: %s", tag[0] != '\0' ? tag : "All Tags");
     } else if (k->code == 13u) {
         tui_page_activate(u);
     } else if (k->code == 27u || k->code == 127u) {
@@ -825,7 +960,11 @@ static void tui_open_field(tui* u, int album) {
 static int tui_home_tile_enter(tui* u) {
     const sel_view_state* v = sel_engine_state(u->engine)->view;
     sel_uim_tile tile;
-    if (v == NULL || v->source != SEL_VIEW_HOME || v->cursor < v->window_start || v->cursor - v->window_start >= v->row_n) {
+    if (v == NULL || (v->source != SEL_VIEW_HOME && v->source != SEL_VIEW_SEARCH) || v->cursor < v->window_start ||
+        v->cursor - v->window_start >= v->row_n) {
+        return 0;
+    }
+    if (v->source == SEL_VIEW_SEARCH && !v->rows[v->cursor - v->window_start].album) { /* I1408: only a Search Albums hit opens its page */
         return 0;
     }
     if (!sel_uim_tile_route(&v->rows[v->cursor - v->window_start], &tile)) {
@@ -852,11 +991,54 @@ static int tui_shelf_header_enter(tui* u) {
     return 0;
 }
 
+/* I1481b: Enter on an action row of the empty-library search (sel_uim_search_action). Sync Sources asks for the SOURCES rows and syncs each
+ * switched-on remote one. The text UI has no folder dialog, so Add Folder opens the command line, which takes LIBRARY_SCAN <folder>. 0 for any other row. */
+static int tui_search_action_enter(tui* u) {
+    const sel_view_state* v = sel_engine_state(u->engine)->view;
+    uint32_t act;
+    if (v == NULL || v->source != SEL_VIEW_SEARCH || v->cursor < v->window_start || v->cursor - v->window_start >= v->row_n) {
+        return 0;
+    }
+    act = sel_uim_search_action(v->rows[v->cursor - v->window_start].key);
+    if (act == 1u) {
+        txt_cmdline_open(&u->cmd);
+        u->cmd_mode = 1;
+        snprintf(u->cmd.status, sizeof u->cmd.status, "Type LIBRARY_SCAN <folder> to add a folder");
+    } else if (act == 2u) {
+        sel_uim_sync_all_start(&u->sync_all);
+        tui_send(u, "SOURCES");
+        snprintf(u->cmd.status, sizeof u->cmd.status, "Syncing sources");
+    }
+    return act != 0u;
+}
+
 /* I1406: the categorized search results fold like the desktop's (sel_uim_search_row_folded): each category lists its first rows, then a Show all (n) line.
  * Enter on the heading toggles it; the cursor steps over the hidden rows. */
 static const sel_view_state* tui_search_view(tui* u) {
     const sel_view_state* v = sel_engine_state(u->engine)->view;
     return v != NULL && v->source == SEL_VIEW_SEARCH ? v : NULL;
+}
+
+/* I1456: the search chips are All, Songs, Albums, Artists, then one per "From <source>" section of the shown results; keys 0 to 9 toggle them
+ * (sel_uim_chip_toggle, shared with the desktop); the list is the union of the chips on (sel_uim_search_group_shown). */
+
+/* Digit keys on the search results: toggle chip 0..9. 1 when the key was taken. */
+static int tui_search_chip_key(tui* u, const txt_key* k) {
+    const sel_view_state* v = tui_search_view(u);
+    uint32_t chip;
+    if (v == NULL || u->pg != TUI_PAGE_NONE || u->cmd_mode != 0 || k->mods != 0 || k->code < '0' || k->code > '9') {
+        return 0;
+    }
+    chip = k->code - '0';
+    if (chip >= 4u + sel_uim_search_from_n(v->rows, v->row_n)) {
+        return 0;
+    }
+    if (chip < 4u) {
+        u->sfacets = sel_uim_chip_toggle(u->sfacets, chip);
+    } else {
+        u->ssrc = sel_uim_chip_toggle(u->ssrc, chip - 3u);
+    }
+    return 1;
 }
 
 /* Up or Down in the search results: the cursor goes to the next row a fold leaves visible. 0 when the action is not a one-row step. */
@@ -868,7 +1050,7 @@ static int tui_search_step(tui* u, const char* action) {
         return 0;
     }
     for (at = (int64_t)(v->cursor - v->window_start) + dir; at >= 0 && at < (int64_t)v->row_n; at += dir) {
-        if (!sel_uim_search_row_folded(v->rows, v->row_n, (uint32_t)at)) {
+        if (!sel_uim_search_row_folded(v->rows, v->row_n, (uint32_t)at) && !sel_uim_search_row_hidden(v->rows, v->row_n, (uint32_t)at, u->sfacets, u->ssrc)) {
             char buf[48];
             snprintf(buf, sizeof buf, "VIEW_CURSOR %u", (unsigned)(v->window_start + (uint32_t)at));
             tui_send(u, buf);
@@ -896,8 +1078,23 @@ static int tui_search_fold_enter(tui* u) {
 /* The results list: headings, the unfolded rows, and under a category with more rows than the fold shows its Show all (n) / Show less line. */
 static void tui_search_draw(tui* u, const sel_state* s, uint32_t width) {
     const sel_view_state* v = s->view;
-    uint32_t i, y = 3u, rows = tui_main_rows(u), head = 0, have_head = 0;
+    uint32_t i, y = 3u, rows = tui_main_rows(u), head = 0, have_head = 0, x = 1u, nf = sel_uim_search_from_n(v->rows, v->row_n);
     char buf[300];
+    for (i = 0; i < 4u + nf && x < width; i++) { /* the chip row: [Name] is on, the digit is the key */
+        int on = i == 0u ? u->sfacets == 0u && u->ssrc == 0u : i < 4u ? (u->sfacets >> (i - 1u) & 1u) != 0u : (u->ssrc >> (i - 4u) & 1u) != 0u;
+        char nm[40];
+        if (i < 4u) {
+            snprintf(nm, sizeof nm, "%s", sel_uim_search_facets[i]);
+        } else {
+            sel_uim_search_from_name(v->rows, v->row_n, i - 4u, nm, sizeof nm);
+        }
+        snprintf(buf, sizeof buf, on ? "%u [%s] " : "%u %s  ", (unsigned)i, nm);
+        x += tui_ptext(u, x, y, buf, width - x, tui_style(u, on ? TXT_ROLE_CURSOR : TXT_ROLE_DIM));
+    }
+    y++;
+    if (v->row_count == 0 && u->src_hint[0] != '\0') {
+        tui_ptext(u, 1, y, u->src_hint, width - 1u, tui_style(u, TXT_ROLE_DIM)); /* I285c: the desktop's empty-result hint */
+    }
     for (i = 0; i <= v->row_n && y - 3u < rows; i++) {
         int end = i == v->row_n;
         const sel_view_row* r = end ? NULL : &v->rows[i];
@@ -916,6 +1113,10 @@ static void tui_search_draw(tui* u, const sel_state* s, uint32_t width) {
         if (end || y - 3u >= rows) {
             break;
         }
+        if (sel_uim_search_row_hidden(v->rows, v->row_n, i, u->sfacets, u->ssrc)) {
+            have_head = 0; /* no Show all line for a section the chips leave out */
+            continue;
+        }
         if (r->kind == SEL_ROW_HEADING) {
             head = i;
             have_head = 1;
@@ -925,20 +1126,25 @@ static void tui_search_draw(tui* u, const sel_state* s, uint32_t width) {
         {
             int at = v->window_start + i == v->cursor;
             txt_style st = tui_style(u, at ? TXT_ROLE_CURSOR : r->kind == SEL_ROW_HEADING ? TXT_ROLE_LABEL : TXT_ROLE_FILE);
-            if (r->kind == SEL_ROW_HEADING) {
-                snprintf(buf, sizeof buf, "%s", r->text);
-            } else {
-                snprintf(buf, sizeof buf, "  %s%s%s", r->text, r->artist != NULL && r->artist[0] ? "  - " : "", r->artist != NULL ? r->artist : "");
-            }
             tui_pfill(u, 0, y, width, 1, ' ', st);
-            tui_ptext(u, 1, y++, buf, width - 1u, st);
+            if (r->kind == SEL_ROW_HEADING) {
+                tui_ptext(u, 1, y, r->text, width - 1u, st);
+            } else {
+                uint32_t used = 1u + tui_ptext(u, 1, y, "  ", width - 1u, st); /* I1412: "Title - Author", the divider and author in the dim role off the cursor */
+                used += tui_ptext(u, used, y, r->text, width > used ? width - used : 0u, st);
+                if (r->artist != NULL && r->artist[0] != '\0' && width > used) {
+                    snprintf(buf, sizeof buf, SEL_UIM_AUTHOR_SEP "%s", r->artist);
+                    tui_ptext(u, used, y, buf, width - used, at ? st : tui_style(u, TXT_ROLE_DIM));
+                }
+            }
+            y++;
         }
     }
 }
 
 static void tui_page_draw(tui* u, const sel_state* s, uint32_t width) {
     char buf[320];
-    uint32_t i, n, drawn = 0, rows = tui_main_rows(u);
+    uint32_t i, n, drawn = 0, hdr = 0, rows = tui_main_rows(u);
     txt_style label = tui_style(u, TXT_ROLE_LABEL);
     sel_uim_tile tile;
     const char* song;
@@ -958,6 +1164,17 @@ static void tui_page_draw(tui* u, const sel_state* s, uint32_t width) {
             tui_ptext(u, 1, 3u + i, buf, width - 1u, st);
             drawn++;
         }
+    } else if (u->pg == TUI_PAGE_TILES) {
+        char arg[64];
+        tui_ptext(u, 1, 2, "Browse  C64 SID", width - 1u, label);
+        for (i = 0; i < SEL_UIM_DS_TILES && i < rows; i++) {
+            txt_style st = tui_style(u, i == u->pg_cur ? TXT_ROLE_CURSOR : TXT_ROLE_FILE);
+            (void)sel_uim_ds_tile(i, buf + 1, sizeof buf - 1u, arg, sizeof arg);
+            buf[0] = ' ';
+            tui_pfill(u, 0, 3u + i, width, 1, ' ', st);
+            tui_ptext(u, 1, 3u + i, buf, width - 1u, st);
+            drawn++;
+        }
     } else {
         const sel_collection_page* pg = s->collection;
         int ready = pg != NULL && pg->serial != u->pg_serial && pg->kind == u->pg_kind;
@@ -966,7 +1183,26 @@ static void tui_page_draw(tui* u, const sel_state* s, uint32_t width) {
             size_t at = strlen(buf);
             snprintf(buf + at, sizeof buf - at, "  - %s", pg->sub);
         }
+        if (ready && (pg->tag[0] != '\0' || pg->tags[0] != '\0')) { /* I1440n3: the DeepSID tag filter, T cycles it, X clears it */
+            char tl[96];
+            size_t at = strlen(buf);
+            sel_uim_tagchip_label(pg->tag, tl, sizeof tl);
+            snprintf(buf + at, sizeof buf - at, "  [%s]", tl);
+        }
+        if (u->pg_find[0] != '\0') { /* I1442b: the active drill filter, / edits it */
+            size_t at = strlen(buf);
+            snprintf(buf + at, sizeof buf - at, "  [Filter: %s]", u->pg_find);
+        }
         tui_ptext(u, 1, 2, buf, width - 1u, label);
+        if (ready && pg->kind == (uint32_t)SEL_LIB_ITEM_COMPOSER) { /* I1440o: the composer's DeepSID header, one "Label value" line each; Link rows are numbered */
+            char lab[40], val[300];
+            while (hdr + 1u < rows && sel_uim_about_line(pg->about, hdr, 12u, lab, sizeof lab, val, sizeof val)) {
+                tui_ptext(u, 1, 3u + hdr, lab, 14u, label);
+                tui_ptext(u, 16, 3u + hdr, val, width > 17u ? width - 17u : 1u, tui_style(u, TXT_ROLE_VALUE));
+                hdr++;
+            }
+        }
+        rows -= hdr;
         n = ready ? tui_page_count(u, s) : 0u;
         for (i = 0; i < n && i < rows; i++) {
             txt_style st = tui_style(u, i == u->pg_cur ? TXT_ROLE_CURSOR : TXT_ROLE_FILE);
@@ -974,8 +1210,8 @@ static void tui_page_draw(tui* u, const sel_state* s, uint32_t width) {
                 break;
             }
             buf[0] = ' ';
-            tui_pfill(u, 0, 3u + i, width, 1, ' ', st);
-            tui_ptext(u, 1, 3u + i, buf, width - 1u, st);
+            tui_pfill(u, 0, 3u + hdr + i, width, 1, ' ', st);
+            tui_ptext(u, 1, 3u + hdr + i, buf, width - 1u, st);
             drawn++;
         }
         if (!ready) {
@@ -1057,16 +1293,52 @@ static void tui_menu_open(tui* u) {
     u->overlay = 4;
 }
 
-/* The playlists a song can join: New Playlist, then the saved ones (the desktop Add to Playlist submenu, read synchronously). */
+/* I1416g: the playlists a song can join come from a posted read (the desktop sm_lib_want / sm_lib_take pattern), never a synchronous
+ * query on the screen thread. The menu opens with New Playlist at once; the saved ones are appended when the read is taken. */
+static void tui_menu_playlists_follow(tui* u) {
+    uint32_t m = 0u, got = 0u, i;
+    if (u->mn_plwant && !u->mn_plflight && !sel_engine_library_items_busy(u->engine)) {
+        u->mn_plwant = 0u;
+        if (sel_engine_library_items_post(u->engine, SEL_LIB_ITEM_BIT(u->mn_plkind), TUI_MENU_MAX - 1u)) {
+            u->mn_plflight = 1u;
+        }
+    }
+    if (!u->mn_plflight || !sel_engine_library_items_take(u->engine, &m, u->mn_pls, TUI_MENU_MAX - 1u, &got, NULL)) {
+        return;
+    }
+    u->mn_plflight = 0u;
+    if (u->overlay != 4 || (u->mn_plkind == (uint32_t)SEL_LIB_ITEM_SOURCE ? u->mn_n != 0u : u->mn_act[0] != (uint32_t)MN_PLPICK)) {
+        return; /* the menu closed meanwhile: the answer is dropped */
+    }
+    for (i = 0; i < got && u->mn_n < TUI_MENU_MAX; i++) {
+        if (u->mn_plkind == (uint32_t)SEL_LIB_ITEM_SOURCE) {
+            tui_menu_add(u, MN_SRCPICK, u->mn_pls[i].name, i); /* mn_pl indexes mn_pls: the source id is its key */
+        } else {
+            tui_menu_add(u, MN_PLPICK, u->mn_pls[i].name, u->mn_pls[i].id);
+        }
+    }
+    u->dirty = 1;
+}
+
 static void tui_menu_playlists(tui* u) {
-    sel_engine_library_item items[TUI_MENU_MAX - 1u];
-    uint32_t n = sel_engine_library_items(u->engine, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST), 0, items, TUI_MENU_MAX - 1u, NULL), i;
     u->mn_n = 0;
     u->mn_cur = 0;
+    u->mn_plkind = (uint32_t)SEL_LIB_ITEM_PLAYLIST;
     tui_menu_add(u, MN_PLPICK, sel_uim_plbtn_label(1), 0);
-    for (i = 0; i < n; i++) {
-        tui_menu_add(u, MN_PLPICK, items[i].name, items[i].id);
-    }
+    u->mn_plwant = 1u;
+    tui_menu_playlists_follow(u);
+}
+
+/* I1442b: the Sources picker (key O): the library's sources as a menu; a pick opens that source's drill pages. */
+static void tui_menu_sources(tui* u) {
+    u->mn_n = 0;
+    u->mn_cur = 0;
+    u->mn_plkind = (uint32_t)SEL_LIB_ITEM_SOURCE;
+    snprintf(u->mn_title, sizeof u->mn_title, "Sources");
+    u->mn_plwant = 1u;
+    u->mn_opens++;
+    u->overlay = 4;
+    tui_menu_playlists_follow(u);
 }
 
 /* A prompt answered: the name for Rename, New Folder, New Playlist. */
@@ -1084,6 +1356,99 @@ static void tui_menu_name(tui* u, const char* name) {
 }
 
 /* A confirm answered: y runs the delete / library removal, anything else cancels. */
+/* I1469t: the account prompts, the text twin of the desktop account dialog (acct_open / acct_submit / acct_follow). */
+static void tui_acct_wipe(tui* u) {
+    memset(u->ac_pass, 0, sizeof u->ac_pass);
+    u->ac_pass_len = 0u;
+}
+
+static void tui_acct_open(tui* u, const char* why) {
+    if (u->ac_busy) {
+        return;
+    }
+    if (!u->ac_init) {
+        u->ac_init = 1;
+        (void)sel_engine_account_user(u->engine, u->ac_user, sizeof u->ac_user);
+    }
+    snprintf(u->ac_why, sizeof u->ac_why, "%s", why != NULL ? why : "");
+    if (u->ac_user[0] != '\0') { /* logged in: the one action is Log Out */
+        u->mn_pending = (uint32_t)MN_LOGOUT;
+        snprintf(u->mn_lab[0], sizeof u->mn_lab[0], "Logged in as %s. Log Out?", u->ac_user);
+        u->cmd_mode = 4;
+    } else {
+        u->cmd_mode = 7;
+    }
+}
+
+static void tui_acct_submit(tui* u) {
+    if (u->ac_name_len == 0u || u->ac_pass_len == 0u) {
+        snprintf(u->cmd.status, sizeof u->cmd.status, "Type a username and a password.");
+    } else if (sel_engine_account_post(u->engine, u->ac_signup, u->ac_name, u->ac_pass)) {
+        u->ac_busy = 1;
+        snprintf(u->cmd.status, sizeof u->cmd.status, "%s", u->ac_signup ? "Creating account..." : "Logging in...");
+    } else {
+        snprintf(u->cmd.status, sizeof u->cmd.status, "A request is already running.");
+    }
+    tui_acct_wipe(u);
+}
+
+/* One key of the account prompts (cmd_mode 7, 8, 9). Escape cancels, Enter steps on, Backspace deletes. */
+static void tui_acct_key(tui* u, uint32_t code) {
+    char* buf = u->cmd_mode == 9 ? u->ac_pass : u->ac_name;
+    uint32_t* len = u->cmd_mode == 9 ? &u->ac_pass_len : &u->ac_name_len;
+    size_t cap = u->cmd_mode == 9 ? sizeof u->ac_pass : sizeof u->ac_name;
+    if (code == 27u) {
+        u->cmd_mode = 0;
+        tui_acct_wipe(u);
+        return;
+    }
+    if (u->cmd_mode == 7) {
+        if (code == (uint32_t)'l' || code == (uint32_t)'L' || code == (uint32_t)'c' || code == (uint32_t)'C') {
+            u->ac_signup = code == (uint32_t)'c' || code == (uint32_t)'C';
+            if (u->ac_signup) { /* I1495: the server refuses signups; say where to create the account */
+                u->ac_signup = 0;
+                u->cmd_mode = 0;
+                sel_uim_signup_text(u->cmd.status, sizeof u->cmd.status);
+            } else {
+                u->cmd_mode = 8;
+            }
+        } else {
+            u->cmd_mode = 0;
+        }
+        return;
+    }
+    if (code == 13u) {
+        if (u->cmd_mode == 8) {
+            u->cmd_mode = 9;
+        } else {
+            u->cmd_mode = 0;
+            tui_acct_submit(u);
+        }
+    } else if ((code == 127u || code == 8u) && *len > 0u) {
+        buf[--*len] = '\0';
+    } else if (code >= 32u && code < 127u && *len + 1u < cap) {
+        buf[(*len)++] = (char)code;
+        buf[*len] = '\0';
+    }
+}
+
+/* Takes the request's answer: logged in, or the server's error text on the status line. */
+static void tui_acct_follow(tui* u) {
+    int ok = 0;
+    char err[160];
+    if (!u->ac_busy || !sel_engine_account_take(u->engine, &ok, err, sizeof err)) {
+        return;
+    }
+    u->ac_busy = 0;
+    u->dirty = 1;
+    if (ok) {
+        (void)sel_engine_account_user(u->engine, u->ac_user, sizeof u->ac_user);
+        snprintf(u->cmd.status, sizeof u->cmd.status, "%s %s", "Logged in as", u->ac_user);
+    } else {
+        snprintf(u->cmd.status, sizeof u->cmd.status, "%s failed: %s", u->ac_signup ? "Create Account" : "Log In", err[0] != '\0' ? err : "no answer from the server");
+    }
+}
+
 static void tui_menu_confirm(tui* u, uint32_t code) {
     char line[320];
     u->mn_answers++;
@@ -1096,7 +1461,11 @@ static void tui_menu_confirm(tui* u, uint32_t code) {
     if (code != (uint32_t)'y' && code != (uint32_t)'Y') {
         return;
     }
-    if (u->mn_pending == (uint32_t)MN_DELETE) {
+    if (u->mn_pending == (uint32_t)MN_LOGOUT) {
+        sel_engine_account_logout(u->engine);
+        u->ac_user[0] = '\0';
+        snprintf(u->cmd.status, sizeof u->cmd.status, "Logged out");
+    } else if (u->mn_pending == (uint32_t)MN_DELETE) {
         sel_uim_pldel_line(u->mn_folder, u->mn_id, line, sizeof line);
         tui_menu_send(u, line);
         tui_send(u, "VIEW_SOURCE folders");
@@ -1117,6 +1486,11 @@ static void tui_menu_pick(tui* u) {
         return;
     }
     u->overlay = 0;
+    if (act == (uint32_t)MN_SRCPICK) {
+        const sel_engine_library_item* it = &u->mn_pls[u->mn_pl[u->mn_cur]];
+        (void)tui_route(u, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, it->key, it->name, "");
+        return;
+    }
     if (act == (uint32_t)MN_PLAY) {
         tui_menu_send(u, "VIEW_ACTIVATE");
     } else if (act == (uint32_t)MN_NEXT || act == (uint32_t)MN_QUEUE) {
@@ -1215,6 +1589,8 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
         tui_next_lib_mode(u);
     } else if (strcmp(name, "settings") == 0) {
         tui_settings_open(u);
+    } else if (strcmp(name, "account") == 0) {
+        tui_acct_open(u, NULL);
     } else if (strcmp(name, "queue_scope") == 0) {
         tui_next_scope(u, s);
     } else if (strcmp(name, "library") == 0) {
@@ -1230,6 +1606,18 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
         u->lib_screen = 0;
         u->lib_mode_on = 0;
         tui_send(u, "VIEW_SOURCE home");
+    } else if (strcmp(name, "sources") == 0) { /* I1442b: pick a source, then drill Formats / Artists / Platforms */
+        u->lib_screen = 0;
+        u->lib_mode_on = 0;
+        tui_menu_sources(u);
+    } else if (strcmp(name, "c64_sid") == 0) { /* I1440p: the C64 SID Browse tiles as a page */
+        sel_route_entry tiles;
+        sel_route_hist_init(&u->rh);
+        memset(&tiles, 0, sizeof tiles);
+        tiles.page = (uint32_t)SEL_ROUTE_PAGE_OTHER_BASE + (uint32_t)TUI_PAGE_TILES;
+        sel_route_hist_seed(&u->rh, &tiles);
+        u->pg = TUI_PAGE_TILES;
+        u->pg_cur = 0;
     } else if (strcmp(name, "stats") == 0) {
         /* The statistics screen (F24, I192): the engine reads the stats SQL views; b again closes it. */
         tui_send(u, s->stats != NULL ? "STATS_HIDE" : "STATS_SHOW");
@@ -1257,6 +1645,7 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
     } else if (strcmp(name, "nowplaying") == 0 || strcmp(name, "songinfo") == 0) {
         int want = name[0] == 'n' ? TUI_INFO_NOWPLAYING : TUI_INFO_SONGINFO;
         u->page = u->page == want ? TUI_INFO_NONE : want;
+        u->si_scroll = 0u;
         u->pattern = 0;
         u->viz = 0;
     } else if (strcmp(name, "page_close") == 0) {
@@ -1272,13 +1661,29 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
                 tui_send(u, fl);
             }
         }
+    } else if (strncmp(name, "si_s", 4) == 0) { /* I774s: si_sup si_sdown si_spgup si_spgdn si_stop si_send scroll the song info page */
+        if (u->page == TUI_INFO_SONGINFO) {
+            uint32_t pg = u->si_vis > 1u ? u->si_vis - 1u : 1u, cur = u->si_scroll;
+            u->si_scroll = strcmp(name, "si_sup") == 0 ? cur - (cur > 0u)
+                         : strcmp(name, "si_sdown") == 0 ? cur + (cur < u->si_max)
+                         : strcmp(name, "si_spgup") == 0 ? cur - (cur < pg ? cur : pg)
+                         : strcmp(name, "si_spgdn") == 0 ? (u->si_max - cur < pg ? u->si_max : cur + pg)
+                         : strcmp(name, "si_stop") == 0 ? 0u : u->si_max;
+        }
+    } else if (strcmp(name, "si_names") == 0) {
+        u->si_names = !u->si_names;
+    } else if (strcmp(name, "si_format") == 0 || strcmp(name, "si_channels") == 0 || strcmp(name, "si_publisher") == 0) {
+        if (u->page == TUI_INFO_SONGINFO) {
+            tui_songinfo_facet(u, name[3] == 'f' ? "Format" : name[3] == 'c' ? "Channels" : "Group / Publisher",
+                               name[3] == 'f' ? "format" : name[3] == 'c' ? "channels" : "publisher");
+        }
     } else if (strcmp(name, "si_edit") == 0) {
         if (u->page == TUI_INFO_SONGINFO) {
             txt_cmdline_open(&u->cmd);
             u->cmd_mode = 5;
         }
     } else if (strcmp(name, "viz") == 0) {
-        u->viz = (u->viz + 1) % 7;
+        u->viz = (u->viz + 1) % 8;
         u->pattern = 0;
     } else if (strcmp(name, "pattern") == 0) {
         u->pattern = !u->pattern;
@@ -1317,6 +1722,10 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
 
 static void tui_cmd_key(tui* u, const txt_key* k) {
     txt_cmd_result r;
+    if (u->cmd_mode >= 7) { /* I1469t: the account prompts keep their own fields (never the command history) */
+        tui_acct_key(u, k->code);
+        return;
+    }
     if (u->cmd_mode == 4) { /* the confirm prompt takes one key */
         u->cmd_mode = 0;
         tui_menu_confirm(u, k->code);
@@ -1347,6 +1756,13 @@ static void tui_cmd_key(tui* u, const txt_key* k) {
         }
         return;
     }
+    if (u->cmd_mode == 6) { /* I1442b: the drill filter prompt; an empty line clears the filter */
+        u->cmd_mode = 0;
+        if (r == TXT_CMD_SUBMIT) {
+            tui_drill_find(u, txt_cmdline_text(&u->cmd));
+        }
+        return;
+    }
     if (u->cmd_mode == 2) { /* the search prompt: an empty line lists all songs */
         u->cmd_mode = 0;
         if (r == TXT_CMD_SUBMIT) {
@@ -1360,6 +1776,8 @@ static void tui_cmd_key(tui* u, const txt_key* k) {
         u->cmdline_runs++;
         if (line[0] == '!') {
             tui_run_program(u, line + 1);
+        } else if (strncmp(line, "source ", 7) == 0 && line[7] != '\0') { /* I1442b: opens a source's drill pages */
+            (void)tui_route(u, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, line + 7, line + 7, "");
         } else {
             tui_send(u, line);
         }
@@ -1430,7 +1848,7 @@ static void tui_pref_local(tui* u, const char* line) {
     static const struct {
         const char* id;
         int viz;
-    } viz_ids[] = {{"viz_levels", 1}, {"viz_scope", 2}, {"viz_spectrum", 3}, {"viz_sidregs", 6}};
+    } viz_ids[] = {{"viz_levels", 1}, {"viz_scope", 2}, {"viz_spectrum", 3}, {"viz_sidregs", 6}, {"viz_cover", 7}};
     static const char* const modes[] = {"full", "window", "mini", "visual"};
     const char* v = line + strlen("PREF_SET ui.desktop.");
     size_t i;
@@ -1509,13 +1927,30 @@ static void tui_key(tui* u, const txt_key* k) {
         u->dirty = 1;
         return;
     }
-    if (u->pg == TUI_PAGE_NONE && k->code == 13u && k->mods == 0 && (tui_shelf_header_enter(u) || tui_home_tile_enter(u) || tui_search_fold_enter(u))) {
+    if (u->pg == TUI_PAGE_NONE && k->code == 13u && k->mods == 0 && (tui_shelf_header_enter(u) || tui_home_tile_enter(u) || tui_search_fold_enter(u) || tui_search_action_enter(u))) {
+        u->key_count++;
+        u->dirty = 1;
+        return;
+    }
+    if (tui_search_chip_key(u, k)) {
         u->key_count++;
         u->dirty = 1;
         return;
     }
     action = txt_bindings_lookup(&u->binds, tui_bind_ctx(u), k->code, k->mods);
     if (action == NULL) {
+        sel_open_progress op;
+        if (k->code == 27u && k->mods == 0 && tui_loading(u, &op)) { /* I1415: Escape with nothing else open cancels the load instead of asking to quit */
+            u->key_count++;
+            u->dirty = 1;
+            tui_send(u, "CANCEL_OPEN");
+            return;
+        }
+        if (k->code == 27u && k->mods == 0 && tui_drill_back(u, sel_engine_state(u->engine)->view)) { /* I1423: Escape steps a drilldown back before it can reach quit (a page already backs in tui_page_key) */
+            u->key_count++;
+            u->dirty = 1;
+            return;
+        }
         if (k->code == 27u && k->mods == 0) { /* I1367 / I623: Escape with nothing open asks before quitting; text from the uimodel dialog table (I1368) */
             u->key_count++;
             u->dirty = 1;
@@ -1597,6 +2032,9 @@ static int tui_file_step(tui* u, uint32_t timeout_ms) {
     txt_key k;
     const char* bytes = NULL;
     size_t i;
+    if (u->ac_busy) { /* I1469t: a keys file waits for the account request like a person would (wait lines are not real time) */
+        return 0;
+    }
     if (u->wait_left > 0) {
         uint32_t turn = tui_turn_ms(u, timeout_ms);
         u->wait_left = u->wait_left > turn ? u->wait_left - turn : 0;
@@ -1687,16 +2125,65 @@ static void tui_bar_text(tui* u, uint32_t y, const char* text, uint32_t x, uint3
     }
 }
 
+/* I1415: the open progress, shown after 300 ms of loading (same threshold as the desktop and MUI). 1 = show it now. */
+static int tui_loading(const tui* u, sel_open_progress* p) {
+    sel_engine_open_progress(u->engine, p);
+    return p->active != 0u && p->elapsed_ms >= 300u;
+}
+
+/* "[Downloading 42%] ######----  Esc cancels"; unknown total draws dots (no fill to read). */
+static void tui_load_text(const sel_open_progress* p, char* out, size_t n) {
+    char txt[64], bar[11];
+    int32_t fr = sel_open_progress_fraction(p);
+    uint32_t i, fill = fr < 0 ? 0u : (uint32_t)(((uint64_t)fr * 10u) >> 16);
+    sel_open_progress_text(p, txt, sizeof txt);
+    for (i = 0; i < 10u; i++) {
+        bar[i] = fr < 0 ? '.' : i < fill ? '#' : '-';
+    }
+    bar[10] = '\0';
+    snprintf(out, n, "[%s] %s  Esc cancels", txt, bar);
+}
+
+/* I1415: the clicked row (its path equals the open path) gets a * marker at x_mark and the percent (or "...") ending at x_end. */
+static void tui_row_prog(tui* u, const sel_open_progress* p, uint32_t ri, uint32_t x_mark, uint32_t x_end, uint32_t y, txt_style st) {
+    char rp[SEL_OPEN_PATH_MAX], tag[16];
+    int32_t fr;
+    uint32_t len;
+    if (!sel_engine_view_row_path(u->engine, ri, rp, sizeof rp) || strcmp(rp, p->path) != 0) {
+        return;
+    }
+    fr = sel_open_progress_fraction(p);
+    if (fr < 0) {
+        snprintf(tag, sizeof tag, "...");
+    } else {
+        snprintf(tag, sizeof tag, "%u%%", (unsigned)(((uint64_t)fr * 100u) >> 16));
+    }
+    len = (uint32_t)strlen(tag);
+    tui_ptext(u, x_mark, y, "*", 1, st);
+    if (x_end > x_mark + len + 1u) {
+        tui_ptext(u, x_end - len, y, tag, len, st);
+    }
+}
+
 static void tui_player_bar(tui* u, uint32_t y, uint32_t rows) {
     const sel_uim_frame* f = &u->uim.frame;
     uint32_t cols = u->grid.cols, bw, fill, i, vx;
-    char buf[256], vol[24], mid[96];
+    char buf[256], vol[24], mid[96], ld[160];
     txt_style hs = tui_style(u, TXT_ROLE_HEADER), nm = tui_style(u, TXT_ROLE_NORMAL), dim = tui_style(u, TXT_ROLE_DIM);
+    sel_open_progress op;
+    int loading = tui_loading(u, &op);
+    ld[0] = '\0';
+    if (loading) {
+        tui_load_text(&op, ld, sizeof ld);
+    }
     snprintf(vol, sizeof vol, "Volume %d", (int)f->volume);
     vx = cols > (uint32_t)strlen(vol) + 1u ? cols - (uint32_t)strlen(vol) - 1u : 0u;
     txt_grid_fill(&u->grid, 0, y, cols, rows, ' ', nm);
     snprintf(buf, sizeof buf, "%s%s%s", f->title[0] ? f->title : "-", f->artist[0] ? " - " : "", f->artist);
     snprintf(mid, sizeof mid, "%s %s %s", f->can_prev ? "|<" : "  ", f->play == SEL_PLAYING ? "||" : " >", f->can_next ? ">|" : "  ");
+    if (loading && rows == 1u) {
+        snprintf(buf, sizeof buf, "%s", ld); /* the one-row bar has no room beside the title: the load text takes it */
+    }
     if (rows == 1u) {
         txt_grid_fill(&u->grid, 0, y, cols, 1, ' ', hs);
         /* The state flags (shuffle, repeat, subsong) stay visible in the one-row form: they sit between the title and the clock. */
@@ -1705,8 +2192,9 @@ static void tui_player_bar(tui* u, uint32_t y, uint32_t rows) {
         snprintf(ind, sizeof ind, "%s%s", f->random_on ? "Shuffle  " : "",
                  f->repeat_mode != 0u ? (f->repeat_mode == 2u ? "Repeat one  " : "Repeat all  ") : "");
         if (f->subsong_count > 1u) {
-            char sub[24];
-            snprintf(sub, sizeof sub, "%u/%u  ", (unsigned)f->subsong, (unsigned)f->subsong_count);
+            char sub[32];
+            sel_uim_subsong_label((unsigned)f->subsong, (unsigned)f->subsong_count, sub, sizeof sub); /* I1464 */
+            strncat(sub, "  ", sizeof sub - strlen(sub) - 1u);
             strncat(ind, sub, sizeof ind - strlen(ind) - 1u);
         }
         il = (uint32_t)strlen(ind);
@@ -1725,8 +2213,8 @@ static void tui_player_bar(tui* u, uint32_t y, uint32_t rows) {
     snprintf(buf, sizeof buf, "%s%s%s", mid, f->random_on ? "  Shuffle" : "",
              f->repeat_mode != 0u ? (f->repeat_mode == 2u ? "  Repeat one" : "  Repeat all") : "");
     if (f->subsong_count > 1u) {
-        char sub[24];
-        snprintf(sub, sizeof sub, "  %u/%u", (unsigned)f->subsong, (unsigned)f->subsong_count);
+        char sub[32] = "  ";
+        sel_uim_subsong_label((unsigned)f->subsong, (unsigned)f->subsong_count, sub + 2, sizeof sub - 2u); /* I1464 */
         strncat(buf, sub, sizeof buf - strlen(buf) - 1u);
     }
     tui_bar_text(u, y, buf, cols / 3u + 1u, cols / 3u, hs);
@@ -1740,7 +2228,7 @@ static void tui_player_bar(tui* u, uint32_t y, uint32_t rows) {
         txt_grid_put(&u->grid, 8u + i, y + 1u, i < fill ? 0x2588u : 0x2500u, f->no_seek ? dim : nm);
     }
     tui_bar_text(u, y + 1u, f->length[0] ? f->length : "-:--", 9u + bw, 8, nm);
-    tui_bar_text(u, y + 1u, f->status, 18u + bw, cols > 19u + bw ? cols - 19u - bw : 1u, dim);
+    tui_bar_text(u, y + 1u, loading ? ld : f->status, 18u + bw, cols > 19u + bw ? cols - 19u - bw : 1u, dim);
 }
 
 /* I1222g: the top bar row, the desktop's labels as text: [Home], the search field with its hint, [Browse]. */
@@ -1748,7 +2236,7 @@ static void tui_topbar(tui* u, uint32_t y) {
     char hint[96], line[160];
     txt_grid_fill(&u->grid, 0, y, u->grid.cols, 1, ' ', tui_style(u, TXT_ROLE_HEADER));
     sel_uim_search_hint(1, NULL, 0, hint, sizeof hint);
-    snprintf(line, sizeof line, "[Home]  [%s]  [Browse]", hint);
+    snprintf(line, sizeof line, "[Home]  [%s]  [Browse]", u->search_text[0] != '\0' ? u->search_text : hint);
     txt_grid_text(&u->grid, 1, y, line, u->grid.cols - 1u, tui_style(u, TXT_ROLE_HEADER));
 }
 
@@ -1762,6 +2250,8 @@ static void tui_styled_rows(tui* u, const sel_state* s, uint32_t width) {
     const sel_view_state* v = s->view;
     uint32_t rows = tui_main_rows(u), i, cur = v->cursor >= v->window_start ? v->cursor - v->window_start : 0;
     char buf[300];
+    sel_open_progress op;
+    int loading = tui_loading(u, &op);
     if (v->style == SEL_VIEW_STYLE_GRID) {
         uint32_t cols = (width - 1u) / TUI_GRID_CELL;
         cols = cols == 0 ? 1u : cols;
@@ -1774,6 +2264,9 @@ static void tui_styled_rows(tui* u, const sel_state* s, uint32_t width) {
             snprintf(buf, sizeof buf, "%c%s", playing ? '>' : ' ', r->text);
             tui_pfill(u, x, y, TUI_GRID_CELL - 1u, 1, ' ', st);
             tui_ptext(u, x, y, buf, TUI_GRID_CELL - 2u, st);
+            if (loading) {
+                tui_row_prog(u, &op, i, x, x + TUI_GRID_CELL - 2u, y, st);
+            }
         }
     } else if (v->style == SEL_VIEW_STYLE_COVERFLOW) {
         uint32_t mid = rows / 2u, d;
@@ -1795,6 +2288,9 @@ static void tui_styled_rows(tui* u, const sel_state* s, uint32_t width) {
             }
             tui_pfill(u, 0, 3u + d, width, 1, ' ', st);
             tui_ptext(u, 1, 3u + d, buf, width - 1u, st);
+            if (loading) {
+                tui_row_prog(u, &op, (uint32_t)idx, 0, width - 1u, 3u + d, st);
+            }
         }
     } else {
         for (i = 0; i < v->row_n && i < rows; i++) {
@@ -1805,6 +2301,9 @@ static void tui_styled_rows(tui* u, const sel_state* s, uint32_t width) {
             snprintf(buf, sizeof buf, "%c%s", playing ? '>' : ' ', r->text);
             tui_pfill(u, 0, 3u + i, width, 1, ' ', st);
             tui_ptext(u, 1, 3u + i, buf, width - 1u, st);
+            if (loading) {
+                tui_row_prog(u, &op, i, 0, width - 1u, 3u + i, st);
+            }
         }
     }
     u->style_drawn = v->style;
@@ -1891,13 +2390,20 @@ static void tui_pane(tui* u, const sel_state* s, uint32_t width) {
 }
 
 
+/* I774s: one info line at virtual row y; the scroll shifts it up and rows outside [si_top, si_bot) are not drawn. */
+static void tui_sline(tui* u, uint32_t x, uint32_t y, const char* text, uint32_t w, txt_style st) {
+    if (y >= u->si_top + u->si_off && y - u->si_off < (u->si_bot != 0u ? u->si_bot : u->pv_rows + 1u)) {
+        tui_ptext(u, x, y - u->si_off, text, w, st);
+    }
+}
+
 /* Every META tag the replayer reported, in tags.def order (the Song Information page; the side panel is the detail region). */
-static void tui_songinfo_tags(tui* u, const sel_state* s, uint32_t x, uint32_t top) {
+static uint32_t tui_songinfo_tags(tui* u, const sel_state* s, uint32_t x, uint32_t top) {
     const uintptr_t absent = (uintptr_t)-1;
     uint32_t tag, y = top + 1u;
     uint32_t w = u->pv_w - x - 1u;
-    tui_ptext(u, x, top, "Information", w, tui_style(u, TXT_ROLE_LABEL));
-    for (tag = SEL_META_TITLE; sel_tag_name(tag) != NULL && y < (u->pv_rows + 2u) - 1u; tag++) {
+    tui_sline(u, x, top, "Information", w, tui_style(u, TXT_ROLE_LABEL));
+    for (tag = SEL_META_TITLE; sel_tag_name(tag) != NULL; tag++) {
         uintptr_t v = sel_tag_find(s->song.meta, tag, absent);
         sel_tag_type type = SEL_TT_INT;
         char label[32], val[160];
@@ -1917,15 +2423,15 @@ static void tui_songinfo_tags(tui* u, const sel_state* s, uint32_t x, uint32_t t
         }
         sel_uim_tag_label(tag, label, sizeof label);
         sel_uim_tidy_info(label, val, sizeof val); /* I1387b */
-        tui_ptext(u, x, y, label, w, tui_style(u, TXT_ROLE_LABEL));
-        tui_ptext(u, x + 12u, y, val, w > 12u ? w - 12u : 1u, tui_style(u, TXT_ROLE_VALUE));
+        tui_sline(u, x, y, label, w, tui_style(u, TXT_ROLE_LABEL));
+        tui_sline(u, x + 12u, y, val, w > 12u ? w - 12u : 1u, tui_style(u, TXT_ROLE_VALUE));
         y++;
     }
     /* I185: the catalogue rows the engine took from the library (label and value pairs); absent data has no row. */
     u->meta_panel_rows = 0;
     if (s->panel != NULL) {
         const char* p = s->panel;
-        while (*p != '\0' && y < (u->pv_rows + 2u) - 1u) {
+        while (*p != '\0') {
             const char* value = p + strlen(p) + 1;
             char val[160];
             uint32_t i;
@@ -1936,11 +2442,62 @@ static void tui_songinfo_tags(tui* u, const sel_state* s, uint32_t x, uint32_t t
                 }
             }
             sel_uim_tidy_info(p, val, sizeof val); /* I1387b */
-            tui_ptext(u, x, y, p, w, tui_style(u, TXT_ROLE_LABEL));
-            tui_ptext(u, x + 12u, y, val, w > 12u ? w - 12u : 1u, tui_style(u, TXT_ROLE_VALUE));
+            tui_sline(u, x, y, p, w, tui_style(u, TXT_ROLE_LABEL));
+            tui_sline(u, x + 12u, y, val, w > 12u ? w - 12u : 1u, tui_style(u, TXT_ROLE_VALUE));
             y++;
-            u->meta_panel_rows++;
+            u->meta_panel_rows += y - 1u >= u->si_top + u->si_off && y - 1u - u->si_off < (u->si_bot != 0u ? u->si_bot : u->pv_rows + 1u);
             p = value + strlen(value) + 1;
+        }
+    }
+    return y;
+}
+
+/* I774n R10: the R8 sections (Credits, Other Sources, Found In) below the tag rows, from sel_uim_si_lines; a section with no data has no
+ * heading (Johan A12). Found In shows a count per kind, the names under it after n. */
+static const sel_uim_si_line* tui_si_lines(const sel_state* s, uint32_t* n) {
+    static sel_uim_si_line ln[SEL_UIM_SI_LINES_MAX]; /* about 40 KB: static, never on the 68k stack */
+    *n = s->songinfo != NULL ? sel_uim_si_lines(s->songinfo, ln, SEL_UIM_SI_LINES_MAX) : 0u;
+    return ln;
+}
+
+static uint32_t tui_songinfo_sections(tui* u, const sel_state* s, uint32_t x, uint32_t y) {
+    uint32_t n, i, w = u->pv_w - x - 1u;
+    const sel_uim_si_line* ln = tui_si_lines(s, &n);
+    for (i = 0; i < n; i++) {
+        if (ln[i].kind == SEL_UIM_SI_FOUND_NAME && !u->si_names) {
+            continue;
+        }
+        if (ln[i].kind == SEL_UIM_SI_HEADING) {
+            y++;
+            tui_sline(u, x, y++, ln[i].key, w, tui_style(u, TXT_ROLE_LABEL));
+        } else if (ln[i].kind == SEL_UIM_SI_FOUND_NAME) {
+            tui_sline(u, x + 2u, y++, ln[i].val, w > 2u ? w - 2u : 1u, tui_style(u, TXT_ROLE_DIM));
+        } else {
+            tui_sline(u, x, y, ln[i].key, w, tui_style(u, TXT_ROLE_LABEL));
+            tui_sline(u, x + 18u, y++, ln[i].val, w > 18u ? w - 18u : 1u, tui_style(u, TXT_ROLE_VALUE));
+        }
+    }
+    return y;
+}
+
+/* The Format, Channels and Publisher facets (design 5.2): a search with the existing query term on the value of the Credits line. */
+static void tui_songinfo_facet(tui* u, const char* label, const char* term) {
+    const sel_state* s = sel_engine_state(u->engine);
+    uint32_t n, i;
+    const sel_uim_si_line* ln = tui_si_lines(s, &n);
+    for (i = 0; i < n; i++) {
+        if (ln[i].kind == SEL_UIM_SI_CREDIT && strcmp(ln[i].key, label) == 0) {
+            char q[TXT_CMD_LINE], v[sizeof ln[i].val];
+            uint32_t k = 0, j;
+            for (j = 0; ln[i].val[j] != '\0'; j++) {
+                if (ln[i].val[j] != '"') v[k++] = ln[i].val[j];
+            }
+            v[k] = '\0';
+            snprintf(q, sizeof q, "%s:\"%s\"", term, v);
+            u->page = TUI_INFO_NONE;
+            u->si_facets++;
+            tui_search_submit(u, q);
+            return;
         }
     }
 }
@@ -1987,7 +2544,7 @@ static void tui_nowplaying_page(tui* u, const sel_state* s) {
 /* Song Information page (desktop draw_songinfo): the three buttons, the note field, then every tag of the open song. */
 static void tui_songinfo_page(tui* u, const sel_state* s) {
     char buf[300];
-    uint32_t b, x = 1;
+    uint32_t b, x = 1, total;
     static const char* const keys[3] = {"w", "x", "Enter"};
     tui_ptext(u, 1, 2, "Song Information", u->pv_w - 2u, tui_style(u, TXT_ROLE_LABEL));
     for (b = 0; b < 3u; b++) {
@@ -1997,7 +2554,29 @@ static void tui_songinfo_page(tui* u, const sel_state* s) {
     }
     snprintf(buf, sizeof buf, "e Note: %s", u->si_note[0] != '\0' ? u->si_note : "");
     tui_ptext(u, 1, 4, buf, u->pv_w - 2u, tui_style(u, u->si_note[0] != '\0' ? TXT_ROLE_NORMAL : TXT_ROLE_DIM));
-    tui_songinfo_tags(u, s, 1u, 6u);
+    /* I774s: a dry pass (nothing drawn) measures the lines, then the page draws from si_scroll; clipped content gets a marker row. */
+    u->si_top = UINT32_MAX;
+    total = tui_songinfo_sections(u, s, 1u, tui_songinfo_tags(u, s, 1u, 6u)) - 6u;
+    u->si_top = 6u;
+    u->si_bot = u->pv_rows + 1u;
+    u->si_vis = u->si_bot - 6u;
+    if (total > u->si_vis) {
+        u->si_bot--; /* the last row is the marker */
+        u->si_vis--;
+    }
+    u->si_max = total > u->si_vis ? total - u->si_vis : 0u;
+    if (u->si_scroll > u->si_max) {
+        u->si_scroll = u->si_max;
+    }
+    u->si_off = u->si_scroll;
+    tui_songinfo_sections(u, s, 1u, tui_songinfo_tags(u, s, 1u, 6u));
+    if (u->si_max > 0u) {
+        tui_ptext(u, 1, u->si_bot, u->si_scroll < u->si_max ? "-- more below (Down, PageDown, End) --" : "-- more above (Up, PageUp, Home) --",
+                  u->pv_w - 2u, tui_style(u, TXT_ROLE_DIM));
+    }
+    u->si_off = 0u;
+    u->si_top = 0u;
+    u->si_bot = 0u;
 }
 
 /* Palette and help overlay: query line, then verbs grouped by area (query empty)
@@ -2045,7 +2624,7 @@ static void tui_overlay(tui* u) {
 /* I1188: the Settings screen, one row per shared table row: the label, then the value. */
 static void tui_settings(tui* u) {
     const uint32_t ox = u->ov_x, oy = u->ov_y;
-    uint32_t n = sel_uim_pref_row_count(), cols = u->ov_w, rows = u->ov_h > 2u ? u->ov_h - 2u : 1u;
+    uint32_t n = sel_uim_pref_row_count() + 1u, cols = u->ov_w, rows = u->ov_h > 2u ? u->ov_h - 2u : 1u;
     uint32_t i, first = 0, y = 2, lw = 26;
     txt_style nrm = tui_style(u, TXT_ROLE_NORMAL), dim = tui_style(u, TXT_ROLE_DIM), cur = tui_style(u, TXT_ROLE_CURSOR);
     char line[160];
@@ -2058,10 +2637,16 @@ static void tui_settings(tui* u) {
     }
     for (i = first; i < n && y < rows + 1u; i++, y++) {
         const sel_uim_pref_row* r = sel_uim_pref_row_at(i);
-        const char* v = tui_pref(u, r->key);
+        const char* v = r != NULL ? tui_pref(u, r->key) : "";
         txt_style st = i == u->set_focus ? cur : nrm;
         char shown[64];
-        if (r->ui == (uint32_t)SEL_UIM_PREF_CYCLE) {
+        if (r == NULL) {
+            const sel_state* ss = sel_engine_state(u->engine);
+            int consent = tui_support_consent(u);
+            char status[96];
+            sel_uim_support_status(consent, ss->support_have, ss->support_total, (int)ss->support_result, status, sizeof status);
+            snprintf(line, sizeof line, "[%s]  %s", sel_uim_support_label(ss->support_have, ss->support_total), status);
+        } else if (r->ui == (uint32_t)SEL_UIM_PREF_CYCLE) {
             sel_uim_pref_choice(r->choices, sel_uim_pref_choice_index(r->choices, v), shown, sizeof shown);
             snprintf(line, sizeof line, "< %s >", shown);
         } else if (r->ui == (uint32_t)SEL_UIM_PREF_CHECK) {
@@ -2088,7 +2673,7 @@ static void tui_settings(tui* u) {
             snprintf(line, sizeof line, "%s", v[0] != '\0' ? v : "(default)");
         }
         txt_grid_fill(&u->grid, ox + 0, oy + (y) - 1u, cols, 1, ' ', st);
-        txt_grid_text(&u->grid, ox + 2, oy + (y) - 1u, r->label, lw, st);
+        txt_grid_text(&u->grid, ox + 2, oy + (y) - 1u, r != NULL ? r->label : "Support Files", lw, st);
         txt_grid_text(&u->grid, ox + 2u + lw + 2u, oy + (y) - 1u, line, cols > lw + 6u ? cols - lw - 6u : 1u, st);
     }
     txt_grid_text(&u->grid, ox + 2, oy + (rows + 1u) - 1u, "Up Down move   Left Right change   Enter edit text   Esc close", cols - 4u, dim);
@@ -2096,7 +2681,7 @@ static void tui_settings(tui* u) {
 
 /* ---- viz and pattern panels (M1.3 I101) ---- */
 
-static const char* const k_viz_title[] = {"", "Levels", "Scope", "Spectrum", "Note dots", "Phase", "SID registers"};
+static const char* const k_viz_title[] = {"", "Levels", "Scope", "Spectrum", "Note dots", "Phase", "SID registers", "Cover Art"};
 
 
 /* Phase panel: the last post-mix frames as an L (x) against R (y) plot in 2x4 braille cells, plus
@@ -2176,6 +2761,37 @@ static void tui_sid_panel(tui* u, const sel_state* s, uint32_t width) {
     }
 }
 
+/* I1386t: Cover Art visualizer (desktop viz_cover). The text UI has no image protocol (RULES.md item 9, no sixel/kitty path), so
+ * the cover is the glyph fallback: the largest square the panel fits (a cell is twice as tall as wide) framed with
+ * title and artist centred in it (no cover glyph). Drawn without a viz feed, like the desktop (the cover needs no audio data). */
+static void tui_cover_panel(tui* u, uint32_t width) {
+    const sel_uim_frame* f = &u->uim.frame;
+    txt_style norm = tui_style(u, TXT_ROLE_NORMAL), dim = tui_style(u, TXT_ROLE_DIM);
+    uint32_t rows = tui_main_rows(u), h = rows > 3u ? rows - 2u : 1u, w = 2u * h, x0, y0, i, n;
+    const char* t[2] = {f->title[0] ? f->title : "-", f->artist};
+    if (w + 2u > width) {
+        w = width > 4u ? width - 2u : 2u;
+        h = w / 2u > 0u ? w / 2u : 1u;
+    }
+    x0 = 1u + (width - 1u > w ? (width - 1u - w) / 2u : 0u);
+    y0 = 3u;
+    for (i = 0; i < w; i++) {
+        tui_pput(u, x0 + i, y0, '-', dim);
+        tui_pput(u, x0 + i, y0 + h - 1u, '-', dim);
+    }
+    for (i = 0; i < h; i++) {
+        tui_pput(u, x0, y0 + i, '|', dim);
+        tui_pput(u, x0 + w - 1u, y0 + i, '|', dim);
+    }
+    for (i = 0; i < 2u; i++) {
+        n = (uint32_t)strlen(t[i]);
+        n = n > w - 2u ? w - 2u : n;
+        if (n > 0u && h > 2u + i) {
+            tui_ptext(u, x0 + 1u + (w - 2u - n) / 2u, y0 + h / 2u - 1u + i, t[i], n, norm);
+        }
+    }
+}
+
 static void tui_viz_panel(tui* u, const sel_state* s, uint32_t width) {
     const sel_viz_frame* f = s->viz;
     txt_style label = tui_style(u, TXT_ROLE_LABEL);
@@ -2184,6 +2800,10 @@ static void tui_viz_panel(tui* u, const sel_state* s, uint32_t width) {
     uint32_t rows = tui_main_rows(u), i, x;
     char buf[32];
     tui_ptext(u, 1, 2, k_viz_title[u->viz], width - 1u, label);
+    if (u->viz == 7) {
+        tui_cover_panel(u, width);
+        return;
+    }
     if (f == NULL || f->seq == 0) {
         tui_ptext(u, 1, 3, "No visualisation data", width - 1u, dim);
         return;
@@ -2488,7 +3108,7 @@ static void tui_detail(tui* u, const sel_state* s, const sel_uim_region* r) {
             }
             break;
         case SEL_UIM_NP_LIKE:
-            snprintf(buf, sizeof buf, "%s  Rating %d/5", ln[i].liked ? "Liked" : "Like", (int)ln[i].rating);
+            snprintf(buf, sizeof buf, "Rating %d/5%s", (int)ln[i].rating, ln[i].liked ? "  Top Rated" : "");
             txt_grid_text(&u->grid, x, y++, buf, w, dim);
             break;
         default:
@@ -2607,12 +3227,20 @@ static void tui_draw(tui* u) {
                 } else {
                     snprintf(line, sizeof line, "%s  y Yes  any other key No", u->mn_lab[0]);
                 }
+            } else if (u->cmd_mode == 7) {
+                snprintf(line, sizeof line, "%s%sl Log In  c Create Account  Escape Cancel", u->ac_why, u->ac_why[0] ? "  " : "");
+            } else if (u->cmd_mode >= 8) {
+                char stars[sizeof u->ac_pass];
+                memset(stars, '*', u->ac_pass_len);
+                stars[u->ac_pass_len] = '\0';
+                snprintf(line, sizeof line, "%s  Username: %s%s%s", u->ac_signup ? "Create Account" : "Log In", u->ac_name,
+                         u->cmd_mode == 9 ? "  Password: " : "", u->cmd_mode == 9 ? stars : "");
             } else if (u->cmd_mode == 5) {
                 snprintf(line, sizeof line, "Note: %s%s%s", txt_cmdline_text(&u->cmd), u->cmd.status[0] ? "   " : "", u->cmd.status);
             } else if (u->cmd_mode == 3) {
                 snprintf(line, sizeof line, "%s name: %s", u->mn_pending == (uint32_t)MN_RENAME ? "Rename" : u->mn_pending == (uint32_t)MN_NEWFOLDER ? "New Folder" : "New Playlist", txt_cmdline_text(&u->cmd));
             } else {
-                snprintf(line, sizeof line, "%c%s%s%s", u->cmd_mode == 2 ? '/' : ':', txt_cmdline_text(&u->cmd), u->cmd.status[0] ? "   " : "", u->cmd.status);
+                snprintf(line, sizeof line, "%c%s%s%s", u->cmd_mode == 2 || u->cmd_mode == 6 ? '/' : ':', txt_cmdline_text(&u->cmd), u->cmd.status[0] ? "   " : "", u->cmd.status);
             }
         } else {
             snprintf(line, sizeof line, "%s", u->cmd.status);
@@ -2853,6 +3481,19 @@ static void* tui_open(const sel_ui_open_args* a) {
 
 static void tui_on_event(void* state, const sel_message* evt) {
     tui* u = (tui*)state;
+    if (u->sync_all.active && evt->id == SEL_EVT_LIBRARY_RESULT && evt->argc > 0 && evt->args[0].type == SEL_ARG_TAGS &&
+        sel_tag_find(evt->args[0].v.t, SEL_SRC_KEY, 0) != 0) { /* I1481b: a SOURCES row of the Sync Sources ask */
+        sel_uim_src_row r;
+        sel_uim_src_parse(evt->args[0].v.t, &r);
+        sel_uim_sync_all_row(&u->sync_all, &r);
+    }
+    if (evt->id == SEL_EVT_LIBRARY_RESULT && evt->argc > 0 && evt->args[0].type == SEL_ARG_TAGS && sel_tag_find(evt->args[0].v.t, SEL_SRC_KEY, 0) != 0) {
+        sel_uim_src_row r; /* I285c: one SOURCES row; a missing helper's hint replaces the empty search result */
+        sel_uim_src_parse(evt->args[0].v.t, &r);
+        if (sel_uim_src_hint(&r, u->src_hint, sizeof u->src_hint) == 0u && strcmp(r.key, "youtube") == 0) {
+            u->src_hint[0] = '\0';
+        }
+    }
     if (evt->id == SEL_EVT_ERROR && evt->argc > 0) {
         /* I195g: an engine error (for example "open_failed http_status=404 <url>") shows on the status line. */
         char text[96];
@@ -2879,7 +3520,23 @@ static int tui_wait(void* state, uint32_t timeout_ms) {
             tui_pattern_ask(u);
         }
     }
+    if (sel_uim_sync_all_done(&u->sync_all, sel_engine_sources_pending(u->engine))) { /* I1481b: the SOURCES answer is complete; sync what it listed */
+        uint32_t q;
+        for (q = 0; q < u->sync_all.n; q++) {
+            tui_send(u, u->sync_all.q[q]);
+        }
+        snprintf(u->cmd.status, sizeof u->cmd.status, "%s", sel_uim_sync_all_status(u->sync_all.n));
+        u->dirty = 1;
+    }
     tui_briefs_follow(u);
+    tui_menu_playlists_follow(u);
+    tui_acct_follow(u);
+    {
+        sel_open_progress op;
+        if (tui_loading(u, &op)) {
+            u->dirty = 1; /* the load bar follows the download */
+        }
+    }
     if (u->dirty) {
         tui_present(u);
     }
@@ -2964,7 +3621,7 @@ static const sel_tag* tui_stats(void* state) {
     u->stats[22].value = u->scope_keys << 16 | u->mode_keys << 8 | (u->lib_mode_on ? u->lib_mode : 15u) << 4 |
                          sel_uim_scope_index(sel_engine_state(u->engine)->options[SEL_OPT_SCOPE]);
     u->stats[23].tag = SEL_UI_STAT_SETTINGS;
-    u->stats[23].value = u->set_focus << 16 | u->set_opens << 8 | u->set_sets;
+    u->stats[23].value = (uintptr_t)u->sup_sends << 24 | u->set_focus << 16 | u->set_opens << 8 | u->set_sets;
     u->stats[24].tag = SEL_UI_STAT_PAGES;
     u->stats[24].value = (u->pg_opens_shelf & 0xFFu) | (u->pg_opens_coll & 0xFFu) << 8 | (u->pg_rows & 0xFFu) << 16 | ((uint32_t)u->pg & 0xFu) << 24;
     u->stats[25].tag = SEL_UI_STAT_MENU;

@@ -13,6 +13,7 @@ static const sel_uim_action k_actions[] = {
     {"stop", "Stop", "Stop playback", "square", "Playback/Stop", "s", "STOP"},
     {"next", "Next Track", "Skip to the next track", "skip-forward", "Playback/Next Track", "n", "NEXT"},
     {"prev", "Previous Track", "Return to the previous track", "skip-back", "Playback/Previous Track", "p", "PREV"},
+    {"replay", "Replay", "Replay", "rotate-ccw", "Playback/Replay", "", "SEEK 0"},
     {"random_on", "Turn Shuffle On", "Play the queue in random order", "shuffle", "Playback/Turn Shuffle On", "M-4",
      "OPTION random on"},
     {"random_off", "Turn Shuffle Off", "Play the queue in order", "shuffle", "Playback/Turn Shuffle Off", "M-5",
@@ -48,7 +49,7 @@ static const sel_uim_action k_actions[] = {
      "RESHUFFLE"},
     {"undo", "Undo", "Undo the last queue change", "undo-2", "Edit/Undo", "u", "UNDO"},
     {"redo", "Redo", "Redo the undone queue change", "redo-2", "Edit/Redo", "C-r", "REDO"},
-    {"like", "Like Song", "Like the playing song, or take the like back when it is liked (a song key names another song)", "heart", "Library/Like Song", "M-h", "LIKE"},
+    {"like", "Rate 5 Stars", "Rate the playing song 5 stars (a song key names another song)", "heart", "Library/Rate 5 Stars", "M-h", "LIKE"},
     {"cursor_up", "Cursor Up", "Move the cursor up one row", "chevron-up", "View/Cursor Up", "k", "VIEW_CURSOR -1"},
     {"cursor_down", "Cursor Down", "Move the cursor down one row", "chevron-down", "View/Cursor Down", "j",
      "VIEW_CURSOR +1"},
@@ -87,7 +88,7 @@ static const sel_uim_action k_actions[] = {
     {"viz_krakatoa", "Krakatoa Smoke Visualizer", "Draw the song as simulated smoke", "wind",
      "View/Visualizer/Krakatoa Smoke", "C-9", "PREF_SET ui.desktop.viz viz_krakatoa"},
     {"viz_cover", "Cover Art Visualizer", "Show the cover of the playing song as large as it fits", "image",
-     "View/Visualizer/Cover Art", "C-0", "PREF_SET ui.desktop.viz viz_cover"},
+     "View/Visualizer/Cover Art", "C-k", "PREF_SET ui.desktop.viz viz_cover"},
     {"ui_text", "Switch to Text Interface", "Hand the session to the text interface", "terminal",
      "View/Switch to Text Interface", "C-t", "UI_SWITCH text"},
     {"ui_desktop", "Switch to Desktop Interface", "Hand the session to the desktop interface", "monitor",
@@ -118,15 +119,17 @@ static const struct {
     {"ANALYSE", CTX},        {"CUE_SET", CTX},        {"CUE_GOTO", CTX},        {"SHARE", ARG},
     {"RADIO", ARG},          {"STICKER_SET", PROTO},  {"STICKER_GET", PROTO},   {"STICKER_DEL", PROTO},
     {"FOLDER_ADD", ARG},     {"FOLDER_MOVE", CTX},    {"FOLDER_DEL", CTX},      {"PLAYLIST_MOVE", CTX},
-    {"PLAYLIST_CREATE", ARG}, {"STREAM_ADD", ARG}, {"SOURCE_SEARCH", ARG}, {"SOURCE_PIN", CTX}, {"PLAYLIST_ADD_SONG", CTX}, {"PLAYLIST_IMPORT", CTX}, {"PLAYLIST_ADD_FOLDER", CTX}, {"PLAYLIST_REMOVE_SONG", CTX}, {"PLAYLIST_PLAY", CTX}, {"PLAYLIST_RENAME", ARG}, {"PLAYLIST_DEL", CTX}, {"LIBRARY_TOUCH", CTX}, {"COLLECTION_OPEN", CTX}, {"COLLECTION_VIEW", CTX}, {"LIBRARY_REMOVE", CTX}, {"LIBRARY_CLEAR", CTX}, {"SONGS_RANGES", CTX}, {"SONGS_PLAY", CTX}, {"SONGS_PLAY_NEXT", CTX}, {"PLAY_CONTEXT", CTX}, {"SONGS_QUEUE_ADD", CTX}, {"SONGS_PLAYLIST_ADD", CTX}, {"SONGS_REMOVE", CTX}, {"STICKER_LIST", PROTO}, {"PREF_GET", PROTO},     
+    {"PLAYLIST_CREATE", ARG}, {"STREAM_ADD", ARG}, {"SOURCE_SEARCH", ARG}, {"SOURCE_PIN", CTX}, {"PLAYLIST_ADD_SONG", CTX}, {"PLAYLIST_IMPORT", CTX}, {"PLAYLIST_ADD_FOLDER", CTX}, {"PLAYLIST_REMOVE_SONG", CTX}, {"PLAYLIST_PLAY", CTX}, {"PLAYLIST_RENAME", ARG}, {"PLAYLIST_DEL", CTX}, {"LIBRARY_TOUCH", CTX}, {"COLLECTION_OPEN", CTX}, {"COLLECTION_VIEW", CTX}, {"COLLECTION_TAG", CTX}, {"LIBRARY_REMOVE", CTX}, {"LIBRARY_CLEAR", CTX}, {"SONGS_RANGES", CTX}, {"SONGS_PLAY", CTX}, {"SONGS_PLAY_NEXT", CTX}, {"PLAY_CONTEXT", CTX}, {"SONGS_QUEUE_ADD", CTX}, {"SONGS_PLAYLIST_ADD", CTX}, {"SONGS_REMOVE", CTX}, {"STICKER_LIST", PROTO}, {"PREF_GET", PROTO},     
     {"VIEW_SHOW", CTX},      {"VIEW_SAVE", ARG},       {"VIEW_SOURCE", CTX},
     {"VIEW_WINDOW", PROTO},  {"VIEW_GROUP", CTX},     {"VIEW_EXPAND", CTX},     {"VIEW_COLLAPSE", CTX},
     {"VIEW_DRILL", CTX},     {"MIX_STEREO_WIDTH", ARG}, {"DSP", ARG},           {"BEGIN", PROTO},
     {"END", PROTO},          {"COMMANDS", PROTO},     {"EVENTS", PROTO},        {"TAGTYPES", PROTO},
     {"IDLE", PROTO},         {"STATUS", PROTO},       {"AUTH", PROTO},         {"DEVICE_LIST", PROTO},   {"DEVICE_TRANSFER", ARG},
     {"DEVICE_FOLLOW", ARG},
+    {"CANCEL_OPEN", "sent by the Cancel button on the loading now-playing bar (I1415), shown only while an open runs"},
     {"SYSFILE_INSTALL", "sent by the Get File button and the system file dialog (I710ga6), which pick the file name and path"},
     {"SYSFILE_RETRY", "sent by the Retry Download button of the system file dialog (I710ga6), which names the waiting file"},
+    {"SUPPORT_GET", "sent by the Download Support Files button of Settings (I1223f), which names the plugin and the mode (get or count)"},
 };
 #undef ARG
 #undef PROTO
@@ -164,7 +167,7 @@ void sel_uim_help_row(uint32_t i, char* out, size_t cap) {
 }
 
 const char* sel_uim_tip_like(int liked) {
-    return liked ? "Remove from Liked Songs" : "Add to Liked Songs";
+    return liked ? "Rated 5 stars" : "Rate 5 stars"; /* I1432 */
 }
 
 /* I1127c: the one-line note under the open song's metadata, shared by both Now Playing panels. NULL: no note. */

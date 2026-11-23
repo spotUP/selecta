@@ -494,6 +494,11 @@ add_executable(mixer_test mixer/mixer_test.c)
 target_link_libraries(mixer_test PRIVATE selecta_core)
 add_test(NAME mixer-unit COMMAND mixer_test period none linear cubic sinc default clip loop wraps)
 
+# I1503: bbmp mend port (zxtune plugin helper), host-only, no ZXTune needed.
+add_executable(zx_mend_test zx_mend_test.c ${CMAKE_SOURCE_DIR}/plugins/replayers/zxtune/song_mend.c)
+target_include_directories(zx_mend_test PRIVATE ${CMAKE_SOURCE_DIR}/plugins/replayers/zxtune)
+add_test(NAME zxtune-mend-unit COMMAND zx_mend_test)
+
 # T53 unit part: LED -3 dB point on a swept sine, width identities, Paula bypass.
 add_executable(stage_test mixer/stage_test.c)
 target_link_libraries(stage_test PRIVATE selecta_core)
@@ -653,6 +658,11 @@ if(NOT SEL_AMIGA)
   set_tests_properties(mui-exec-queue PROPERTIES TIMEOUT 120 LABELS mui)
   add_test(NAME mui-status-face COMMAND mui_contract_test status-face)
   add_test(NAME mui-volume-row COMMAND mui_contract_test volume-row)
+  add_test(NAME mui-col-about COMMAND mui_contract_test col-about)
+  add_test(NAME mui-col-tag COMMAND mui_contract_test col-tag)
+  add_test(NAME mui-songinfo-panel COMMAND mui_contract_test songinfo-panel)
+  add_test(NAME mui-open-url COMMAND mui_contract_test open-url)
+  add_test(NAME mui-account COMMAND mui_contract_test account)
   add_test(NAME mui-player-bar COMMAND mui_contract_test player-bar)
   add_test(NAME mui-sidebar-icons COMMAND mui_contract_test sidebar-icons)
   add_test(NAME mui-compact-rail COMMAND mui_contract_test compact-rail)
@@ -683,6 +693,8 @@ if(NOT SEL_AMIGA)
   add_test(NAME mui-open-compact-reach COMMAND mui_contract_test open-compact-reach) # I949f
   add_test(NAME mui-aa-aspect COMMAND mui_contract_test aa-aspect)
   add_test(NAME mui-screen-rtg-flag COMMAND mui_contract_test screen-rtg-flag)
+  add_test(NAME mui-cover-image COMMAND mui_contract_test cover-image)
+  add_test(NAME mui-metadata-panel COMMAND mui_contract_test metadata-panel) # I1465m
   add_test(NAME mui-window-borderless COMMAND mui_contract_test window-borderless)
   add_test(NAME mui-menu-dispatch COMMAND mui_contract_test menu-dispatch)
   add_test(NAME mui-weights COMMAND mui_contract_test weights)
@@ -698,9 +710,14 @@ if(NOT SEL_AMIGA)
   add_test(NAME mui-dirty-map COMMAND mui_contract_test dirty)
   add_test(NAME mui-keys COMMAND mui_contract_test keys)
   add_test(NAME mui-list-regular COMMAND mui_contract_test list-regular)
+  add_test(NAME mui-grid-switch COMMAND mui_contract_test grid-switch)
+  add_test(NAME mui-style-chooser COMMAND mui_contract_test style-chooser)
   add_test(NAME mui-list-tree COMMAND mui_contract_test list-tree)
   add_test(NAME mui-list-drill COMMAND mui_contract_test list-drill)
   add_test(NAME mui-list-search-fold COMMAND mui_contract_test list-search-fold)
+  add_test(NAME mui-list-search-chips COMMAND mui_contract_test list-search-chips)
+  add_test(NAME mui-list-search-src COMMAND mui_contract_test list-search-src)
+  add_test(NAME mui-chip-reset COMMAND mui_contract_test chip-reset)
   add_test(NAME mui-columns COMMAND mui_contract_test columns)
   add_test(NAME mui-style-mask COMMAND mui_contract_test style-mask)
   add_test(NAME mui-list-pending COMMAND mui_contract_test list-pending)
@@ -718,7 +735,7 @@ if(NOT SEL_AMIGA)
   set_tests_properties(mui-p8-library-modes PROPERTIES TIMEOUT 30 LABELS mui)
   add_test(NAME mui-p8-queue-scope COMMAND mui_p8_test queue-scope)
   target_compile_definitions(mui_p8_test PRIVATE MUI_SRC_ROOT="${PROJECT_SOURCE_DIR}")
-  foreach(t view-buttons tile-steps amiga-settings doors statistics panels sources infoline tooltips remember pref-keys layout-modes library-styles library-pages queue-scope-ui offer-card offer-ask offer-never fill-height col-titles button-edge)
+  foreach(t view-buttons tile-steps amiga-settings doors statistics panels sources infoline tooltips remember pref-keys layout-modes library-styles library-pages queue-scope-ui offer-card offer-ask offer-never search-actions fill-height col-titles button-edge drill-rows)
     add_test(NAME mui-p8-${t} COMMAND mui_p8_test ${t})
     set_tests_properties(mui-p8-${t} PROPERTIES TIMEOUT 30 LABELS mui)
   endforeach()
@@ -726,6 +743,7 @@ if(NOT SEL_AMIGA)
   set_tests_properties(mui-p8-transport-extras mui-p8-voices-programs PROPERTIES TIMEOUT 30 LABELS mui)
   add_test(NAME mui-doors COMMAND mui_contract_test doors)
   add_test(NAME mui-sidebar COMMAND mui_contract_test sidebar)
+  add_test(NAME mui-sidebar-row COMMAND mui_contract_test sidebar-row)
   add_test(NAME mui-sidebar-bullet-latin1 COMMAND mui_contract_test sidebar-bullet-latin1)
   add_test(NAME mui-panes COMMAND mui_contract_test panes)
   add_test(NAME mui-library COMMAND mui_contract_test library)
@@ -733,11 +751,19 @@ if(NOT SEL_AMIGA)
   add_test(NAME mui-help COMMAND mui_contract_test help)
   add_executable(mui_canvas_test ui/mui_canvas_test.c)
   target_link_libraries(mui_canvas_test PRIVATE mui_map selecta_gui)
-  target_compile_definitions(mui_canvas_test PRIVATE MUI_GRID_GOLDEN="02ff32fb31a88b78")
+  target_compile_definitions(mui_canvas_test PRIVATE MUI_GRID_GOLDEN="ebd7e902fb9d4182" MUI_GRID_AGA_GOLDEN="16855eb0" MUI_FLOW_GOLDEN="c6e5891c2acac199" MUI_FLOW_GLIDE_GOLDEN="326245517bb67354" MUI_FLOW_AGA_GOLDEN="8afe67c4")
   add_test(NAME mui-canvas-geom COMMAND mui_canvas_test geom)
   add_test(NAME mui-grid COMMAND mui_canvas_test grid)
   add_test(NAME mui-art-path COMMAND mui_canvas_test art-path)
-  set_tests_properties(mui-canvas-geom mui-grid mui-art-path PROPERTIES TIMEOUT 30 LABELS mui)
+  add_test(NAME mui-grid-aga COMMAND mui_canvas_test grid-aga)
+  add_test(NAME mui-grid-tiles COMMAND mui_canvas_test tiles)
+  add_test(NAME mui-grid-art COMMAND mui_canvas_test art)
+  add_test(NAME mui-grid-input COMMAND mui_canvas_test input)
+  add_test(NAME mui-flow-input COMMAND mui_canvas_test flow-input)
+  add_test(NAME mui-flow COMMAND mui_canvas_test flow)
+  add_test(NAME mui-flow-aga COMMAND mui_canvas_test flow-aga)
+  add_test(NAME mui-photo-overlay COMMAND mui_canvas_test photo-overlay)
+  set_tests_properties(mui-canvas-geom mui-grid mui-art-path mui-grid-tiles mui-grid-art mui-grid-aga mui-grid-input mui-flow-input mui-flow mui-flow-aga mui-photo-overlay PROPERTIES TIMEOUT 30 LABELS mui)
   # I685w: the truecolour draw path through the map/mui_aa_paint ops seam (design 5.2 item 4).
   add_executable(mui_truecolour_test ui/mui_truecolour_test.c)
   target_link_libraries(mui_truecolour_test PRIVATE mui_map selecta_uimodel)
@@ -868,7 +894,7 @@ if(NOT SEL_AMIGA)
   add_test(NAME mui-toolrows COMMAND mui_contract_test toolrows)
   add_test(NAME mui-live-guard COMMAND mui_contract_test live-guard)
   add_test(NAME mui-cycle-initial COMMAND mui_contract_test cycle-initial)
-  set_tests_properties(mui-wait-contract mui-registry mui-open-failure mui-open-nomui mui-menu mui-style-menu mui-menu-dispatch mui-weights mui-topbar mui-route mui-route-reach mui-route-keep mui-flag-guard mui-siflags mui-tiles-reach mui-relayout mui-theme mui-theme-file mui-theme-live mui-theme-live-repaint mui-pens mui-icon-buttons mui-aabtn-tokens mui-aacheck mui-newplaylist mui-libfilter mui-transport-map mui-dirty-map mui-keys mui-list-regular mui-list-tree mui-list-drill mui-list-search-fold mui-list-pending mui-list-dbl-row mui-play-selected mui-columns mui-style-mask mui-list-backends mui-home mui-doors mui-sidebar mui-sidebar-bullet-latin1 mui-panes mui-library mui-toast mui-help mui-search mui-queue mui-playlists mui-song-menu mui-like-rating mui-nowplaying mui-songinfo mui-settings mui-dialogs mui-cmdline mui-states mui-tracker mui-toolrows mui-drop mui-screen-plan mui-open-compact-reach mui-window-borderless mui-player-bar mui-sidebar-icons mui-compact-rail mui-compact-player mui-player-bar-reach mui-player-band-sizes mui-icon-square mui-subsong-bar mui-viz-chooser mui-overlays mui-dialog-windows mui-tooltip-flat mui-ctxmenu mui-statistics mui-sync-offer PROPERTIES TIMEOUT 30 LABELS mui)
+  set_tests_properties(mui-wait-contract mui-registry mui-open-failure mui-open-nomui mui-menu mui-style-menu mui-menu-dispatch mui-weights mui-topbar mui-route mui-route-reach mui-route-keep mui-flag-guard mui-siflags mui-tiles-reach mui-relayout mui-theme mui-theme-file mui-theme-live mui-theme-live-repaint mui-pens mui-icon-buttons mui-aabtn-tokens mui-aacheck mui-newplaylist mui-libfilter mui-transport-map mui-dirty-map mui-keys mui-list-regular mui-grid-switch mui-style-chooser mui-list-tree mui-list-drill mui-list-search-fold mui-list-search-chips mui-list-search-src mui-chip-reset mui-list-pending mui-list-dbl-row mui-play-selected mui-columns mui-style-mask mui-list-backends mui-home mui-doors mui-sidebar mui-sidebar-row mui-sidebar-bullet-latin1 mui-panes mui-library mui-toast mui-help mui-search mui-queue mui-playlists mui-song-menu mui-like-rating mui-nowplaying mui-songinfo mui-settings mui-dialogs mui-cmdline mui-states mui-tracker mui-toolrows mui-drop mui-screen-plan mui-open-compact-reach mui-window-borderless mui-player-bar mui-sidebar-icons mui-compact-rail mui-compact-player mui-player-bar-reach mui-player-band-sizes mui-icon-square mui-subsong-bar mui-viz-chooser mui-overlays mui-dialog-windows mui-tooltip-flat mui-ctxmenu mui-statistics mui-sync-offer PROPERTIES TIMEOUT 30 LABELS mui)
   # I792: the MUI-vs-Mac parity guard runs in the pre-push gate: nice -n 19 ctest --test-dir build/host -L push-gate
   set_tests_properties(mui-weights mui-doors mui-panes PROPERTIES LABELS "mui;push-gate")
   set(_mui_has_ui 0)
@@ -1164,6 +1190,10 @@ if(NOT SEL_AMIGA)
   add_executable(keybind_test ui/keybind_test.c)
   target_link_libraries(keybind_test PRIVATE selecta_textui selecta_core)
   add_test(NAME keybind-unit COMMAND keybind_test)
+  # I1440p: the C64 SID tile and drill helpers shared by the desktop and text UIs.
+  add_executable(uim_ds_test ui/uim_ds_test.c)
+  target_link_libraries(uim_ds_test PRIVATE selecta_textui selecta_core)
+  add_test(NAME uim-deepsid-tiles COMMAND uim_ds_test)
 endif()
 
 # T37: the command palette and help overlay model.
@@ -1231,6 +1261,10 @@ if(NOT SEL_AMIGA)
   target_link_libraries(songlen_unit_test PRIVATE selecta_library selecta_songlen_bake)
   add_test(NAME songlen-bake-lookup COMMAND songlen_unit_test $<TARGET_FILE:songlen_bake>)
   set_tests_properties(songlen-bake-lookup PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "songlen_unit_ok")
+  add_executable(uadedb_test uadedb_test.c)
+  target_link_libraries(uadedb_test PRIVATE selecta_library selecta_songlen_bake selecta_uimodel)
+  add_test(NAME uadedb-bake-read COMMAND uadedb_test)
+  set_tests_properties(uadedb-bake-read PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uadedb_ok")
   add_executable(songlen_engine_test engine/songlen_engine_test.c)
   target_link_libraries(songlen_engine_test PRIVATE selecta_core selecta_library selecta_songlen_bake)
   add_test(NAME engine-song-length-from-database COMMAND songlen_engine_test)
@@ -1308,11 +1342,30 @@ if(NOT SEL_AMIGA)
   target_link_libraries(uim_failtext_test PRIVATE selecta_uimodel selecta_core)
   add_test(NAME uim-failtext COMMAND uim_failtext_test)
   set_tests_properties(uim-failtext PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_failtext_ok")
+  add_executable(uim_signup_test uimodel/signup_test.c)
+  target_link_libraries(uim_signup_test PRIVATE selecta_uimodel selecta_core)
+  add_test(NAME uim-signup COMMAND uim_signup_test)
+  set_tests_properties(uim-signup PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_signup_ok")
   # I1079a: the shared column splitter for row text widths.
   add_executable(uim_cols_test uimodel/cols_test.c)
   target_link_libraries(uim_cols_test PRIVATE selecta_uimodel selecta_core)
   add_test(NAME uim-cols COMMAND uim_cols_test)
   set_tests_properties(uim-cols PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_cols_ok")
+  # I1473g1: the shared cover-grid geometry (columns, first row, hit test).
+  add_executable(uim_grid_test uimodel/grid_test.c)
+  target_link_libraries(uim_grid_test PRIVATE selecta_uimodel selecta_core)
+  add_test(NAME uim-grid-geom COMMAND uim_grid_test)
+  set_tests_properties(uim-grid-geom PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_grid_ok")
+  # I1473g8b1: the shared Cover Flow geometry.
+  add_executable(uim_flow_test uimodel/flow_test.c)
+  target_link_libraries(uim_flow_test PRIVATE selecta_uimodel selecta_core)
+  add_test(NAME uim-flow-geom COMMAND uim_flow_test)
+  set_tests_properties(uim-flow-geom PROPERTIES TIMEOUT 60 LABELS "uimodel;mui" PASS_REGULAR_EXPRESSION "uim_flow_ok")
+  # I1442b: the shared source drill rules (key parse, crumbs, engine find, filterable, count).
+  add_executable(uim_drill_test uimodel/drill_test.c)
+  target_link_libraries(uim_drill_test PRIVATE selecta_uimodel selecta_core)
+  add_test(NAME uim-drill COMMAND uim_drill_test)
+  set_tests_properties(uim-drill PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_drill_ok")
   # I1019d: the shared SOURCE_SEARCH * line and the search heading kinds.
   add_executable(uim_search_group_test uimodel/search_group_test.c)
   target_link_libraries(uim_search_group_test PRIVATE selecta_uimodel selecta_core)
@@ -1348,6 +1401,17 @@ if(NOT SEL_AMIGA)
   target_link_libraries(uim_briefs_test PRIVATE selecta_uimodel selecta_core)
   add_test(NAME uim-briefs COMMAND uim_briefs_test)
   set_tests_properties(uim-briefs PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_briefs_ok")
+  add_executable(uim_open_progress_test uimodel/open_progress_test.c)
+  target_link_libraries(uim_open_progress_test PRIVATE selecta_uimodel selecta_core)
+  add_test(NAME uim-open-progress COMMAND uim_open_progress_test)
+  set_tests_properties(uim-open-progress PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_open_progress_ok")
+
+  # I1223f: support download consent gate + button label/status model.
+  add_executable(uim_support_test uimodel/support_test.c)
+  target_include_directories(uim_support_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(uim_support_test PRIVATE selecta_uimodel selecta_library selecta_registry selecta_core ${CMAKE_THREAD_LIBS_INIT})
+  add_test(NAME uim-support COMMAND uim_support_test)
+  set_tests_properties(uim-support PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_support_ok")
   add_executable(uim_title_test uimodel/title_test.c)
   target_link_libraries(uim_title_test PRIVATE selecta_uimodel selecta_core)
   add_test(NAME uim-title COMMAND uim_title_test)
@@ -1891,7 +1955,7 @@ if(NOT SEL_AMIGA)
   sel_m2_test(mixer-led-stereo mixer vamos "-DMKMOD=${SEL_MKMOD}")
   # I129 the LED filter and stereo width commands reach the stages (desktop; the 68k render is T53).
   sel_m2_test(stage-commands stage_commands desktop "-DMKMOD=${SEL_MKMOD}"
-    "-DSCRIPT=${SEL_M2}/stage_commands.sel")
+    "-DSCRIPT=${SEL_M2}/stage_commands.sel" "-DPREF_SCRIPT=${SEL_M2}/stage_prefs.sel")
   # T55 Amiga text UI under vamos with scripted stdin.
   if(SEL_VAMOS AND EXISTS "${SEL_AMIGA_CLI}")
     add_test(NAME amiga-text-ui-vamos
@@ -2229,6 +2293,13 @@ if(NOT SEL_AMIGA)
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/songs)
   set_tests_properties(user-data PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "userdata_ok")
 
+  # I1429: RATE and LIKE still find the song after REPEAT one restarted it.
+  add_test(NAME repeat-rate
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/repeat_rate.sh $<TARGET_FILE:selecta-cli>
+            ${CMAKE_CURRENT_SOURCE_DIR}/m3/catalogue_keys.tsv ${CMAKE_CURRENT_SOURCE_DIR}/m3/repeat_rate.sel
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/songs)
+  set_tests_properties(repeat-rate PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "repeat_rate_ok")
+
   # I306: LIKE toggles, LIKE <key> and RATE <n> <key> address any song, RATE 0 <key> clears; read back through LIBRARY_SEARCH.
   add_test(NAME likes
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/likes.sh $<TARGET_FILE:selecta-cli>
@@ -2340,6 +2411,42 @@ if(NOT SEL_AMIGA)
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/songinfo_page"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/songinfo_page.cmake")
   set_tests_properties(text-ui-songinfo-page PROPERTIES LABELS m3)
+
+  add_executable(songinfo_sections_fixture m3/songinfo_sections_fixture.c)
+  target_link_libraries(songinfo_sections_fixture PRIVATE selecta_library selecta_songlen_bake)
+  add_test(NAME text-ui-songinfo-sections
+    COMMAND "${CMAKE_COMMAND}" "-DFIXTURE=$<TARGET_FILE:songinfo_sections_fixture>" "-DSELECTA=$<TARGET_FILE:selecta>"
+      "-DKEYS=${CMAKE_CURRENT_SOURCE_DIR}/m3/songinfo_sections.keys"
+      "-DCWD=${CMAKE_CURRENT_BINARY_DIR}/songs"
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/songinfo_sections"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/songinfo_sections.cmake")
+  set_tests_properties(text-ui-songinfo-sections PROPERTIES LABELS m3)
+
+  # I774s: scrolling, the f/c/p facet searches, the n toggle and the Other Sources / Found In sections with data, at 80x25
+  foreach(spec "scroll-top:songinfo_scroll_top:Information\;Found In\;more below:Sites" "scroll-down:songinfo_scroll_down:more below:│ Information"
+               "scroll-end:songinfo_scroll_end:Aminet\;Disc 1\;more above:Credits" "scroll-home:songinfo_scroll_home:Credits\;more below:Aminet"
+               "facet-f:songinfo_facet_f:format:│ Song Information" "facet-c:songinfo_facet_c:channels:│ Song Information"
+               "facet-p:songinfo_facet_p:publisher:│ Song Information")
+    string(REPLACE ":" ";" parts "${spec}")
+    list(GET parts 0 tname)
+    list(GET parts 1 kname)
+    list(GET parts 2 want)
+    list(GET parts 3 absent)
+    add_test(NAME text-ui-songinfo-${tname}
+      COMMAND "${CMAKE_COMMAND}" "-DFIXTURE=$<TARGET_FILE:songinfo_sections_fixture>" "-DSELECTA=$<TARGET_FILE:selecta>"
+        "-DKEYS=${CMAKE_CURRENT_SOURCE_DIR}/m3/${kname}.keys" "-DSIZE=80x25" "-DWANT=${want}" "-DABSENT=${absent}"
+        "-DCWD=${CMAKE_CURRENT_BINARY_DIR}/songs"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/songinfo_${tname}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/songinfo_scroll.cmake")
+    set_tests_properties(text-ui-songinfo-${tname} PROPERTIES LABELS m3)
+  endforeach()
+
+  add_test(NAME text-ui-tiles-back
+    COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>"
+      "-DKEYS=${CMAKE_CURRENT_SOURCE_DIR}/m3/tiles_back.keys"
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/tiles_back"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/tiles_back.cmake")
+  set_tests_properties(text-ui-tiles-back PROPERTIES LABELS m3)
 
   add_test(NAME song-key
     COMMAND "${CMAKE_COMMAND}" "-DCLI=$<TARGET_FILE:selecta-cli>"
@@ -2567,6 +2674,46 @@ if(NOT SEL_AMIGA)
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/bbmp_ay_decode.sh $<TARGET_FILE:selecta-cli>
       WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/bbmp-ay-decode)
     set_tests_properties(bbmp-ay-decode PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "bbmp_ay_decode_ok" SKIP_RETURN_CODE 77
+      ENVIRONMENT "SELECTA_PLUGIN_PATH=${CMAKE_BINARY_DIR}/modules")
+  endif()
+
+  # I433b: an Arkos Tracker 3 song (the AT3 example, committed MIT fixture) plays through the arkos replayer.
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/arkos-decode)
+  add_test(NAME arkos-decode
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/arkos_decode.sh $<TARGET_FILE:selecta-cli> ${CMAKE_CURRENT_SOURCE_DIR}/m3/fixtures/arkos_lopears.aks
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/arkos-decode)
+  set_tests_properties(arkos-decode PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "arkos_decode_ok"
+    ENVIRONMENT "SELECTA_PLUGIN_PATH=${CMAKE_BINARY_DIR}/modules")
+  # I433d: a Starkos .sks (committed upstream fixture, MIT) imports into the AT3 model and plays through the same player.
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/arkos-sks-decode)
+  add_test(NAME arkos-sks-decode
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/arkos_decode.sh $<TARGET_FILE:selecta-cli> ${CMAKE_CURRENT_SOURCE_DIR}/m3/fixtures/starkos_endpart.sks
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/arkos-sks-decode)
+  set_tests_properties(arkos-sks-decode PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "arkos_decode_ok"
+    ENVIRONMENT "SELECTA_PLUGIN_PATH=${CMAKE_BINARY_DIR}/modules")
+
+  # I421a1: a Pro Tracker 3 module (zxtune test corpus fixture) plays through the pt3 replayer. Unverified against a
+  # reference render: the script checks frame count, energy and a truncation refusal only.
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/pt3-decode)
+  add_test(NAME pt3-decode
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/pt3_decode.sh $<TARGET_FILE:selecta-cli> ${CMAKE_CURRENT_SOURCE_DIR}/m3/fixtures/zxtune_test.pt3
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/pt3-decode)
+  set_tests_properties(pt3-decode PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "pt3_decode_ok"
+    ENVIRONMENT "SELECTA_PLUGIN_PATH=${CMAKE_BINARY_DIR}/modules")
+
+  # I1223b: a Beepola .bbsong plays through the render entry point (bbmp_ay module); its data files come from the I751
+  # downloader. Fetched by checksum, exit 77 = skip (no network).
+  if(SELECTA_GPL_PLUGINS)
+    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/bbmp-beepola-decode)
+    # I1223c: the 68k build's integer sound path (BBAY_INT_SOUND, synchronous BBAY_NO_THREADS) compiled for the host.
+    add_executable(beepola_int_sound m3/beepola_int_sound.cpp ${PROJECT_SOURCE_DIR}/third_party/bbmp_ay/beepola_engine.cpp)
+    target_include_directories(beepola_int_sound PRIVATE ${PROJECT_SOURCE_DIR}/third_party/bbmp_ay)
+    target_compile_definitions(beepola_int_sound PRIVATE BBAY_NO_THREADS BBAY_INT_SOUND)
+    set_target_properties(beepola_int_sound PROPERTIES CXX_STANDARD 17)
+    add_test(NAME bbmp-beepola-decode
+      COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/bbmp_beepola_decode.sh $<TARGET_FILE:selecta-cli> $<TARGET_FILE:beepola_int_sound>
+      WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/bbmp-beepola-decode)
+    set_tests_properties(bbmp-beepola-decode PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "bbmp_beepola_decode_ok" SKIP_RETURN_CODE 77
       ENVIRONMENT "SELECTA_PLUGIN_PATH=${CMAKE_BINARY_DIR}/modules")
   endif()
 
@@ -3018,6 +3165,15 @@ if(NOT SEL_AMIGA)
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/berotracker_engine.sh $<TARGET_FILE:berotracker_engine>
       WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/berotracker-decode)
     set_tests_properties(berotracker-engine PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "berotracker_engine_ok" SKIP_RETURN_CODE 77 TIMEOUT 300)
+
+    # I710bd: a seek returns under 100 ms (the fast-forward runs on a worker).
+    add_executable(berotracker_seek m3/berotracker_seek.c "${PROJECT_SOURCE_DIR}/third_party/bbmp_berotracker/brt_engine.cpp")
+    target_include_directories(berotracker_seek PRIVATE "${PROJECT_SOURCE_DIR}/third_party/bbmp_berotracker" "${PROJECT_SOURCE_DIR}/include")
+    set_target_properties(berotracker_seek PROPERTIES CXX_STANDARD 17 LINKER_LANGUAGE CXX)
+    add_test(NAME berotracker-seek
+      COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/berotracker_seek.sh $<TARGET_FILE:berotracker_seek>
+      WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/berotracker-decode)
+    set_tests_properties(berotracker-seek PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "berotracker_seek_ok" SKIP_RETURN_CODE 77 TIMEOUT 600)
   endif()
 
   # I710u: Psycle songs (.psy) play through the render entry point (bbmp_psycle module, helper child process), GPL; two Alk
@@ -3282,6 +3438,21 @@ if(NOT SEL_AMIGA)
         ENVIRONMENT "SELECTA_PLUGIN_PATH=${CMAKE_BINARY_DIR}/modules")
     endif()
 
+    # I1223h: Ken Silverman's AdLib Music (.ksm) plays through the render entry point (adplug ksm player) with insts.dat beside the song; fetched by checksum, exit 77 = skip.
+    if(TARGET sel_module_adplug)
+      file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/adplug-ksm-decode)
+      add_test(NAME adplug-ksm-decode
+        COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/adplug_ksm_decode.sh $<TARGET_FILE:selecta-cli>
+        WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/adplug-ksm-decode)
+      set_tests_properties(adplug-ksm-decode PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "adplug_ksm_decode_ok" SKIP_RETURN_CODE 77
+        ENVIRONMENT "SELECTA_PLUGIN_PATH=${CMAKE_BINARY_DIR}/modules")
+      add_executable(adplug_ksm_companion_test m3/adplug_ksm_companion_test.c)
+      target_include_directories(adplug_ksm_companion_test PRIVATE ${PROJECT_SOURCE_DIR}/include)
+      target_link_libraries(adplug_ksm_companion_test PRIVATE selecta_core ${CMAKE_DL_LIBS})
+      add_test(NAME adplug-ksm-companion COMMAND adplug_ksm_companion_test $<TARGET_FILE:sel_module_adplug>)
+      set_tests_properties(adplug-ksm-companion PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "adplug_ksm_companion_ok")
+    endif()
+
     # I697: Megatracker plays through the render entry point (libxmp module); the format list is reported.
     if(TARGET sel_module_xmp)
       file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/xmp-decode)
@@ -3480,6 +3651,7 @@ if(NOT SEL_AMIGA)
       "-DKEYS_G=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_layout_viz_g.keys"
       "-DKEYS_H=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_layout_viz_h.keys"
       "-DKEYS_I=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_layout_viz_i.keys"
+      "-DKEYS_J=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_layout_viz_j.keys"
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/text_layout_viz"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/text_layout_viz.cmake")
   set_tests_properties(text-ui-layout-viz PROPERTIES LABELS m3)
@@ -3511,6 +3683,30 @@ if(NOT SEL_AMIGA)
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/search_fold"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/search_fold.cmake")
   set_tests_properties(text-ui-search-fold PROPERTIES LABELS m3 TIMEOUT 30)
+endif()
+
+# I1456: text UI search chips toggle freely (union inside a group).
+if(NOT SEL_AMIGA)
+  add_test(NAME text-ui-search-chips
+    COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>"
+      "-DCAT=${CMAKE_CURRENT_SOURCE_DIR}/m3/catalogue_fold.tsv"
+      "-DKEYS=${CMAKE_CURRENT_SOURCE_DIR}/m3/search_fold.keys"
+      "-DCWD=${CMAKE_CURRENT_BINARY_DIR}/songs"
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/search_chips"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/search_chips.cmake")
+  set_tests_properties(text-ui-search-chips PROPERTIES LABELS m3 TIMEOUT 30)
+endif()
+
+# I1465t: the text UI Now Playing panel shows the stills count and the video link stored under the song's meta key (a title + composer twin).
+if(NOT SEL_AMIGA)
+  add_executable(text_meta_seed m3/text_meta_seed.c)
+  target_include_directories(text_meta_seed PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(text_meta_seed PRIVATE selecta_library selecta_core)
+  add_test(NAME text-ui-meta-panel
+    COMMAND "${CMAKE_COMMAND}" "-DSEED=$<TARGET_FILE:text_meta_seed>" "-DSELECTA=$<TARGET_FILE:selecta>"
+      "-DMOD=${CMAKE_CURRENT_BINARY_DIR}/songs/selecta-test.mod" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/text_meta_panel"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/text_meta_panel.cmake")
+  set_tests_properties(text-ui-meta-panel PROPERTIES LABELS m3 TIMEOUT 30)
 endif()
 
 # M3 Phase 4 (I160): T71 rescan and watcher part. A file added to one subdirectory of a fixture copy after
@@ -3670,6 +3866,12 @@ if(NOT SEL_AMIGA)
       -DMODE=page -P "${SEL_NET_DIR}/hippo_lazy_open.cmake")
   set_tests_properties(hippo-lazy-open-page PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture
     RESOURCE_LOCK net-fixture TIMEOUT 60 PASS_REGULAR_EXPRESSION "hippo_lazy_open_ok")
+  # I1389: OPEN / QUEUE_ADD of the hippo source row (hippo:<file>.prg) queue the playlist's songs, never the prg itself.
+  add_test(NAME hippo-lazy-open-row
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DTEST=$<TARGET_FILE:hippo_lazy_open_test>" "-DWORK=${SEL_NET_WORK}" -DCLEAR_INDEX=1
+      -DMODE=row -P "${SEL_NET_DIR}/hippo_lazy_open.cmake")
+  set_tests_properties(hippo-lazy-open-row PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture
+    RESOURCE_LOCK net-fixture TIMEOUT 60 PASS_REGULAR_EXPRESSION "hippo_lazy_open_ok")
 endif()
 
 # Row I710ga3: system-file download loop and job kind over the net fixture.
@@ -3694,6 +3896,18 @@ if(NOT SEL_AMIGA)
       "-DFIXDIR=${SEL_NET_DIR}/fixtures" -P "${SEL_NET_DIR}/sysfile_engine.cmake")
   set_tests_properties(sysfile-engine PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 60 PASS_REGULAR_EXPRESSION "sysfile_engine_ok")
+endif()
+
+# Row I1415: engine open progress, CANCEL_OPEN, second OPEN and the read-thread unpack over the net fixture.
+if(NOT SEL_AMIGA)
+  add_executable(open_progress_engine_test engine/open_progress_engine_test.c)
+  target_include_directories(open_progress_engine_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(open_progress_engine_test PRIVATE selecta_library selecta_registry selecta_core ${CMAKE_THREAD_LIBS_INIT})
+  add_test(NAME open-progress-engine
+    COMMAND "${CMAKE_COMMAND}" "-DTEST=$<TARGET_FILE:open_progress_engine_test>" "-DWORK=${SEL_NET_WORK}"
+      "-DFIXDIR=${SEL_NET_DIR}/fixtures" "-DMOD=${PROJECT_SOURCE_DIR}/tests/m3/genre/down.mod" -P "${SEL_NET_DIR}/open_progress_engine.cmake")
+  set_tests_properties(open-progress-engine PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 120 PASS_REGULAR_EXPRESSION "open_progress_engine_ok")
 endif()
 
 # Row I710ga6: the desktop UI's system-file flow (toast, note + dialog, pick) with the loadable test-only sysfile_probe.
@@ -3840,6 +4054,23 @@ if(NOT SEL_AMIGA)
   target_link_libraries(stil_owner_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-stil-owner COMMAND stil_owner_test)
   set_tests_properties(library-stil-owner PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "stil_owner_ok")
+  # I1440g: sel_deepsid_key routes (hvsc / modland / md5 / suffix); an optional argv[1] db path prints the hit rate per route.
+  add_executable(deepsid_key_test library/deepsid_key_test.c)
+  target_include_directories(deepsid_key_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(deepsid_key_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-deepsid-key COMMAND deepsid_key_test)
+  set_tests_properties(library-deepsid-key PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "deepsid_key_ok")
+  add_executable(meta_key_test library/meta_key_test.c)
+  target_include_directories(meta_key_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(meta_key_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-meta-key COMMAND meta_key_test)
+  set_tests_properties(library-meta-key PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "meta_key_ok")
+  # I1488c: backfill of the cover_photo marker over covers scraped before it existed.
+  add_executable(cover_photo_backfill_test library/cover_photo_backfill_test.c)
+  target_include_directories(cover_photo_backfill_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(cover_photo_backfill_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-cover-photo-backfill COMMAND cover_photo_backfill_test)
+  set_tests_properties(library-cover-photo-backfill PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "cover_photo_backfill_ok")
   add_executable(url_key_test library/url_key_test.c)
   target_include_directories(url_key_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
   target_link_libraries(url_key_test PRIVATE selecta_library selecta_core)
@@ -3851,6 +4082,11 @@ if(NOT SEL_AMIGA)
   target_link_libraries(hide_dups_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-hide-dups COMMAND hide_dups_test)
   set_tests_properties(library-hide-dups PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "hide_dups_ok")
+  add_executable(composer_page_test library/composer_page_test.c)
+  target_include_directories(composer_page_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(composer_page_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-composer-page COMMAND composer_page_test)
+  set_tests_properties(library-composer-page PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "composer_page_ok")
   add_executable(dup_writers_test library/dup_writers_test.c)
   target_include_directories(dup_writers_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
   target_link_libraries(dup_writers_test PRIVATE selecta_library selecta_core)
@@ -3881,6 +4117,25 @@ if(NOT SEL_AMIGA)
   target_link_libraries(library_scan_composers_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-scan-composers COMMAND library_scan_composers_test)
   set_tests_properties(library-scan-composers PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_scan_composers_ok")
+  add_executable(library_uade_fill_test library_uade_fill_test.c)
+  target_include_directories(library_uade_fill_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(library_uade_fill_test PRIVATE selecta_library selecta_core selecta_songlen_bake)
+  add_test(NAME library-uade-fill COMMAND library_uade_fill_test)
+  set_tests_properties(library-uade-fill PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_uade_fill_ok")
+  # I774p: the idle pass fills song_strings from an RP_STRINGS hook; text: finds it by FTS5 and by the LIKE fallback
+  add_executable(library_strings_test library_strings_test.c)
+  target_include_directories(library_strings_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(library_strings_test PRIVATE selecta_library selecta_registry selecta_core)
+  add_test(NAME library-strings COMMAND library_strings_test)
+  if(TARGET sel_plugin_openmpt)
+    get_target_property(SEL_OPENMPT_TYPE sel_plugin_openmpt TYPE)
+  endif()
+  if(SEL_OPENMPT_TYPE STREQUAL "MODULE_LIBRARY")
+    # the real openmpt adapter rp_strings on a generated module (sample names "test sample N")
+    add_test(NAME library-strings-openmpt COMMAND library_strings_test $<TARGET_FILE:sel_plugin_openmpt> ${SEL_MKMOD})
+    set_tests_properties(library-strings-openmpt PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_strings_ok")
+  endif()
+  set_tests_properties(library-strings PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_strings_ok")
   # I787: every Your Library category read answers in under 200 ms warm on a 600 000-song library. I1400a: Home under 2 s.
   add_executable(library_items_budget_test library_items_budget_test.c)
   target_include_directories(library_items_budget_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
@@ -3893,12 +4148,66 @@ if(NOT SEL_AMIGA)
   target_link_libraries(library_album_rows_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-album-rows COMMAND library_album_rows_test)
   set_tests_properties(library-album-rows PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_album_rows_ok")
+  # I1401c: folder art (cover.jpg / the only image) is a local song's cover.
+  add_executable(library_folder_art_test library_folder_art_test.c)
+  target_include_directories(library_folder_art_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(library_folder_art_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-folder-art COMMAND library_folder_art_test)
+  # I1440u: --db in a drawer that does not exist yet opens (the drawer is made).
+  add_executable(library_missing_drawer_test library_missing_drawer_test.c)
+  target_include_directories(library_missing_drawer_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(library_missing_drawer_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-missing-drawer COMMAND library_missing_drawer_test)
+  set_tests_properties(library-missing-drawer PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_missing_drawer_ok")
+  # I1440n4: per-row sticker lookup cost of the collection page build.
+  add_executable(library_sticker_bench_test library_sticker_bench_test.c)
+  target_include_directories(library_sticker_bench_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(library_sticker_bench_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-sticker-bench COMMAND library_sticker_bench_test)
+  set_tests_properties(library-sticker-bench PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_sticker_bench_ok")
+  set_tests_properties(library-folder-art PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_folder_art_ok")
   # I1401: the Demozoo query of a song of any source (key= for Modland, title + author for the rest).
   add_executable(library_dz_query_test library_dz_query_test.c)
   target_include_directories(library_dz_query_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
   target_link_libraries(library_dz_query_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-dz-query COMMAND library_dz_query_test)
   set_tests_properties(library-dz-query PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_dz_query_ok")
+  # I1440k: the Song Information rows of a DeepSID ds_file answer
+  add_executable(library_deepsid_rows_test library_deepsid_rows_test.c)
+  target_include_directories(library_deepsid_rows_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(library_deepsid_rows_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-deepsid-rows COMMAND library_deepsid_rows_test)
+  set_tests_properties(library-deepsid-rows PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_deepsid_rows_ok")
+  add_executable(library_deepsid_csdb_thumb_test library_deepsid_csdb_thumb_test.c)
+  target_include_directories(library_deepsid_csdb_thumb_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db ${PROJECT_SOURCE_DIR}/include)
+  target_link_libraries(library_deepsid_csdb_thumb_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-deepsid-csdb-thumb COMMAND library_deepsid_csdb_thumb_test)
+  set_tests_properties(library-deepsid-csdb-thumb PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_deepsid_csdb_thumb_ok")
+  # I1465f: the GameBase64 list of a DeepSID file answer (parse, pick, game gate).
+  add_executable(library_deepsid_gb64_test library_deepsid_gb64_test.c)
+  target_include_directories(library_deepsid_gb64_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db ${PROJECT_SOURCE_DIR}/include)
+  target_link_libraries(library_deepsid_gb64_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-deepsid-gb64 COMMAND library_deepsid_gb64_test)
+  set_tests_properties(library-deepsid-gb64 PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_deepsid_gb64_ok")
+  # I1440m: the DeepSID list answers as rows.
+  add_executable(library_deepsid_list_test library_deepsid_list_test.c)
+  target_include_directories(library_deepsid_list_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(library_deepsid_list_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-deepsid-list COMMAND library_deepsid_list_test)
+  set_tests_properties(library-deepsid-list PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_deepsid_list_ok")
+
+  # I1440o: composer header lines of the text UI over the DeepSID composer rows.
+  add_executable(uim_about_lines_test uimodel/about_lines_test.c)
+  target_include_directories(uim_about_lines_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(uim_about_lines_test PRIVATE selecta_uimodel selecta_library selecta_core)
+  add_test(NAME uim-about-lines COMMAND uim_about_lines_test)
+  # I1440n3: the shared Tag chip rules (sel_uim_tag_*) and that the Mac, text and MUI UIs all call them.
+  add_executable(uim_tag_chip_test uimodel/tag_chip_test.c)
+  target_link_libraries(uim_tag_chip_test PRIVATE selecta_uimodel selecta_core)
+  target_compile_definitions(uim_tag_chip_test PRIVATE "DESKTOP_SOURCE=\"${PROJECT_SOURCE_DIR}/plugins/ui/desktop/desktop_ui.c\"" "TEXT_SOURCE=\"${PROJECT_SOURCE_DIR}/plugins/ui/text/text_ui.c\"")
+  add_test(NAME uim-tag-chip COMMAND uim_tag_chip_test)
+  set_tests_properties(uim-tag-chip PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "uim_tag_chip_ok")
+  set_tests_properties(uim-about-lines PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "uim_about_lines_ok")
   # I336: the library job thread runs the folder scan task off the caller's thread.
   add_executable(library_task_test library_task_test.c)
   target_include_directories(library_task_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
@@ -3960,6 +4269,13 @@ if(NOT SEL_AMIGA)
   target_include_directories(devilbox_base_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
   target_link_libraries(devilbox_base_test PRIVATE selecta_library selecta_core)
   add_test(NAME devilbox-default-https COMMAND devilbox_base_test)
+  if(APPLE) # I1470: the token file moves into the Keychain and log out deletes it (temp config dir, never the real one)
+    add_executable(devilbox_keystore_test net/devilbox_keystore_test.c)
+    target_include_directories(devilbox_keystore_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+    target_link_libraries(devilbox_keystore_test PRIVATE selecta_library selecta_core)
+    add_test(NAME devilbox-keystore COMMAND devilbox_keystore_test)
+    set_tests_properties(devilbox-keystore PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "devilbox_keystore_ok" SKIP_RETURN_CODE 77)
+  endif()
   # I413: the asma list reader, artist rule and source descriptor, on the recorded asmadb.js excerpt.
   add_executable(asma_unit_test asma_unit_test.c)
   target_sources(asma_unit_test PRIVATE
@@ -4015,6 +4331,11 @@ if(NOT SEL_AMIGA)
   add_test(NAME zxart-unit COMMAND zxart_unit_test)
   set_tests_properties(zxart-unit PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "zxart_unit_ok")
 
+  # I1410: the DLNA artist fallback (title split, never the server name).
+  add_executable(dlna_artist_test dlna_artist_test.c)
+  target_include_directories(dlna_artist_test PRIVATE ${PROJECT_SOURCE_DIR}/plugins/sources/dlna)
+  add_test(NAME dlna-artist COMMAND dlna_artist_test)
+  set_tests_properties(dlna-artist PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "dlna_artist_ok")
   # I416: the keygenmusic list reader, path decoding, format and group rules and source descriptor.
   add_executable(keygenmusic_unit_test keygenmusic_unit_test.c)
   target_sources(keygenmusic_unit_test PRIVATE
@@ -4062,6 +4383,12 @@ if(NOT SEL_AMIGA)
   target_link_libraries(cache_slice_test PRIVATE selecta_core)
   add_test(NAME cache-slice COMMAND cache_slice_test)
   set_tests_properties(cache-slice PROPERTIES LABELS m3 TIMEOUT 60 PASS_REGULAR_EXPRESSION "cache_slice_ok")
+  # I774o R12: the UADE data set downloader against a stub server (download, md5 reject, old set kept).
+  add_executable(uadedata_test library/uadedata_test.c)
+  target_include_directories(uadedata_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(uadedata_test PRIVATE selecta_library selecta_registry selecta_core ${CMAKE_THREAD_LIBS_INIT})
+  add_test(NAME uadedata-download COMMAND uadedata_test)
+  set_tests_properties(uadedata-download PROPERTIES LABELS m3 TIMEOUT 60 PASS_REGULAR_EXPRESSION "uadedata_ok")
   # I1242f: the nuade companion name rules (seven families, one non-companion family), where the rule table lives.
   add_executable(nuade_companion_rules_test m3/nuade_companion_rules_test.c)
   target_include_directories(nuade_companion_rules_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
@@ -4186,6 +4513,17 @@ if(NOT SEL_AMIGA)
   set_tests_properties(stream-live-ogg-chained PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 60 PASS_REGULAR_EXPRESSION "stream_chained_ok")
 
+  # I774t: the openmpt adapter's message trim (blank sample-name lines of a MOD).
+  if(TARGET selecta_openmpt)
+    add_executable(openmpt_message_trim_test m3/openmpt_message_trim_test.c)
+    target_include_directories(openmpt_message_trim_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_compile_definitions(openmpt_message_trim_test PRIVATE SEL_PLUGIN_KIND_BUILD=1)
+    target_link_libraries(openmpt_message_trim_test PRIVATE selecta_openmpt selecta_plugin_shared m)
+    set_target_properties(openmpt_message_trim_test PROPERTIES LINKER_LANGUAGE CXX)
+    add_test(NAME openmpt-message-trim COMMAND openmpt_message_trim_test)
+    set_tests_properties(openmpt-message-trim PROPERTIES PASS_REGULAR_EXPRESSION "openmpt_message_trim_ok")
+  endif()
+
   # I195h: the stb_vorbis adapter makes no malloc or alloca after (or even during) the render path: every decoder
   # allocation comes from the host-allocated arena. The test compiles the adapter and stb_vorbis.c with counting
   # malloc/alloca (stb_vorbis_count.h) and drives the plugin hooks over chained.ogg; the tiny variant has a 4 KB
@@ -4287,6 +4625,24 @@ if(NOT SEL_AMIGA)
   set_tests_properties(demozoo-art PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 120 PASS_REGULAR_EXPRESSION "demozoo_art_ok")
 
+  # I1440i: the DeepSID composer photo as the cover of a SID song with no other art.
+  add_test(NAME deepsid-cover
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/deepsid_cover.cmake")
+  set_tests_properties(deepsid-cover PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 120 PASS_REGULAR_EXPRESSION "deepsid_cover_ok")
+
+  # I1465f: the GameBase64 screenshot of a game tune as a still (cache by gb64 id, 404 not retried within a day).
+  add_test(NAME deepsid-gb64
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/deepsid_gb64.cmake")
+  set_tests_properties(deepsid-gb64 PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 120 PASS_REGULAR_EXPRESSION "deepsid_gb64_ok")
+
+  # I1440h: the DeepSID fetcher (file, composer, CSDb rows, tags to a sticker, miss cache) over a local hippoplayer.se fixture.
+  add_test(NAME deepsid-fetch
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/deepsid_fetch.cmake")
+  set_tests_properties(deepsid-fetch PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 120 PASS_REGULAR_EXPRESSION "deepsid_fetch_ok")
+
   # I1024d: SOURCE_SEARCH radiobrowser over a local /json/stations/search fixture: codec filter, sink rows, -1 when unreachable.
   add_test(NAME radiobrowser-search
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/radiobrowser_search.cmake")
@@ -4304,6 +4660,12 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/jamendo_search.cmake")
   set_tests_properties(jamendo-search PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 90 PASS_REGULAR_EXPRESSION "jamendo_search_ok")
+
+  # I285a: SOURCE_SEARCH youtube through a fake yt-dlp on PATH: argv, video-only rows, search_failed without the helper.
+  add_test(NAME youtube-search
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/youtube_search.cmake")
+  set_tests_properties(youtube-search PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "youtube_search_ok")
 
   # I1024g: SOURCE_SEARCH aminet over the aminet.net fixture: search page request, the sync's row shape, -1 when unreachable.
   add_test(NAME aminet-search
@@ -4393,6 +4755,11 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DTEST=$<TARGET_FILE:upnp_browse_test>" "-DWORK=${SEL_NET_WORK}"
             "-DSRV=${SEL_NET_DIR}/upnp_server.py" -P "${SEL_NET_DIR}/upnp_browse.cmake")
   set_tests_properties(upnp-browse PROPERTIES LABELS m3 TIMEOUT 60 PASS_REGULAR_EXPRESSION "upnp_browse_ok")
+  # I1401d: upnp:albumArtURI parses into the entry's art_url.
+  add_executable(upnp_didl_art_test net/upnp_didl_art_test.c)
+  target_link_libraries(upnp_didl_art_test PRIVATE selecta_shared_upnp selecta_library)
+  add_test(NAME upnp-didl-art COMMAND upnp_didl_art_test)
+  set_tests_properties(upnp-didl-art PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "upnp_didl_art_ok")
 
   # I725g: the ccMixter source: one query per sync, per-upload licence shown, User-Agent, streamed playback.
   add_test(NAME ccmixter
@@ -4694,6 +5061,17 @@ if(NOT SEL_AMIGA)
   set_tests_properties(rate-devilbox PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 60 PASS_REGULAR_EXPRESSION "rate_devilbox_ok")
 
+  # I1469: devilbox signup/login/logout through selecta-cli: server error text, token and user files, password never stored.
+  add_test(NAME devilbox-account
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/devilbox_account.cmake")
+  set_tests_properties(devilbox-account PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 60 PASS_REGULAR_EXPRESSION "devilbox_account_ok")
+  # I1469t: the text UI account prompts (Log In error text, Create Account, masked password, Log Out).
+  add_test(NAME text-ui-account
+    COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/text_account.cmake")
+  set_tests_properties(text-ui-account PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "text_account_ok")
+
   # T80 (row I174): VOTE posts /api/hip/vote with the I139 parameters, reads /api/hip/votes. Own fixture server and log.
   add_test(NAME vote-devilbox
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/vote-net" "-DM3=${CMAKE_CURRENT_SOURCE_DIR}/m3"
@@ -4871,6 +5249,7 @@ if(NOT SEL_AMIGA)
       "-DKEYS_A=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings_a.keys"
       "-DKEYS_B=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings_b.keys"
       "-DKEYS_C=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings_c.keys"
+      "-DKEYS_D=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings_d.keys"
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/text_settings"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings.cmake")
   set_tests_properties(text-ui-settings PROPERTIES LABELS m3)
@@ -4889,6 +5268,19 @@ if(NOT SEL_AMIGA)
   set_tests_properties(text-ui-pages PROPERTIES LABELS m3)
 endif()
 
+# I1442b: the text UI source drill pages (":source hvsc", Artists level, "/" filter) over uimodel/drill.h.
+if(NOT SEL_AMIGA)
+  add_test(NAME text-ui-drill
+    COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>" "-DSQLITE3=${SEL_SQLITE3_META}"
+      "-DSONGS=${PROJECT_SOURCE_DIR}/tests/m3/genre"
+      "-DKEYS_SEED=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_pages_a.keys"
+      "-DKEYS_A=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_drill_a.keys"
+      "-DKEYS_B=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_drill_b.keys"
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/text_drill"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/text_drill.cmake")
+  set_tests_properties(text-ui-drill PROPERTIES LABELS m3)
+endif()
+
 # I1190: the text UI song menu and playlist menu (key w) over the uimodel label and line builders.
 if(NOT SEL_AMIGA)
   add_test(NAME text-ui-menu
@@ -4896,6 +5288,7 @@ if(NOT SEL_AMIGA)
       "-DSONGS=${PROJECT_SOURCE_DIR}/tests/m3/genre"
       "-DKEYS_A=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_menu_a.keys"
       "-DKEYS_B=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_menu_b.keys"
+      "-DKEYS_C=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_menu_c.keys"
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/text_menu"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/text_menu.cmake")
   set_tests_properties(text-ui-menu PROPERTIES LABELS m3)
