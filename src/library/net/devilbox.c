@@ -5,6 +5,7 @@
 #include "backoff.h"
 #include "../../core/count.h"
 #include "http.h"
+#include "keystore.h"
 #include "mirrors.h"
 #include "../source.h"
 
@@ -20,6 +21,7 @@
 #define BODY_CAP 32768u
 
 static char g_dir[256];
+static int g_keystore; /* I1470: the token lives in the platform secret store (keystore.h) */
 /* The push thread (rating_push.c, I173c) and the caller both count (SEL_COUNT_ADD, core/count.h). */
 static unsigned g_pushes;
 static unsigned g_batches;
@@ -57,7 +59,11 @@ static int token_path(char* out, size_t cap) {
     return n > 0 && (size_t)n < cap;
 }
 
-int sel_devilbox_token(char* out, size_t cap) {
+void sel_devilbox_use_keystore(int on) {
+    g_keystore = on && sel_keystore_available();
+}
+
+static int file_token(char* out, size_t cap) {
     char path[300];
     FILE* f;
     size_t n;
@@ -72,11 +78,9 @@ int sel_devilbox_token(char* out, size_t cap) {
 }
 
 /* Writes the token file with mode 0600 (the permission is set before any byte is written). */
-static int token_store(const char* token) {
-    char path[300];
+static int file_store(const char* path, const char* token) {
     size_t len = strlen(token);
 
-    if (!token_path(path, sizeof path)) return 0;
 #if defined(__amigaos__) || defined(AMIGA)
     {
         FILE* f = fopen(path, "wb");
@@ -97,6 +101,73 @@ static int token_store(const char* token) {
 #endif
 }
 
+/* I1470: with the secret store on, a token file left by an older build (or selecta-cli) moves into the store once and
+ * the file goes; the store's item is keyed by the config dir, so each profile keeps its own login. */
+int sel_devilbox_token(char* out, size_t cap) {
+    char path[300];
+
+    if (!g_keystore || g_dir[0] == '\0') return file_token(out, cap);
+    if (file_token(out, cap)) {
+        if (sel_keystore_put(g_dir, out) && token_path(path, sizeof path)) (void)remove(path);
+        return 1;
+    }
+    return sel_keystore_get(g_dir, out, cap);
+}
+
+int sel_devilbox_has_token(void) {
+    char token[SEL_DEVILBOX_TOKEN_MAX];
+    int has;
+
+    if (g_keystore && g_dir[0] != '\0' && sel_keystore_has(g_dir)) return 1;
+    has = file_token(token, sizeof token);
+    memset(token, 0, sizeof token);
+    return has;
+}
+
+static int token_store(const char* token) {
+    char path[300];
+
+    if (!token_path(path, sizeof path)) return 0;
+    if (g_keystore && sel_keystore_put(g_dir, token)) {
+        (void)remove(path);
+        return 1;
+    }
+    return file_store(path, token);
+}
+
+/* I1469: <config>/devilbox.user beside the token: the logged-in name the avatar shows. Never the password. */
+static int user_path(char* out, size_t cap) {
+    size_t n;
+    if (!token_path(out, cap)) return 0;
+    n = strlen(out);
+    if (n < 5 || strcmp(out + n - 5, "token") != 0) return 0;
+    memcpy(out + n - 5, "user", 5);
+    return 1;
+}
+
+int sel_devilbox_user(char* out, size_t cap) {
+    char path[300];
+    FILE* f;
+    size_t n;
+
+    if (out == NULL || cap == 0u) return 0;
+    out[0] = '\0';
+    if (!user_path(path, sizeof path) || (f = fopen(path, "rb")) == NULL) return 0;
+    n = fread(out, 1, cap - 1u, f);
+    fclose(f);
+    out[n] = '\0';
+    while (n > 0u && (out[n - 1u] == '\n' || out[n - 1u] == '\r')) out[--n] = '\0';
+    return n > 0u;
+}
+
+int sel_devilbox_logout(void) {
+    char path[300];
+    if (token_path(path, sizeof path)) (void)remove(path);
+    if (user_path(path, sizeof path)) (void)remove(path);
+    if (g_keystore && g_dir[0] != '\0') (void)sel_keystore_del(g_dir);
+    return 1;
+}
+
 /* Appends `s` as the inside of a JSON string. */
 static size_t json_put(char* out, size_t cap, size_t n, const char* s) {
     for (; *s != '\0' && n + 7 < cap; s++) {
@@ -115,6 +186,13 @@ static size_t json_put(char* out, size_t cap, size_t n, const char* s) {
 }
 
 int sel_devilbox_login(const char* user, const char* password, int* status) {
+    return sel_devilbox_auth(0, user, password, status, NULL, 0u);
+}
+
+/* I1469: POST /api/auth/login (200) or /api/auth/signup (201) with {username, password}; the reply token goes to the token
+ * file, the name to devilbox.user. The password is never logged or stored. A clear-text base (no TLS build, I420) refuses
+ * unless SELECTA_DEVILBOX_URL names it on purpose (fixture tests). */
+int sel_devilbox_auth(int signup, const char* user, const char* password, int* status, char* error, size_t cap) {
     char body[1024];
     char url[SEL_MIRROR_URL_MAX + 32];
     char reply[2048];
@@ -125,7 +203,16 @@ int sel_devilbox_login(const char* user, const char* password, int* status) {
     sel_http_res res;
     size_t n = 0;
 
+    const char* base = sel_devilbox_base();
+    int ok;
+
     if (status != NULL) *status = 0;
+    if (error != NULL && cap > 0u) error[0] = '\0';
+    if (user == NULL || password == NULL) return 0;
+    if (strncmp(base, "http://", 7) == 0 && getenv("SELECTA_DEVILBOX_URL") == NULL) {
+        if (error != NULL && cap > 0u) snprintf(error, cap, "This build has no secure connection, so it does not send passwords.");
+        return 0;
+    }
     n = (size_t)snprintf(body, sizeof body, "{\"username\":\"");
     n = json_put(body, sizeof body, n, user);
     n += (size_t)snprintf(body + n, sizeof body - n, "\",\"password\":\"");
@@ -133,7 +220,7 @@ int sel_devilbox_login(const char* user, const char* password, int* status) {
     if (n + 3 >= sizeof body) return 0;
     memcpy(body + n, "\"}", 3);
     n += 2;
-    snprintf(url, sizeof url, "%s/api/auth/login", sel_devilbox_base());
+    snprintf(url, sizeof url, "%s/api/auth/%s", base, signup ? "signup" : "login");
     memset(&req, 0, sizeof req);
     memset(&res, 0, sizeof res);
     b.text = reply;
@@ -148,8 +235,22 @@ int sel_devilbox_login(const char* user, const char* password, int* status) {
     (void)sel_http_request(&req, text_sink, &b, &res);
     memset(body, 0, sizeof body); /* the password does not stay in memory longer than the request */
     if (status != NULL) *status = res.status;
-    return res.status == 200 && sel_json_string(reply, "token", token, sizeof token) && token[0] != '\0' &&
-           token_store(token);
+    ok = res.status == (signup ? 201 : 200) && sel_json_string(reply, "token", token, sizeof token) && token[0] != '\0' &&
+         token_store(token);
+    memset(token, 0, sizeof token);
+    if (ok) {
+        char path[300];
+        if (user_path(path, sizeof path)) (void)file_store(path, user);
+    } else if (error != NULL && cap > 0u && (!sel_json_string(reply, "error", error, cap) || error[0] == '\0')) {
+        if (res.status == 0) {
+            snprintf(error, cap, "Could not reach the DEViLBOX server.");
+        } else if (res.status == (signup ? 201 : 200)) {
+            snprintf(error, cap, "Could not save the login.");
+        } else {
+            snprintf(error, cap, "The server refused (HTTP %d).", res.status);
+        }
+    }
+    return ok;
 }
 
 int sel_devilbox_item(const char* key, char* source, size_t cap, const char** path) {

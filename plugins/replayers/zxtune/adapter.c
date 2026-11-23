@@ -6,6 +6,7 @@
  * and Multi-Track Container files. ZXTune identifies the format from the content; the extension list only decides
  * which files are offered to the probe. A song with no stored length plays the ZXTune duration, then ends. */
 #include "shim.h"
+#include "song_mend.h"
 
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
@@ -43,6 +44,15 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
     memset(s, 0, sizeof *s);
     s->host = host;
     s->shim = zx_shim_open(src->data, src->size);
+    if (s->shim == NULL) {
+        /* Refused as is: retry on a copy with the damage the replay never uses put right (I1503, bbmp mend). */
+        size_t mn = 0;
+        uint8_t* mended = zx_mend(src->path, src->data, src->size, &mn);
+        if (mended != NULL) {
+            s->shim = zx_shim_open(mended, mn);
+            free(mended);
+        }
+    }
     if (s->shim == NULL) {
         host->mem_free(host, s);
         return NULL;

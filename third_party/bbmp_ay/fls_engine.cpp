@@ -32,7 +32,6 @@ const uint16_t kTable[96] = {
 
 const int kSteps = 4096;        // commands for one row before the song counts as broken
 
-struct Broken {};
 
 struct Channel {
   uint16_t address = 0;         // in the pattern
@@ -109,7 +108,7 @@ class Player {
   void interpret(Channel& c) {
     bool quit = false;
     for (int steps = 0; !quit; ++steps) {
-      if (steps > kSteps) throw Broken();
+      if (steps > kSteps) fail(kBroken);
       const uint8_t b = at(c.address);
       if (b <= 0x5F) {
         c.note = b;
@@ -238,38 +237,38 @@ class Fls : public FrameEngine {
  public:
   void open(const std::string&, const std::vector<uint8_t>& data, int track, int rate,
             Info& info) override {
-    if (track != 0) throw Refused("no such track");
-    if (data.size() < 64 || data.size() > 65536) throw Refused("not a Flash Tracker module");
+    if (track != 0) fail(kRefused, "no such track");
+    if (data.size() < 64 || data.size() > 65536) fail(kRefused, "not a Flash Tracker module");
     const long base = find_base(data);
-    if (base < 0) throw Refused("not a Flash Tracker module: the address it was compiled for can't be found");
+    if (base < 0) fail(kRefused, "not a Flash Tracker module: the address it was compiled for can't be found");
     const long size = static_cast<long>(data.size());
-    if (base + size > 65536) throw Refused("not a Flash Tracker module");
+    if (base + size > 65536) fail(kRefused, "not a Flash Tracker module");
     auto word = [&data](long a) { return static_cast<long>(data[a] | (data[a + 1] << 8)); };
     const long positions = word(0) - base, ornaments = word(2) - base, samples = word(4) - base;
     if (ornaments < 12 || samples < ornaments || positions <= samples || positions + 2 >= size ||
         ((samples - ornaments) & 1) || ((positions - samples) & 3) || (ornaments - 6) % 6 != 0)
-      throw Refused("not a Flash Tracker module: its tables are not where they should be");
+      fail(kRefused, "not a Flash Tracker module: its tables are not where they should be");
     const long patterns = (ornaments - 6) / 6;
-    if (data[positions] == 0) throw Refused("the module has no speed");
+    if (data[positions] == 0) fail(kRefused, "the module has no speed");
     // every position names a pattern that is there, and the patterns are inside
     long count = 0;
     for (long p = positions + 1;; ++p, ++count) {
-      if (p >= size) throw Refused("the list of positions has no end");
+      if (p >= size) fail(kRefused, "the list of positions has no end");
       if (data[p] == 0) break;
-      if (data[p] > patterns) throw Refused("a position names a pattern that isn't there");
+      if (data[p] > patterns) fail(kRefused, "a position names a pattern that isn't there");
       for (int c = 0; c < 3; ++c) {
         const long a = word(6 + (data[p] - 1) * 6 + c * 2) - base;
-        if (a < positions || a >= size) throw Refused("a pattern is outside the module");
+        if (a < positions || a >= size) fail(kRefused, "a pattern is outside the module");
       }
     }
-    if (count == 0) throw Refused("the module has no positions");
+    if (count == 0) fail(kRefused, "the module has no positions");
     for (long s = samples; s < positions; s += 4) {
       const long a = word(s + 2) - base;
-      if (a < 0 || a + 96 > size) throw Refused("a sample is outside the module");
+      if (a < 0 || a + 96 > size) fail(kRefused, "a sample is outside the module");
     }
     for (long o = ornaments; o < samples; o += 2) {
       const long a = word(o) - base;
-      if (a < 0 || a + 32 > size) throw Refused("an ornament is outside the module");
+      if (a < 0 || a + 32 > size) fail(kRefused, "an ornament is outside the module");
     }
 
     mem_.assign(65536, 0);
@@ -281,19 +280,18 @@ class Fls : public FrameEngine {
     p.start(mem_.data(), base_);
     long ticks = 0;
     bool heard = false;
-    try {
-      while (ticks < kLongest) {
-        Regs r;
-        p.tick(r);
-        if (p.looped()) break;
-        heard = heard || (r.r[8] | r.r[9] | r.r[10]) != 0;
-        ++ticks;
-      }
-    } catch (const Broken&) {
-      throw Refused("the module's patterns are broken");
-    }
-    if (ticks >= kLongest) throw Refused("the module has no end");
-    if (ticks < 1 || !heard) throw Refused("the module is silent");
+    if (caught(kBroken, [&] {
+          while (ticks < kLongest) {
+            Regs r;
+            p.tick(r);
+            if (p.looped()) break;
+            heard = heard || (r.r[8] | r.r[9] | r.r[10]) != 0;
+            ++ticks;
+          }
+        }))
+      fail(kRefused, "the module's patterns are broken");
+    if (ticks >= kLongest) fail(kRefused, "the module has no end");
+    if (ticks < 1 || !heard) fail(kRefused, "the module is silent");
     length_ = ticks;
 
     info.tracks = 1;
@@ -307,11 +305,7 @@ class Fls : public FrameEngine {
   bool tick() override {
     if (played_ >= length_) return false;
     Regs r;
-    try {
-      player_.tick(r);
-    } catch (const Broken&) {
-      return false;
-    }
+    if (caught(kBroken, [&] { player_.tick(r); })) return false;
     psg().write(0, r);
     ++played_;
     return true;

@@ -1,5 +1,6 @@
 /* Shared view lines and texts for the desktop and MUI front ends (MUI-P4-3..P4-16): plain C99, no allocation. */
 #include <selecta/uimodel.h>
+#include <selecta/ui.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -145,6 +146,20 @@ uint32_t sel_uim_art_frame_kind(uint32_t kinds, uint32_t n) {
         if (((kinds >> k) & 1u) != 0u && n-- == 0u) return k;
     }
     return 0u;
+}
+
+int sel_uim_art_photo_shown(uint32_t kinds, uint32_t n) {
+    return (kinds & SEL_ART_KIND_PHOTO) != 0u && (kinds & 1u) != 0u && sel_uim_art_frame_kind(kinds, n) == 0u;
+}
+
+uint32_t sel_uim_search_action(const char* key) {
+    if (key == NULL) {
+        return 0u;
+    }
+    if (strcmp(key, SEL_UIM_SEARCH_ACT_ADD_FOLDER) == 0) {
+        return 1u;
+    }
+    return strcmp(key, SEL_UIM_SEARCH_ACT_SYNC_SOURCES) == 0 ? 2u : 0u;
 }
 
 int sel_uim_search_section_hidden(const sel_view_row* rows, uint32_t row_n, uint32_t heading) {
@@ -308,7 +323,7 @@ static const sel_uim_pref_row g_pref_rows[] = {
     {"mix.loudness", "Loudness", SEL_UIM_PREF_CYCLE, "track,auto,off", SEL_UIM_MACH_ALL},
     {"dsp.crossfeed", "Crossfeed", SEL_UIM_PREF_CYCLE, "auto,on,off", SEL_UIM_MACH_ALL},
     {"output.led", "Power LED Filter", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
-    {"mix.stereo_width", "Stereo Width", SEL_UIM_PREF_SLIDER, "0,100", SEL_UIM_MACH_ALL},
+    {"mix.stereo_width", "Stereo Width", SEL_UIM_PREF_SLIDER, "0,100", SEL_UIM_MACH_HOST},
     {"library.prefetch", "Prefetch Next Song", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
     {"library.metered", "Metered Connection", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
     {"ui.desktop.overscan", "Fill Screen (Overscan)", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_AMIGA},

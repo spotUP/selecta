@@ -267,6 +267,9 @@ typedef struct sel_state {
     uint32_t sources_serial;    /* I1077c: counts SOURCES republishes; the engine re-sends the SOURCES rows after a library change once a client has asked for them */
     uint32_t library_pins;      /* I1038: of the library_serial changes, those that only pinned played online hits (I406b); a result list showing those hits is not stale */
     uint32_t library_playlists; /* I906e: saved playlists, counted with library_songs on the same posted read */
+    uint32_t support_have, support_total; /* I1223f: support files of the last SUPPORT_GET (get or count) present / listed; total 0 before the first answer */
+    uint32_t support_result;    /* the first failure of that run as a sel_support_result number, 0 ok */
+    uint32_t support_serial;    /* counts SUPPORT_GET answers */
     uint32_t library_songs;     /* DUI-P4-18: songs in the catalogue, re-counted when library_serial changes (the Clear Library dialog names it) */
     const char* stats;          /* I192: the stats screen is open: "label\0value\0" pairs read from the stats SQL views, then "\0"; NULL: closed */
     const char* composers;      /* DUI-P4-3: the Library page is open: "canon\0display\0songs\0" per composer (decimal count), then "\0"; NULL: closed */
@@ -420,6 +423,14 @@ typedef void (*sel_event_sink)(void* ctx, const sel_message* evt);
 int sel_engine_scan_busy(const sel_engine* e);
 /* I1459: 1 while a cover image is being fetched over the network (library scraper); the desktop cover spinner shows from fetch start to decode end. */
 int sel_engine_cover_fetching(const sel_engine* e);
+/* I1469: account log in / create account on a worker (the UI never waits on the network). post: 0 while one runs.
+ * take: 1 once the result is in (ok, and the server's error text). user: the logged-in name, 0 when logged out.
+ * wanted: 1 when key is a DEViLBOX-shared song and no one is logged in (a rating there needs a login). */
+int sel_engine_account_post(sel_engine* e, int signup, const char* user, const char* password);
+int sel_engine_account_take(sel_engine* e, int* ok, char* error, size_t cap);
+int sel_engine_account_user(sel_engine* e, char* out, size_t cap);
+void sel_engine_account_logout(sel_engine* e);
+int sel_engine_account_wanted(sel_engine* e, const char* key);
 /* I1400b: how long a network search source may stay silent before its section lands as failed (tests shorten it). */
 void sel_engine_set_search_timeout_ms(sel_engine* e, uint32_t ms);
 void sel_engine_scan_wait(sel_engine* e, sel_event_sink sink, void* ctx);

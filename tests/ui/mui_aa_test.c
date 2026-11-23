@@ -254,12 +254,12 @@ static void test_text_source(void) {
     CHECK(count_of(ui, "MUIC_Text") == 0, "MUIC_Text left in mui_ui.c: %d", count_of(ui, "MUIC_Text"));
     CHECK(count_of(ui, "TextObject") == 0, "TextObject left in mui_ui.c: %d", count_of(ui, "TextObject"));
     CHECK(count_of(ui, "MUIA_Text_Contents") == 0 && count_of(ui, "MUIA_Text_PreParse") == 0, "Text attribute left in mui_ui.c");
-    CHECK(count_of(ui, "mui_aatext(") == 23, "text constructor sites: %d (I1440q a49ca0d3: + the composer header value cell, 23; I1369 dcc9b5ec: - the dialog header title, now mui_aatext_whole, 22; I1357 a5c72d0b: - the sync offer row label, now mui_aatext_whole, back to 23; I1313d 4ed3039e: + the Players Turned Off heading, the 24th; I1308 ef77642a: + the sync offer check row label, the 23rd; I1180 006760bb: + 5 in the About window, heading, credits heading and the credit title, copyright and licence lines, the 22nd; I1166b f1cf602d: + the expanded-sidebar table cell in mui_side_cells, the 17th; I960c: + the compact Now Playing page heading; definition + the library filter label I670 + the dialog header title I730 + 7 + 2 collection page lines I794 + the Home shelf header I795 + the sidebar line helper mui_side_text + the Visualizer page empty note, I735; the eighth goes through mui_aatext_sized)", count_of(ui, "mui_aatext("));    /* 4 at I667f3 (definition, the mui_aatext wrapper, the attribute label, the subsong label); I1181 2e217b3a + 2 (Statistics label and value cells), I1182 ea812382 + 1 (sync offer row): 7. */
-    /* I1357 a5c72d0b: the sync offer title moved to mui_aatext_whole: 6 sized sites; whole = definition + offer title + offer row (3); cut = definition + sized + whole (3). */
-    /* I1369 dcc9b5ec: + the dialog header title: whole = 4. */
-    CHECK(count_of(ui, "mui_aatext_whole(") == 4 && count_of(ui, "mui_aatext_cut(") == 3, "whole text sites: %d, cut sites %d", count_of(ui, "mui_aatext_whole("), count_of(ui, "mui_aatext_cut("));
+    CHECK(count_of(ui, "mui_aatext(") == 26, "text constructor sites: %d (I1223f eb470d22: + the Support Files row, the 26th; I1482 b0c0b722: + the source page status line, the 25th; I774n 9bb399c1: + the song info section heading in the section loop, the 24th; I1440q a49ca0d3: + the composer header value cell, 23; I1369 dcc9b5ec: - the dialog header title, now mui_aatext_whole, 22; I1357 a5c72d0b: - the sync offer row label, now mui_aatext_whole, back to 23; I1313d 4ed3039e: + the Players Turned Off heading, the 24th; I1308 ef77642a: + the sync offer check row label, the 23rd; I1180 006760bb: + 5 in the About window, heading, credits heading and the credit title, copyright and licence lines, the 22nd; I1166b f1cf602d: + the expanded-sidebar table cell in mui_side_cells, the 17th; I960c: + the compact Now Playing page heading; definition + the library filter label I670 + the dialog header title I730 + 7 + 2 collection page lines I794 + the Home shelf header I795 + the sidebar line helper mui_side_text + the Visualizer page empty note, I735; the eighth goes through mui_aatext_sized)", count_of(ui, "mui_aatext("));    /* 4 at I667f3 (definition, the mui_aatext wrapper, the attribute label, the subsong label); I1181 2e217b3a + 2 (Statistics label and value cells), I1182 ea812382 + 1 (sync offer row): 7. */
+    /* I1223f eb470d22: + the Support Files status line, 8 sized sites. I1357 a5c72d0b: the sync offer title moved to mui_aatext_whole: 6 sized sites; whole = definition + offer title + offer row (3); cut = definition + sized + whole (3). */
+    /* I1369 dcc9b5ec: + the dialog header title: whole = 4. I1469m 321b5766: + 6 in the account window (heading, body, no-TLS note, error, two field labels): 10. */
+    CHECK(count_of(ui, "mui_aatext_whole(") == 10 && count_of(ui, "mui_aatext_cut(") == 3, "whole text sites: %d, cut sites %d", count_of(ui, "mui_aatext_whole("), count_of(ui, "mui_aatext_cut("));
     /* I1440q a49ca0d3: + the composer header label cell: 7 sized sites. */
-    CHECK(count_of(ui, "mui_aatext_sized(") == 7 && count_of(ui, "mui_attr_fixwidth(") == 1, "sized text sites: %d, fixwidth sites %d (labels sized through mui_attr_fixwidth)", count_of(ui, "mui_aatext_sized("), count_of(ui, "mui_attr_fixwidth("));
+    CHECK(count_of(ui, "mui_aatext_sized(") == 8 && count_of(ui, "mui_attr_fixwidth(") == 1, "sized text sites: %d, fixwidth sites %d (labels sized through mui_attr_fixwidth)", count_of(ui, "mui_aatext_sized("), count_of(ui, "mui_attr_fixwidth("));
     CHECK(strstr(cls, "mui_aa_text_maxw(d->fixed, d->defw)") != NULL, "class max width not decided by mui_aa_text_maxw");
     CHECK(count_of(ui, "mui_aatext_new(") == 1, "one AAText constructor call: %d", count_of(ui, "mui_aatext_new("));
     CHECK(strstr(cls, "mui_aa_text_fit(") != NULL && strstr(cls, "mui_aa_tone_token(") != NULL && strstr(cls, "mui_aa_tone_font_px(") != NULL && strstr(cls, "aa_text(") != NULL,
@@ -295,7 +295,7 @@ static void test_panel_source(void) {
     }
     CHECK(count_of(ui, "TH_TAGS(MUI_TH_PANEL") == 0, "TH PANEL group left in mui_ui.c: %d", count_of(ui, "TH_TAGS(MUI_TH_PANEL"));
     CHECK(count_of(ui, "MUIA_Frame, MUIV_Frame_Group") == 0, "plain art frame left in mui_ui.c");
-    CHECK(count_of(ui, "mui_aapanel(") == 6, "panel constructor sites: %d (definition + 5: sidebar, player, main, detail, the I1308 ef77642a sync offer card; both art frames go through mui_aapanel_wh, I949d, I949e2)", count_of(ui, "mui_aapanel("));
+    CHECK(count_of(ui, "mui_aapanel(") == 7, "panel constructor sites: %d (definition + 6: sidebar, player, main, detail, the I1308 ef77642a sync offer card, the I1469m 321b5766 account card; both art frames go through mui_aapanel_wh, I949d, I949e2)", count_of(ui, "mui_aapanel("));
     CHECK(count_of(ui, "mui_aapanel_new(") == 1, "one AAPanel constructor call: %d", count_of(ui, "mui_aapanel_new("));
     CHECK(strstr(cls, "mui_aa_panel_rgb(") != NULL && strstr(cls, "mui_aa_panel_radius(") != NULL && strstr(cls, "aa_round_corners(") != NULL,
           "class does not draw through the shared panel helpers");
@@ -518,7 +518,7 @@ static void test_btn_align(void) {
     CHECK(ui != NULL && cls != NULL, "sources readable");
     if (ui != NULL && cls != NULL) {
         CHECK(strstr(cls, "mui_aa_btn_content_x(") != NULL && strstr(cls, "(w - cw) / 2") == NULL, "class centres by hand instead of the shared helper");
-        CHECK(count_of(ui, "mui_make_button_left(") == 3, "left aligned buttons: %d sites (definition + door row + the sidebar helper mui_side_button)", count_of(ui, "mui_make_button_left("));
+        CHECK(count_of(ui, "mui_make_button_left(") == 4, "left aligned buttons: %d sites (definition + door row + the sidebar helper mui_side_button + the sidebar row title cell, I1480)", count_of(ui, "mui_make_button_left("));
         CHECK(count_of(ui, "sp.align = align;") == 2 && count_of(ui, "sp.align = MUI_AA_ALIGN_CENTRE;") == 2, "every button spec (checkbox + dialog close, I730) sets align");
         /* Johan rig 2 2026-10-29: the "> PROGDIR:" breadcrumb text ran past its button. The width was measured once at setup from the
          * blank first caption; a fit button (NULL widest) now re-measures at every layout from the caption it was last given. */
@@ -552,7 +552,7 @@ static void test_transport_icons(void) {
     CHECK(ui != NULL, "ui source readable");
     if (ui != NULL) {
         CHECK(strstr(ui, "mui_make_button_fixed(s->btn_label[i], mui_transport_action(i, &zero)") != NULL && strstr(ui, "row1b") == NULL, "mui_player_group does not build icon-only buttons in one row");
-        CHECK(strstr(ui, "mui_aabtn_set_on(") != NULL, "lit state not pushed to the buttons");
+        CHECK(strstr(ui, "mui_btn_on(") != NULL, "lit state not pushed to the buttons");
     }
     free(ui);
 }
@@ -833,7 +833,7 @@ static void test_field_source(void) {
     }
     CHECK(count_of(ui, "MUIC_String") == 0, "stock string left in mui_ui.c: %d", count_of(ui, "MUIC_String"));
     CHECK(count_of(ui, "TH_TAGS(MUI_TH_FIELD") == 0, "stock string frame left in mui_ui.c");
-    CHECK(count_of(ui, "mui_make_string(") == 8, "string constructor sites: %d (definition + 7: top bar, command line, palette, name prompt, tool rows, settings, drill filter)", count_of(ui, "mui_make_string("));
+    CHECK(count_of(ui, "mui_make_string(") == 9, "string constructor sites: %d (definition + 8: top bar, command line, palette, name prompt, tool rows, settings, drill filter, I1469m account username; the password goes through mui_make_string_s)", count_of(ui, "mui_make_string("));
     CHECK(count_of(ui, "mui_aafield_new(") == 1, "one AAField constructor call: %d", count_of(ui, "mui_aafield_new("));
     CHECK(count_of(ui, "mui_aafield_class_free(") == 1, "class freed in mui_close");
     CHECK(strstr(cls, "mui_aa_field_plan(") != NULL && strstr(cls, "mui_aa_field_height(") != NULL && strstr(cls, "aa_round_fill_hole(") != NULL,
@@ -922,7 +922,7 @@ static void test_field_placeholder(void) {
         CHECK(ph != NULL && strstr(ph, "aa_text(") != NULL, "placeholder drawn through aa_text");
         CHECK(strstr(cls, "MUIA_String_Contents, MUIV_EveryTime") != NULL, "repaint on contents change");
         CHECK(count_of(ui, "sel_uim_search_hint(") == 1 && count_of(ui, "SEL_UIM_CMD_HINT") == 1 && count_of(ui, "r->label);") >= 1, "string sites pass hints");
-        CHECK(count_of(ui, "mui_make_string(") == 8, "string constructor sites: %d", count_of(ui, "mui_make_string("));
+        CHECK(count_of(ui, "mui_make_string(") == 9, "string constructor sites: %d", count_of(ui, "mui_make_string("));
     }
     free(cls);
     free(ui);
@@ -1073,9 +1073,9 @@ static void test_list_source(void) {
     CHECK(count_of(ui, "MUIC_List") == 0 && count_of(ui, "MUIC_Floattext") == 0 && count_of(ui, "MUIC_Listview") == 0, "stock list classes left in mui_ui.c: %d %d %d",
           count_of(ui, "MUIC_List"), count_of(ui, "MUIC_Floattext"), count_of(ui, "MUIC_Listview"));
     CHECK(count_of(ui, "MUIM_List_") == 0 && count_of(ui, "MUIA_List_") == 0 && count_of(ui, "mui_list_pad_x") == 0, "stock list calls left in mui_ui.c");
-    CHECK(count_of(ui, "mui_aalist_new(") == 6 && /* I1175 2cab9cf1: + the Sources page list src_list, the 6th */  count_of(ui, "mui_string_aalist(") == 5, "AAList builders: new %d, string %d", count_of(ui, "mui_aalist_new("), count_of(ui, "mui_string_aalist("));
+    CHECK(count_of(ui, "mui_aalist_new(") == 6 && /* I1175 2cab9cf1: + the Sources page list src_list, the 6th */  count_of(ui, "mui_string_aalist(") == 6, /* I774n 9bb399c1: + the song info section lists built in a loop (info_list became si_list[k]), the 6th */ "AAList builders: new %d, string %d", count_of(ui, "mui_aalist_new("), count_of(ui, "mui_string_aalist("));
     CHECK(count_of(ui, "sp.cols = &s->main_cols;") == 1 && count_of(ui, "sp.title = 1;") == 1 && count_of(ui, "sp.double_pick = 1;") == 3 && count_of(ui, "sp.no_select = 1;") == 1,          "main list columns, title row, double pick and lyrics no_select");
-    CHECK(count_of(ui, "UPA_List_Columns") == 1 && count_of(ui, "UPA_List_Playing") == 1 && count_of(ui, "UPA_List_Picked") == 12, /* I1175 2cab9cf1: + src_list notify and read-back; I1440q2: + info_list notify and read-back */ "columns %d, playing %d, picked %d", count_of(ui, "UPA_List_Columns"),
+    CHECK(count_of(ui, "UPA_List_Columns") == 1 && count_of(ui, "UPA_List_Playing") == 1 && count_of(ui, "UPA_List_Picked") == 13, /* I774n 9bb399c1: + the song info section list pick notify; I1175 2cab9cf1: + src_list notify and read-back; I1440q2: + info_list notify and read-back */ "columns %d, playing %d, picked %d", count_of(ui, "UPA_List_Columns"),
           count_of(ui, "UPA_List_Playing"), count_of(ui, "UPA_List_Picked"));
     CHECK(count_of(ui, "mui_list_display(&g_list_hook") == 2 && strstr(ui, "static const char* mui_main_cell(") != NULL, "cells come from the display hook");
     CHECK(strstr(ui, "mui_text_lines(s->np_lyric_buf)") != NULL && strstr(ui, "mui_text_line(s->np_lyric_buf") != NULL, "lyrics rows from the pure line helpers");

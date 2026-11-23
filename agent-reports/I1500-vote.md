@@ -1,0 +1,13 @@
+# I1500 "logged in but cant vote" - findings (read-only, nothing run)
+
+Terminology: the desktop UI has NO vote control. grep 'vote' in plugins/ui/desktop/desktop_ui.c hits only the account text (:3954). "Vote" for the user = the 5 star rating on Now Playing (np_rate[i], desktop_ui.c:12400). HippoPlayer sel_devilbox_vote / VOTE command (engine.c:6189, device 32-hex library.vote_token, UADE key) is never called from the Mac UI; it is not the DEViLBOX account path.
+
+Path of a click: desktop_ui.c:12400 np_rate -> (if logged out and item remote: acct_open, :12401) -> desk_send RATE n -> engine.c:6102 rate_song -> wq_rate_run stores rating (SEL_RATING_QUEUE if sel_devilbox_item(key) = remote source, else LOCAL only) -> wq_rate_done engine.c:6097 sel_library_rating_push -> job thread rating_push.c:42 sel_rating_job_run -> devilbox.c:268 sel_devilbox_rating_push: no token => returns 0 (row stays queued, no error shown); else PUT /api/ratings with Bearer token.
+
+CAUSE 1 (most likely, matches the flow): rating clicked while logged out stays queued (push returned 0 at devilbox.c:283). Login success handler acct_follow (desktop_ui.c:3935-3943) only refreshes acct_user and toasts "Logged in"; it never calls sel_library_rating_push. The only other flush triggers are the next RATE click on a remote item (engine.c:6097) and startup (engine.c:12281). So after logging in, the earlier rating is not sent, and the same star click on the already-stored rating TOGGLES it off (sel_uim_rate_line, :12406 "clicked again takes the rating back"), which then pushes a DELETE. User sees: logged in, clicks star, nothing on server.
+CAUSE 2: song is not from a remote source (local file / plain path): sel_devilbox_item (devilbox.c:256) returns 0 => rating is local only by design, no account push, no message. If Johan tried on a local song, "cant vote" is expected behaviour with zero feedback.
+CAUSE 3 (secondary): every push failure is silent (devilbox.c:311-315: 401/5xx/unreachable => 0 => retry later, never surfaced). An expired/invalid token looks the same as success.
+
+Proposed minimal fix: (a) in acct_follow success branch, call a new/existing engine entry that runs sel_library_rating_push (add sel_engine_account_flush in engine.c next to sel_engine_account_user, :13952; mui_ui.c and text_ui.c login handlers get the same one-liner); (b) toast when the click lands on a non-remote song while logged in ("Local song: rating stays on this computer") and when a push gets 401. Not edited.
+
+UNVERIFIED: which song/source Johan was on (decides cause 1 vs 2); server-side token acceptance (no network call made); whether the PUT /api/ratings endpoint answers 200 for his account; Johan's Selecta was not touched.

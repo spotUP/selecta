@@ -53,3 +53,9 @@ run(c "${KEYS_C}")
 expect(c out_c "settings_opens=1")
 expect(c scr_c "Settings")
 expect(c scr_c "Crossfeed")
+
+# d (I1223f): the Support Files row is the last row; with consent off Enter sends nothing and the row shows the button (the status text is cut by the 120 column overlay; its wording is the shared uim-support test).
+run(d "${KEYS_D}")
+expect(d out_d "support_sends=0")
+expect(d scr_d "Support Files")
+expect(d scr_d "[Download Support Files]")

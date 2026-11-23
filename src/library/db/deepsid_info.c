@@ -11,6 +11,7 @@
 #define DS_PLACINGS_MAX 6u
 #define DS_TAG_GROUPS 5u
 #define DS_CSDB_MAX 6u
+#define DS_YT_MAX 12u
 #define DS_JSON_CAP 65536u
 
 /* Appends one pair before the closing empty label; 0 when value is empty or it does not fit. */
@@ -114,6 +115,68 @@ static void placings(const char* json, char* out, uint32_t cap, uint32_t* added)
     }
 }
 
+/* I1465b (design D5): the objects {channel, videoId, subtune, isDefault} of the file answer's "youtube" array, one per call: *p walks the array, seg gets the object text.
+ * Returns 0 when the array is missing or spent. */
+static int yt_next(const char** p, const char* end, char* seg, size_t cap) {
+    const char *obj, *close;
+    size_t len;
+
+    if (end == NULL || (obj = strchr(*p, '{')) == NULL || obj >= end || (close = strchr(obj, '}')) == NULL) return 0;
+    len = (size_t)(close - obj) < cap - 1u ? (size_t)(close - obj) : cap - 1u;
+    memcpy(seg, obj, len);
+    seg[len] = '\0';
+    *p = close + 1;
+    return 1;
+}
+
+static const char* yt_array(const char* json) {
+    const char* p = json != NULL ? strstr(json, "\"youtube\"") : NULL;
+
+    p = p != NULL ? sel_json_value(p + 9) : NULL;
+    return p != NULL && *p == '[' ? p : NULL;
+}
+
+uint32_t sel_deepsid_youtube(const char* json, int subtune, char* url, uint32_t cap) {
+    char seg[256], id[48], first[48];
+    const char *p = yt_array(json), *end = p != NULL ? strchr(p, ']') : NULL;
+
+    first[0] = '\0';
+    if (url == NULL || cap < 48u) return 0;
+    url[0] = '\0';
+    while (yt_next(&p, end, seg, sizeof seg)) {
+        id[0] = '\0';
+        sel_json_str(seg, "videoId", id, sizeof id);
+        if (id[0] == '\0' || (subtune > 0 && num_of(seg, "subtune") != subtune)) continue;
+        if (strstr(seg, "\"isDefault\":true") != NULL) {
+            snprintf(url, cap, "https://www.youtube.com/watch?v=%s", id);
+            return (uint32_t)strlen(url);
+        }
+        if (first[0] == '\0') memcpy(first, id, sizeof first);
+    }
+    if (first[0] == '\0') return 0;
+    snprintf(url, cap, "https://www.youtube.com/watch?v=%s", first);
+    return (uint32_t)strlen(url);
+}
+
+/* D5b: every capture as a "YouTube capture" row, "Subtune N, <channel>: <url>" (max DS_YT_MAX). */
+static void youtube_rows(const char* json, char* out, uint32_t cap, uint32_t* added) {
+    char seg[256], id[48], ch[64], row[DS_ROW_MAX];
+    const char *p = yt_array(json), *end = p != NULL ? strchr(p, ']') : NULL;
+    uint32_t n = 0;
+
+    while (n < DS_YT_MAX && yt_next(&p, end, seg, sizeof seg)) {
+        id[0] = ch[0] = '\0';
+        sel_json_str(seg, "videoId", id, sizeof id);
+        sel_json_str(seg, "channel", ch, sizeof ch);
+        if (id[0] == '\0') continue;
+        snprintf(row, sizeof row, "Subtune %d, %s: https://www.youtube.com/watch?v=%s", num_of(seg, "subtune"), ch[0] != '\0' ? ch : "unknown channel", id);
+        *added += (uint32_t)put(out, cap, "YouTube capture", row);
+        n++;
+    }
+}
+
+static int gb64_picked(const char* json, sel_gb64_entry* out);
+
 uint32_t sel_deepsid_rows(const char* json, char* out, uint32_t cap, uint32_t* rows) {
     char a[96], b[96], c[96], row[DS_ROW_MAX];
     uint32_t added = 0;
@@ -142,8 +205,15 @@ uint32_t sel_deepsid_rows(const char* json, char* out, uint32_t cap, uint32_t* r
         added += (uint32_t)put(out, cap, "Technical", row);
     }
     placings(json, out, cap, &added);
+    youtube_rows(json, out, cap, &added);
     a[0] = '\0';
-    sel_json_str(json, "gb64", a, sizeof a); /* a JSON null never matches: the scanner wants a quote */
+    {
+        sel_gb64_entry g;
+        /* the picked game's name (same pick as the art scraper); the serialized list is longer than a[], so pick before reading the raw text.
+         * A plain string that is no serialized list stays as sent; a JSON null never matches: the scanner wants a quote */
+        if (gb64_picked(json, &g) > 0) snprintf(a, sizeof a, "%s", g.name);
+        else sel_json_str(json, "gb64", a, sizeof a);
+    }
     added += (uint32_t)put(out, cap, "GB64 game", a);
     if (rows != NULL) *rows += added;
     return added;
@@ -197,6 +267,79 @@ uint32_t sel_deepsid_csdb_ids(const char* json, int* ids, uint32_t max) {
         int id = v != NULL ? atoi(v) : 0;
 
         if (id > 0) ids[n++] = id;
+    }
+    return n;
+}
+
+/* Lowercase letters and digits only, so "Last Ninja!" equals "last ninja". */
+static void norm(const char* in, char* out, size_t cap) {
+    size_t n = 0;
+
+    for (; *in != '\0' && n + 1 < cap; in++) {
+        char c = *in >= 'A' && *in <= 'Z' ? (char)(*in + 32) : *in;
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) out[n++] = c;
+    }
+    out[n] = '\0';
+}
+
+/* The game named by a STIL "[from the C64 game X]" line, normalised into out ("" when there is none). */
+static void stil_game(const char* stil, char* out, size_t cap) {
+    char game[160];
+    const char* g = strstr(stil, "from the C64 game ");
+    size_t m = 0;
+
+    out[0] = '\0';
+    if (g == NULL) return;
+    for (g += 18; *g != '\0' && *g != ']' && *g != '\n' && m + 1 < sizeof game; g++) game[m++] = *g;
+    game[m] = '\0';
+    norm(game, out, cap);
+}
+
+uint32_t sel_deepsid_csdb_own(const char* file_json, const char* csdb_json, int* ids, uint32_t max) {
+    char type[16], copy[160], title[160], stil[1024], want[2][160], grp[64], name[160], nn[160];
+    const char *p, *end, *rel, *next;
+    char seg[512];
+    uint32_t n = 0;
+    size_t len;
+    int cy, id, year, k;
+
+    if (file_json == NULL || ids == NULL || max == 0) return 0;
+    type[0] = '\0';
+    sel_json_str(file_json, "csdbType", type, sizeof type);
+    if (strcmp(type, "release") == 0) {
+        id = num_of(file_json, "csdbId");
+        if (id > 0) ids[n++] = id;
+        return n;
+    }
+    if (strcmp(type, "sid") != 0 || csdb_json == NULL) return 0;
+    copy[0] = title[0] = stil[0] = '\0';
+    sel_json_str(file_json, "copyright", copy, sizeof copy);
+    sel_json_str(file_json, "name", title, sizeof title); /* the song name: the first top-level "name" key, before the tags list (live answer 2026-11-21) */
+    sel_json_str(file_json, "stil", stil, sizeof stil);
+    cy = atoi(copy);
+    norm(title, want[0], sizeof want[0]);
+    want[1][0] = '\0';
+    stil_game(stil, want[1], sizeof want[1]);
+    p = strstr(csdb_json, "\"releases\"");
+    p = p != NULL ? sel_json_value(p + 10) : NULL;
+    end = p != NULL && *p == '[' ? strrchr(p, ']') : NULL;
+    while (end != NULL && n < max && (rel = strstr(p, "\"id\"")) != NULL && rel < end) {
+        next = strstr(rel + 4, "\"id\"");
+        len = next != NULL && next < end ? (size_t)(next - rel) : (size_t)(end - rel);
+        if (len >= sizeof seg) len = sizeof seg - 1u;
+        memcpy(seg, rel, len);
+        seg[len] = '\0';
+        p = rel + 4;
+        id = num_of(seg, "id");
+        year = num_of(seg, "year");
+        grp[0] = name[0] = '\0';
+        sel_json_str(seg, "group", grp, sizeof grp);
+        sel_json_str(seg, "name", name, sizeof name);
+        norm(name, nn, sizeof nn);
+        if (id <= 0 || cy <= 0 || year != cy) continue;
+        for (k = 0; grp[k] != '\0'; k++) grp[k] = grp[k] >= 'A' && grp[k] <= 'Z' ? (char)(grp[k] + 32) : grp[k]; /* ci_has wants a lowercase needle */
+        k = (grp[0] != '\0' && ci_has(copy, grp)) || (nn[0] != '\0' && (strcmp(nn, want[0]) == 0 || strcmp(nn, want[1]) == 0));
+        if (k) ids[n++] = id;
     }
     return n;
 }
@@ -374,4 +517,144 @@ uint32_t sel_library_deepsid_composer(sel_library* lib, const char* ref, char* o
     }
     free(js);
     return added;
+}
+
+/* I1465f (design D3a): the `gb64` field of a DeepSID file answer is a PHP-serialized list of related games,
+ * a:N:{i:0;a:2:{s:4:"name";s:10:"Uridium v2";s:2:"id";s:5:"11606";}...}. A bounded count `lead:<digits><end>` at p; NULL when malformed. */
+static const char* php_num(const char* p, char lead, char end, long* out) {
+    long v = 0;
+    int d = 0;
+
+    if (p[0] != lead || p[1] != ':') return NULL;
+    for (p += 2; *p >= '0' && *p <= '9' && d < 9; p++, d++) v = v * 10 + (*p - '0');
+    if (d == 0 || *p != end) return NULL;
+    *out = v;
+    return p + 1;
+}
+
+/* s:<len>:"<bytes>"; or i:<n>; at p as text into out (cut to cap); returns the position after it, NULL when neither or the length runs past the NUL. */
+static const char* php_val(const char* p, char* out, size_t cap) {
+    long n;
+    size_t i;
+    const char* q;
+
+    if (p[0] == 'i') {
+        q = php_num(p, 'i', ';', &n);
+        if (q == NULL) return NULL;
+        snprintf(out, cap, "%ld", n);
+        return q;
+    }
+    q = php_num(p, 's', ':', &n);
+    if (q == NULL || q[0] != '"') return NULL;
+    q++;
+    for (i = 0; i < (size_t)n; i++) {
+        if (q[i] == '\0') return NULL;
+    }
+    if (q[n] != '"' || q[n + 1] != ';') return NULL;
+    i = (size_t)n < cap - 1u ? (size_t)n : cap - 1u;
+    memcpy(out, q, i);
+    out[i] = '\0';
+    return q + n + 2;
+}
+
+uint32_t sel_deepsid_gb64_parse(const char* php, sel_gb64_entry* out, uint32_t max) {
+    const char* p;
+    long cnt, k, idx, fields, f;
+    uint32_t n = 0;
+
+    if (php == NULL || out == NULL || max == 0) return 0;
+    p = php_num(php, 'a', ':', &cnt);
+    if (p == NULL || *p++ != '{') return 0;
+    for (k = 0; k < cnt && n < max; k++) {
+        sel_gb64_entry e;
+
+        memset(&e, 0, sizeof e);
+        p = php_num(p, 'i', ';', &idx);
+        p = p != NULL ? php_num(p, 'a', ':', &fields) : NULL;
+        if (p == NULL || *p++ != '{') break;
+        for (f = 0; f < fields; f++) {
+            char key[16], val[sizeof e.name];
+
+            p = php_val(p, key, sizeof key);
+            p = p != NULL ? php_val(p, val, sizeof val) : NULL;
+            if (p == NULL) break;
+            if (strcmp(key, "name") == 0) memcpy(e.name, val, sizeof e.name);
+            else if (strcmp(key, "id") == 0) e.id = atoi(val);
+        }
+        if (f < fields || *p++ != '}') break; /* a malformed entry ends the list; the ones before it stay */
+        if (e.id > 0) out[n++] = e;
+    }
+    return n;
+}
+
+/* 1 when the normalised `have` matches `want` at the tier: 0 equal, 1 one starts with the other, 2 one contains the other. */
+static int gb64_tier(const char* have, const char* want, int tier) {
+    size_t h = strlen(have), w = strlen(want);
+
+    if (h == 0 || w == 0) return 0;
+    if (tier == 0) return strcmp(have, want) == 0;
+    if (tier == 1) return strncmp(have, want, h < w ? h : w) == 0;
+    return strstr(have, want) != NULL || strstr(want, have) != NULL;
+}
+
+int sel_deepsid_gb64_pick(const sel_gb64_entry* e, uint32_t n, const char* title) {
+    char want[160], have[160];
+    uint32_t i;
+    int tier;
+
+    if (e == NULL || n == 0) return 0;
+    norm(title != NULL ? title : "", want, sizeof want);
+    for (tier = 0; tier < 3; tier++) {
+        for (i = 0; i < n; i++) {
+            norm(e[i].name, have, sizeof have);
+            if (gb64_tier(have, want, tier)) return e[i].id;
+        }
+    }
+    return e[0].id;
+}
+
+/* The gb64 entry that the art scraper (sel_deepsid_gb64_id) and the metadata row both use: the serialized list of the answer, picked on the STIL game title else the file title.
+ * Returns the picked id (0 when absent, null or empty) and fills *out. */
+static int gb64_picked(const char* json, sel_gb64_entry* out) {
+    char raw[4096], title[160], stil[1024];
+    sel_gb64_entry e[32]; /* Great Giana Sisters lists 24 games, its own the 23rd */
+    const char* p;
+    size_t n = 0;
+    uint32_t cnt, i;
+    int id;
+
+    p = strstr(json, "\"gb64\"");
+    p = p != NULL ? sel_json_value(p + 6) : NULL;
+    if (p == NULL || *p != '"') return 0; /* null or absent */
+    for (p++; *p != '\0' && *p != '"' && n + 1 < sizeof raw; p++) {
+        if (*p == '\\' && p[1] != '\0') p++; /* the serialized text sits in a JSON string: \" \\ \/ unescape to the character */
+        raw[n++] = *p;
+    }
+    raw[n] = '\0';
+    title[0] = stil[0] = '\0';
+    sel_json_str(json, "name", title, sizeof title); /* the song name, as in sel_deepsid_csdb_own */
+    sel_json_str(json, "stil", stil, sizeof stil);
+    stil_game(stil, stil, sizeof stil); /* in place: the normalised text is never longer */
+    cnt = sel_deepsid_gb64_parse(raw, e, 32);
+    id = sel_deepsid_gb64_pick(e, cnt, stil[0] != '\0' ? stil : title);
+    for (i = 0; i < cnt; i++)
+        if (e[i].id == id) *out = e[i];
+    return id;
+}
+
+int sel_deepsid_gb64_id(const char* json) {
+    char app[24];
+    sel_gb64_entry e;
+    const char *p, *end;
+    int game = 0;
+
+    if (json == NULL) return 0;
+    app[0] = '\0';
+    sel_json_str(json, "application", app, sizeof app);
+    p = strstr(json, "\"tags\"");
+    p = p != NULL ? sel_json_value(p + 6) : NULL;
+    end = p != NULL && *p == '[' ? strchr(p, ']') : NULL;
+    for (p = end != NULL ? strstr(p, "\"Game\"") : NULL; p != NULL && p < end; p = strstr(p + 6, "\"Game\"")) game = 1;
+    if (!game || strcmp(app, "RELEASE") != 0) return 0;
+    return gb64_picked(json, &e);
 }

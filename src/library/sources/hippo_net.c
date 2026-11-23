@@ -154,6 +154,67 @@ static int file_exists(const char* dir, const char* name) {
     return 1;
 }
 
+/* sel_hippo_each_file over the cached index; when `*found` stays 0 and no index is cached at all (the cache was cleared after the
+ * sync), fetches the index again from the saved server and looks once more. */
+static void each_file_refetch(const sel_host* host, const sel_net* net_svc, const char* dir,
+                              int (*fn)(void* user, const char* file, const char* title), void* user, const int* found) {
+    sel_hippo_each_file(host, dir, fn, user);
+    if (!*found && !file_exists(dir, SEL_HIPPO_LIST_JSON) && !file_exists(dir, SEL_HIPPO_LIST_TSV)) {
+        char server[URL_BYTES - 256u];
+        sel_hippo_net_stats ns;
+
+        memset(&ns, 0, sizeof ns);
+        base_load(dir, server, sizeof server);
+        if (fetch_index(host, net_svc, dir, server, strlen(server), &ns)) {
+            sel_hippo_each_file(host, dir, fn, user);
+        }
+    }
+}
+
+/* I1389: finds the list record whose filename is `file` and keeps its title (the name of its playlist). */
+typedef struct file_find {
+    const char* file;
+    char title[256];
+    int found;
+} file_find;
+
+static int find_file(void* user, const char* file, const char* title) {
+    file_find* f = user;
+
+    if (strcmp(file, f->file) != 0 || strlen(title) >= sizeof f->title) {
+        return 1;
+    }
+    memcpy(f->title, title, strlen(title) + 1u);
+    f->found = 1;
+    return 0; /* the first record wins: the JSON feed is read first, as the sync names the playlist after it */
+}
+
+uint32_t sel_hippo_playlist_of_key(sel_library* lib, const char* key) {
+    sel_sync_ctx ctx;
+    sel_host host;
+    const sel_net* net_svc;
+    const sel_catalogue* cat;
+    char dir[PATH_BYTES - 64u];
+    file_find f;
+
+    if (lib == NULL || lib->host == NULL || key == NULL || strncmp(key, "hippo:", 6) != 0 || key[6] == '\0') {
+        return 0;
+    }
+    memset(&ctx, 0, sizeof ctx);
+    ctx.scfg.host = lib->host;
+    ctx.scfg.lib = lib;
+    sel_sync_host_bind(&host, lib->host, &ctx);
+    net_svc = host.net(&host);
+    cat = host.catalogue(&host);
+    if (net_svc == NULL || cat == NULL || !cat->cache_dir(&host, "hippo", dir, sizeof dir)) {
+        return 0;
+    }
+    memset(&f, 0, sizeof f);
+    f.file = key + 6;
+    each_file_refetch(&host, net_svc, dir, find_file, &f, &f.found);
+    return f.found ? sel_hippo_playlist_named(lib, lib->host, f.title) : 0u;
+}
+
 int sel_hippo_open_playlist(sel_library* lib, const sel_host* base, uint32_t id) {
     sel_sync_ctx ctx;
     sel_host host;
@@ -184,18 +245,7 @@ int sel_hippo_open_playlist(sel_library* lib, const sel_host* base, uint32_t id)
     }
     memset(&f, 0, sizeof f);
     f.title = title;
-    sel_hippo_each_file(&host, dir, find_title, &f);
-    if (!f.found && !file_exists(dir, SEL_HIPPO_LIST_JSON) && !file_exists(dir, SEL_HIPPO_LIST_TSV)) {
-        /* No index at all: the cache was cleared after the sync. Fetch it again from the saved server, then look once more. */
-        char server[URL_BYTES - 256u];
-        sel_hippo_net_stats ns;
-
-        memset(&ns, 0, sizeof ns);
-        base_load(dir, server, sizeof server);
-        if (fetch_index(&host, net_svc, dir, server, strlen(server), &ns)) {
-            sel_hippo_each_file(&host, dir, find_title, &f);
-        }
-    }
+    each_file_refetch(&host, net_svc, dir, find_title, &f, &f.found);
     if (!f.found) {
         return 0; /* a playlist the user made in that folder: nothing to fetch */
     }

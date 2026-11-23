@@ -181,6 +181,9 @@ void sel_gui_blit_image_round(sel_gui_canvas* c, sel_gui_rect dst, const uint32_
                               int32_t sstride, int32_t radius);
 /* Scrim: a translucent fill (dim behind a modal). */
 void sel_gui_scrim(sel_gui_canvas* c, sel_gui_rect r, uint32_t rgb, uint32_t alpha);
+/* Scrim ramp (I1502b): r is cut into strips of strip_px rows (at least 1 strip); strip i (0 = top) gets alpha
+ * (peak_alpha * (i + 1) / n) * weight_q16 >> 16, so the top is nearly clear and the bottom is peak_alpha. weight_q16 <= 0 draws nothing. */
+void sel_gui_scrim_ramp(sel_gui_canvas* c, sel_gui_rect r, uint32_t rgb, uint32_t peak_alpha, int32_t strip_px, int32_t weight_q16);
 
 /* Drop shadow as a pre-baked 9-slice: the corner table is built once from the token radius. */
 typedef struct sel_gui_shadow {

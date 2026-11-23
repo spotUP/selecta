@@ -14,8 +14,9 @@ void aa_log(const char* fmt, ...)
 #endif
     ;
 
-/* I625a6: the host's trace sink (a "t_ms phase" line in its --log). Null by default, so the package traces nothing on its own. */
-void aa_trace_set(void (*fn)(const char* phase));
+/* I1490b S-b (up-mcc U3): a hook (struct Hook*) that receives every aa_log and aa_trace line, formatted and NUL terminated, up to 255 bytes;
+ * obj is NULL. Runs whether or not the debug variable is set. NULL removes it. One hook for the process. */
+void UP_SetLogHook(void* hook);
 void aa_trace(const char* phase);
 
 #ifdef __cplusplus

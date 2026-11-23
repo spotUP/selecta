@@ -32,11 +32,33 @@ typedef struct viza_data {
     int aspect_q8; /* I685e1: the pixel aspect Selecta opened its screen with (g_pixel_aspect_q8) */
     int tall; /* I918: the Visualizer page area may grow to fill the page; the Now Playing strip keeps its cap */
     struct Library* p96;
+    mui_vizarea_cover_fn cover_fn; /* I1386m */
+    void* cover_ctx;
+    int cover_dirty;
 } viza_data;
 
 typedef char viza_data_fits_uword[(sizeof(viza_data) < 65536u) ? 1 : -1];
 
 static struct MUI_CustomClass* g_class;
+
+#define VIZA_COVER_MAX 256 /* shortcut: the decode edge is capped for 68k; a bigger area scales the cover up, raise on 060 */
+
+/* I1386m: the cover scaled (nearest) to the largest centred square of the w x h area, background elsewhere. */
+static void viza_cover_frame(viza_data* d, uint32_t w, uint32_t h) {
+    int32_t e = (int32_t)(w < h ? w : h), ce = e < VIZA_COVER_MAX ? e : VIZA_COVER_MAX, x, y;
+    uint32_t bg = d->v->palette[MUI_VIZ_BACKGROUND] | 0xFF000000u;
+    uint32_t* cv = d->cover_fn != NULL && ce > 0 ? d->cover_fn(d->cover_ctx, ce) : NULL;
+    uint32_t i, x0 = (w - (uint32_t)e) / 2u, y0 = (h - (uint32_t)e) / 2u;
+    for (i = 0; i < w * h; i++) {
+        d->px[i] = bg;
+    }
+    for (y = 0; cv != NULL && y < e; y++) {
+        for (x = 0; x < e; x++) {
+            d->px[(y0 + (uint32_t)y) * w + x0 + (uint32_t)x] = cv[(y * ce / e) * ce + x * ce / e] | 0xFF000000u;
+        }
+    }
+    free(cv);
+}
 
 static ULONG viza_new(struct IClass* cl, Object* obj, Msg msg) {
     obj = (Object*)DoSuperMethodA(cl, obj, msg);
@@ -180,6 +202,19 @@ int mui_vizarea_step(Object* obj, const sel_viz_frame* f, const sel_uim_budget* 
         d->px = bigger;
         d->cap = w * h;
     }
+    if (d->set->fn[d->set->sel] == NULL) { /* I1386m: Cover Art redraws on a new size or song, not per engine frame */
+        if (d->pw == w && d->ph == h && !d->cover_dirty) {
+            return 0;
+        }
+        viza_cover_frame(d, w, h);
+        d->cover_dirty = 0;
+        d->pw = w;
+        d->ph = h;
+        d->v->frames++;
+        MUI_Redraw(obj, MADF_DRAWOBJECT);
+        return 1;
+    }
+    d->cover_dirty = 1; /* a plugin frame overwrote the cover: redraw it when Cover Art is picked again */
     if (!mui_vizset_step(d->set, d->v, f, b, now_ms, w, h, d->aspect_q8, d->px)) {
         return 0;
     }
@@ -187,6 +222,20 @@ int mui_vizarea_step(Object* obj, const sel_viz_frame* f, const sel_uim_budget* 
     d->ph = h;
     MUI_Redraw(obj, MADF_DRAWOBJECT);
     return 1;
+}
+
+void mui_vizarea_set_cover(Object* obj, mui_vizarea_cover_fn fn, void* ctx) {
+    if (obj != NULL) {
+        viza_data* d = INST_DATA(g_class->mcc_Class, obj);
+        d->cover_fn = fn;
+        d->cover_ctx = ctx;
+    }
+}
+
+void mui_vizarea_cover_changed(Object* obj) {
+    if (obj != NULL) {
+        ((viza_data*)INST_DATA(g_class->mcc_Class, obj))->cover_dirty = 1;
+    }
 }
 
 void mui_vizarea_set_tall(Object* obj) {

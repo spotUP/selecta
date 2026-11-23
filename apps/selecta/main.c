@@ -43,6 +43,7 @@
 #include "db.h"
 #include "local.h"
 #include "share.h"
+#include "net/devilbox.h"
 #include "net/tls.h"
 #include "../../src/engine/evtring.h"
 #include "../../src/engine/options.h"
@@ -938,6 +939,11 @@ int main(int argc, char** argv)
         }
     }
     cfg.config_dir = option(argc, argv, "--config-dir", NULL);
+#ifndef SEL_NO_CONTROL_SOCKET
+    /* I1470: the user's own session keeps the DEViLBOX login in the Keychain (Touch ID); test and --config-dir runs
+     * keep the token file, so they never touch the user's Keychain. Before engine create: it starts the rating push. */
+    sel_devilbox_use_keystore(cfg.config_dir == NULL && !scripted_run(argc, argv, has_keys, is_null));
+#endif
     if (cfg.config_dir == NULL && sel_config_dir(cfgdir, sizeof cfgdir)) {
         cfg.config_dir = cfgdir;
     }
@@ -1285,9 +1291,9 @@ int main(int argc, char** argv)
         printf("text_pages shelf_opens=%u collection_opens=%u page_rows=%u page=%u\n", (unsigned)(pgs & 0xFFu),
                (unsigned)((pgs >> 8) & 0xFFu), (unsigned)((pgs >> 16) & 0xFFu), (unsigned)((pgs >> 24) & 0xFu));
         uintptr_t st = sel_tag_find(ust, SEL_UI_STAT_SETTINGS, 0);
-        printf("text_settings_sets=%u settings_opens=%u settings_row=%u crossfeed=%s stereo_width=%s\n", (unsigned)(st & 0xFFu),
+        printf("text_settings_sets=%u settings_opens=%u settings_row=%u crossfeed=%s stereo_width=%s support_sends=%u\n", (unsigned)(st & 0xFFu),
                (unsigned)(st >> 8 & 0xFFu), (unsigned)(st >> 16 & 0xFFu), ph != NULL ? ph->config_get(ph, "dsp.crossfeed", "") : "",
-               ph != NULL ? ph->config_get(ph, "mix.stereo_width", "") : "");
+               ph != NULL ? ph->config_get(ph, "mix.stereo_width", "") : "", (unsigned)(st >> 24 & 0xFFu));
     }
     printf("seek_path=%u volume=%d view_cursor=%u\n", (unsigned)est.seek_path, (int)sel_engine_state(e)->volume,
            (unsigned)sel_engine_state(e)->view->cursor);
