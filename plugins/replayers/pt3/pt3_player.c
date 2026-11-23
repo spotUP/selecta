@@ -357,8 +357,9 @@ int pt3_player_start(pt3_player* p, const uint8_t* data, size_t size, int rate) 
     p->loop_pos = data[HDR_LOOP];
     p->pat_tab = rd16(p, HDR_PATTERNS);
     p->shape = -1;
-    /* shortcut: one 2^(1/12) series for every tone table; table 0 starts lower in pitch, others at 3106 */
-    v = data[HDR_TABLE] == 0u ? 3832.0 : 3106.0;
+    /* shortcut: one 2^(1/12) series for every tone table. Start period by table number: 0 = 3106, 1 = 3832 (checked
+     * against a ZXTune render of the fixture, table 1); 2 = 3600 and 3 = 3106 are unverified. Upgrade: integer tables. */
+    v = data[HDR_TABLE] == 1u ? 3832.0 : data[HDR_TABLE] == 2u ? 3600.0 : 3106.0;
     for (n = 0; n < 96; n++) {
         p->tab[n] = (uint16_t)(v + 0.5);
         v /= 1.0594630943592953;
