@@ -494,6 +494,11 @@ add_executable(mixer_test mixer/mixer_test.c)
 target_link_libraries(mixer_test PRIVATE selecta_core)
 add_test(NAME mixer-unit COMMAND mixer_test period none linear cubic sinc default clip loop wraps)
 
+# I1503: bbmp mend port (zxtune plugin helper), host-only, no ZXTune needed.
+add_executable(zx_mend_test zx_mend_test.c ${CMAKE_SOURCE_DIR}/plugins/replayers/zxtune/song_mend.c)
+target_include_directories(zx_mend_test PRIVATE ${CMAKE_SOURCE_DIR}/plugins/replayers/zxtune)
+add_test(NAME zxtune-mend-unit COMMAND zx_mend_test)
+
 # T53 unit part: LED -3 dB point on a swept sine, width identities, Paula bypass.
 add_executable(stage_test mixer/stage_test.c)
 target_link_libraries(stage_test PRIVATE selecta_core)

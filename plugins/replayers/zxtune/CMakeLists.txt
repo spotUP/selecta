@@ -48,7 +48,7 @@ add_custom_command(OUTPUT "${SEL_ZXTUNE_STAMP}"
 add_custom_target(zxtune_libs DEPENDS "${SEL_ZXTUNE_STAMP}")
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
-sel_add_plugin(zxtune 1 MODULE adapter.c shim.cpp THIRD_PARTY_INCLUDES
+sel_add_plugin(zxtune 1 MODULE adapter.c song_mend.c shim.cpp THIRD_PARTY_INCLUDES
   "${SEL_ZXTUNE_WORK}" "${SEL_ZXTUNE_WORK}/include" "${SEL_ZXTUNE_WORK}/src")
 add_dependencies(sel_module_zxtune zxtune_libs)
 target_include_directories(sel_module_zxtune PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
