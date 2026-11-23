@@ -1600,6 +1600,25 @@ static void cmd_PREF_GET(sel_engine* e, const sel_message* m) {
     emit_pref(e, id);
 }
 
+/* The stage state follows the two prefs (output.led, mix.stereo_width) whichever way they were set: at start,
+ * through FILTER_LED / MIX_STEREO_WIDTH, or through PREF_SET from a settings slider (I1504d). The stage is
+ * touched only when a value changed: setting the LED resets the filter history. */
+static void apply_stage_prefs(sel_engine* e, int force) {
+    uint32_t led = strcmp(e->prefs.value[SEL_PREF_OUTPUT_LED], "on") == 0;
+    uint32_t w = (uint32_t)strtoul(e->prefs.value[SEL_PREF_MIX_STEREO_WIDTH], NULL, 10);
+    if (w > 100u) {
+        w = 100u;
+    }
+#if defined(__amigaos__) || defined(AMIGA)
+    w = 100u; /* I1504a: a saved width pref does not show on the Amiga */
+#endif
+    if (led != e->state.led_on || w != e->state.stereo_width || force) {
+        e->state.led_on = led;
+        e->state.stereo_width = w;
+        sel_engine_set_stage(e, led, w);
+    }
+}
+
 static void cmd_PREF_SET(sel_engine* e, const sel_message* m) {
     int rc = sel_prefs_set(&e->prefs, m->args[0].v.s, m->args[1].v.s);
     if (rc == SEL_PREFS_SET_UNKNOWN) {
@@ -1625,6 +1644,7 @@ static void cmd_PREF_SET(sel_engine* e, const sel_message* m) {
         sel_library_scrape_set_enabled(e->lib, strcmp(e->prefs.value[SEL_PREF_LIBRARY_SCRAPE_ARTWORK], "on") == 0);
         sel_library_demozoo_set_enabled(e->lib, strcmp(e->prefs.value[SEL_PREF_ART_DEMOZOO], "on") == 0);
     }
+    apply_stage_prefs(e, 0);
     emit_pref(e, sel_prefs_find(m->args[0].v.s));
 }
 
@@ -12289,15 +12309,7 @@ sel_engine* sel_engine_create(const sel_host* host, const sel_engine_config* cfg
         sel_library_hash_kick(e->lib);   /* local md5 for the duplicate redirect of OPEN (I184a) */
         sel_library_scrape_kick(e->lib); /* albums still without a cover, once per start (I1003a) */
     }
-    e->state.led_on = strcmp(e->prefs.value[SEL_PREF_OUTPUT_LED], "on") == 0;
-    e->state.stereo_width = (uint32_t)strtoul(e->prefs.value[SEL_PREF_MIX_STEREO_WIDTH], NULL, 10);
-    if (e->state.stereo_width > 100u) {
-        e->state.stereo_width = 100u;
-    }
-#if defined(__amigaos__) || defined(AMIGA)
-    e->state.stereo_width = 100u; /* I1504a: a saved width pref does not show on the Amiga */
-#endif
-    sel_engine_set_stage(e, e->state.led_on, e->state.stereo_width);
+    apply_stage_prefs(e, 1);
     copy_str(e->state.output, SEL_OUTPUT_NAME_MAX, "null");
     e->audio_list = cfg != NULL ? (const char*)sel_tag_find(cfg->machine, SEL_MACHINE_AUDIO, 0) : NULL;
     e->has_fpu = sel_machine_has_fpu(cfg != NULL ? cfg->machine : NULL);

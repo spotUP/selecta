@@ -1955,7 +1955,7 @@ if(NOT SEL_AMIGA)
   sel_m2_test(mixer-led-stereo mixer vamos "-DMKMOD=${SEL_MKMOD}")
   # I129 the LED filter and stereo width commands reach the stages (desktop; the 68k render is T53).
   sel_m2_test(stage-commands stage_commands desktop "-DMKMOD=${SEL_MKMOD}"
-    "-DSCRIPT=${SEL_M2}/stage_commands.sel")
+    "-DSCRIPT=${SEL_M2}/stage_commands.sel" "-DPREF_SCRIPT=${SEL_M2}/stage_prefs.sel")
   # T55 Amiga text UI under vamos with scripted stdin.
   if(SEL_VAMOS AND EXISTS "${SEL_AMIGA_CLI}")
     add_test(NAME amiga-text-ui-vamos
