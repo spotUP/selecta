@@ -2692,6 +2692,15 @@ if(NOT SEL_AMIGA)
   set_tests_properties(arkos-sks-decode PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "arkos_decode_ok"
     ENVIRONMENT "SELECTA_PLUGIN_PATH=${CMAKE_BINARY_DIR}/modules")
 
+  # I421a1: a Pro Tracker 3 module (zxtune test corpus fixture) plays through the pt3 replayer. Unverified against a
+  # reference render: the script checks frame count, energy and a truncation refusal only.
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/pt3-decode)
+  add_test(NAME pt3-decode
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/pt3_decode.sh $<TARGET_FILE:selecta-cli> ${CMAKE_CURRENT_SOURCE_DIR}/m3/fixtures/zxtune_test.pt3
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/pt3-decode)
+  set_tests_properties(pt3-decode PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "pt3_decode_ok"
+    ENVIRONMENT "SELECTA_PLUGIN_PATH=${CMAKE_BINARY_DIR}/modules")
+
   # I1223b: a Beepola .bbsong plays through the render entry point (bbmp_ay module); its data files come from the I751
   # downloader. Fetched by checksum, exit 77 = skip (no network).
   if(SELECTA_GPL_PLUGINS)
