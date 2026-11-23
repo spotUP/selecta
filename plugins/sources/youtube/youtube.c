@@ -317,7 +317,7 @@ static int yt_parse(const char* path, char* scratch, size_t n, sel_tag* out) {
 static const sel_source g_youtube = {
     "youtube", "YouTube", "https://www.youtube.com/",
     "Search and play YouTube audio through your own yt-dlp (not bundled; install it first).",
-    g_tags, NULL, yt_parse, NULL, yt_url, yt_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS,
+    g_tags, NULL, yt_parse, NULL, yt_url, yt_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_SLOW_SEARCH,
     NULL, yt_play_url,
     yt_search, NULL,
 };

@@ -5688,6 +5688,9 @@ void sel_engine_sync_cancel(sel_engine* e) {
 
 void sel_engine_set_search_timeout_ms(sel_engine* e, uint32_t ms) {
     e->search_timeout_ms = ms;
+}
+
+void sel_engine_set_search_one_timeout_ms(sel_engine* e, uint32_t ms) {
     e->search_timeout_one_ms = ms;
 }
 
@@ -9803,6 +9806,15 @@ static void search_land(sel_engine* e, struct sel_search_job* j) {
     }
 }
 
+/* I285d: the cap of one search job. A search naming one source, or a source declaring SEL_SOURCE_SLOW_SEARCH (yt-dlp, 11-15 s), gets the long cap
+ * even inside the "*" fan-out; every other fan-out source keeps the 12 s one, so its rows land first. */
+static uint32_t search_cap_ms(const sel_engine* e, const char* id) {
+    const sel_source* s = sel_source_find(id);
+
+    if (strcmp(e->search_wait_source, "*") != 0 || (s != NULL && (s->flags & SEL_SOURCE_SLOW_SEARCH) != 0u)) return e->search_timeout_one_ms;
+    return e->search_timeout_ms;
+}
+
 /* Pump side of SOURCE_SEARCH: each section lands as its own source answers, in arrival order. */
 static void search_collect(sel_engine* e) {
     struct sel_search_job** pj = &e->search_jobs;
@@ -9814,7 +9826,7 @@ static void search_collect(sel_engine* e) {
         if (!__atomic_load_n(&j->done, __ATOMIC_ACQUIRE)) {
             /* I1400b: one slow source (modulespl, ~10 s) must not hold the whole search open. Past the timeout its section lands as
              * failed; the thread is cancelled (net waits end) and joined later without landing. Grouped catalogue jobs are local. */
-            if (j->nb == 0u && !j->timed_out && j->gen == e->search_gen && search_now_ms() - j->t0_ms >= (strcmp(e->search_wait_source, "*") == 0 ? e->search_timeout_ms : e->search_timeout_one_ms)) {
+            if (j->nb == 0u && !j->timed_out && j->gen == e->search_gen && search_now_ms() - j->t0_ms >= search_cap_ms(e, j->id)) {
                 j->timed_out = 1;
                 j->cancel++;
                 search_land_bucket(e, j->b, j->id, -1, 0u, NULL, (uint32_t)(search_now_ms() - j->t0_ms));

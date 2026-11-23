@@ -433,6 +433,7 @@ void sel_engine_account_logout(sel_engine* e);
 int sel_engine_account_wanted(sel_engine* e, const char* key);
 /* I1400b: how long a network search source may stay silent before its section lands as failed (tests shorten it). */
 void sel_engine_set_search_timeout_ms(sel_engine* e, uint32_t ms);
+void sel_engine_set_search_one_timeout_ms(sel_engine* e, uint32_t ms); /* I285d: the cap of a search naming one source or a SEL_SOURCE_SLOW_SEARCH source */
 void sel_engine_scan_wait(sel_engine* e, sel_event_sink sink, void* ctx);
 
 sel_engine* sel_engine_create(const sel_host* host, const sel_engine_config* cfg);
