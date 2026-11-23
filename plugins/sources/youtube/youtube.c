@@ -73,8 +73,10 @@ static int quote_into(char* cmd, size_t n, const char* s) {
 static FILE* helper_open(const char* flags, const char* arg) {
     char cmd[2048];
 
-    /* exit 127 when yt-dlp is absent; t() ends a hung helper after HELPER_SECONDS (SIGALRM, so pclose reports a failure) */
+    /* A GUI started from Finder or a launcher has PATH=/usr/bin:/bin, without the Homebrew dirs where yt-dlp lives (I285c): append them,
+     * after PATH so a system yt-dlp still wins; SELECTA_YTDLP_DIRS replaces the list (tests). Exit 127 when yt-dlp is absent; t() ends a hung helper after HELPER_SECONDS (SIGALRM, so pclose reports a failure) */
     snprintf(cmd, sizeof cmd,
+             "PATH=\"$PATH:${SELECTA_YTDLP_DIRS-/opt/homebrew/bin:/usr/local/bin}\"; export PATH; "
              "command -v yt-dlp >/dev/null 2>&1 || exit 127; t() { if command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV' "
              HELPER_SECONDS " \"$@\"; else \"$@\"; fi; }; t yt-dlp --no-warnings --socket-timeout 15 %s ",
              flags);

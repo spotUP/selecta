@@ -14,6 +14,7 @@ echo '{\"entries\":[{\"id\":\"aaaaaaaaaaa\",\"title\":\"Chip Dream\",\"uploader\
 ")
 file(CHMOD "${dir}/bin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 set(ENV{SELECTA_CACHE_DIR} "${dir}/cache")
+set(ENV{SELECTA_YTDLP_DIRS} "${dir}/none") # hermetic: no real Homebrew yt-dlp
 set(db "${dir}/search.db")
 
 function(need what text pattern)
@@ -62,5 +63,11 @@ execute_process(COMMAND "${CLI}" script "${dir}/m.sel" --db "${db}"
   OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
 need("missing yt-dlp" "${o}${e}" "search_failed")
 need("missing state" "${o}${e}" "yt-dlp not found")
+
+# I285c: a Finder-launched app has PATH=/usr/bin:/bin; yt-dlp is found through the appended Homebrew dirs (here the fake dir).
+set(ENV{SELECTA_YTDLP_DIRS} "${dir}/bin")
+execute_process(COMMAND "${CLI}" script "${dir}/m.sel" --db "${db}"
+  OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+need("found through the extra dirs" "${o}${e}" "youtube:aaaaaaaaaaa")
 file(REMOVE_RECURSE "${dir}")
 message(STATUS "youtube_search_ok")
