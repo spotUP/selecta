@@ -121,6 +121,11 @@ int sel_uim_search_group_shown(uint32_t facets, int scope_filtered, uint32_t gro
 /* I1206: whether the search view heading row at `heading` is a zero-hit category the UIs leave out (its rows too): "Songs/Albums/Artists (0)" and a
  * "From <source> (0)" whose only row is the keyless Searching or No results state. 0 for anything else, a failed or unsynced source included. */
 int sel_uim_search_section_hidden(const sel_view_row* rows, uint32_t row_n, uint32_t heading);
+/* I1481: the "Nothing synced yet" section of an empty library offers two keyed action rows (the engine emits them, every UI draws them as
+ * buttons). sel_uim_search_action: 1 Add Folder, 2 Sync Sources, 0 for any other key. */
+#define SEL_UIM_SEARCH_ACT_ADD_FOLDER "action:add_folder"
+#define SEL_UIM_SEARCH_ACT_SYNC_SOURCES "action:sync_sources"
+uint32_t sel_uim_search_action(const char* key);
 /* I1406: search categories fold to their first SEL_UIM_SEARCH_FOLD_ROWS rows with a Show all control. The fold state is per session (process
  * memory, never stored): a category the user expanded stays expanded on the next search. `heading` text is "Songs (12)" or "From X (3)"; the count is
  * ignored when keying, so the state outlives a changing count. */
@@ -151,6 +156,8 @@ uint32_t sel_uim_slide_period_ms(const char* pref_value);
 uint32_t sel_uim_art_frames(uint32_t kinds);
 /* Bit index (0 = cover, k = dz<k>) of the n-th still of `kinds`; 0 when the mask is empty. */
 uint32_t sel_uim_art_frame_kind(uint32_t kinds, uint32_t n);
+/* I1488d: 1 when the n-th still of `kinds` is the cover and the cover is an artist/composer photo (SEL_ART_KIND_PHOTO); a screenshot still of the slide show is not. */
+int sel_uim_art_photo_shown(uint32_t kinds, uint32_t n);
 /* Flips the category of `heading` between folded and expanded. */
 void sel_uim_search_fold_toggle(const char* heading);
 /* Song context menu (DUI-P4-16): five items on every page; item 4 is Remove from Queue on the Queue page. */

@@ -31,6 +31,10 @@ int arkos_probe(const uint8_t* data, size_t size, const char* name) {
     if (memcmp(data, "PK\3\4", 4) == 0) {
         return has_ext(name, "aks") ? SEL_PROBE_UNSURE : SEL_PROBE_NO;
     }
+    /* Starkos .sks (I433d): the tag, optionally behind a 128 byte Amsdos header. */
+    if (size >= 60u && (memcmp(data, "STK1.0SONG", 10) == 0 || (size >= 188u && memcmp(data + 128, "STK1.0SONG", 10) == 0))) {
+        return has_ext(name, "sks") ? SEL_PROBE_YES : SEL_PROBE_UNSURE;
+    }
     for (i = 0; i + 5u <= n; i++) {
         if (memcmp(data + i, "<song", 5) == 0) {
             return has_ext(name, "aks") ? SEL_PROBE_YES : SEL_PROBE_UNSURE;
@@ -48,7 +52,7 @@ size_t arkos_static_hooks(sel_tag* t) {
     arkos_set_tag(&t[0], SEL_RP_NAME, (uintptr_t) "arkos");
     arkos_set_tag(&t[1], SEL_RP_VERSION, 0x00010000);
     arkos_set_tag(&t[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    arkos_set_tag(&t[3], SEL_RP_EXTENSIONS, (uintptr_t) "aks");
+    arkos_set_tag(&t[3], SEL_RP_EXTENSIONS, (uintptr_t) "aks,sks");
     arkos_set_tag(&t[4], SEL_RP_PROBE, SEL_TAG_FN(arkos_probe));
     /* shortcut: not measured yet (player state ~30 KB plus the song model); measure with tools/player_ram.py on Amiga. */
     arkos_set_tag(&t[5], SEL_RP_MEMORY, 524288);

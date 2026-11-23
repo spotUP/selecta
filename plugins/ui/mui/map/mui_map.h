@@ -16,7 +16,7 @@
 #include <selecta/uimodel/libfilter.h>
 #include <selecta/uimodel/panels.h>
 #include <selecta/uimodel/sources.h>
-#include "mui_aa.h" /* mui_aabtn_minmax lives in the class package map */
+#include "mui_aa.h"
 
 /* The view styles the MUI UI offers. An RTG screen offers every style (6). A planar screen shows artwork and grid tiles
  * as cached 1-bit dithered images (MUI-P5-7, I509), so all but cover flow (5); the classic three alone no longer fit. */
@@ -741,8 +741,10 @@ void mui_srcs_asked(mui_srcs* m);
 int mui_srcs_event(mui_srcs* m, const sel_message* evt); /* 1 when the event was a SOURCES row */
 uint32_t mui_srcs_row(const mui_srcs* m, uint32_t i, char* out, size_t cap);
 uint32_t mui_srcs_toggle(mui_srcs* m, uint32_t i, mui_send_fn send, void* ctx); /* lines sent, 0 for a row that is not there */
-uint32_t mui_srcs_sync(mui_srcs* m, uint32_t i, mui_send_fn send, void* ctx);   /* 0 unless the row is a switched-on syncable remote */
+uint32_t mui_srcs_sync(mui_srcs* m, uint32_t i, mui_send_fn send, void* ctx);
+uint32_t mui_srcs_sync_all(mui_srcs* m, mui_send_fn send, void* ctx); /* I1481b: Sync Sources of the empty-library search: mui_srcs_sync of every row; the count started */   /* 0 unless the row is a switched-on syncable remote */
 uint32_t mui_srcs_open(const mui_srcs* m, uint32_t i, char* key, size_t kcap, char* name, size_t ncap); /* I1442b: the source id and name Open routes with; 0 for no row */
+uint32_t mui_srcs_page(const mui_srcs* m, const char* key, char* out, size_t cap, int* sync_on); /* I1482: a source page's row index (m->n: none), status text, Sync shown */
 
 /* I1182: the first-start sync offer window, the desktop's nag dialog (nagdlg_*) on the shared sel_uim_offer model. It opens once per
  * launch when the SOURCES rows hold a due source; one check per due source, all ticked; Sync sends what the desktop's Sync now sends
@@ -840,6 +842,7 @@ typedef struct mui_sidebar_row {
     char mark[4], title[96], subtitle[96], type[16];
     char added[24], played[24]; /* I1166b: the wide table columns, sel_uim_relative_time (desktop draw_side_lib) */
     uint32_t kind, id;
+    uint32_t item; /* I1480: index into in->items, what a row click routes on */
 } mui_sidebar_row;
 typedef struct mui_sidebar_model {
     char brand[16], brand_icon[8];            /* I797 (S1): the "Selecta" title and the logo icon key; the icon is "" on the bitmap tier (text only) */

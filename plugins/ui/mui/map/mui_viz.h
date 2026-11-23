@@ -50,7 +50,7 @@ typedef struct mui_gate {
 int mui_gate_due(mui_gate* g, uint32_t interval_ms, uint32_t now_ms);
 
 /* ---- Plugin set and tick (MUI-P5-3): what the Now Playing viz area shows ---- */
-#define MUI_VIZ_PLUGINS 4u
+#define MUI_VIZ_PLUGINS 5u /* four plugins + the host-drawn Cover Art entry (I1386m: fn NULL, the viz area draws it) */
 typedef const sel_tag* (*mui_find_plugin_fn)(uint32_t kind, const char* id); /* sel_ui_open_args.find_plugin */
 typedef struct mui_vizset {
     const char* id[MUI_VIZ_PLUGINS];

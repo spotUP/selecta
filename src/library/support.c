@@ -11,8 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define BEEPOLA_COMMIT "4145966ce0e6d96eeed57b522882915fbad23244"
-#define BEEPOLA_URL "https://raw.githubusercontent.com/atsidaev/beepola/" BEEPOLA_COMMIT "/"
+/* Mirror serves the cut pieces whole (sha256 = piece_sha256); plain http so the Amiga client (no TLS) can fetch it. */
+#define BEEPOLA_URL "http://hippoplayer.se/support/"
 #define BEEPOLA_LIC "Amstrad (ROM), Shiru (drum samples), Jason C. Brooke (Savage tables); in Beepola's source, no licence that allows passing on"
 
 /* id TAB file TAB url TAB size TAB sha256 TAB cut_off TAB cut_len TAB piece_sha256 TAB plugin TAB licence. */
@@ -20,12 +20,12 @@ static const char k_builtin[] =
     "organya-bank\tdefault.wdb\thttps://raw.githubusercontent.com/Strultz/organya.h/f7a086fc00f21de5e1c410d38d7412627b8d2cf0/default.wdb\t436212\t"
     "cd538281bbbc110a4ca1b9321b1452b46b39a24048fa760e1e09ca36bf0eec88\t0\t0\t-\torganya\t"
     "Strultz's organya.h repository; Cave Story's bank, free to download, not to pass on\n"
-    "beepola-data\tzx48.rom\t" BEEPOLA_URL "p1d.img\t65536\taf58ece8b8b40197f337fe11ab8c75478c93d81ab5f0dcd5eaa6d111ca20f38c\t0\t16384\t"
-    "d55daa439b673b0e3f5897f99ac37ecb45f974d1862b4dadb85dec34af99cb42\tbeepola\t" BEEPOLA_LIC "\n"
-    "beepola-data\tp1d-samples.bin\t" BEEPOLA_URL "p1d.img\t65536\taf58ece8b8b40197f337fe11ab8c75478c93d81ab5f0dcd5eaa6d111ca20f38c\t33484\t1024\t"
-    "552bef0cd0ad3890b542692248071489f91964f5c5aad3d3278a36b1760025ff\tbeepola\t" BEEPOLA_LIC "\n"
-    "beepola-data\tsvg-table-tail.bin\t" BEEPOLA_URL "svg.img\t65536\t8a612d54a3519efe8754c0cdbf4d6405bd92e8d621d63e811a564e3d41805035\t33064\t136\t"
-    "41ffa3729b07d6bd64370f93b880611cd8987d9ad257e81c0edddd18f8f231b5\tbeepola\t" BEEPOLA_LIC "\n";
+    "beepola-data\tzx48.rom\t" BEEPOLA_URL "zx48.rom\t16384\t"
+    "d55daa439b673b0e3f5897f99ac37ecb45f974d1862b4dadb85dec34af99cb42\t0\t0\t-\tbeepola\t" BEEPOLA_LIC "\n"
+    "beepola-data\tp1d-samples.bin\t" BEEPOLA_URL "p1d-samples.bin\t1024\t"
+    "552bef0cd0ad3890b542692248071489f91964f5c5aad3d3278a36b1760025ff\t0\t0\t-\tbeepola\t" BEEPOLA_LIC "\n"
+    "beepola-data\tsvg-table-tail.bin\t" BEEPOLA_URL "svg-table-tail.bin\t136\t"
+    "41ffa3729b07d6bd64370f93b880611cd8987d9ad257e81c0edddd18f8f231b5\t0\t0\t-\tbeepola\t" BEEPOLA_LIC "\n";
 
 static void copy(char* dst, size_t cap, const char* s, size_t n) {
     if (n >= cap) {
@@ -241,4 +241,34 @@ sel_support_result sel_support_get(const char* cache_dir, const sel_support_entr
     }
     free(b.data);
     return r;
+}
+
+unsigned sel_support_get_plugin(const char* cache_dir, const char* plugin, int consent, unsigned* total,
+                                sel_support_result* worst) {
+    sel_support_entry m[SEL_SUPPORT_MAX];
+    unsigned n = sel_support_manifest(m, SEL_SUPPORT_MAX), i, have = 0, all = 0;
+    sel_support_result w = SEL_SUPPORT_OK;
+    for (i = 0; i < n; i++) {
+        sel_support_result r;
+        if (strcmp(m[i].plugin, plugin) != 0) {
+            continue;
+        }
+        all++;
+        r = sel_support_get(cache_dir, &m[i], consent);
+        if (r == SEL_SUPPORT_OK) {
+            have++;
+        } else if (w == SEL_SUPPORT_OK) {
+            w = r;
+        }
+    }
+    if (all == 0) {
+        w = SEL_SUPPORT_UNKNOWN;
+    }
+    if (total != NULL) {
+        *total = all;
+    }
+    if (worst != NULL) {
+        *worst = w;
+    }
+    return have;
 }

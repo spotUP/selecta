@@ -31,6 +31,7 @@
 #include <selecta/gui/gui_input.h>
 #include <selecta/gui/gui_edit.h>
 #include <selecta/uimodel/about.h>
+#include <selecta/uimodel/support.h>
 #include <selecta/uimodel/drill.h>
 #include <selecta/uimodel/grid.h>
 #include <selecta/uimodel/flow.h>
@@ -38,6 +39,7 @@
 #include <selecta/uimodel/open_progress.h>
 #include <selecta/uimodel/cols.h>
 #include <selecta/uimodel/failtext.h>
+#include <selecta/uimodel/signup.h>
 #include <selecta/uimodel/libfilter.h>
 #include <selecta/uimodel/nppanel.h>
 #include <selecta/uimodel/csdb.h>
@@ -417,6 +419,7 @@ typedef struct desk {
     sel_gui_rect np_watch;   /* the Watch demo button (Now Playing page), w = 0 when the song has no video link */
     uint32_t watch_clicks;
     char watch_last[256];
+    uint32_t cover_overlay; /* I1488: artist-photo covers that got the artist and title text over them */
     uint32_t cover_np, cover_bar, cover_side; /* I692: real covers (art_tile) drawn by the Now Playing panel and page, the player bar, the sidebar rows */
     sel_gui_rect np_title;      /* the Now Playing title and artist lines, w 0 = not drawn: a song row of the song menu (I372) */
     sel_gui_rect np_like, np_rate[5]; /* click targets of the like button and the five rating marks */
@@ -456,6 +459,9 @@ typedef struct desk {
     int32_t set_y_q16;       /* I799a: Settings scroll offset in logical pixels, Q16 */
     int32_t set_focus;       /* I799a: the string row being edited, -1 when none */
     char set_buf[160];       /* I799a: the text of that row */
+    sel_gui_rect sup_btn;       /* I1223f: the Download Support Files button of Settings (empty off the page) */
+    int sup_asked;              /* I1223f: the "count" request for this Settings visit went out */
+    uint32_t sup_sends;         /* I1223f sentinel: "get" requests the button sent */
     sel_gui_rect set_reset[24]; /* MPS-1c: the Reset to Bundled button of a ROM row (empty on every other row) */
     char rom_err[SEL_UIM_ROM_COUNT][96]; /* MPS-1c: why the last ROM pick of that slot was refused */
     uint32_t rom_loads, rom_resets, rom_refused; /* MPS-1c sentinels: ROM files installed, resets, picks refused for size or read errors */
@@ -475,6 +481,7 @@ typedef struct desk {
     uint32_t scope_mask;     /* I1456: the source chips on, one bit per d->src row (union); 0 = read the single key in scope */
     int scope_filtered;      /* I1224: the scope is a source chip clicked over All results already shown: the grouped view stays and only that source's From section is drawn; no new query */
     char scope[24];          /* I1019f: the source chip in force: "" All sources (the fan-out, every launch), SEARCH_SCOPE_LIBRARY the library alone, else the id of one online source (SOURCE_SEARCH). Never persisted */
+    char scope_hint[128];    /* I285c: the install hint of the source in scope (yt-dlp missing), "" when none */
     uint32_t on_waits;       /* I406a: headless naps spent waiting for the online search answer */
     uint32_t art_waits;      /* I906c: headless naps spent waiting for the background cover batches */
     uint32_t open_waits;     /* I1460: scripted naps spent before a `wait` for a song open in flight */
@@ -2150,7 +2157,6 @@ static void cover_spinner(desk* d, sel_gui_rect ar) {
 
 static int cover_draw(desk* d, sel_gui_rect ar, const char* key, int32_t radius) {
     const uint32_t* art;
-    int wait = 0;
     if (d->art == NULL || key == NULL || key[0] == '\0') {
         return 0;
     }
@@ -2182,12 +2188,58 @@ static int cover_draw(desk* d, sel_gui_rect ar, const char* key, int32_t radius)
             sel_gui_set_region(d->canvas, SEL_GUI_RGN_UI);
             return 1;
         }
-        wait = cover_pending(d);
     }
     sel_gui_blit_image_round(d->canvas, ar, art, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE, radius);
     sel_gui_set_region(d->canvas, SEL_GUI_RGN_UI);
-    if (wait) cover_spinner(d, ar);
-    return 1;
+    return 1; /* I1488e: a cover (tile) is on screen, so no spinner; cover_pending is global (any art batch or fetch) and spun over a shown portrait */
+}
+
+/* I1488: an artist or composer photo cover big enough (Now Playing panel and page) reads like a record cover: a dark scrim over its bottom third,
+ * the artist small above the song title large. Not for screenshots or album art (no cover_photo marker), not while the slide show shows one of
+ * the album's screenshots (I1488d), not for small covers. */
+/* I1488f: the weight (Q16) the artist-photo overlay has while the slide show crossfades: it follows the same tween as the pixels, so the text
+ * and scrim fade in with a photo still and out with a screenshot instead of jumping when slide.idx flips. */
+static int32_t cover_overlay_weight(desk* d, const char* key, uint32_t shown, uint32_t n) {
+    int32_t t = sel_gui_tween_value(&d->tl, ANIM_KEY_SLIDE, 65536);
+    int cur = art_is_photo(d->art, key, shown) != 0;
+    if (t >= 65536 || d->slide_prev == shown || d->slide_prev >= n) return cur ? 65536 : 0;
+    return (int32_t)(((int64_t)(cur ? t : 0) + (int64_t)(art_is_photo(d->art, key, d->slide_prev) ? 65536 - t : 0)));
+}
+/* I1488f: the largest size (down to 12) at which `s` fits `w`, so a long title shrinks before it is ellipsized. */
+static int overlay_fit_px(desk* d, int semibold, int px, int32_t w, const char* s) {
+    int i, best = 12; /* only sizes in g_sizes have an atlas: a size between them draws nothing */
+    for (i = DESK_SIZES - 1; i >= 0; i--) {
+        const sel_gui_atlas* at;
+        if (g_sizes[i] > px || g_sizes[i] < 12) continue;
+        at = desk_font(d, semibold, g_sizes[i]);
+        if (at != NULL && sel_gui_text_width(at, s, strlen(s)) <= w) return g_sizes[i];
+        best = g_sizes[i];
+    }
+    return best < 12 ? 12 : best;
+}
+static void cover_overlay_text(desk* d, sel_gui_rect ar, const char* key, const char* artist, const char* title) {
+    int32_t fh = ar.h / 3, pad = lpx(d, 12), th = lpx(d, 30), ah = lpx(d, 18), w;
+    uint32_t sc = ARGB(d->theme.token[SEL_GUI_TOKEN_SCRIM]) & 0xFFFFFFu, frames = 0u;
+    const sel_state* ps = sel_engine_state(d->engine);
+    uint32_t shown = 0u; /* I1488d: the still cover_draw showed; only the playing song's slide show moves off the cover (same rule as cover_draw) */
+
+    if (d->art != NULL && key != NULL && ps->song.path != NULL && strcmp(ps->song.path, key) == 0) frames = art_frames(d->art, key);
+    if (frames > 1u && strcmp(d->slide.key, key) == 0) shown = d->slide.idx;
+    if (d->art == NULL || key == NULL || ar.w < lpx(d, 200) || title == NULL || title[0] == '\0') return;
+    w = cover_overlay_weight(d, key, shown, frames > 1u ? frames : 0u);
+    if (w <= 0) return;
+    sel_gui_scrim_ramp(d->canvas, rect_of(ar.x, ar.y + ar.h - fh, ar.w, fh), sc, 217u, lpx(d, 2), w); /* the np_fade strip pattern */
+    {
+        uint32_t aw = (uint32_t)((int64_t)255 * w >> 16);
+        uint32_t ink = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), mut = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+        ink = (ink & 0xFFFFFFu) | (((ink >> 24) * aw / 255u) << 24);
+        mut = (mut & 0xFFFFFFu) | (((mut >> 24) * aw / 255u) << 24);
+        draw_text(d, rect_of(ar.x + pad, ar.y + ar.h - pad - th, ar.w - 2 * pad, th), title, 1, overlay_fit_px(d, 1, 24, ar.w - 2 * pad, title), ink);
+        if (artist != NULL && artist[0] != '\0') {
+            draw_text(d, rect_of(ar.x + pad, ar.y + ar.h - pad - th - ah, ar.w - 2 * pad, ah), artist, 0, overlay_fit_px(d, 0, 14, ar.w - 2 * pad, artist), mut);
+        }
+    }
+    d->cover_overlay++;
 }
 
 /* A grid or cover flow tile (I691d): the real art of the row first (precedence, design section 4), else the platform cover of its
@@ -3851,7 +3903,10 @@ static void acct_submit(desk* d) {
         desk_toast(d, "Logged out");
         return;
     }
-    if (d->acct_name_len == 0u || d->acct_pass_len == 0u) {
+    if (d->acct_signup) { /* I1495: the server refuses signups; point to DEViLBOX instead of posting */
+        sel_uim_signup_text(d->acct_error, sizeof d->acct_error);
+        desk_open_url(sel_uim_signup_url());
+    } else if (d->acct_name_len == 0u || d->acct_pass_len == 0u) {
         snprintf(d->acct_error, sizeof d->acct_error, "Type a username and a password.");
     } else if (sel_engine_account_post(d->engine, d->acct_signup, d->acct_name, d->acct_pass)) {
         d->acct_busy = 1;
@@ -3879,7 +3934,7 @@ static void acct_follow(desk* d) {
         if (d->dlg_open == DLG_ACCOUNT) {
             acct_close(d);
         }
-        desk_toast(d, d->acct_signup ? "Account created, logged in" : "Logged in");
+        desk_toast(d, "Logged in");
     }
     d->repaint = 1; d->uim.dirty |= SEL_UIM_DIRTY_ALL;
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;
@@ -3924,7 +3979,7 @@ static void acct_draw(desk* d, sel_gui_rect p, const sel_gui_atlas* head, const 
             }
         }
         draw_button(d, acct_toggle_rect(d), ARGB(d->theme.token[SEL_GUI_TOKEN_TRACK]), d->acct_signup ? "Log In Instead" : "Create Account Instead", 14, ink);
-        submit = d->acct_busy ? (d->acct_signup ? "Creating..." : "Logging In...") : d->acct_signup ? "Create Account" : "Log In";
+        submit = d->acct_busy ? "Logging In..." : d->acct_signup ? "Open DEViLBOX" : "Log In";
     }
     if (d->acct_error[0] != '\0') {
         sel_gui_text_wrap(d->canvas, body, rect_of(p.x + m, p.y + lpx(d, 196), p.w - 2 * m, body->line_height * 2), d->acct_error, ink, 2, &d->text);
@@ -3945,6 +4000,7 @@ static int acct_pointer(desk* d, const sel_gui_input* ev) {
     } else if (d->acct_user[0] == '\0' && in_rect(acct_toggle_rect(d), ev->x, ev->y)) {
         d->acct_signup = !d->acct_signup;
         d->acct_error[0] = '\0';
+        if (d->acct_signup) sel_uim_signup_text(d->acct_error, sizeof d->acct_error);
         d->repaint = 1; d->uim.dirty |= SEL_UIM_DIRTY_ALL;
     } else {
         for (i = 0; i < 2; i++) {
@@ -5948,7 +6004,11 @@ static int col_tag_shown(const desk* d) {
 
 static sel_gui_rect col_find_rect(desk* d, sel_gui_rect mn) {
     sel_gui_rect b = pls_back_rect(d, mn); /* right end of the Back row: the action row has no room left of the content edge */
-    return rect_of(mn.x + mn.w - lpx(d, HOME_MARGIN) - lpx(d, 220), b.y, lpx(d, 220), b.h);
+    int32_t right = mn.x + mn.w - lpx(d, HOME_MARGIN);
+    if (nav_arrows_shown(d, mn)) right = nav_arrow_rect(d, mn, 0).x - lpx(d, 8); /* the history arrows share this row: end left of them (I554) */
+    /* centred on the history arrows' line (nav_arrow_rect centres them on the SEARCH_FIELD row), not at the Back row's top (I1501) */
+    int32_t y = nav_arrows_shown(d, mn) ? mn.y + lpx(d, SEARCH_FIELD_Y) + (lpx(d, SEARCH_FIELD_H) - b.h) / 2 : b.y;
+    return rect_of(right - lpx(d, 220), y, lpx(d, 220), b.h);
 }
 
 /* I1440j: the composer header block (DeepSID facts under the cover row): label/value lines, at most 12; the song rows start below it. */
@@ -8632,6 +8692,7 @@ static const char* library_dump_build(desk* d) {
     o = dump_put(d, o, "cover_tiles np=%u bar=%u side=%u\n", (unsigned)d->cover_np, (unsigned)d->cover_bar, (unsigned)d->cover_side);
     o = dump_put(d, o, "cover_slide of=%u frame=%u switches=%u hash=%08x watch=%d,%d,%d clicks=%u last=%s\n", (unsigned)d->slide_of, (unsigned)d->slide.idx,
                  (unsigned)d->slide.switches, (unsigned)d->slide_hash, (int)d->np_watch.x + (int)d->np_watch.w / 2, (int)d->np_watch.y + (int)d->np_watch.h / 2, (int)d->np_watch.w, (unsigned)d->watch_clicks, d->watch_last);
+    o = dump_put(d, o, "cover_overlay n=%u\n", (unsigned)d->cover_overlay);
     o = dump_put(d, o, "nowplaying fade %u\n", (unsigned)d->np_fade);
     o = dump_put(d, o, "platform_covers np=%s bar=%s page=%s tile0=%s draws=%u shelf=%s grid=%s flow=%s side=%s header=%s\n", pc_name(d->pc_np), pc_name(d->pc_bar),
                  pc_name(d->pc_page), pc_name(d->pc_tile0), (unsigned)d->pc_draws, pc_name(d->pc_shelf), pc_name(d->pc_grid), pc_name(d->pc_flow),
@@ -8723,6 +8784,7 @@ static const char* library_dump_build(desk* d) {
     o = dump_put(d, o, "pastes %u\n", (unsigned)d->pastes); /* I999 */
     o = dump_put(d, o, "qsel anchor %u caret %u copies %u mouse %u clip %s\n", (unsigned)d->qsel.anchor, (unsigned)d->qsel.caret, (unsigned)d->copies, (unsigned)d->sel_mouse, d->clip_out); /* I1243 */
     o = dump_put(d, o, "online_filter filtered=%d queries=%u\n", d->scope_filtered, (unsigned)d->searches); /* I1224 */
+    o = dump_put(d, o, "online_hint %s\n", d->scope_hint); /* I285c: the install hint drawn in place of the results, empty when none */
     o = dump_put(d, o, "online scope=%s searches=%u rows=%u drawn=%u state=%u plays=%u radio_plays=%u saves=%u\n", d->scope[0] != '\0' ? d->scope : "-",
                  (unsigned)d->on_searches, (unsigned)d->on_n, (unsigned)d->on_drawn, (unsigned)d->on_state, (unsigned)d->on_plays, (unsigned)d->on_radio_plays, (unsigned)d->on_saves);
     {
@@ -8762,6 +8824,9 @@ static const char* library_dump_build(desk* d) {
         o = dump_put(d, o, "settings draws=%u rows=%u table=%u sets=%u clicks=%u entry_clicks=%u entry %d %d %d %d\n", (unsigned)d->set_draws, (unsigned)d->set_rows,
                      (unsigned)sel_uim_pref_row_count(), (unsigned)d->set_sets, (unsigned)d->set_clicks, (unsigned)d->set_entry_clicks, (int)se.x, (int)se.y,
                      (int)se.w, (int)se.h);
+        o = dump_put(d, o, "support btn %d %d %d %d sends=%u have=%u total=%u result=%u\n", (int)d->sup_btn.x, (int)d->sup_btn.y, (int)d->sup_btn.w,
+                     (int)d->sup_btn.h, (unsigned)d->sup_sends, (unsigned)sel_engine_state(d->engine)->support_have,
+                     (unsigned)sel_engine_state(d->engine)->support_total, (unsigned)sel_engine_state(d->engine)->support_result);
         o = dump_put(d, o, "about credits=%u first=%s\n", (unsigned)d->about.count, d->about.count > 0u ? d->about.credit[0].title : "");
         o = dump_put(d, o, "sysfile state=%u toasts=%u buttons=%u picks=%u retries=%u dlg=%d dlg_opens=%u\n", (unsigned)sel_engine_state(d->engine)->song.sysfile_state,
                      (unsigned)d->sysfile_toasts, (unsigned)d->np_note_buttons, (unsigned)d->sysfile_picks, (unsigned)d->sysfile_retries, d->dlg_open, (unsigned)d->dlg_opens); /* I710ga6 */
@@ -9920,6 +9985,26 @@ static void src_sync_send(desk* d, uint32_t i) {
  * both come here. 0 when no such source is known. */
 static int search_sync_start(desk* d, const char* id) {
     uint32_t k;
+    uint32_t act = sel_uim_search_action(id);
+    if (act == 1u) { /* I1481: Add Folder of the empty-library section */
+        d->search_sync_clicks++;
+        return desk_add_folder(d);
+    }
+    if (act == 2u) { /* I1481: Sync Sources = every remote source the engine can sync */
+        uint32_t started = 0u;
+        for (k = 0; k < d->src_n; k++) {
+            if (sel_uim_src_syncable(&d->src[k])) {
+                src_sync_send(d, k);
+                started++;
+            }
+        }
+        if (started == 0u) { /* I1486: nothing syncable, same words as the text UI and MUI */
+            desk_toast(d, sel_uim_sync_all_status(0u));
+        }
+        d->search_sync_clicks++;
+        d->repaint = 1;
+        return 1;
+    }
     for (k = 0; k < d->src_n; k++) {
         if (strcmp(d->src[k].key, id) == 0) {
             d->search_sync_clicks++;
@@ -10378,6 +10463,18 @@ static int desk_scope_online(const desk* d) {
     return d->scope[0] != '\0' && strcmp(d->scope, SEARCH_SCOPE_LIBRARY) != 0 && !d->scope_filtered;
 }
 
+/* I285c: the empty-result text of the source in scope: its helper's install hint when the helper is missing (sel_uim_src_hint), else `plain`. */
+static const char* scope_empty_text(desk* d, const char* plain) {
+    uint32_t i;
+    d->scope_hint[0] = '\0';
+    for (i = 0; d->scope[0] != '\0' && i < d->src_n && i < sizeof d->src / sizeof d->src[0]; i++) {
+        if (strcmp(d->src[i].key, d->scope) == 0) {
+            sel_uim_src_hint(&d->src[i], d->scope_hint, sizeof d->scope_hint);
+        }
+    }
+    return d->scope_hint[0] != '\0' ? d->scope_hint : plain;
+}
+
 /* I1456: the source rows whose chips are on: scope_mask, else the one source the scope names. */
 static uint32_t scope_cur_mask(const desk* d) {
     uint32_t i;
@@ -10580,7 +10677,7 @@ static void online_draw_results(desk* d, sel_gui_rect mn, int32_t y) {
         return;
     }
     if (d->on_state == 2u && d->on_n == 0u) {
-        draw_empty_state(d, mn, y, "No results");
+        draw_empty_state(d, mn, y, scope_empty_text(d, "No results"));
         return;
     }
     if (d->on_state == 0u) {
@@ -11121,13 +11218,14 @@ static void draw_search(desk* d) {
                 {
                     int pl = (group == 1u || group == 4u) && !r->album && r->key != NULL && song_playing(d, r->key); /* I690 */
                     int32_t bw = 0;
-                    if (group == 4u && r->key != NULL && strncmp(r->key, "sync:", 5) == 0) { /* I1053b: the Sync button of a Not synced section, no song row */
-                        sel_gui_rect br = rect_of(mn.x + mg, y + lpx(d, 4), lpx(d, 120), rh - lpx(d, 8));
+                    if (sel_uim_search_action(r->key) != 0u || (group == 4u && r->key != NULL && strncmp(r->key, "sync:", 5) == 0)) { /* I1053b: the Sync button of a Not synced section, no song row; I1481: Add Folder / Sync Sources of the empty-library section */
+                        int act = sel_uim_search_action(r->key) != 0u;
+                        sel_gui_rect br = rect_of(mn.x + mg, y + lpx(d, 4), lpx(d, act ? 160 : 120), rh - lpx(d, 8));
                         if (d->search_sync_n < 16u) {
-                            snprintf(d->search_sync[d->search_sync_n].id, sizeof d->search_sync[0].id, "%s", r->key + 5);
+                            snprintf(d->search_sync[d->search_sync_n].id, sizeof d->search_sync[0].id, "%s", act ? r->key : r->key + 5);
                             d->search_sync[d->search_sync_n++].rect = br;
                         }
-                        draw_button(d, br, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]), "Sync", 13, ARGB(d->theme.token[SEL_GUI_TOKEN_PANEL]));
+                        draw_button(d, br, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]), act ? t : "Sync", 13, ARGB(d->theme.token[SEL_GUI_TOKEN_PANEL]));
                         y += lpx(d, SEARCH_ROW_H);
                         drawn_all++;
                         continue;
@@ -11170,7 +11268,7 @@ static void draw_search(desk* d) {
             }
         }
         if (drawn_all == 0u && d->search_on && d->qlen > 0u) { /* I1206: every category hid; one line says why (a pending one reads Searching) */
-            draw_empty_state(d, mn, top, desk_search_out(d) ? "Searching" : "No results");
+            draw_empty_state(d, mn, top, desk_search_out(d) ? "Searching" : scope_empty_text(d, "No results"));
         }
         d->search_drawn = drawn_all;
     } else if (!d->search_on) { /* no query yet: a muted hint under the chips */
@@ -11214,6 +11312,7 @@ static void set_commit(desk* d) {
 static int32_t set_max_q16(const desk* d) {
     sel_gui_rect mn = region_rect(d, "main");
     int32_t over = lpx(d, 16 + SET_HEAD_H) + (int32_t)sel_uim_pref_row_count() * lpx(d, SET_ROW_H) + lpx(d, 16) - mn.h;
+    over += lpx(d, SET_ROW_H); /* I1223f: the support files row */
     over += d->about.count > 0u ? lpx(d, 2 * SET_HEAD_H) + (int32_t)d->about.count * lpx(d, SET_CREDIT_H) : lpx(d, SET_HEAD_H);
     return over > 0 ? (int32_t)(((int64_t)over << 16) / (lpx(d, 1) > 0 ? lpx(d, 1) : 1)) : 0;
 }
@@ -11310,6 +11409,26 @@ static void draw_settings(desk* d) {
         d->set_rows++;
         y += rh;
     }
+    /* I1223f: the support files row (Beepola ROM and tables): status text on the left, the button on the right. */
+    {
+        const sel_state* st = sel_engine_state(d->engine);
+        int consent = strcmp(desk_pref(d, "library.support_downloads", "off"), "on") == 0;
+        int can = sel_uim_support_enabled(consent, st->support_have, st->support_total);
+        char status[96];
+        sel_gui_rect row = rect_of(mn.x + margin, y, mn.w - 2 * margin, rh);
+        if (!d->sup_asked) {
+            d->sup_asked = 1;
+            desk_send(d, "SUPPORT_GET \"beepola\" \"count\"");
+        }
+        sel_uim_support_status(consent, st->support_have, st->support_total, (int)st->support_result, status, sizeof status);
+        d->sup_btn = rect_of(row.x + row.w - cw, y + (rh - lpx(d, 32)) / 2, cw, lpx(d, 32));
+        sel_gui_fill_rect(d->canvas, rect_of(row.x, y + rh - 1, row.w, 1), ARGB(d->theme.token[SEL_GUI_TOKEN_DIVIDER]));
+        draw_text(d, rect_of(row.x, y, row.w / 3, rh), "Support Files", 0, 14, text);
+        draw_text(d, rect_of(row.x + row.w / 3, y, row.w - cw - row.w / 3 - lpx(d, 16), rh), status, 0, 13, muted);
+        draw_button(d, d->sup_btn, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]), sel_uim_support_label(st->support_have, st->support_total), 13,
+                    can ? text : muted);
+        y += rh;
+    }
     /* I706d: About and Credits under the rows, one card per bundled module that credits its upstream (its CREDITS.txt). */
     y += lpx(d, 8);
     draw_text(d, rect_of(mn.x + margin, y, mn.w - 2 * margin, lpx(d, SET_HEAD_H)), sel_uim_about_heading(), 1, 24, text);
@@ -11368,6 +11487,15 @@ static int settings_click(desk* d, int32_t x, int32_t y) {
     uint32_t i, n = sel_uim_pref_row_count();
     if (d->set_focus >= 0) { /* a click elsewhere ends the edit and keeps the text */
         set_commit(d);
+    }
+    if (in_rect(d->sup_btn, x, y)) { /* I1223f: consent off or nothing missing: the button does nothing and sends no request */
+        const sel_state* st = sel_engine_state(d->engine);
+        d->set_clicks++;
+        if (sel_uim_support_enabled(strcmp(desk_pref(d, "library.support_downloads", "off"), "on") == 0, st->support_have, st->support_total)) {
+            d->sup_sends++;
+            desk_send(d, "SUPPORT_GET \"beepola\" \"get\"");
+        }
+        return 1;
     }
     for (i = 0; i < n && i < d->set_rows; i++) {
         const sel_uim_pref_row* r = sel_uim_pref_row_at(i);
@@ -11871,6 +11999,7 @@ static void desk_page_flags(desk* d, desk_page pg) {
         d->browse_filter = 0;
     }
     d->set_focus = -1; /* I799a: no Settings string row is being edited */
+    d->sup_asked = 0;  /* I1223f: the support file count is asked again on each page change */
     d->set_y_q16 = 0;
     d->open_tile = 0;
     d->hist_n = 0u; /* the view history is per page */
@@ -13689,6 +13818,7 @@ static void draw_nowplaying(desk* d) {
                           (uint32_t)(255 * (i + 1) / n));
         }
     }
+    if (d->pc_np == 0u) cover_overlay_text(d, ar, st->song.path, al != NULL ? al->val : NULL, tl->val); /* I1488 */
     y = ar.y + ar.h + sp;
     {
         int32_t bd = lpx(d, 32), tw = side - bd - sp; /* I619: the round add button sits beside the big title, the title keeps the rest */
@@ -13944,6 +14074,7 @@ static void draw_nowplaypage(desk* d) {
     if (cover_draw(d, ar, st->song.path, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]))) { /* I692 */
         d->cover_np++;
         d->pc_page = 0;
+        cover_overlay_text(d, ar, st->song.path, f->artist, f->title); /* I1488 */
     } else {
         song_platform_cover(d, ar, st->song.path, f->title, &d->pc_page);
         if (st->song.path != NULL && cover_pending(d)) cover_spinner(d, ar); /* I1455/I1459: the cover is still downloading or decoding */
@@ -14344,6 +14475,7 @@ static void hover_paint_region(desk* d, int region) {
 /* Repaints the regions of the hovered control and of the one the pointer just left, each once, and no other region. */
 static void hover_repaint(desk* d) {
     unsigned mask = hover_region_mask(d, d->hover_box) | hover_region_mask(d, d->hover_prev);
+    if (sel_gui_tween_value(&d->tl, ANIM_KEY_SLIDE, 65536) < 65536 && d->uim.layout != SEL_UIM_LAYOUT_VISUAL) mask |= 1u << HR_DETAIL; /* I1488f: the slide crossfade steps the panel cover */
     int r;
     for (r = HR_SIDEBAR; r <= HR_PLAYER; r++) {
         if ((mask & (1u << r)) != 0u) {
@@ -14360,7 +14492,8 @@ static int hover_main_painted(const desk* d) {
         return 0;
     }
     return d->hover_tile > 0 || ((hover_region_mask(d, d->hover_box) | hover_region_mask(d, d->hover_prev)) & (1u << HR_MAIN)) != 0u ||
-           sel_gui_tween_value(&d->tl, ANIM_KEY_VIEW, 65536) < 65536 || sel_gui_tween_value(&d->tl, ANIM_KEY_FLOW, 65536) < 65536 || nav_animating(d);
+           sel_gui_tween_value(&d->tl, ANIM_KEY_VIEW, 65536) < 65536 || sel_gui_tween_value(&d->tl, ANIM_KEY_FLOW, 65536) < 65536 || nav_animating(d) ||
+           sel_gui_tween_value(&d->tl, ANIM_KEY_SLIDE, 65536) < 65536; /* I1488f: the Now Playing page cover crossfades */
 }
 
 /* The next due time of the three UI timers (tooltip delay, search debounce, toast), 0 when none is pending. One place for
@@ -15726,7 +15859,10 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
             return 0;
         }
         d->kb_list = 1; /* the engine cursor is the focus row (I498) */
-        if (ev->code == 13u && sr != NULL && sr->key != NULL && strncmp(sr->key, "sync:", 5) == 0 && search_sync_start(d, sr->key + 5)) { /* I1053b: Enter on the Sync row = the click */
+        if (ev->code == 13u && sr != NULL && sr->key != NULL && sel_uim_search_action(sr->key) != 0u && search_sync_start(d, sr->key)) { /* I1481: Enter on an action row = the click */
+            d->kb_activates++;
+            return 1;
+        } else if (ev->code == 13u && sr != NULL && sr->key != NULL && strncmp(sr->key, "sync:", 5) == 0 && search_sync_start(d, sr->key + 5)) { /* I1053b: Enter on the Sync row = the click */
             d->kb_activates++;
             return 1;
         }

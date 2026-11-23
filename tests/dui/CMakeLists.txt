@@ -290,6 +290,14 @@ if(NOT SEL_AMIGA)
   set_tests_properties(dui-search-online PROPERTIES LABELS search-online TIMEOUT 120 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     ENVIRONMENT "TMPDIR=${PROJECT_BINARY_DIR}/tests/dui-search-online.tmp")
   file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/tests/dui-search-online.tmp")
+  # I285c: the YouTube chip on the Search page, the rows through a fake yt-dlp and the install hint when it is missing (no network).
+  add_test(NAME dui-search-youtube
+    COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>" "-DSONGS=${PROJECT_BINARY_DIR}/tests/songs"
+      "-DWORK=${PROJECT_BINARY_DIR}/tests/dui-search-youtube" -P "${CMAKE_CURRENT_SOURCE_DIR}/search_youtube.cmake")
+  set_tests_properties(dui-search-youtube PROPERTIES LABELS search-online TIMEOUT 120 PASS_REGULAR_EXPRESSION "search_youtube_ok"
+    ENVIRONMENT "TMPDIR=${PROJECT_BINARY_DIR}/tests/dui-search-youtube.tmp")
+  set_property(TEST dui-search-youtube PROPERTY SKIP_REGULAR_EXPRESSION "SELECTA_SKIP")
+  file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/tests/dui-search-youtube.tmp")
   # I1019e: no source chip picked: the fan-out line, one From section per searchable source in the shared row loop.
   add_test(NAME dui-search-all
     COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>" "-DSONGS=${PROJECT_BINARY_DIR}/tests/songs"

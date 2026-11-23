@@ -5,6 +5,8 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +23,12 @@ typedef struct bbbrt_state {
     uint64_t pos;
     uint32_t rate;
     int started;
+    /* I710bd: a seek fast-forwards on a worker so RP_SEEK returns at once; while it runs, RP_RENDER gives silence and the worker owns song/pos. */
+    pthread_t worker;
+    int worker_live;
+    atomic_int seeking;
+    atomic_int cancel;
+    uint64_t target;
     sel_tag meta[5];
 } bbbrt_state;
 
@@ -38,9 +46,20 @@ static int rp_probe(const uint8_t* data, size_t size, const char* name) {
     return ext_is_brt(name) ? SEL_PROBE_YES : SEL_PROBE_UNSURE;
 }
 
+/* Stops and joins a running seek worker (cancel is checked once per 4096-frame chunk, so the join takes a few ms). */
+static void seek_stop(bbbrt_state* s) {
+    if (s->worker_live) {
+        atomic_store(&s->cancel, 1);
+        pthread_join(s->worker, NULL);
+        s->worker_live = 0;
+        atomic_store(&s->seeking, 0);
+    }
+}
+
 static void rp_close(void* state) {
     bbbrt_state* s = (bbbrt_state*)state;
     if (s != NULL) {
+        seek_stop(s);
         const sel_host* host = s->host;
         brt_close(s->song);
         host->mem_free(host, s);
@@ -87,6 +106,7 @@ static int rp_start(void* state, uint32_t subsong, uint32_t rate, const sel_voic
     if (rate < 8000u || rate > 192000u || subsong != 0u) {
         return 0;
     }
+    seek_stop(s);
     s->started = 0;
     s->pos = 0;
     s->rate = rate;
@@ -105,34 +125,20 @@ static uint32_t rp_render(void* state, int16_t* out, uint32_t frames) {
     if (!s->started) {
         return 0;
     }
+    if (atomic_load(&s->seeking)) {
+        memset(out, 0, (size_t)frames * 4u);
+        return frames;
+    }
     n = brt_render(s->song, out, frames);
     s->pos += n;
     return n;
 }
 
-/* The mixer state is not invertible, so a seek restarts from the top when it goes backwards and renders (and discards) up to the
- * target when it goes forwards. */
-static int rp_seek(void* state, uint32_t ms) {
-    bbbrt_state* s = (bbbrt_state*)state;
-    uint64_t target;
-    int16_t* buf;
-    if (!s->started) {
-        return 0;
-    }
-    target = (uint64_t)ms * s->rate / 1000u;
-    if (target < s->pos) {
-        if (!brt_start(s->song, s->rate)) {
-            s->started = 0;
-            return 0;
-        }
-        s->pos = 0;
-    }
-    buf = (int16_t*)malloc((size_t)kChunk * 4u);
-    if (buf == NULL) {
-        return 0;
-    }
-    while (s->pos < target) {
-        uint64_t want = target - s->pos;
+static void* seek_run(void* arg) {
+    bbbrt_state* s = (bbbrt_state*)arg;
+    int16_t* buf = (int16_t*)malloc((size_t)kChunk * 4u);
+    while (buf != NULL && s->pos < s->target && !atomic_load(&s->cancel)) {
+        uint64_t want = s->target - s->pos;
         uint32_t got = brt_render(s->song, buf, want < kChunk ? (uint32_t)want : (uint32_t)kChunk);
         s->pos += got;
         if (got == 0u) {
@@ -140,6 +146,34 @@ static int rp_seek(void* state, uint32_t ms) {
         }
     }
     free(buf);
+    atomic_store(&s->seeking, 0);
+    return NULL;
+}
+
+/* The mixer state is not invertible, so a seek restarts from the top when it goes backwards and renders (and discards) up to the
+ * target when it goes forwards. That takes seconds on a long song, so it runs on a worker (I710bd): this call only restarts
+ * and returns, and RP_RENDER plays silence until the worker is done. */
+static int rp_seek(void* state, uint32_t ms) {
+    bbbrt_state* s = (bbbrt_state*)state;
+    if (!s->started) {
+        return 0;
+    }
+    seek_stop(s);
+    s->target = (uint64_t)ms * s->rate / 1000u;
+    if (s->target < s->pos) {
+        if (!brt_start(s->song, s->rate)) {
+            s->started = 0;
+            return 0;
+        }
+        s->pos = 0;
+    }
+    atomic_store(&s->cancel, 0);
+    atomic_store(&s->seeking, 1);
+    if (pthread_create(&s->worker, NULL, seek_run, s) != 0) {
+        seek_run(s); /* no thread: fast-forward in place */
+        return 1;
+    }
+    s->worker_live = 1;
     return 1;
 }
 

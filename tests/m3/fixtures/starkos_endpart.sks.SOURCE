@@ -1,0 +1,1 @@
+starkos_endpart.sks is the Starkos (STK1.0SONG) test song from the official Arkos Tracker 3 source tree, testUnitResources/music/starkos/, https://bitbucket.org/JulienNevo/arkostracker3 commit 14d975bdf0787cde4a5fa9425abe793e4a3a3536. The repository is MIT licensed (Copyright 2016-2024 Julien Nevo). Used unchanged, only as the arkos-sks-decode fixture (row I433d).

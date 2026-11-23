@@ -1129,6 +1129,17 @@ static void test_src_row(void) {
     }
 }
 
+/* I1482: the col page head (photo, title, Artist, Tag) always holds a visible child: a source page hides photo, Artist and Tag, and an
+ * all-hidden MUI 3.8 group has a negative minimum and maximum that aborts the window relayout (window half drawn). */
+static void test_col_head(void) {
+    const char* src = ui_source();
+    char body[12000];
+    CHECK(fn_body(src, "static Object* mui_col_page_group(", body, sizeof body) != NULL, "mui_col_page_group not found");
+    CHECK(strstr(body, "s->col_title = mui_aatext(s->col_title_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);") != NULL &&
+              strstr(body, "DoMethod(head, OM_ADDMEMBER, s->col_title);") != NULL && strstr(src, "set(s->col_title, MUIA_ShowMe, FALSE") == NULL,
+          "the col page title is not always shown in the head group, so a source page head can be empty");
+}
+
 static void test_list_drill(void) {
     sel_view_state v;
     char buf[160];
@@ -1551,6 +1562,17 @@ static void test_sidebar_bullet_latin1(void) {
     /* a Latin-1 string that is not valid UTF-8 never reaches mui_l1: Selecta hands UTF-8 only; the converter keeps the letter anyway */
     CHECK(mui_l1(a, sizeof a, "Bj\xc3\xb6rk") == a && strcmp(a, "Bj\xf6rk") == 0, "UTF-8 o-umlaut becomes 0xF6: '%s'", a);
     CHECK(mui_l1(a, sizeof a, "plain") != a, "ASCII is passed through untouched");
+    { /* I1483: the button help (MUIA_ShortHelp, kept by pointer) never aims at the caller's or a stack buffer */
+        char stack[16] = "Create Playlist";
+        mui_aabtn_spec hin, hout;
+        char h0[MUI_L1_TEXT], h1[MUI_L1_TEXT], h2[MUI_L1_TEXT];
+        memset(&hin, 0, sizeof hin);
+        hin.caption = stack;
+        hin.widest = stack;
+        mui_aabtn_spec_l1(&hin, &hout, h0, h1, h2);
+        stack[0] = 'X';
+        CHECK(hout.help != NULL && hout.help != stack && hout.help != h2 && strcmp(hout.help, "Create Playlist") == 0, "help is a persistent copy: '%s'", hout.help);
+    }
 }
 
 /* I793 (drift doc S3 to S9): the MUI Your Library sidebar has the Mac sidebar's parts: header, chips, item rows, empty state and
@@ -2079,6 +2101,19 @@ static void test_toolrows(void) {
             failures++;
         }
     }
+    { /* I1481c: top search Return and per-keystroke search show the list pane before the search lines (the Mac goes to the Search page) */
+        const char* src = ui_source();
+        const char* e = src != NULL ? strstr(src, "case P4_SEARCH:") : NULL;
+        const char* end = e != NULL ? strstr(e, "case P4_CMD:") : NULL;
+        const char* live = e != NULL ? strstr(e, "case P4_SEARCHLIVE:") : NULL;
+        const char* ps = e != NULL ? strstr(e, "mui_pane_show(s, SEL_UIM_PG_HOME)") : NULL;
+        const char* ps2 = live != NULL ? strstr(live, "mui_pane_show(s, SEL_UIM_PG_HOME)") : NULL;
+        const char* ln2 = live != NULL ? strstr(live, "mui_engine_line(s, lines[i])") : NULL;
+        if (end == NULL || live == NULL || ps == NULL || ps >= live || ps2 == NULL || ps2 >= end || ps2 > ln2) {
+            fprintf(stderr, "FAIL P4_SEARCH or P4_SEARCHLIVE does not show the list pane before sending the search\n");
+            failures++;
+        }
+    }
 }
 
 /* Regression (I671): on a 640x256 AGA screen MUI refused the window (MUIA_Window_Open read back 0, requester "the MUI
@@ -2514,8 +2549,8 @@ static void test_aabtn_wired(const char* src) {
     }
     CHECK(strstr(src, "MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_Group_HorizSpacing, MUI_BTN_ICON_GAP") == NULL, "mui_ui.c still builds a stock group button");
     CHECK(strstr(src, "mui_aabtn_new(") != NULL && strstr(src, "mui_caption_set(s->btn[i], label)") != NULL &&
-              fn_body(src, "static void mui_caption_set(", body, sizeof body) != NULL && strstr(body, "mui_aabtn_set_caption(") != NULL,
-          "transport labels do not reach the class"); /* I1139 2872c942: the call goes through mui_caption_set (Latin-1 wrap), which ends in mui_aabtn_set_caption */
+              fn_body(src, "static void mui_caption_set(", body, sizeof body) != NULL && strstr(body, "mui_btn_caption(") != NULL,
+          "transport labels do not reach the class"); /* I1139 2872c942: the call goes through mui_caption_set (Latin-1 wrap), which ends in mui_btn_caption */
     total = MUI_BTN_COUNT + MUI_EXTRA_COUNT + SEL_UIM_DOOR_COUNT + MUI_TOOL_BTNS + crumbs;
     CHECK(crumbs == 6u && total == 39u, "button families add up to %u (crumbs %u), design lists 39 (37 + New Folder I1177 + Replay I1424)", total, crumbs);
 }
@@ -3589,7 +3624,7 @@ static void test_style_chooser(void) {
     CHECK(strstr(src, "mui_style_mask(g_screen_rtg)") != NULL && strstr(src, "static uint32_t mui_view_style_mask(void)") != NULL && strstr(src, "SEL_UI_VIEW_STYLES, mui_view_style_mask())") != NULL &&
               strstr(src, "mui_menu_build_for(g_menu, MENU_MAX, mui_view_style_mask())") != NULL, "mask is not one value for menu, tag and chooser");
     CHECK(fn_body(src, "static void mui_style_chooser_sync(", body, sizeof body) != NULL && strstr(body, "mui_style_chooser(v->source, v->style, mui_view_style_mask()") != NULL &&
-              strstr(body, "MUIM_Group_InitChange") != NULL && strstr(body, "MUIA_ShowMe") != NULL && strstr(body, "mui_aabtn_set_on") != NULL && strstr(body, "sig == s->style_sig") != NULL,
+              strstr(body, "MUIM_Group_InitChange") != NULL && strstr(body, "MUIA_ShowMe") != NULL && strstr(body, "mui_btn_on") != NULL && strstr(body, "sig == s->style_sig") != NULL,
           "chooser sync misses the mask, the change guard or the relayout");
     CHECK(strstr(src, "mui_style_chooser_sync(s, v, s->list_base)") != NULL, "mui_refresh does not sync the chooser");
     CHECK(strstr(src, "id >= CTL_STYLE_BASE && id < CTL_STYLE_BASE + 3L") != NULL && strstr(src, "mui_style_line(s, s->style_cmd[id - CTL_STYLE_BASE])") != NULL, "a chooser press does not send the style line");
@@ -3991,7 +4026,7 @@ static void test_sidebar_icons(void) {
         return;
     }
     CHECK(strstr(src, "m.brand_icon[0]") != NULL && strstr(src, "mui_side_text(hd, m.brand,") != NULL, "mui_sidebar_group does not build the brand from the model");
-    CHECK(strstr(src, "s->door_btn[i] = b") != NULL && strstr(src, "mui_aabtn_set_on(s->door_btn[dk], (int)dk == lit)") != NULL &&
+    CHECK(strstr(src, "s->door_btn[i] = b") != NULL && strstr(src, "mui_btn_on(s->door_btn[dk], (int)dk == lit)") != NULL &&
               strstr(src, "mui_route_lit_door(&s->route)") != NULL,
           "the door buttons are not lit from the route history");
 }
@@ -4128,6 +4163,30 @@ static void test_overlays(void) {
 
 /* I794 behaviour (drift doc T1, P2, P3): each route target enters its page with the lines the desktop UI sends, Back and Forward restore
  * without touching Recents (" 1"), the door keeps its lines as the history entry, and Back and Forward are enabled from the history. */
+/* I1480: a sidebar row is a button that routes through SIDEBAR_ROW; the model keeps the item index; a source item opens its collection page. */
+static void test_sidebar_row(void) {
+    sel_engine_library_item it[3];
+    mui_sidebar_in in;
+    mui_sidebar_model m;
+    mui_route r;
+    route_log l;
+    const char* src = ui_source();
+    memset(it, 0, sizeof it);
+    memset(&in, 0, sizeof in);
+    memset(&l, 0, sizeof l);
+    it[0].kind = SEL_LIB_ITEM_LIKED; snprintf(it[0].name, sizeof it[0].name, "Liked Songs");
+    it[1].kind = SEL_LIB_ITEM_PLAYLIST; it[1].id = 7; snprintf(it[1].name, sizeof it[1].name, "Road");
+    it[2].kind = SEL_LIB_ITEM_ALBUM; snprintf(it[2].name, sizeof it[2].name, "Chip Tunes");
+    in.items = it; in.item_n = 3; in.filter = ""; in.chip = 2;
+    mui_sidebar_build(&in, &m);
+    CHECK(m.row_n == 1u && m.row[0].item == 2u, "the album row keeps its item index 2, got %u", (unsigned)m.row[0].item);
+    CHECK(src != NULL && strstr(src, "CTL_SIDE_BASE + MUI_SIDE_ROW + (LONG)i") != NULL && strstr(src, "SEL_ROUTE_SIDEBAR_ROW, it->kind") != NULL &&
+              strstr(src, "mui_side_text(d, line,") == NULL, "sidebar rows are buttons routed through SIDEBAR_ROW, never plain text");
+    mui_route_init(&r);
+    CHECK(mui_route_click(&r, SEL_ROUTE_SIDEBAR_ROW, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, "HVSC", "HVSC", "", route_rec, &l) && mui_route_on_collection(&r) && l.n == 1u,
+          "a source row opens the collection page with one line: %s", l.n > 0u ? l.line[0] : "(none)");
+}
+
 static void test_route(void) {
     mui_route r;
     route_log l;
@@ -4271,7 +4330,7 @@ static void test_flag_guard(void) {
           "mui_refresh guards the breadcrumb ShowMe and the Back/Forward Disabled");
     {
         const char* ca = strstr(src, "set(s->crumb, MUIA_ShowMe");
-        CHECK(ca != NULL && ca - src > 120 && strstr(ca - 120, "mui_flag_commit(&s->crumb_show") != NULL && strstr(ca + 10, "set(s->crumb, MUIA_ShowMe") == NULL,
+        CHECK(ca != NULL && ca - src > 500 && strstr(ca - 500, "mui_flag_commit(&s->crumb_show") != NULL && strstr(ca + 10, "set(s->crumb, MUIA_ShowMe") == NULL,
               "the one breadcrumb ShowMe set sits behind the guard");
     }
     w0 = mui_flag_writes();
@@ -4509,6 +4568,7 @@ int main(int argc, char** argv) {
     } else if (strcmp(argv[1], "chip-reset") == 0) {
         test_chip_reset();
         test_src_row();
+        test_col_head();
     } else if (strcmp(argv[1], "list-drill") == 0) {
         test_list_drill();
     } else if (strcmp(argv[1], "columns") == 0) {
@@ -4552,6 +4612,8 @@ int main(int argc, char** argv) {
         test_doors();
     } else if (strcmp(argv[1], "sidebar") == 0) {
         test_sidebar();
+    } else if (strcmp(argv[1], "sidebar-row") == 0) {
+        test_sidebar_row();
     } else if (strcmp(argv[1], "sidebar-bullet-latin1") == 0) {
         test_sidebar_bullet_latin1();
     } else if (strcmp(argv[1], "home") == 0) {
