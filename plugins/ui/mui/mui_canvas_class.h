@@ -24,6 +24,10 @@ void mui_canvas_set_image(Object* obj, const uint32_t* px, int32_t edge);
 /* I1455/I1459: the download spinner over the cover: eight dots on a ring, `lead` the dot in `accent` (0..7), the rest in `muted`
  * (0x00RRGGBB). lead -1 takes it away. Redraws only when the lead or a colour changes. */
 void mui_canvas_set_spin(Object* obj, int lead, uint32_t accent, uint32_t muted);
+/* I1502b: artist and title over a photo cover (title NULL takes it away; colours 0x00RRGGBB). It draws only when a real image is on
+ * screen and the bottom third holds two text lines. Redraws only on a change. mui_canvas_overlay_shown: 1 = the last draw drew it. */
+void mui_canvas_set_overlay(Object* obj, const char* artist, const char* title, uint32_t scrim, uint32_t ink, uint32_t muted);
+int mui_canvas_overlay_shown(Object* obj);
 /* Grid frames drawn by this object (the rig sentinel). */
 /* I1473g8b2: Cover Flow mode on the RTG canvas (tiles and cursor still come from mui_canvas_set_grid; the tiles are the view window).
  * mui_canvas_flow_tick: the app calls it while the last call returned 1 (about every 40 ms): redraws the next glide frame, 0 = at rest. */
