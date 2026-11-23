@@ -252,7 +252,7 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
         return 0;
     }
     __atomic_fetch_add(&g_runs, 1u, __ATOMIC_RELAXED);
-    return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "yt-dlp --no-warnings --socket-timeout 15 -f 'bestaudio[ext=webm]/bestaudio' "
+    return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "set -o pipefail; yt-dlp --no-warnings --socket-timeout 15 -f 'bestaudio[ext=webm]/bestaudio' "
                             "--no-playlist -o - '%s' 2>/dev/null | if [ -z \"${SELECTA_YTDLP_DIRS+x}\" ] && command -v ffmpeg >/dev/null 2>&1; then "
                             "ffmpeg -loglevel error -i pipe:0 -vn -c:a libmp3lame -q:a 2 -f mp3 pipe:1; else cat; fi", path) < (int)n;
 }
