@@ -232,6 +232,7 @@ typedef struct sel_search_hit { /* one SOURCE_SEARCH hit; tags point into the sa
     char format[SEL_SEARCH_FORMAT_MAX];
     sel_tag tags[7];
 } sel_search_hit;
+#define SEARCH_ONE_TIMEOUT_MS 70000u /* I285c: a search of ONE named source holds nothing else open; yt-dlp takes 11-15 s and its own helper alarm is 60 s */
 #define SEARCH_TIMEOUT_MS 12000u /* safety net: online sources answer in 0.5-2.9 s (I1400), but modules.pl answered after 10-11 s when it worked (I816) */
 
 enum { SEARCH_NONE = 0, SEARCH_QUEUED, SEARCH_RUNNING, SEARCH_DONE, SEARCH_FAILED, SEARCH_NOT_SYNCED }; /* bucket states; NOT_SYNCED (I1053b): a catalogue source with no synced rows */
@@ -724,6 +725,7 @@ struct sel_engine {
     /* I406a: SOURCE_SEARCH runs on the library job thread (I782: the network never blocks the command thread). The task
      * owns search_* while search_running; one request that arrives while the slot is busy waits in search_wait_*. */
     int search_running;
+    uint32_t search_timeout_one_ms;          /* I285c: the same cap for a search naming one source (not "*") */
     uint32_t search_timeout_ms;              /* I1400b: a network search source still silent after this lands failed (default SEARCH_TIMEOUT_MS) */
     int search_rc;
     char search_query[SEL_SEARCH_QUERY_MAX];
@@ -5683,6 +5685,7 @@ void sel_engine_sync_cancel(sel_engine* e) {
 
 void sel_engine_set_search_timeout_ms(sel_engine* e, uint32_t ms) {
     e->search_timeout_ms = ms;
+    e->search_timeout_one_ms = ms;
 }
 
 int sel_engine_scan_busy(const sel_engine* e) {
@@ -9808,7 +9811,7 @@ static void search_collect(sel_engine* e) {
         if (!__atomic_load_n(&j->done, __ATOMIC_ACQUIRE)) {
             /* I1400b: one slow source (modulespl, ~10 s) must not hold the whole search open. Past the timeout its section lands as
              * failed; the thread is cancelled (net waits end) and joined later without landing. Grouped catalogue jobs are local. */
-            if (j->nb == 0u && !j->timed_out && j->gen == e->search_gen && search_now_ms() - j->t0_ms >= e->search_timeout_ms) {
+            if (j->nb == 0u && !j->timed_out && j->gen == e->search_gen && search_now_ms() - j->t0_ms >= (strcmp(e->search_wait_source, "*") == 0 ? e->search_timeout_ms : e->search_timeout_one_ms)) {
                 j->timed_out = 1;
                 j->cancel++;
                 search_land_bucket(e, j->b, j->id, -1, 0u, NULL, (uint32_t)(search_now_ms() - j->t0_ms));
@@ -12223,6 +12226,7 @@ sel_engine* sel_engine_create(const sel_host* host, const sel_engine_config* cfg
     memset(e, 0, sizeof *e);
     e->ui_view_styles = SEL_VIEW_STYLES_CLASSIC;
     e->search_timeout_ms = SEARCH_TIMEOUT_MS;
+    e->search_timeout_one_ms = SEARCH_ONE_TIMEOUT_MS;
     e->sf_wait = -1;
     e->host = host;
     e->rp_host = *host;
