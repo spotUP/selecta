@@ -603,7 +603,9 @@ static void* download(void* arg) {
     memset(&res, 0, sizeof res);
     req.url = s->url;
     req.headers = s->seekable ? NULL : icy_headers;
-    if (s->from > 0u) {
+    /* I285f: googlevideo (YouTube) throttles a plain GET to ~30 KB/s but serves any Range request at full speed (measured 8-11 MB/s), so a
+     * from-0 download asks "bytes=0-" too. */
+    if (s->from > 0u || strstr(s->url, ".googlevideo.com/") != NULL) {
         req.has_range = 1;
         req.range_from = s->from;
         req.range_to = -1;
