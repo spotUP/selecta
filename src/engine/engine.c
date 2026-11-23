@@ -3258,6 +3258,32 @@ static const sel_play_meta* play_meta_find(const sel_engine* e, const char* path
 /* I906g: runs on the read thread. */
 static void play_meta_free_module(sel_engine* e, sel_play_meta* m);
 
+/* A replayer that needs the whole file (not SEL_RP_STREAMING) gets the finished download from the read thread: prepare_slot's own drain
+ * of a live stream would hold the pump (and the UI) for as long as the download takes. Radio/endless streams fail the drain as before. */
+static void net_live_whole(sel_engine* e, sel_play_meta* m) {
+    sel_net_read* r = &m->net;
+    const sel_tag* hooks;
+    size_t whole = 0;
+    uint8_t* all;
+
+    if (r->live == NULL || r->data == NULL) return;
+    hooks = find_replayer(e, r->data, r->size, m->path);
+    if (hooks != NULL && sel_tag_find(hooks, SEL_RP_STREAMING, 0) != 0) return;
+    if (r->station) sel_live_mark_station(r->live); /* the drain refuses a radio stream only once it is marked */
+    e->op_phase = SEL_OPEN_DOWNLOADING;
+    all = sel_live_drain(r->live, &whole);
+    if (all == NULL) {
+        r->cancelled = SEL_ATOMIC_LOAD_ACQ(&e->cancel_gen) != SEL_ATOMIC_LOAD_ACQ(&e->cancel_served) || e->open_cancel != e->pm_cancel_start;
+        r->fail = 1;
+        r->status = sel_live_status(r->live);
+    }
+    sel_live_close(r->live);
+    r->live = NULL;
+    e->host->mem_free(e->host, r->data);
+    r->data = all;
+    r->size = whole;
+}
+
 static void play_meta_run(sel_engine* e) {
     sel_play_meta* m = &e->pm_job;
     char key[SEL_DEFERRED_PATH_MAX + 8];
@@ -3298,6 +3324,7 @@ static void play_meta_run(sel_engine* e) {
                 m->fetched = 1;
             } else if (!m->net.fail && !(m->net.station && sel_cache_is_remote(m->net.path))) {
                 net_stream(e, m->net.station ? m->net.path : target, 1, e->pm_served, 1, &m->net);
+                net_live_whole(e, m);
             }
             sel_net_set_cancel(NULL, 0);
             m->net_done = 1;
