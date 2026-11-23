@@ -59,6 +59,10 @@ typedef struct canvas_data {
     char title[64], ext[12];
     int lead;                         /* I1455: download spinner, the lead dot 0..7; -1 = no spinner */
     uint32_t spin_accent, spin_muted; /* 0x00RRGGBB */
+    /* I1502b: artist and title over a photo cover; ov_on 0 = none; ov_drawn = the last draw put it on screen (rig stat) */
+    int ov_on, ov_drawn;
+    char ov_artist[112], ov_title[112];
+    uint32_t ov_scrim, ov_ink, ov_muted; /* 0x00RRGGBB */
     /* I1473g7: input. The handler runs while the canvas is shown; events wait in a ring until the app takes them (ReturnID input_id). */
     struct MUI_EventHandlerNode ehn;
     int ehn_on;
@@ -138,16 +142,56 @@ static ULONG canvas_dispose(struct IClass* cl, Object* obj, Msg msg) {
 
 /* Kind label above the item title, bottom left (Johan 2026-11-15), drawn with graphics.library Text() in the window font: MUI has no
  * glyph atlas for src/gui, and the smaller change is two Text() calls. Pen SHINEPEN: white on the stock palettes, unverified on the rig. */
-static void canvas_text(Object* obj, const char* s, LONG y) {
+static LONG canvas_pen(struct ColorMap* cm, uint32_t rgb);
+static void canvas_text_at(Object* obj, const char* s, LONG x, LONG y, LONG w) {
     struct RastPort* rp = _rp(obj);
     struct TextExtent te;
     LONG n = (LONG)strlen(s), fit;
     if (n == 0) {
         return;
     }
-    fit = (LONG)TextFit(rp, (CONST_STRPTR)s, (ULONG)n, &te, NULL, 1, (LONG)_mwidth(obj) - 8, (LONG)rp->TxHeight + 2);
-    Move(rp, _mleft(obj) + 4, y);
+    fit = (LONG)TextFit(rp, (CONST_STRPTR)s, (ULONG)n, &te, NULL, 1, w, (LONG)rp->TxHeight + 2);
+    Move(rp, x, y);
     Text(rp, (CONST_STRPTR)s, (ULONG)fit);
+}
+
+static void canvas_text(Object* obj, const char* s, LONG y) {
+    canvas_text_at(obj, s, _mleft(obj) + 4, y, (LONG)_mwidth(obj) - 8);
+}
+
+/* I1502b: the overlay gate (section 3 of the design): strings set and two text lines fit the bottom third of a side-wide cover. */
+static int canvas_ov_fit(Object* obj, const canvas_data* d, LONG side, int32_t* tb, int32_t* ab) {
+    return d->ov_on && mui_photo_overlay_fit((int32_t)side, (int32_t)_rp(obj)->TxHeight, tb, ab);
+}
+
+/* I1502b: title (bold, TEXT pen) on the bottom line, artist (SHADOW-like muted pen) above it, over the scrim already on screen.
+ * x0 = cover left, bottom = cover bottom edge (exclusive). Pens are held for this draw only, like the spinner. */
+static void canvas_ov_text(Object* obj, canvas_data* d, LONG x0, LONG bottom, LONG side) {
+    struct RastPort* rp = _rp(obj);
+    struct ColorMap* cm = _screen(obj)->ViewPort.ColorMap;
+    int32_t tb, ab;
+    LONG pi, pm, desc = (LONG)rp->TxHeight - (LONG)rp->TxBaseline;
+    ULONG en;
+    if (!canvas_ov_fit(obj, d, side, &tb, &ab)) {
+        return;
+    }
+    pi = canvas_pen(cm, d->ov_ink);
+    pm = canvas_pen(cm, d->ov_muted);
+    SetDrMd(rp, JAM1);
+    if (d->ov_artist[0] != '\0' && pm >= 0) {
+        SetAPen(rp, (ULONG)pm);
+        canvas_text_at(obj, d->ov_artist, x0 + 4, bottom - ab - desc, side - 8);
+    }
+    if (pi >= 0) {
+        en = AskSoftStyle(rp);
+        SetAPen(rp, (ULONG)pi);
+        SetSoftStyle(rp, FSF_BOLD, en);
+        canvas_text_at(obj, d->ov_title, x0 + 4, bottom - tb - desc, side - 8);
+        SetSoftStyle(rp, FS_NORMAL, en);
+    }
+    if (pi >= 0) ReleasePen(cm, (ULONG)pi);
+    if (pm >= 0) ReleasePen(cm, (ULONG)pm);
+    d->ov_drawn = 1;
 }
 
 static void canvas_label(Object* obj, const canvas_data* d) {
@@ -236,6 +280,7 @@ static int canvas_aga_image(Object* obj, canvas_data* d) {
     LONG side = _mwidth(obj) < _mheight(obj) ? _mwidth(obj) : _mheight(obj);
     LONG x0 = _mleft(obj) + (_mwidth(obj) - side) / 2, y0 = _mtop(obj) + (_mheight(obj) - side) / 2;
     uint32_t i;
+    int32_t tb, ab;
     if (d->img == NULL || GfxBase->LibNode.lib_Version < 40 || side < 8) {
         return 0;
     }
@@ -262,6 +307,10 @@ static int canvas_aga_image(Object* obj, canvas_data* d) {
             d->chunky[i] = (uint8_t)(p < 0 ? 0 : p);
         }
         d->cw = side;
+        if (canvas_ov_fit(obj, d, side, &tb, &ab)) { /* I1502b: the flat scrim band, once per size */
+            LONG p = d->pens[mui_cover_cube_nearest(d->ov_scrim)];
+            mui_cover_band(d->chunky, (int32_t)side, 2 * (int32_t)_rp(obj)->TxHeight + 6, (uint8_t)(p < 0 ? 0 : p));
+        }
     }
     WriteChunkyPixels(_rp(obj), x0, y0, x0 + side - 1, y0 + side - 1, d->chunky, side);
     return 1;
@@ -485,6 +534,7 @@ static ULONG canvas_draw(struct IClass* cl, Object* obj, struct MUIP_Draw* msg) 
     if ((msg->flags & MADF_DRAWOBJECT) == 0) {
         return 0;
     }
+    d->ov_drawn = 0;
     if (d->single && !d->rtg) { /* I1440q4: the real cover through the cube pens; else the kind tint as the nearest palette pen, then the label and title */
         if (!canvas_aga_image(obj, d)) {
             struct ColorMap* cm = _screen(obj)->ViewPort.ColorMap;
@@ -493,6 +543,9 @@ static ULONG canvas_draw(struct IClass* cl, Object* obj, struct MUIP_Draw* msg) 
             RectFill(_rp(obj), _mleft(obj), _mtop(obj), _mright(obj), _mbottom(obj));
             ReleasePen(cm, (ULONG)pen);
             canvas_label(obj, d);
+        } else {
+            LONG side = _mwidth(obj) < _mheight(obj) ? _mwidth(obj) : _mheight(obj);
+            canvas_ov_text(obj, d, _mleft(obj) + (_mwidth(obj) - side) / 2, _mtop(obj) + (_mheight(obj) + side) / 2, side);
         }
         canvas_spin_aga(obj, d);
         return 0;
@@ -518,8 +571,19 @@ static ULONG canvas_draw(struct IClass* cl, Object* obj, struct MUIP_Draw* msg) 
                 int32_t side = d->mc->c.w < d->mc->c.h ? d->mc->c.w : d->mc->c.h;
                 sel_gui_spinner(&d->mc->c, d->mc->c.w / 2, d->mc->c.h / 2, side / 8, (uint32_t)d->lead, 0xFF000000u | d->spin_accent, 0xFF000000u | d->spin_muted);
             }
-            mui_canvas_push(d->p96, d->mc->pix, d->mc->c.w, d->mc->c.h, _rp(obj), _mleft(obj), _mtop(obj));
-            canvas_label(obj, d);
+            {
+                int32_t tb, ab, side = d->mc->c.w < d->mc->c.h ? d->mc->c.w : d->mc->c.h;
+                int ov = d->img != NULL && canvas_ov_fit(obj, d, side, &tb, &ab);
+                if (ov) { /* I1502b: the Mac scrim ramp over the bottom third, true alpha */
+                    sel_gui_scrim_ramp(&d->mc->c, (sel_gui_rect){0, d->mc->c.h - d->mc->c.h / 3, d->mc->c.w, d->mc->c.h / 3}, d->ov_scrim, 217u, 2, 65536);
+                }
+                mui_canvas_push(d->p96, d->mc->pix, d->mc->c.w, d->mc->c.h, _rp(obj), _mleft(obj), _mtop(obj));
+                if (ov) {
+                    canvas_ov_text(obj, d, _mleft(obj), _mtop(obj) + _mheight(obj), side);
+                } else {
+                    canvas_label(obj, d);
+                }
+            }
             return 0;
         }
         if (d->flow && d->tiles != NULL) { /* I1473g8b2: Cover Flow; a mid-glide frame keeps the redraw tick alive (mui_canvas_flow_tick) */
@@ -850,6 +914,32 @@ void mui_canvas_set_spin(Object* obj, int lead, uint32_t accent, uint32_t muted)
     d->spin_accent = accent;
     d->spin_muted = muted;
     MUI_Redraw(obj, MADF_DRAWOBJECT);
+}
+
+/* I1502b: title NULL takes the overlay away. Chunky (the band is baked into it) is dropped on a change; the dither remap (idx) stays. */
+void mui_canvas_set_overlay(Object* obj, const char* artist, const char* title, uint32_t scrim, uint32_t ink, uint32_t muted) {
+    canvas_data* d = INST_DATA(g_class->mcc_Class, obj);
+    char a[sizeof d->ov_artist], t[sizeof d->ov_title];
+    int on = title != NULL;
+    snprintf(a, sizeof a, "%s", on && artist != NULL ? artist : "");
+    snprintf(t, sizeof t, "%s", on ? title : "");
+    if (d->ov_on == on && strcmp(d->ov_artist, a) == 0 && strcmp(d->ov_title, t) == 0 && (!on || (d->ov_scrim == scrim && d->ov_ink == ink && d->ov_muted == muted))) {
+        return;
+    }
+    d->ov_on = on;
+    memcpy(d->ov_artist, a, sizeof a);
+    memcpy(d->ov_title, t, sizeof t);
+    d->ov_scrim = scrim;
+    d->ov_ink = ink;
+    d->ov_muted = muted;
+    free(d->chunky);
+    d->chunky = NULL;
+    d->cw = 0;
+    MUI_Redraw(obj, MADF_DRAWOBJECT);
+}
+
+int mui_canvas_overlay_shown(Object* obj) {
+    return ((canvas_data*)INST_DATA(g_class->mcc_Class, obj))->ov_drawn;
 }
 
 void mui_canvas_set_cover(Object* obj, uint32_t kind, uint32_t tint, const char* ext, const char* title) {

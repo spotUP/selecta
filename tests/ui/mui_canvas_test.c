@@ -461,7 +461,7 @@ static int test_flow(void) {
     drawn = mui_canvas_draw_flow(&m, &s, t, 7, 3 << 16, art_cb, NULL, &rest);
     mui_flow_layout(&s, 480, 320, 3 << 16, 7, &ref);
     CHECK(drawn == 7u && rest.n == 7u && m.draws == 1u, "drew %u of 7, draws %u", (unsigned)drawn, (unsigned)m.draws);
-    CHECK(memcmp(rest.cv, ref.cv, sizeof rest.cv) == 0 && rest.big == ref.big, "draw layout equals mui_flow_layout");
+    CHECK(memcmp(rest.cv, ref.cv, 7 * sizeof rest.cv[0]) == 0 && rest.big == ref.big, "draw layout equals mui_flow_layout");
     CHECK(rest.cv[6].g == 3u && rest.cv[6].sz == rest.big && rest.cv[6].alpha == 0, "front cover last, full size, no scrim");
     CHECK(rest.cv[0].alpha == 150 && rest.cv[0].sz >= rest.big * 4 / 10 && rest.cv[0].sz <= rest.big * 4 / 10 + 1, "far cover scrim %d size %d (big %d)", (int)rest.cv[0].alpha, (int)rest.cv[0].sz, (int)rest.big);
     CHECK(rest.caption.x == rest.cv[6].x && rest.caption.w == rest.big && rest.caption.y == rest.cv[6].y + rest.big + 2 && rest.caption.h == 24,
@@ -538,7 +538,7 @@ static int test_flow_aga(void) {
     }
     drawn = mui_canvas_draw_flow_aga(&s, 480, 320, t, 7, 3 << 16, aga_art, NULL, c, &sink, &a, &v);
     mui_flow_layout(&s, 480, 320, 3 << 16, 7, &ref);
-    CHECK(drawn == 7u && memcmp(v.cv, ref.cv, sizeof v.cv) == 0, "layout equals mui_flow_layout, drew %u", (unsigned)drawn);
+    CHECK(drawn == 7u && memcmp(v.cv, ref.cv, 7 * sizeof v.cv[0]) == 0, "layout equals mui_flow_layout, drew %u", (unsigned)drawn);
     CHECK(a.strips == 6u && a.tints == 1u && !a.bad, "strips %u (want 6), tints %u, bad %d", (unsigned)a.strips, (unsigned)a.tints, a.bad);
     CHECK(a.pixels * 10 <= (int64_t)v.big * v.big * 16, "pixels %lld exceed 1.6 big^2 (big %d)", (long long)a.pixels, (int)v.big);
     mui_cover_dim_lut(0, 0u, l0);
@@ -552,6 +552,24 @@ static int test_flow_aga(void) {
     snprintf(hex, sizeof hex, "%08x", (unsigned)h);
     CHECK(strcmp(hex, MUI_FLOW_AGA_GOLDEN) == 0, "flow-aga hash %s, golden %s", hex, MUI_FLOW_AGA_GOLDEN);
     mui_aga_cache_close(c);
+    return failures;
+}
+
+static int test_photo_overlay(void) {
+    int t = -1, a = -1;
+    uint8_t px[12 * 12];
+    int32_t y, x;
+    CHECK(!mui_photo_overlay_fit(71, 8, &t, &a) && t == 0 && a == 0, "photo-overlay");
+    CHECK(mui_photo_overlay_fit(72, 8, &t, &a) && t == 4 && a == 12, "photo-overlay");
+    CHECK(a + 8 <= 72 / 3 && t >= 0, "photo-overlay"); /* both lines inside the third */
+    CHECK(mui_cover_cube_nearest(0x000000u) == 0u && mui_cover_cube_nearest(0xFFFFFFu) == 26u, "photo-overlay");
+    CHECK(mui_cover_cube_nearest(0x80FF00u) == 1u * 9u + 2u * 3u + 0u, "photo-overlay");
+    memset(px, 7, sizeof px);
+    mui_cover_band(NULL, 12, 3, 1u);
+    mui_cover_band(px, 2, 3, 1u);
+    for (y = 0; y < 12; y++) for (x = 0; x < 12; x++) if (px[y * 12 + x] != 7) failures++;
+    mui_cover_band(px, 12, 3, 1u);
+    for (y = 0; y < 12; y++) for (x = 0; x < 12; x++) if (px[y * 12 + x] != (y >= 9 ? 1 : 7)) failures++;
     return failures;
 }
 
@@ -575,6 +593,8 @@ int main(int argc, char** argv) {
         r = test_flow_input();
     } else if (argc > 1 && strcmp(argv[1], "flow-aga") == 0) {
         r = test_flow_aga();
+    } else if (argc > 1 && strcmp(argv[1], "photo-overlay") == 0) {
+        r = test_photo_overlay();
     } else if (argc > 1 && strcmp(argv[1], "art") == 0) {
         r = test_grid_art();
     }

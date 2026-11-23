@@ -50,4 +50,10 @@ int sel_support_path(const char* cache_dir, const char* file, char* out, size_t 
  * makes no request (works offline). */
 sel_support_result sel_support_get(const char* cache_dir, const sel_support_entry* e, int consent);
 
+/* Explicit "Download support files" action (I1223f): fetches every manifest entry of `plugin` ("beepola") that is
+ * missing. Returns how many of them are present and valid afterwards; *total gets the entry count and *worst the first
+ * failure (SEL_SUPPORT_OK when none). consent 0 makes no request: only the cache is counted. */
+unsigned sel_support_get_plugin(const char* cache_dir, const char* plugin, int consent, unsigned* total,
+                                sel_support_result* worst);
+
 #endif

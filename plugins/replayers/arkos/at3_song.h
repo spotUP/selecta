@@ -121,4 +121,8 @@ typedef struct at3_song {
 int at3_song_load(const void *data, size_t size, at3_song **out, char *err, size_t err_size);
 void at3_song_free(at3_song *song);
 
+/* Starkos .sks importer (row I433d, at3_sks.c): same model, same player. at3_song_load calls it for an SKS image. */
+int at3_sks_probe(const void *data, size_t size);
+int at3_sks_load(const void *data, size_t size, at3_song **out, char *err, size_t err_size);
+
 #endif

@@ -10,6 +10,7 @@
 #include <selecta/machine.h>
 #include <selecta/protocol.h>
 #include <selecta/registry.h>
+#include <selecta/source.h>
 #include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,7 @@
 #include "db/db.h"
 #include "db/db_internal.h"
 #include "engine_test_db_lock.h"
+#include "source.h"
 
 static int g_fail;
 
@@ -143,6 +145,54 @@ int main(int argc, char** argv) {
     db_leave(lib);
     CHECK(id != 0u);
     CHECK(sel_library_playlist_keys(lib, id, keys, sizeof keys, &n) == SEL_FOLDER_OK && n == 0u); /* listed, not filled */
+
+    if (argc > 3 && strcmp(argv[3], "row") == 0) {
+        /* I1389: the hippo source row (key hippo:<file>.prg, what search and source lists show) opens as its playlist: OPEN fetches
+         * the prg once and queues its songs; QUEUE_ADD of the same row queues them again (no fetch). Never a .prg in the queue. */
+        static const char* const cmds[2] = {"OPEN \"hippo:LMan_SID_Chip_Club.prg\"", "QUEUE_ADD \"hippo:LMan_SID_Chip_Club.prg\""};
+        int step;
+
+        for (step = 0; step < 2; step++) {
+            sel_message m;
+            const sel_state* es;
+            uint32_t want = 2u * (uint32_t)(step + 1), i, playable = 0;
+
+            CHECK(sel_codec_decode(cmds[step], SEL_MSG_CMD, &m, pool, sizeof pool) == SEL_CODEC_OK);
+            sel_engine_send(e, &m);
+            clock_gettime(CLOCK_MONOTONIC, &t0);
+            do {
+                pump1(e);
+                sel_engine_pump_reads(e, sink, NULL, 100u);
+                es = sel_engine_state(e);
+                if (es->queue_count >= want) break;
+                usleep(2000);
+            } while (ms_since(&t0) < 15000);
+            es = sel_engine_state(e);
+            CHECK(es->queue_count == want); /* the fixture prg holds two visible songs */
+            for (i = 0; i < es->queue_count; i++) {
+                const char* k = es->queue_text + es->queue[i].path_offset;
+                char src[32];
+                const char* c = strchr(k, ':');
+
+                CHECK(strncmp(k, "hippo:", 6) != 0 && strstr(k, ".prg") == NULL);
+                if (c != NULL && (size_t)(c - k) < sizeof src) {
+                    memcpy(src, k, (size_t)(c - k));
+                    src[c - k] = '\0';
+                    /* a source key of a song source (hvsc:...) or a plain URL (http:...): both open through a replayer */
+                    playable += (sel_source_find(src) != NULL && (sel_source_find(src)->flags & SEL_SOURCE_PLAYLISTS_ONLY) == 0u) ||
+                                strncmp(c, "://", 3) == 0;
+                }
+                printf("hippo_row: queue %u %s\n", (unsigned)i, k);
+            }
+            CHECK(playable == es->queue_count);
+            CHECK(log_count(logp, ".prg") == prg0 + 1u); /* fetched once, by the OPEN */
+        }
+        sel_engine_destroy(e);
+        sel_library_close(lib);
+        if (g_fail != 0) return 1;
+        printf("hippo_lazy_open_ok\n");
+        return 0;
+    }
 
     if (argc > 3 && strcmp(argv[3], "page") == 0) {
         /* I1266: the middle-column page (COLLECTION_OPEN, kind playlist) fills an unfetched list itself and lists every song. */

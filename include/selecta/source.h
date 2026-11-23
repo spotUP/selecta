@@ -96,6 +96,7 @@ enum {
      * fan-out searches every such source in ONE grouped library query (sel_catalogue.search_many). */
     SEL_SOURCE_CATALOGUE_SEARCH = 128u,
     SEL_SOURCE_SHOWS = 256u,       /* I1381, with STREAMS: the page lists the artist groups (podcast shows), not every song */
+    SEL_SOURCE_SLOW_SEARCH = 512u, /* I285d: the search takes 11-15 s (yt-dlp); the All-sources fan-out gives it the long cap, other sources keep 12 s */
     SEL_SOURCE_SEEKABLE = 32u      /* with STREAMS: the play_url answers HTTP Range, so a seek re-requests from the byte (I725f) */
 };
 

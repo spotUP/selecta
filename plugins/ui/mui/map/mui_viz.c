@@ -100,12 +100,12 @@ int mui_gate_due(mui_gate* g, uint32_t interval_ms, uint32_t now_ms) {
     return 1;
 }
 
-static const char* const k_viz_ids[MUI_VIZ_PLUGINS] = {"viz_scope", "viz_levels", "viz_spectrum", "viz_sidregs"};
+static const char* const k_viz_ids[MUI_VIZ_PLUGINS - 1u] = {"viz_scope", "viz_levels", "viz_spectrum", "viz_sidregs"};
 
 uint32_t mui_vizset_load(mui_vizset* s, mui_find_plugin_fn find, const char* pref) {
     uint32_t i;
     memset(s, 0, sizeof *s);
-    for (i = 0; find != NULL && i < MUI_VIZ_PLUGINS; i++) {
+    for (i = 0; find != NULL && i < MUI_VIZ_PLUGINS - 1u; i++) {
         const sel_tag* desc = find(SEL_PLUGIN_KIND_VIZ, k_viz_ids[i]);
         mui_viz probe;
         const sel_tag* hooks;
@@ -121,6 +121,11 @@ uint32_t mui_vizset_load(mui_vizset* s, mui_find_plugin_fn find, const char* pre
             s->name_[s->n] = k_viz_ids[i];
         }
         s->n++;
+    }
+    if (find != NULL) { /* I1386m: Cover Art is drawn by the viz area from the library cover, as the desktop viz_draw_area does */
+        s->id[s->n] = "viz_cover";
+        s->fn[s->n] = NULL;
+        s->name_[s->n++] = "Cover Art";
     }
     s->name_[s->n] = NULL;
     if (pref != NULL) {
@@ -162,7 +167,7 @@ int mui_vizset_step(mui_vizset* s, mui_viz* v, const sel_viz_frame* f, const sel
         return 0;
     }
     v->fn = s->fn[s->sel];
-    if (!mui_viz_fit(v, w, h, aspect_q8)) {
+    if (v->fn == NULL || !mui_viz_fit(v, w, h, aspect_q8)) {
         return 0;
     }
     (void)mui_viz_render(v, f);

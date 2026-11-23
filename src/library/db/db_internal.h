@@ -328,7 +328,8 @@ int sel_fetch_job_pending(sel_library* lib);  /* job_lock held */
 void sel_sysf_job_run(sel_library* lib);     /* job_lock held on entry and exit; one request per call */
 void sel_fetch_job_run(sel_library* lib);     /* job_lock held on entry and exit; drops it around the transfer */
 #endif
-int sel_art_dz_id(const char* key);                /* art.c: the artwork.album_id (negative, no albums row) that holds the Demozoo screenshots of song key `key` (I1303c) */
+int sel_art_photo_backfill(sqlite3* db);           /* art.c (I1488c): marks old composer-photo covers with 'cover_photo'; idempotent, returns rows added */
+int sel_art_dz_id(const char* key);               /* art.c: the artwork.album_id (negative, no albums row) that holds the Demozoo screenshots of song key `key` (I1303c) */
 void sel_pin_job_run(sel_library* lib);       /* I406b: writes the queued pinned hits as one SCAN_BATCH (no lock held) */
 void sel_rating_job_run(sel_library* lib);    /* sends every pending rating (no lock held) */
 

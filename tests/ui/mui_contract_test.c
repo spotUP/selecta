@@ -1129,6 +1129,17 @@ static void test_src_row(void) {
     }
 }
 
+/* I1482: the col page head (photo, title, Artist, Tag) always holds a visible child: a source page hides photo, Artist and Tag, and an
+ * all-hidden MUI 3.8 group has a negative minimum and maximum that aborts the window relayout (window half drawn). */
+static void test_col_head(void) {
+    const char* src = ui_source();
+    char body[12000];
+    CHECK(fn_body(src, "static Object* mui_col_page_group(", body, sizeof body) != NULL, "mui_col_page_group not found");
+    CHECK(strstr(body, "s->col_title = mui_aatext(s->col_title_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);") != NULL &&
+              strstr(body, "DoMethod(head, OM_ADDMEMBER, s->col_title);") != NULL && strstr(src, "set(s->col_title, MUIA_ShowMe, FALSE") == NULL,
+          "the col page title is not always shown in the head group, so a source page head can be empty");
+}
+
 static void test_list_drill(void) {
     sel_view_state v;
     char buf[160];
@@ -2538,8 +2549,8 @@ static void test_aabtn_wired(const char* src) {
     }
     CHECK(strstr(src, "MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_Group_HorizSpacing, MUI_BTN_ICON_GAP") == NULL, "mui_ui.c still builds a stock group button");
     CHECK(strstr(src, "mui_aabtn_new(") != NULL && strstr(src, "mui_caption_set(s->btn[i], label)") != NULL &&
-              fn_body(src, "static void mui_caption_set(", body, sizeof body) != NULL && strstr(body, "mui_aabtn_set_caption(") != NULL,
-          "transport labels do not reach the class"); /* I1139 2872c942: the call goes through mui_caption_set (Latin-1 wrap), which ends in mui_aabtn_set_caption */
+              fn_body(src, "static void mui_caption_set(", body, sizeof body) != NULL && strstr(body, "mui_btn_caption(") != NULL,
+          "transport labels do not reach the class"); /* I1139 2872c942: the call goes through mui_caption_set (Latin-1 wrap), which ends in mui_btn_caption */
     total = MUI_BTN_COUNT + MUI_EXTRA_COUNT + SEL_UIM_DOOR_COUNT + MUI_TOOL_BTNS + crumbs;
     CHECK(crumbs == 6u && total == 39u, "button families add up to %u (crumbs %u), design lists 39 (37 + New Folder I1177 + Replay I1424)", total, crumbs);
 }
@@ -3613,7 +3624,7 @@ static void test_style_chooser(void) {
     CHECK(strstr(src, "mui_style_mask(g_screen_rtg)") != NULL && strstr(src, "static uint32_t mui_view_style_mask(void)") != NULL && strstr(src, "SEL_UI_VIEW_STYLES, mui_view_style_mask())") != NULL &&
               strstr(src, "mui_menu_build_for(g_menu, MENU_MAX, mui_view_style_mask())") != NULL, "mask is not one value for menu, tag and chooser");
     CHECK(fn_body(src, "static void mui_style_chooser_sync(", body, sizeof body) != NULL && strstr(body, "mui_style_chooser(v->source, v->style, mui_view_style_mask()") != NULL &&
-              strstr(body, "MUIM_Group_InitChange") != NULL && strstr(body, "MUIA_ShowMe") != NULL && strstr(body, "mui_aabtn_set_on") != NULL && strstr(body, "sig == s->style_sig") != NULL,
+              strstr(body, "MUIM_Group_InitChange") != NULL && strstr(body, "MUIA_ShowMe") != NULL && strstr(body, "mui_btn_on") != NULL && strstr(body, "sig == s->style_sig") != NULL,
           "chooser sync misses the mask, the change guard or the relayout");
     CHECK(strstr(src, "mui_style_chooser_sync(s, v, s->list_base)") != NULL, "mui_refresh does not sync the chooser");
     CHECK(strstr(src, "id >= CTL_STYLE_BASE && id < CTL_STYLE_BASE + 3L") != NULL && strstr(src, "mui_style_line(s, s->style_cmd[id - CTL_STYLE_BASE])") != NULL, "a chooser press does not send the style line");
@@ -4015,7 +4026,7 @@ static void test_sidebar_icons(void) {
         return;
     }
     CHECK(strstr(src, "m.brand_icon[0]") != NULL && strstr(src, "mui_side_text(hd, m.brand,") != NULL, "mui_sidebar_group does not build the brand from the model");
-    CHECK(strstr(src, "s->door_btn[i] = b") != NULL && strstr(src, "mui_aabtn_set_on(s->door_btn[dk], (int)dk == lit)") != NULL &&
+    CHECK(strstr(src, "s->door_btn[i] = b") != NULL && strstr(src, "mui_btn_on(s->door_btn[dk], (int)dk == lit)") != NULL &&
               strstr(src, "mui_route_lit_door(&s->route)") != NULL,
           "the door buttons are not lit from the route history");
 }
@@ -4120,6 +4131,13 @@ static void test_overlays(void) {
         sin.wide = 0u;
         mui_sidebar_build(&sin, &sm);
         CHECK(!sm.wide && sm.cols == 1u && sm.head[0][0] == '\0' && strcmp(sm.expand, "Expand Library") == 0, "narrow model has no table");
+    }
+    { /* I1474: a native (bitmap tier) screen widens the sidebar too, the press must change something visible there */
+        uint32_t nb;
+        mui_layout_map(&m, 800u, 256u, SEL_UIM_TIER_BITMAP);
+        nb = m.weight_w[MUI_SLOT_SIDEBAR];
+        CHECK(mui_side_wide_toggle(&m) == 1u && m.weight_w[MUI_SLOT_SIDEBAR] > nb, "Expand widens the bitmap tier sidebar from %u to %u", (unsigned)nb, (unsigned)m.weight_w[MUI_SLOT_SIDEBAR]);
+        mui_side_wide_toggle(&m);
     }
     mui_layout_map(&m, 1000u, 800u, SEL_UIM_TIER_DEFAULT);
     CHECK(!mui_np_toggle_shown(&m), "two columns have no panel to hide");
@@ -4550,6 +4568,7 @@ int main(int argc, char** argv) {
     } else if (strcmp(argv[1], "chip-reset") == 0) {
         test_chip_reset();
         test_src_row();
+        test_col_head();
     } else if (strcmp(argv[1], "list-drill") == 0) {
         test_list_drill();
     } else if (strcmp(argv[1], "columns") == 0) {

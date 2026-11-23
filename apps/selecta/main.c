@@ -1279,9 +1279,9 @@ int main(int argc, char** argv)
         printf("text_pages shelf_opens=%u collection_opens=%u page_rows=%u page=%u\n", (unsigned)(pgs & 0xFFu),
                (unsigned)((pgs >> 8) & 0xFFu), (unsigned)((pgs >> 16) & 0xFFu), (unsigned)((pgs >> 24) & 0xFu));
         uintptr_t st = sel_tag_find(ust, SEL_UI_STAT_SETTINGS, 0);
-        printf("text_settings_sets=%u settings_opens=%u settings_row=%u crossfeed=%s stereo_width=%s\n", (unsigned)(st & 0xFFu),
+        printf("text_settings_sets=%u settings_opens=%u settings_row=%u crossfeed=%s stereo_width=%s support_sends=%u\n", (unsigned)(st & 0xFFu),
                (unsigned)(st >> 8 & 0xFFu), (unsigned)(st >> 16 & 0xFFu), ph != NULL ? ph->config_get(ph, "dsp.crossfeed", "") : "",
-               ph != NULL ? ph->config_get(ph, "mix.stereo_width", "") : "");
+               ph != NULL ? ph->config_get(ph, "mix.stereo_width", "") : "", (unsigned)(st >> 24 & 0xFFu));
     }
     printf("seek_path=%u volume=%d view_cursor=%u\n", (unsigned)est.seek_path, (int)sel_engine_state(e)->volume,
            (unsigned)sel_engine_state(e)->view->cursor);

@@ -496,6 +496,32 @@ uint32_t mui_cover_cube_rgb(uint32_t index) {
     return index >= MUI_COVER_CUBE ? 0u : (lvl[index / 9u] << 16) | (lvl[(index / 3u) % 3u] << 8) | lvl[index % 3u];
 }
 
+uint32_t mui_cover_cube_nearest(uint32_t rgb) {
+    return (((rgb >> 16 & 0xFFu) * 2u + 128u) / 255u) * 9u + (((rgb >> 8 & 0xFFu) * 2u + 128u) / 255u) * 3u + ((rgb & 0xFFu) * 2u + 128u) / 255u;
+}
+
+int mui_photo_overlay_fit(int32_t side, int32_t txh, int32_t* title_base_off, int32_t* artist_base_off) {
+    int ok = txh > 0 && side / 3 >= 2 * txh + 8;
+    if (title_base_off != NULL) {
+        *title_base_off = ok ? 4 : 0;
+    }
+    if (artist_base_off != NULL) {
+        *artist_base_off = ok ? 4 + txh : 0;
+    }
+    return ok;
+}
+
+void mui_cover_band(uint8_t* chunky, int32_t side, int32_t rows, uint8_t pen) {
+    int32_t y;
+    if (chunky == NULL || side < 3) {
+        return;
+    }
+    rows = rows > side / 3 ? side / 3 : rows;
+    for (y = side - rows; y < side && rows > 0; y++) {
+        memset(chunky + (size_t)y * (size_t)side, pen, (size_t)side);
+    }
+}
+
 int mui_cover_remap(const uint32_t* src, int32_t edge, uint8_t* idx) {
     int32_t x, y;
     if (src == NULL || idx == NULL || edge <= 0) {

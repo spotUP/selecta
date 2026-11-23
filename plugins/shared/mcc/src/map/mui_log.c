@@ -6,7 +6,12 @@
 #include <stdlib.h>
 
 #if defined(__amigaos__) || defined(AMIGA)
+#include <clib/utility_protos.h>
 #include <proto/dos.h>
+#include <proto/utility.h>
+#include <utility/hooks.h>
+#else
+#include <mcc/up.h> /* the host's three-field struct Hook */
 #endif
 
 /* -1 not read yet, 0 off, 1 on. Read once on the first call; the answer is cached for the life of the process. */
@@ -27,21 +32,37 @@ static int debug_enabled(void) {
     return g_debug;
 }
 
+/* I1490b S-b (up-mcc U3): the host-set log hook (struct Hook*, message = the formatted line). Amiga: CallHookPkt runs the register entry; host: h_Entry is a plain C function (hook, obj, msg). */
+static void* g_hook;
+void UP_SetLogHook(void* hook) {
+    g_hook = hook;
+}
+
+static void hook_emit(const char* line) {
+    if (g_hook == NULL) return;
+#if defined(__amigaos__) || defined(AMIGA)
+    CallHookPkt((struct Hook*)g_hook, NULL, (APTR)line);
+#else
+    ((unsigned long (*)(void*, void*, const void*))((struct Hook*)g_hook)->h_Entry)(g_hook, NULL, line);
+#endif
+}
+
 void aa_log(const char* fmt, ...) {
     va_list ap;
+    if (g_hook != NULL) {
+        char line[256];
+        va_start(ap, fmt);
+        vsnprintf(line, sizeof line, fmt, ap);
+        va_end(ap);
+        hook_emit(line);
+    }
     if (!debug_enabled()) return;
     va_start(ap, fmt);
     vfprintf(stderr, fmt, ap);
     va_end(ap);
 }
 
-/* I625a6: trace sink set by the host; the package never writes it anywhere itself. */
-static void (*g_trace_fn)(const char*);
-void aa_trace_set(void (*fn)(const char* phase)) {
-    g_trace_fn = fn;
-}
+/* I625a6: method-level trace lines go to the same hook. */
 void aa_trace(const char* phase) {
-    if (g_trace_fn != NULL) {
-        g_trace_fn(phase);
-    }
+    hook_emit(phase);
 }

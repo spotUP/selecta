@@ -561,7 +561,10 @@ static int composer_art(sel_library* lib, const char* key, int id, sel_scrape_st
                 img.cap = DZ_IMAGE_MAX;
                 img.len = 0;
                 if (scrape_get(url, &img, st) == 1 && img.len < DZ_IMAGE_MAX && is_image(&img)) {
+                    int first = dz_has(lib, id, "cover", NULL, 0) <= 0; /* I1488: only a photo that becomes the cover is marked; the overlay draws over the cover */
+
                     ok = still_add(lib, id, key, img.data, img.len);
+                    if (ok && first) dz_put(lib, id, "cover_photo", "1", 1);
                 }
             }
         }
@@ -594,8 +597,8 @@ static int dz_step(sel_library* lib, const char* own, sel_scrape_stats* st) {
     op.ref = own;
     alb = art_request(lib, &op);
     if (alb != 0 && dz_has(lib, alb, "cover", NULL, 0) > 0) { /* real art, or screenshots already cached */
-        if (alb == id && dz_has(lib, id, "dz_more2", NULL, 0) <= 0 && csdb_cover(lib, key, id, st) >= 0) { /* I1454: a SID cover cached before the rotation gets the CSDb shots once the CSDb answer is in; dz_more2: old dz_more rows were written without one */
-            dz_put(lib, id, "dz_more2", "1", 1);
+        if (alb == id && dz_has(lib, id, "dz_more3", NULL, 0) <= 0 && csdb_cover(lib, key, id, st) >= 0) { /* I1454: a SID cover cached before the rotation gets the CSDb shots once the CSDb answer is in; dz_more2: old dz_more rows were written without one; dz_more3 (I1465f): dz_more2 rows were written before the GameBase64 still */
+            dz_put(lib, id, "dz_more3", "1", 1);
         }
         return 1;
     }
@@ -607,7 +610,7 @@ static int dz_step(sel_library* lib, const char* own, sel_scrape_stats* st) {
     r = csdb_cover(lib, key, id, st);
     if (sid || r > 0) {
         st->scraped++;
-        if (r >= 0) dz_put(lib, id, "dz_more2", "1", 1); /* no CSDb answer yet (fetch failed): the next play asks again */
+        if (r >= 0) dz_put(lib, id, "dz_more3", "1", 1); /* no CSDb answer yet (fetch failed): the next play asks again */
     }
     memset(&op, 0, sizeof op);
     op.op = SEL_ART_DS_KEY;
@@ -718,7 +721,8 @@ static void csdb_thumbs(sel_library* lib, const char* base, const char* json, se
 
 /* I1465f (design D3a): a game tune's still is the GameBase64 screenshot of its game. The id comes from the ds_file answer of the DeepSID key `dk`
  * (sel_deepsid_gb64_id: game tunes only); the image is fetched once per gb64 id into the 'cover' row of the key "gb64:<id>" and added to the song's stills.
- * A 404 writes 'gb64_miss' (epoch seconds) on that key and is not asked again for a day; a 429 or network failure records nothing. 1 = a still stored. */
+ * A 404 writes 'gb64_miss' (epoch seconds) on that key and is not asked again for a day; a 429 or network failure records nothing.
+ * 1 = a still stored, 0 = nothing to add, -1 = network trouble (the caller must not mark the song done, so the next play asks again). */
 static int gb64_cover(sel_library* lib, const char* dk, const char* key, int id, sel_scrape_stats* st) {
     char gkey[40], base[256], url[SCRAPE_URL_MAX], stamp[24];
     uint8_t seen[24];
@@ -752,6 +756,7 @@ static int gb64_cover(sel_library* lib, const char* dk, const char* key, int id,
                 dz_put(lib, gid, "gb64_miss", stamp, strlen(stamp));
                 st->misses++;
             }
+            else ok = -1;
         }
         if (len > 0) ok = still_add(lib, id, key, img.data, (size_t)len);
     }
@@ -795,7 +800,9 @@ static int csdb_cover(sel_library* lib, const char* key, int id, sel_scrape_stat
             if (scrape_get(url, &img, st) == 1 && img.len < DZ_IMAGE_MAX && is_image(&img) && still_add(lib, id, key, img.data, img.len)) ok = 1;
         }
     }
-    if (gb64_cover(lib, dk, key, id, st) > 0 && ok < 1) ok = 1; /* a game tune may have no CSDb answer; its GB64 shot still counts as a still stored */
+    n = gb64_cover(lib, dk, key, id, st);
+    if (n > 0 && ok < 1) ok = 1; /* a game tune may have no CSDb answer; its GB64 shot still counts as a still stored */
+    if (n < 0) ok = -1; /* GB64 fetch failed: report no answer so the caller leaves dz_more3 unset and the next play retries */
     free(js.data);
     free(img.data);
     return ok;
@@ -903,6 +910,7 @@ static int ds_step(sel_library* lib, const char* ref, sel_scrape_stats* st) {
         if (r > 0) { /* I1454: a cached file whose CSDb fetch failed (route missing, network) asks again, else its SID never gets the release stills */
             js.data[r < (int)js.cap ? r : (int)js.cap] = '\0';
             base_url("SELECTA_DEEPSID_URL", "https://hippoplayer.se", base, sizeof base);
+            ds_tags(lib, key, (const char*)js.data); /* I1465b: songs cached before the tags sticker existed get it too, no fetch */
             ds_video(lib, key, (const char*)js.data); /* I1465b5: local parse of the cached answer, no fetch; fills songs cached before ds_video existed */
             if (dz_has(lib, id, "ds_csdb", NULL, 0) <= 0) ds_csdb_step(lib, base, key, &js, st);
         }

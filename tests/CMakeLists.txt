@@ -494,6 +494,11 @@ add_executable(mixer_test mixer/mixer_test.c)
 target_link_libraries(mixer_test PRIVATE selecta_core)
 add_test(NAME mixer-unit COMMAND mixer_test period none linear cubic sinc default clip loop wraps)
 
+# I1503: bbmp mend port (zxtune plugin helper), host-only, no ZXTune needed.
+add_executable(zx_mend_test zx_mend_test.c ${CMAKE_SOURCE_DIR}/plugins/replayers/zxtune/song_mend.c)
+target_include_directories(zx_mend_test PRIVATE ${CMAKE_SOURCE_DIR}/plugins/replayers/zxtune)
+add_test(NAME zxtune-mend-unit COMMAND zx_mend_test)
+
 # T53 unit part: LED -3 dB point on a swept sine, width identities, Paula bypass.
 add_executable(stage_test mixer/stage_test.c)
 target_link_libraries(stage_test PRIVATE selecta_core)
@@ -757,7 +762,8 @@ if(NOT SEL_AMIGA)
   add_test(NAME mui-flow-input COMMAND mui_canvas_test flow-input)
   add_test(NAME mui-flow COMMAND mui_canvas_test flow)
   add_test(NAME mui-flow-aga COMMAND mui_canvas_test flow-aga)
-  set_tests_properties(mui-canvas-geom mui-grid mui-art-path mui-grid-tiles mui-grid-art mui-grid-aga mui-grid-input mui-flow-input mui-flow mui-flow-aga PROPERTIES TIMEOUT 30 LABELS mui)
+  add_test(NAME mui-photo-overlay COMMAND mui_canvas_test photo-overlay)
+  set_tests_properties(mui-canvas-geom mui-grid mui-art-path mui-grid-tiles mui-grid-art mui-grid-aga mui-grid-input mui-flow-input mui-flow mui-flow-aga mui-photo-overlay PROPERTIES TIMEOUT 30 LABELS mui)
   # I685w: the truecolour draw path through the map/mui_aa_paint ops seam (design 5.2 item 4).
   add_executable(mui_truecolour_test ui/mui_truecolour_test.c)
   target_link_libraries(mui_truecolour_test PRIVATE mui_map selecta_uimodel)
@@ -1336,6 +1342,10 @@ if(NOT SEL_AMIGA)
   target_link_libraries(uim_failtext_test PRIVATE selecta_uimodel selecta_core)
   add_test(NAME uim-failtext COMMAND uim_failtext_test)
   set_tests_properties(uim-failtext PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_failtext_ok")
+  add_executable(uim_signup_test uimodel/signup_test.c)
+  target_link_libraries(uim_signup_test PRIVATE selecta_uimodel selecta_core)
+  add_test(NAME uim-signup COMMAND uim_signup_test)
+  set_tests_properties(uim-signup PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_signup_ok")
   # I1079a: the shared column splitter for row text widths.
   add_executable(uim_cols_test uimodel/cols_test.c)
   target_link_libraries(uim_cols_test PRIVATE selecta_uimodel selecta_core)
@@ -1395,6 +1405,13 @@ if(NOT SEL_AMIGA)
   target_link_libraries(uim_open_progress_test PRIVATE selecta_uimodel selecta_core)
   add_test(NAME uim-open-progress COMMAND uim_open_progress_test)
   set_tests_properties(uim-open-progress PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_open_progress_ok")
+
+  # I1223f: support download consent gate + button label/status model.
+  add_executable(uim_support_test uimodel/support_test.c)
+  target_include_directories(uim_support_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(uim_support_test PRIVATE selecta_uimodel selecta_library selecta_registry selecta_core ${CMAKE_THREAD_LIBS_INIT})
+  add_test(NAME uim-support COMMAND uim_support_test)
+  set_tests_properties(uim-support PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "uim_support_ok")
   add_executable(uim_title_test uimodel/title_test.c)
   target_link_libraries(uim_title_test PRIVATE selecta_uimodel selecta_core)
   add_test(NAME uim-title COMMAND uim_title_test)
@@ -1938,7 +1955,7 @@ if(NOT SEL_AMIGA)
   sel_m2_test(mixer-led-stereo mixer vamos "-DMKMOD=${SEL_MKMOD}")
   # I129 the LED filter and stereo width commands reach the stages (desktop; the 68k render is T53).
   sel_m2_test(stage-commands stage_commands desktop "-DMKMOD=${SEL_MKMOD}"
-    "-DSCRIPT=${SEL_M2}/stage_commands.sel")
+    "-DSCRIPT=${SEL_M2}/stage_commands.sel" "-DPREF_SCRIPT=${SEL_M2}/stage_prefs.sel")
   # T55 Amiga text UI under vamos with scripted stdin.
   if(SEL_VAMOS AND EXISTS "${SEL_AMIGA_CLI}")
     add_test(NAME amiga-text-ui-vamos
@@ -2667,6 +2684,22 @@ if(NOT SEL_AMIGA)
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/arkos-decode)
   set_tests_properties(arkos-decode PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "arkos_decode_ok"
     ENVIRONMENT "SELECTA_PLUGIN_PATH=${CMAKE_BINARY_DIR}/modules")
+  # I433d: a Starkos .sks (committed upstream fixture, MIT) imports into the AT3 model and plays through the same player.
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/arkos-sks-decode)
+  add_test(NAME arkos-sks-decode
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/arkos_decode.sh $<TARGET_FILE:selecta-cli> ${CMAKE_CURRENT_SOURCE_DIR}/m3/fixtures/starkos_endpart.sks
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/arkos-sks-decode)
+  set_tests_properties(arkos-sks-decode PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "arkos_decode_ok"
+    ENVIRONMENT "SELECTA_PLUGIN_PATH=${CMAKE_BINARY_DIR}/modules")
+
+  # I421a1: a Pro Tracker 3 module (zxtune test corpus fixture) plays through the pt3 replayer. Unverified against a
+  # reference render: the script checks frame count, energy and a truncation refusal only.
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/pt3-decode)
+  add_test(NAME pt3-decode
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/pt3_decode.sh $<TARGET_FILE:selecta-cli> ${CMAKE_CURRENT_SOURCE_DIR}/m3/fixtures/zxtune_test.pt3
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/pt3-decode)
+  set_tests_properties(pt3-decode PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "pt3_decode_ok"
+    ENVIRONMENT "SELECTA_PLUGIN_PATH=${CMAKE_BINARY_DIR}/modules")
 
   # I1223b: a Beepola .bbsong plays through the render entry point (bbmp_ay module); its data files come from the I751
   # downloader. Fetched by checksum, exit 77 = skip (no network).
@@ -3132,6 +3165,15 @@ if(NOT SEL_AMIGA)
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/berotracker_engine.sh $<TARGET_FILE:berotracker_engine>
       WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/berotracker-decode)
     set_tests_properties(berotracker-engine PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "berotracker_engine_ok" SKIP_RETURN_CODE 77 TIMEOUT 300)
+
+    # I710bd: a seek returns under 100 ms (the fast-forward runs on a worker).
+    add_executable(berotracker_seek m3/berotracker_seek.c "${PROJECT_SOURCE_DIR}/third_party/bbmp_berotracker/brt_engine.cpp")
+    target_include_directories(berotracker_seek PRIVATE "${PROJECT_SOURCE_DIR}/third_party/bbmp_berotracker" "${PROJECT_SOURCE_DIR}/include")
+    set_target_properties(berotracker_seek PROPERTIES CXX_STANDARD 17 LINKER_LANGUAGE CXX)
+    add_test(NAME berotracker-seek
+      COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/berotracker_seek.sh $<TARGET_FILE:berotracker_seek>
+      WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/berotracker-decode)
+    set_tests_properties(berotracker-seek PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "berotracker_seek_ok" SKIP_RETURN_CODE 77 TIMEOUT 600)
   endif()
 
   # I710u: Psycle songs (.psy) play through the render entry point (bbmp_psycle module, helper child process), GPL; two Alk
@@ -3609,6 +3651,7 @@ if(NOT SEL_AMIGA)
       "-DKEYS_G=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_layout_viz_g.keys"
       "-DKEYS_H=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_layout_viz_h.keys"
       "-DKEYS_I=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_layout_viz_i.keys"
+      "-DKEYS_J=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_layout_viz_j.keys"
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/text_layout_viz"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/text_layout_viz.cmake")
   set_tests_properties(text-ui-layout-viz PROPERTIES LABELS m3)
@@ -3823,6 +3866,12 @@ if(NOT SEL_AMIGA)
       -DMODE=page -P "${SEL_NET_DIR}/hippo_lazy_open.cmake")
   set_tests_properties(hippo-lazy-open-page PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture
     RESOURCE_LOCK net-fixture TIMEOUT 60 PASS_REGULAR_EXPRESSION "hippo_lazy_open_ok")
+  # I1389: OPEN / QUEUE_ADD of the hippo source row (hippo:<file>.prg) queue the playlist's songs, never the prg itself.
+  add_test(NAME hippo-lazy-open-row
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DTEST=$<TARGET_FILE:hippo_lazy_open_test>" "-DWORK=${SEL_NET_WORK}" -DCLEAR_INDEX=1
+      -DMODE=row -P "${SEL_NET_DIR}/hippo_lazy_open.cmake")
+  set_tests_properties(hippo-lazy-open-row PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture
+    RESOURCE_LOCK net-fixture TIMEOUT 60 PASS_REGULAR_EXPRESSION "hippo_lazy_open_ok")
 endif()
 
 # Row I710ga3: system-file download loop and job kind over the net fixture.
@@ -4016,6 +4065,12 @@ if(NOT SEL_AMIGA)
   target_link_libraries(meta_key_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-meta-key COMMAND meta_key_test)
   set_tests_properties(library-meta-key PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "meta_key_ok")
+  # I1488c: backfill of the cover_photo marker over covers scraped before it existed.
+  add_executable(cover_photo_backfill_test library/cover_photo_backfill_test.c)
+  target_include_directories(cover_photo_backfill_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(cover_photo_backfill_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-cover-photo-backfill COMMAND cover_photo_backfill_test)
+  set_tests_properties(library-cover-photo-backfill PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "cover_photo_backfill_ok")
   add_executable(url_key_test library/url_key_test.c)
   target_include_directories(url_key_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
   target_link_libraries(url_key_test PRIVATE selecta_library selecta_core)
@@ -4606,6 +4661,12 @@ if(NOT SEL_AMIGA)
   set_tests_properties(jamendo-search PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 90 PASS_REGULAR_EXPRESSION "jamendo_search_ok")
 
+  # I285a: SOURCE_SEARCH youtube through a fake yt-dlp on PATH: argv, video-only rows, search_failed without the helper.
+  add_test(NAME youtube-search
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/youtube_search.cmake")
+  set_tests_properties(youtube-search PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "youtube_search_ok")
+
   # I1024g: SOURCE_SEARCH aminet over the aminet.net fixture: search page request, the sync's row shape, -1 when unreachable.
   add_test(NAME aminet-search
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/aminet_search.cmake")
@@ -5193,6 +5254,7 @@ if(NOT SEL_AMIGA)
       "-DKEYS_A=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings_a.keys"
       "-DKEYS_B=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings_b.keys"
       "-DKEYS_C=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings_c.keys"
+      "-DKEYS_D=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings_d.keys"
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/text_settings"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/text_settings.cmake")
   set_tests_properties(text-ui-settings PROPERTIES LABELS m3)
