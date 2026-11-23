@@ -50,18 +50,16 @@ per redraw, and the single canvas redraws only on a change (set_cover/set_image/
 
 ### Palette screens (AGA/ECS, no alpha)
 
-Ordered-dither stipple of one pen, applied to the cached pen image `d->chunky` in `canvas_aga_image` right after the pen map
-(the loop at line 258), so it runs once per size, never per draw:
+DECISION Johan 2026-11-23: flat, no fade, no dither. A solid band of one pen, hard top edge, applied to the cached pen image
+`d->chunky` in `canvas_aga_image` right after the pen map (the loop at line 258), so it runs once per size, never per draw:
 
-    row r of the bottom third (0 = top), third = side / 3
-    alpha = 217 * (r + 1) / third
-    pixel (x, y) becomes the scrim pen when  bayer4[y & 3][x & 3] * 16 + 8 < alpha
+    band height = 2 text lines + padding = 2 * txh + 6 rows, capped at third = side / 3
+    every pixel of the last band rows becomes the scrim pen (memset per row)
 
-- Same Bayer matrix the cover remap uses (`g_bayer4`, map/mui_canvas.c), so the stipple lines up with the cover dither.
+- No Bayer matrix, no alpha ramp: the photo shows above the band only; text always sits on one solid pen.
 - Scrim pen = the already held cube pen nearest the SCRIM token: index `r * 9 + g * 3 + b` with level `(channel * 2 + 128) / 255`
   (black for the stock theme, cube index 0). No new pen is obtained, nothing to release.
-- At the text lines about 13 of 16 pixels are the scrim pen: the text reads on near-solid dark, the photo still shows through
-  as on the Mac. Cost on 68020: one compare per pixel in a third of the cover (128 px cover: about 5500 compares), once.
+- Cost on 68020: one memset per band row (128 px cover: about 26 rows), once per size.
 - Overlay on/off frees `d->chunky` (not `d->idx`): the cheap nearest scale reruns, the dither remap does not.
 - OS 3.0 or no memory: `canvas_aga_image` returns 0, the tint cover draws, no overlay (there is no photo on screen).
 
@@ -126,10 +124,10 @@ Never touch ~/Code/UP-Term beyond rig.py / ami.py. Delete scratch over 10 MB bef
   Test: new case in the gui draw host test (alpha of first / last strip, weight 0 draws nothing, weight 32768 halves) and
   `ctest -R dui-cover-slideshow` unchanged (Mac pixels must not move; goldens only at push, memory ratchet-only-before-push).
 - **R2 map functions.** In plugins/ui/mui/map/mui_canvas.c/.h: `mui_photo_overlay_fit` (section 3) and
-  `void mui_cover_stipple(uint8_t* chunky, int32_t side, uint8_t pen)` (section 2 formula) and the nearest-cube-index helper.
+  `void mui_cover_band(uint8_t* chunky, int32_t side, int32_t rows, uint8_t pen)` (flat band, section 2) and the nearest-cube-index helper.
   Test: new `mui_canvas_test photo-overlay` + `add_test(NAME mui-photo-overlay ...)` in tests/CMakeLists.txt:747 block: fit
-  false at side 71 / true at 72 for txh 8, baselines inside the third; stipple leaves the top two thirds untouched, bottom row
-  has 13 of every 16 pixels = pen, density never falls from one row to the next; NULL / side < 3 is a no-op.
+  false at side 71 / true at 72 for txh 8, baselines inside the third; band leaves every row above it untouched, every pixel of the
+  band rows = pen; NULL / side < 3 is a no-op.
 - **R3 canvas class.** `mui_canvas_set_overlay`, `mui_canvas_overlay_shown`, the draw in both branches of `canvas_draw`, the
   chunky invalidation, `canvas_label` suppressed while it draws, strings freed in `canvas_dispose`.
   Test: Amiga 68020 cross build of sel_plugin_mui_ui clean (-Werror -Wshadow); `ctest -R "mui-canvas|mui-grid|mui-flow"`
@@ -154,7 +152,6 @@ Never touch ~/Code/UP-Term beyond rig.py / ami.py. Delete scratch over 10 MB bef
 ## 8. Unverified
 
 - Real size of the np_cover art frame on a 640x256 screen (decides how often the gate passes); not measured, no rig used.
-- Stipple readability on a 16-colour or smaller screen where ObtainBestPen returns poor matches. If R5 shows unreadable text
-  on AGA, raise the peak alpha for palette screens only (one constant in `mui_cover_stipple`).
+- Flat band pen on a 16-colour or smaller screen where ObtainBestPen returns poor matches: check the band pen is dark and the text pens contrast (R5).
 - Call order of the song-change image set and `mui_cover_tick` (section 4, last paragraph).
 - Value of the SCRIM token in the MUI themes (assumed near black).
