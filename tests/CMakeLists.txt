@@ -3150,6 +3150,15 @@ if(NOT SEL_AMIGA)
       COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/berotracker_engine.sh $<TARGET_FILE:berotracker_engine>
       WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/berotracker-decode)
     set_tests_properties(berotracker-engine PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "berotracker_engine_ok" SKIP_RETURN_CODE 77 TIMEOUT 300)
+
+    # I710bd: a seek returns under 100 ms (the fast-forward runs on a worker).
+    add_executable(berotracker_seek m3/berotracker_seek.c "${PROJECT_SOURCE_DIR}/third_party/bbmp_berotracker/brt_engine.cpp")
+    target_include_directories(berotracker_seek PRIVATE "${PROJECT_SOURCE_DIR}/third_party/bbmp_berotracker" "${PROJECT_SOURCE_DIR}/include")
+    set_target_properties(berotracker_seek PROPERTIES CXX_STANDARD 17 LINKER_LANGUAGE CXX)
+    add_test(NAME berotracker-seek
+      COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/berotracker_seek.sh $<TARGET_FILE:berotracker_seek>
+      WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/m3/berotracker-decode)
+    set_tests_properties(berotracker-seek PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "berotracker_seek_ok" SKIP_RETURN_CODE 77 TIMEOUT 600)
   endif()
 
   # I710u: Psycle songs (.psy) play through the render entry point (bbmp_psycle module, helper child process), GPL; two Alk
