@@ -53,4 +53,15 @@ sy_run(missing "${base_path}" "${typed}")
 if(NOT "${missing}" MATCHES "online_hint yt-dlp not found")
   message(FATAL_ERROR "I285c: no install hint with yt-dlp missing:\n${missing}")
 endif()
+# Real yt-dlp takes 11-15 s: past the 12 s fan-out cap a chip search used to land failed ("No results", the empty page).
+file(MAKE_DIRECTORY "${WORK}/slowbin")
+file(WRITE "${WORK}/slowbin/yt-dlp" "#!/bin/sh
+sleep 14
+echo '{\"entries\":[{\"id\":\"aaaaaaaaaaa\",\"title\":\"Chip Dream\",\"uploader\":\"up_one\",\"duration\":10}]}'
+")
+file(CHMOD "${WORK}/slowbin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+sy_run(slow "${WORK}/slowbin:${base_path}" "${typed}")
+if(NOT "${slow}" MATCHES "online scope=youtube searches=([0-9]+) rows=1 ")
+  message(FATAL_ERROR "I285c: a 14 s yt-dlp search must still land its row:\n${slow}")
+endif()
 message(STATUS "search_youtube_ok")
