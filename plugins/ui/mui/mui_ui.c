@@ -320,6 +320,7 @@ typedef struct mui_state {
     char slide_path[512];           /* I1454: the song slide_frames was counted for */
     char slide_video[256];          /* I1465m: its Demozoo/DeepSID video link (artwork kind dz_video, stored under the song's meta key), empty when none */
     uint32_t slide_frames;          /* I1454: stills of that song (1 = cover only) */
+    uint32_t slide_kinds;           /* I1502b: the album kinds mask slide_frames came from (photo marker bit) */
     uint32_t slide_lib;             /* I1454: library_serial slide_frames was counted at */
     uint32_t wait_cap_ms;           /* I1454/I1455: the wait turn is at most this long while a spinner or slide show runs, 0 = no cap */
     Object* np_cover;               /* I1399d: Now Playing art canvas, detail slot (NULL: placeholder) */
@@ -3649,6 +3650,7 @@ static void mui_cover_tick(mui_state* s, const sel_state* st) {
     const sel_song_state* so = &st->song;
     const sel_host* host = sel_engine_plugin_host(s->engine);
     int pend = so->path != NULL && sel_engine_cover_fetching(s->engine);
+    uint32_t shown = 0u;
     s->wait_cap_ms = 0u;
     if (s->np_cover != NULL) {
         mui_canvas_set_spin(s->np_cover, pend ? (int)sel_gui_spinner_lead(mui_now_ms()) : -1,
@@ -3658,6 +3660,9 @@ static void mui_cover_tick(mui_state* s, const sel_state* st) {
         s->wait_cap_ms = g_screen_rtg ? 100u : 250u;
     }
     if (so->path == NULL || s->art == NULL || s->art->find == NULL || s->art->get == NULL || s->np_cover == NULL) {
+        if (s->np_cover != NULL) {
+            mui_canvas_set_overlay(s->np_cover, NULL, NULL, 0u, 0u, 0u); /* I1502b: a stopped player shows none */
+        }
         return;
     }
     if (strcmp(s->slide_path, so->path) != 0 || st->library_serial != s->slide_lib) {
@@ -3667,6 +3672,7 @@ static void mui_cover_tick(mui_state* s, const sel_state* st) {
         uint32_t vn = album != 0 && (kinds & SEL_ART_KIND_VIDEO) != 0u ? (s->art->get)(s->art->ctx, album, "dz_video", (uint8_t*)vid, sizeof vid - 1u) : 0u;
         snprintf(s->slide_path, sizeof s->slide_path, "%s", so->path);
         s->slide_frames = sel_uim_art_frames(kinds);
+        s->slide_kinds = kinds;
         s->slide_lib = st->library_serial;
         vid[vn < sizeof vid ? vn : sizeof vid - 1u] = '\0';
         if (strcmp(vid, s->slide_video) != 0) {
@@ -3674,7 +3680,6 @@ static void mui_cover_tick(mui_state* s, const sel_state* st) {
             s->detail_sig = ~s->detail_sig; /* the Song Information rows pick the link up */
         }
     }
-    snprintf(s->slide_stat, sizeof s->slide_stat, "of=%u frame=%u switches=%u", (unsigned)s->slide_frames, (unsigned)s->slide.idx, (unsigned)s->slide.switches);
     if (s->slide_frames > 1u) {
         const char* secs = host != NULL && host->config_get != NULL ? host->config_get(host, "art.slideshow_seconds", "6") : "6";
         if (sel_uim_slide_step(&s->slide, so->path, s->slide_frames, st->play == SEL_PLAYING, mui_now_ms(), sel_uim_slide_period_ms(secs))) {
@@ -3689,6 +3694,19 @@ static void mui_cover_tick(mui_state* s, const sel_state* st) {
             s->wait_cap_ms = 1000u;
         }
     }
+    /* I1502b: the Mac rule (cover_overlay_text): the shown still is slide.idx only for the playing song with a slide show; the overlay
+     * rides the portrait still. Reached with slide_frames <= 1 too (a photo cover without screenshots). A blank placeholder is empty. */
+    if (s->slide_frames > 1u && strcmp(s->slide.key, so->path) == 0) {
+        shown = s->slide.idx;
+    }
+    {
+        int on = sel_uim_art_photo_shown(s->slide_kinds, shown) && s->np_buf[0][0] != ' ';
+        mui_canvas_set_overlay(s->np_cover, on ? (s->np_buf[1][0] != ' ' ? s->np_buf[1] : "") : NULL, on ? s->np_buf[0] : NULL,
+                               g_tokens[SEL_GUI_TOKEN_SCRIM] & 0xFFFFFFu, g_tokens[SEL_GUI_TOKEN_TEXT] & 0xFFFFFFu,
+                               g_tokens[SEL_GUI_TOKEN_TEXT_MUTED] & 0xFFFFFFu);
+    }
+    snprintf(s->slide_stat, sizeof s->slide_stat, "of=%u frame=%u switches=%u overlay=%u", (unsigned)s->slide_frames, (unsigned)s->slide.idx,
+             (unsigned)s->slide.switches, (unsigned)mui_canvas_overlay_shown(s->np_cover));
 }
 
 /* I1473g6: the list and the canvas share one slot; the list shows on a list page unless the style is Grid, the canvas on the opposite.
