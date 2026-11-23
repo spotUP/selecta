@@ -180,4 +180,14 @@ uint32_t mui_cover_cube_rgb(uint32_t index);
 int mui_cover_remap(const uint32_t* src, int32_t edge, uint8_t* idx);
 void mui_cover_scale8(const uint8_t* src, int32_t sedge, uint8_t* dst, int32_t dw, int32_t dh);
 
+/* I1502b: photo cover overlay on the MUI canvas. mui_photo_overlay_fit: 1 when the bottom third (side / 3 rows) holds two text lines
+ * of height txh plus 8 rows of padding; then *title_base_off / *artist_base_off are the rows from the cover bottom edge up to the bottom of
+ * the title line (4) and of the artist line (4 + txh), both inside the third. 0 and both offsets 0 otherwise.
+ * mui_cover_band: FLAT band, the last `rows` rows of the side x side pen image all set to `pen`, rows above untouched (no stipple,
+ * no alpha). NULL or side < 3 is a no-op; rows is capped at side / 3. mui_cover_cube_nearest: the cube index (r * 9 + g * 3 + b,
+ * level (channel * 2 + 128) / 255) nearest a 0x00RRGGBB colour. */
+int mui_photo_overlay_fit(int32_t side, int32_t txh, int32_t* title_base_off, int32_t* artist_base_off);
+void mui_cover_band(uint8_t* chunky, int32_t side, int32_t rows, uint8_t pen);
+uint32_t mui_cover_cube_nearest(uint32_t rgb);
+
 #endif /* MUI_CANVAS_H */

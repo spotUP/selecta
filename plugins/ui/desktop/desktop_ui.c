@@ -2218,7 +2218,7 @@ static int overlay_fit_px(desk* d, int semibold, int px, int32_t w, const char* 
     return best < 12 ? 12 : best;
 }
 static void cover_overlay_text(desk* d, sel_gui_rect ar, const char* key, const char* artist, const char* title) {
-    int32_t fh = ar.h / 3, n, i, pad = lpx(d, 12), th = lpx(d, 30), ah = lpx(d, 18), w;
+    int32_t fh = ar.h / 3, pad = lpx(d, 12), th = lpx(d, 30), ah = lpx(d, 18), w;
     uint32_t sc = ARGB(d->theme.token[SEL_GUI_TOKEN_SCRIM]) & 0xFFFFFFu, frames = 0u;
     const sel_state* ps = sel_engine_state(d->engine);
     uint32_t shown = 0u; /* I1488d: the still cover_draw showed; only the playing song's slide show moves off the cover (same rule as cover_draw) */
@@ -2228,10 +2228,7 @@ static void cover_overlay_text(desk* d, sel_gui_rect ar, const char* key, const 
     if (d->art == NULL || key == NULL || ar.w < lpx(d, 200) || title == NULL || title[0] == '\0') return;
     w = cover_overlay_weight(d, key, shown, frames > 1u ? frames : 0u);
     if (w <= 0) return;
-    n = fh / lpx(d, 2) > 0 ? fh / lpx(d, 2) : 1;
-    for (i = 0; i < n; i++) { /* the np_fade strip pattern: transparent at the top of the third, 85 percent at the bottom */
-        sel_gui_scrim(d->canvas, rect_of(ar.x, ar.y + ar.h - fh + i * fh / n, ar.w, (i + 1) * fh / n - i * fh / n), sc, (uint32_t)((int64_t)(217 * (i + 1) / n) * w >> 16));
-    }
+    sel_gui_scrim_ramp(d->canvas, rect_of(ar.x, ar.y + ar.h - fh, ar.w, fh), sc, 217u, lpx(d, 2), w); /* the np_fade strip pattern */
     {
         uint32_t aw = (uint32_t)((int64_t)255 * w >> 16);
         uint32_t ink = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), mut = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);

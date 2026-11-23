@@ -570,6 +570,17 @@ void sel_gui_scrim(sel_gui_canvas* c, sel_gui_rect r, uint32_t rgb, uint32_t alp
     sel_gui_prof_end(c, SEL_GUI_PROF_SCRIM, t0);
 }
 
+void sel_gui_scrim_ramp(sel_gui_canvas* c, sel_gui_rect r, uint32_t rgb, uint32_t peak_alpha, int32_t strip_px, int32_t weight_q16) {
+    int32_t n = strip_px > 0 && r.h / strip_px > 0 ? r.h / strip_px : 1, i;
+    if (weight_q16 <= 0 || r.h <= 0) {
+        return;
+    }
+    for (i = 0; i < n; i++) { /* transparent at the top of r, peak_alpha at the bottom */
+        sel_gui_rect s = {r.x, r.y + i * r.h / n, r.w, (i + 1) * r.h / n - i * r.h / n};
+        sel_gui_scrim(c, s, rgb, (uint32_t)((int64_t)(peak_alpha * (uint32_t)(i + 1) / (uint32_t)n) * weight_q16 >> 16));
+    }
+}
+
 /* Coverage 0..16 of pixel (px, py) by a circle of radius rad centred on pixel-edge coordinates (cx, cy), 4x4
  * subsamples at eighth-pixel positions. */
 static uint32_t coverage(int32_t px, int32_t py, int32_t cx, int32_t cy, int32_t rad, int32_t k) {
