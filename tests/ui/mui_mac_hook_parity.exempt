@@ -84,3 +84,5 @@ sel_engine_library_items_take desktop sidebar lazy library fetch
 sel_engine_song_briefs_busy desktop direct briefs read; MUI posts through sel_uim_briefs_post and takes with sel_engine_song_briefs_take
 sel_engine_song_briefs_post desktop direct briefs read; MUI posts through sel_uim_briefs_post
 sel_uim_search_group_shown MUI search chip groups twin open, row I1456
+sel_uim_src_hint gap I1502a: empty-result text for a source whose helper is missing (yt-dlp install hint, I285c) has no MUI twin
+sel_uim_art_photo_shown gap I1502b: photo cover overlay only while the portrait still shows (I1488d) has no MUI twin
