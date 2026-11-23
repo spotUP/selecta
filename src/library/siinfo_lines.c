@@ -88,6 +88,12 @@ uint32_t sel_uim_si_lines(const sel_uim_si_input* in, sel_uim_si_line* out, uint
         for (i = 0; i < in->nprov && i < SEL_UIM_SI_PROV_MAX; i++) count += in->prov[i].kind == (int)k;
         if (count == 0u) continue;
         if ((l = si_add(&s, SEL_UIM_SI_FOUND_KIND, kind_label[k])) != NULL) snprintf(l->val, sizeof l->val, "%u", (unsigned)count);
+        if (in->nfiles > 0u) { /* file names asked for: "<source>: <path>" lines replace the bare source names */
+            for (i = 0; i < in->nfiles && i < SEL_UIM_SI_FILES_MAX; i++) {
+                if (in->files[i].kind == (int)k && (l = si_add(&s, SEL_UIM_SI_FOUND_NAME, "")) != NULL) snprintf(l->val, sizeof l->val, "%s: %s", in->files[i].display, in->files[i].path);
+            }
+            continue;
+        }
         for (i = 0; i < in->nprov && i < SEL_UIM_SI_PROV_MAX; i++) {
             if (in->prov[i].kind == (int)k && (l = si_add(&s, SEL_UIM_SI_FOUND_NAME, "")) != NULL) snprintf(l->val, sizeof l->val, "%s", in->prov[i].display);
         }
