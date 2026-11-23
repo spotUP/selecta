@@ -2252,7 +2252,8 @@ static void net_stream(sel_engine* e, const char* path, int want_live, unsigned 
             path = resolved;
         }
     }
-    if (want_live && sel_stream_is_url(path)) {
+    if (want_live && (sel_stream_is_url(path) || sel_stream_is_pipe(path))) {
+        /* I285h: a `pipe:` path (YouTube through yt-dlp) is a live stream too: sel_live reads its stdout. */
         /* I195b: start the download and hand back only its head; the rest plays while it arrives. */
         /* I196b/I196c: with OPTION record_to (a directory) set, the same single request also feeds the record sink (F36):
          * a new file per OPEN and per ICY title change. */
@@ -2909,7 +2910,10 @@ static void drop_song(sel_engine* e, uint8_t* data, sel_live* live, sel_file_str
 /* open_failed for `detail`; after a failed HTTP read the status leads the detail ("http_status=404 <url>") so the
  * number survives the detail truncation and every consumer of the error event shows it (I195g). */
 static void report_open_failed(sel_engine* e, const char* detail) {
-    if ((e->open_status == 401 || e->open_status == 403) && e->open_source != NULL) {
+    if (e->open_status == SEL_LIVE_PIPE_FAILED) {
+        /* I285h: a pipe source's helper failed (yt-dlp missing, too old, video unavailable): not an HTTP status; the helper's stderr is dropped */
+        sel_engine_report_error(e, "open_failed", "the download helper failed (is yt-dlp installed and up to date?)");
+    } else if ((e->open_status == 401 || e->open_status == 403) && e->open_source != NULL) {
         /* I1072c: a source whose host refuses the download (ccMixter answers every file 403) says so, not a bare status. */
         char buf[SEL_ERROR_DETAIL_MAX];
         snprintf(buf, sizeof buf, "http_status=%d %s blocks downloads of this song", e->open_status, e->open_source);
@@ -12435,6 +12439,7 @@ void sel_engine_destroy(sel_engine* e) {
             e->snap = NULL;
         }
         SEL_ATOMIC_INC_REL(&e->fetch_cancel); /* I1416b */
+        SEL_ATOMIC_INC_REL(&e->cancel_gen); /* I285h: a live head wait (a silent yt-dlp pipe) polls cancel_gen, not open_cancel */
         SEL_ATOMIC_INC_REL(&e->open_cancel); /* I1415m: ends the read thread's in-flight song download; lib_read_end(&e->rd_play) below waits for it */
         sel_viz_tap_free(&e->viz);
         if (__atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) != 0) { /* I787: end the in-flight sidebar read */

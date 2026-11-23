@@ -95,7 +95,8 @@ sel_live* sel_live_open_record_dir(const sel_host* host, const char* url, const 
 int sel_live_title(const sel_live* s, char* dst, size_t cap);
 unsigned long sel_live_recorded(const sel_live* s); /* bytes written to the record file so far */
 int sel_live_finished(const sel_live* s);           /* download ended (all bytes in, or failed) */
-int sel_live_status(const sel_live* s);             /* HTTP status once the download ended, else 0 (I195g) */
+int sel_live_status(const sel_live* s);             /* HTTP status once the download ended, else 0 (I195g); SEL_LIVE_PIPE_FAILED after a failed pipe */
+#define SEL_LIVE_PIPE_FAILED (-2) /* I285h: a `pipe:` live source's helper exited with an error (or could not start) */
 int sel_live_failed(const sel_live* s);             /* ended without a 2xx body */
 /* Discards up to `max` buffered bytes (a recorder has no decoder reading the ring); returns how many. */
 size_t sel_live_discard(sel_live* s, size_t max);

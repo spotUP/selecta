@@ -19,6 +19,10 @@
 #define ID_LEN 11u
 #define SEARCH_ROWS "25"
 #define HELPER_SECONDS "60"
+/* A GUI started from Finder or a launcher has PATH=/usr/bin:/bin, without the Homebrew dirs where yt-dlp lives (I285c): append them,
+ * after PATH so a system yt-dlp still wins; SELECTA_YTDLP_DIRS replaces the list (tests). Exit 127 when yt-dlp is absent. */
+#define YTDLP_PATH_SETUP \
+    "PATH=\"$PATH:${SELECTA_YTDLP_DIRS-/opt/homebrew/bin:/usr/local/bin}\"; export PATH; command -v yt-dlp >/dev/null 2>&1 || exit 127; "
 
 static uint32_t g_runs;
 static const char* g_state = "idle"; /* a string literal pointer: ok, missing, failed */
@@ -73,11 +77,9 @@ static int quote_into(char* cmd, size_t n, const char* s) {
 static FILE* helper_open(const char* flags, const char* arg) {
     char cmd[2048];
 
-    /* A GUI started from Finder or a launcher has PATH=/usr/bin:/bin, without the Homebrew dirs where yt-dlp lives (I285c): append them,
-     * after PATH so a system yt-dlp still wins; SELECTA_YTDLP_DIRS replaces the list (tests). Exit 127 when yt-dlp is absent; t() ends a hung helper after HELPER_SECONDS (SIGALRM, so pclose reports a failure) */
+    /* t() ends a hung helper after HELPER_SECONDS (SIGALRM, so pclose reports a failure) */
     snprintf(cmd, sizeof cmd,
-             "PATH=\"$PATH:${SELECTA_YTDLP_DIRS-/opt/homebrew/bin:/usr/local/bin}\"; export PATH; "
-             "command -v yt-dlp >/dev/null 2>&1 || exit 127; t() { if command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV' "
+             YTDLP_PATH_SETUP "t() { if command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV' "
              HELPER_SECONDS " \"$@\"; else \"$@\"; fi; }; t yt-dlp --no-warnings --socket-timeout 15 %s ",
              flags);
     if (!quote_into(cmd, sizeof cmd, arg) || strlen(cmd) + 12u > sizeof cmd) {
@@ -241,27 +243,17 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
     return helper_close(f, "search") ? rows : -1;
 }
 
-/* Play: `yt-dlp -f bestaudio[ext=webm]/bestaudio -g --no-playlist <id>`: the first output line is the stream URL. */
+/* Play (I285h): googlevideo URLs answer 403 to any client but yt-dlp's own, so Selecta does not fetch the URL: the stream is a
+ * `pipe:` source, yt-dlp's stdout (webm/opus, no wall-clock alarm: a long song downloads for minutes). The engine's live stream
+ * path reads the pipe and kills the child on STOP, cancel or a new OPEN. */
 static int yt_play_url(const sel_host* host, const char* path, char* out, size_t n) {
-    FILE* f;
-    size_t len;
-
     (void)host;
-    if (path == NULL || !id_ok(path) || (f = helper_open("-f 'bestaudio[ext=webm]/bestaudio' -g --no-playlist", path)) == NULL) {
+    if (path == NULL || !id_ok(path)) {
         return 0;
     }
-    if (fgets(out, (int)n, f) == NULL) {
-        out[0] = '\0';
-    }
-    while (fgetc(f) != EOF) {
-    }
-    len = strcspn(out, "\r\n");
-    /* a line that filled the buffer was cut: a truncated stream URL only earns an HTTP 403 */
-    if (len + 1u >= n) {
-        len = 0u;
-    }
-    out[len] = '\0';
-    return helper_close(f, "resolve") && len > 0u;
+    __atomic_fetch_add(&g_runs, 1u, __ATOMIC_RELAXED);
+    return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "exec yt-dlp --no-warnings --socket-timeout 15 -f 'bestaudio[ext=webm]/bestaudio' "
+                            "--no-playlist -o - '%s' 2>/dev/null", path) < (int)n;
 }
 
 static void yt_stats(uint32_t* runs, const char** state) {

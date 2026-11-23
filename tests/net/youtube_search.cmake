@@ -9,7 +9,7 @@ file(REMOVE_RECURSE "${dir}")
 file(MAKE_DIRECTORY "${dir}/bin")
 file(WRITE "${dir}/bin/yt-dlp" "#!/bin/sh
 for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/argv.log\"; done
-case \" $* \" in *\" -g \"*) echo http://127.0.0.1:9/x.webm; exit 0;; esac
+case \" $* \" in *\" -o - \"*) exit 1;; esac
 echo '{\"entries\":[{\"id\":\"aaaaaaaaaaa\",\"title\":\"Chip Dream\",\"uploader\":\"up_one\",\"duration\":10},{\"id\":\"UCchannel\",\"title\":\"A channel\"},{\"id\":\"bbbbbbbbbbb\",\"title\":\"Second\",\"uploader\":null,\"channel\":\"ch_two\"}]}'
 ")
 file(CHMOD "${dir}/bin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
@@ -54,50 +54,8 @@ foreach(link "https://www.youtube.com/watch?v=ccccccccccc&t=5" "https://youtu.be
   need("resolve ran for ${link}" "${o}${e}" "STREAMSOURCE resolves=1")
   need("helper runs counted" "${o}${e}" "SOURCESTATS youtube known=1 helper_runs=1 ")
   file(READ "${dir}/argv.log" argv)
-  need("resolve argv" "${argv}" "-g\n--no-playlist\n[c-e]+\n")
+  need("resolve argv" "${argv}" "-o\n-\n[c-e]+\n")
 endforeach()
-
-# I285e: a resolved googlevideo URL is 1000-1300 characters; the engine must request it whole (a cut URL answered HTTP 403).
-# A local server logs the length of the request target; the fake helper's -g answer is a 1300 character URL to it.
-file(WRITE "${dir}/srv.py" "import http.server, sys
-class H(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        open(sys.argv[2], 'a').write('len=%d\\n' % len(self.path))
-        self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers()
-    def log_message(self, *a): pass
-s = http.server.HTTPServer(('127.0.0.1', 0), H)
-open(sys.argv[1], 'w').write(str(s.server_address[1]))
-s.serve_forever()
-")
-execute_process(COMMAND sh -c "python3 -I '${dir}/srv.py' '${dir}/port' '${dir}/req.log' >/dev/null 2>&1 & echo $! > '${dir}/srv.pid'")
-foreach(i RANGE 50)
-  if(EXISTS "${dir}/port")
-    file(READ "${dir}/port" lp)
-    if(NOT lp STREQUAL "")
-      break()
-    endif()
-  endif()
-  execute_process(COMMAND sleep 0.1)
-endforeach()
-string(REPEAT "a" 1300 longq)
-file(MAKE_DIRECTORY "${dir}/bin2")
-file(WRITE "${dir}/bin2/yt-dlp" "#!/bin/sh
-case \" $* \" in *\" -g \"*) echo 'http://127.0.0.1:${lp}/x.webm?s=${longq}'; exit 0;; esac
-exit 1
-")
-file(CHMOD "${dir}/bin2/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
-set(ENV{PATH} "${dir}/bin2:${realpath}")
-set(ENV{SELECTA_NET_ALLOW} "127.0.0.1")
-file(WRITE "${dir}/l.sel" "OPEN https://youtu.be/fffffffffff\n@sleep 800\n")
-execute_process(COMMAND "${CLI}" script "${dir}/l.sel" --db "${db}" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
-file(READ "${dir}/srv.pid" spid)
-string(STRIP "${spid}" spid)
-execute_process(COMMAND kill ${spid})
-if(EXISTS "${dir}/req.log")
-  file(READ "${dir}/req.log" reqlog)
-endif()
-need("the long URL reached the server whole" "${reqlog}" "len=13[0-9][0-9]")
-set(ENV{PATH} "${dir}/bin:${realpath}")
 
 set(ENV{PATH} "/usr/bin:/bin")
 file(WRITE "${dir}/m.sel" "SOURCE_SEARCH youtube chip\n@search_wait\n")

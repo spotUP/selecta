@@ -1,0 +1,76 @@
+# Row I285h: a YouTube song plays through yt-dlp's stdout (a `pipe:` live source), never through a Selecta HTTP request.
+#  1. a slow fake yt-dlp (a real song in chunks, 0.3 s apart): the OPEN plays it to the end (sel_live drained on the read thread);
+#     the helper got `-o -` and the video id;
+#  2. a STOP while the fake yt-dlp sits silent kills its child (pid file), and the OPEN returns at once;
+#  3. a failing yt-dlp (exit 1) gives the helper-failed text, not an HTTP status (no 403).
+# -DCLI=<selecta-cli> -DWORK=<scratch dir> -DSONG=<a .mod>
+set(dir "${WORK}/yt-pipe")
+file(REMOVE_RECURSE "${dir}")
+file(MAKE_DIRECTORY "${dir}/bin")
+file(MAKE_DIRECTORY "${dir}/bin2")
+file(MAKE_DIRECTORY "${dir}/bin3")
+set(ENV{SELECTA_CACHE_DIR} "${dir}/cache")
+set(ENV{SELECTA_YTDLP_DIRS} "${dir}/none")
+set(realpath "$ENV{PATH}")
+
+function(need what text pattern)
+  if(NOT "${text}" MATCHES "${pattern}")
+    message(FATAL_ERROR "I285h ${what}: no match for '${pattern}'\n${text}")
+  endif()
+endfunction()
+
+# 1. slow serve
+file(WRITE "${dir}/bin/yt-dlp" "#!/bin/sh
+for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/argv.log\"; done
+i=0
+while [ $i -lt 4 ]; do
+  dd if='${SONG}' bs=1600 skip=$i count=1 2>/dev/null
+  i=$((i+1)); sleep 0.3
+done
+dd if='${SONG}' bs=1600 skip=4 2>/dev/null
+")
+file(CHMOD "${dir}/bin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+set(ENV{PATH} "${dir}/bin:${realpath}")
+file(WRITE "${dir}/a.sel" "OPEN https://youtu.be/aaaaaaaaaaa\nPLAY\n@render 4410\n@sleep 100\n")
+execute_process(COMMAND "${CLI}" script "${dir}/a.sel" --db "${dir}/a.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+message(STATUS "${o}${e}")
+if(NOT rc EQUAL 0 OR "${o}${e}" MATCHES "open_failed|http_status")
+  message(FATAL_ERROR "I285h: the slow pipe did not play rc=${rc}\n${o}${e}")
+endif()
+file(READ "${dir}/argv.log" argv)
+need("helper argv" "${argv}" "-o\n-\naaaaaaaaaaa\n")
+
+# 2. STOP kills the child
+file(WRITE "${dir}/bin2/yt-dlp" "#!/bin/sh
+echo $$ > '${dir}/child.pid'
+sleep 30
+")
+file(CHMOD "${dir}/bin2/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+set(ENV{PATH} "${dir}/bin2:${realpath}")
+file(WRITE "${dir}/b.sel" "OPEN https://youtu.be/bbbbbbbbbbb\n@stop_after 8000\n@timed PLAY\n@sleep 500\n")
+execute_process(COMMAND "${CLI}" script "${dir}/b.sel" --db "${dir}/b.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 30)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "I285h: the STOP did not end the silent helper in time rc=${rc}\n${o}${e}")
+endif()
+file(READ "${dir}/child.pid" cpid)
+string(STRIP "${cpid}" cpid)
+execute_process(COMMAND sleep 1)
+execute_process(COMMAND kill -0 ${cpid} RESULT_VARIABLE alive OUTPUT_QUIET ERROR_QUIET)
+if(alive EQUAL 0)
+  execute_process(COMMAND kill ${cpid})
+  message(FATAL_ERROR "I285h: yt-dlp child ${cpid} survived the STOP")
+endif()
+
+# 3. failing helper
+file(WRITE "${dir}/bin3/yt-dlp" "#!/bin/sh\nexit 1\n")
+file(CHMOD "${dir}/bin3/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+set(ENV{PATH} "${dir}/bin3:${realpath}")
+file(WRITE "${dir}/c.sel" "OPEN https://youtu.be/ccccccccccc\n@sleep 500\n")
+execute_process(COMMAND "${CLI}" script "${dir}/c.sel" --db "${dir}/c.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+need("failure text" "${o}${e}" "download helper failed")
+if("${o}${e}" MATCHES "403|http_status")
+  message(FATAL_ERROR "I285h: a helper failure reads as an HTTP status\n${o}${e}")
+endif()
+
+file(REMOVE_RECURSE "${dir}")
+message(STATUS "youtube_pipe_ok")

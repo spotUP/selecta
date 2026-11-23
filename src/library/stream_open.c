@@ -306,7 +306,10 @@ size_t sel_live_discard(sel_live* s, size_t max) {
     return 0;
 }
 #else
+#include <poll.h>
 #include <pthread.h>
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define SEL_STREAM_RING (256u * 1024u) /* power of two: the bound on what an endless stream holds in memory */
@@ -593,19 +596,89 @@ static int ring_sink(void* ctx, const void* data, size_t len) {
 
 static const char* const icy_headers[] = {"Icy-MetaData: 1", NULL}; /* radio servers answer with icy-metaint (I196a) */
 
+/* I285h: a `pipe:<shell command>` live source (yt-dlp's stdout for YouTube): the command's stdout feeds the ring like a socket body. The
+ * child runs in its own process group; STOP, cancel or a new OPEN (s->stop, set by sel_live_close) kills the group and it is always
+ * reaped. A nonzero exit or a failed start is SEL_LIVE_PIPE_FAILED. Waits are poll slices, so a silent child never holds the join. */
+static void pipe_download(sel_live* s) {
+    int fd[2], failed = 1, st = 0;
+    pid_t pid;
+    uint8_t buf[16384];
+
+    if (pipe(fd) != 0) {
+        st_store(&s->status, (unsigned)SEL_LIVE_PIPE_FAILED);
+        st_store(&s->failed, 1u);
+        st_store(&s->eof, 1u);
+        return;
+    }
+    pid = fork();
+    if (pid == 0) {
+        setpgid(0, 0);
+        dup2(fd[1], 1);
+        close(fd[0]);
+        close(fd[1]);
+        execl("/bin/sh", "sh", "-c", s->url + 5, (char*)NULL);
+        _exit(127);
+    }
+    close(fd[1]);
+    if (pid > 0) {
+        struct pollfd pf;
+        pf.fd = fd[0];
+        pf.events = POLLIN;
+        for (;;) {
+            ssize_t n;
+            if (ld(&s->stop) != 0u) {
+                break;
+            }
+            if (poll(&pf, 1, 100) <= 0) {
+                continue;
+            }
+            n = read(fd[0], buf, sizeof buf);
+            if (n < 0) {
+                continue;
+            }
+            if (n == 0) {
+                failed = 0; /* end of output: the exit status decides below */
+                break;
+            }
+            if (!s->icy_started) {
+                sink_start(s);
+            }
+            if (!feed_audio(s, buf, (size_t)n)) {
+                break;
+            }
+        }
+        close(fd[0]);
+        if (failed) {
+            kill(-pid, SIGKILL);
+            kill(pid, SIGKILL);
+        }
+        waitpid(pid, &st, 0);
+        failed = failed || !WIFEXITED(st) || WEXITSTATUS(st) != 0;
+    } else {
+        close(fd[0]);
+    }
+    if (failed) {
+        st_store(&s->status, (unsigned)SEL_LIVE_PIPE_FAILED);
+        st_store(&s->failed, 1u);
+    }
+    st_store(&s->eof, 1u);
+}
+
 static void* download(void* arg) {
     sel_live* s = (sel_live*)arg;
     sel_http_req req;
     sel_http_res res;
     int ok;
+    if (strncmp(s->url, "pipe:", 5) == 0) {
+        pipe_download(s);
+        return NULL;
+    }
     sel_net_set_cancel(&s->stop, 0u);
     memset(&req, 0, sizeof req);
     memset(&res, 0, sizeof res);
     req.url = s->url;
     req.headers = s->seekable ? NULL : icy_headers;
-    /* I285f: googlevideo (YouTube) throttles a plain GET to ~30 KB/s but serves any Range request at full speed (measured 8-11 MB/s), so a
-     * from-0 download asks "bytes=0-" too. */
-    if (s->from > 0u || strstr(s->url, ".googlevideo.com/") != NULL) {
+    if (s->from > 0u) {
         req.has_range = 1;
         req.range_from = s->from;
         req.range_to = -1;
