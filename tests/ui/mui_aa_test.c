@@ -552,7 +552,7 @@ static void test_transport_icons(void) {
     CHECK(ui != NULL, "ui source readable");
     if (ui != NULL) {
         CHECK(strstr(ui, "mui_make_button_fixed(s->btn_label[i], mui_transport_action(i, &zero)") != NULL && strstr(ui, "row1b") == NULL, "mui_player_group does not build icon-only buttons in one row");
-        CHECK(strstr(ui, "mui_aabtn_set_on(") != NULL, "lit state not pushed to the buttons");
+        CHECK(strstr(ui, "mui_btn_on(") != NULL, "lit state not pushed to the buttons");
     }
     free(ui);
 }

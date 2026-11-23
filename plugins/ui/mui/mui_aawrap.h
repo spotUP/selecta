@@ -18,7 +18,7 @@ void mui_aawrap_free(void);
 typedef struct mui_aabtn_spec {
     const char* caption;  /* shown text; also the ShortHelp unless help is set */
     const char* widest;   /* longest caption the button will show (sets the minimum width); NULL = fit: the width follows
-                           * every caption mui_aabtn_set_caption gives it */
+                           * every caption UPA_Button_Caption gives it */
     const char* help;     /* ShortHelp, NULL = caption */
     int icon;             /* sel_gui_icon id of the icon, -1 none */
     int alt_icon;         /* icon swapped in by mui_aabtn_set_icon, -1 none (kept for the page-group buttons: play/pause) */
@@ -35,12 +35,6 @@ typedef struct mui_aabtn_spec {
 Object* mui_aabtn_new(const mui_aabtn_spec* spec);
 /* I730: the same button with a MUIA_ControlChar key (0 = none); a dialog close button takes 27 (Esc). */
 Object* mui_aabtn_new_key(const mui_aabtn_spec* spec, ULONG key);
-/* New caption (state labels); redraws. */
-void mui_aabtn_set_caption(Object* obj, const char* caption);
-/* Which of the spec's two icons is shown (0 icon, 1 alt_icon); redraws. */
-void mui_aabtn_set_alt(Object* obj, int alt);
-/* Lit state of a momentary button (Repeat on, Shuffle on): drawn with the SELECTED face; redraws. */
-void mui_aabtn_set_on(Object* obj, int on);
 /* Which backend drew the last frame: 0 none yet, 1 plain MUI text (fallback), 2 ttengine truecolour, 3 ttengine palette ramp. */
 int mui_aabtn_backend(Object* obj);
 /* Buttons constructed since start (sentinel: equals the number of buttons the window build made). */
@@ -188,8 +182,6 @@ typedef struct mui_aatext_spec {
 } mui_aatext_spec;
 
 Object* mui_aatext_new(const mui_aatext_spec* spec);
-/* New text (UPA_Text_Contents); redraws only on change. */
-void mui_aatext_set(Object* obj, const char* contents);
 /* Texts constructed since start (sentinel: equals the number of text lines the window build made). */
 uint32_t mui_aatext_made(void);
 void mui_aatext_class_free(void);
