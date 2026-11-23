@@ -6009,7 +6009,9 @@ static sel_gui_rect col_find_rect(desk* d, sel_gui_rect mn) {
     sel_gui_rect b = pls_back_rect(d, mn); /* right end of the Back row: the action row has no room left of the content edge */
     int32_t right = mn.x + mn.w - lpx(d, HOME_MARGIN);
     if (nav_arrows_shown(d, mn)) right = nav_arrow_rect(d, mn, 0).x - lpx(d, 8); /* the history arrows share this row: end left of them (I554) */
-    return rect_of(right - lpx(d, 220), b.y, lpx(d, 220), b.h);
+    /* centred on the history arrows' line (nav_arrow_rect centres them on the SEARCH_FIELD row), not at the Back row's top (I1501) */
+    int32_t y = nav_arrows_shown(d, mn) ? mn.y + lpx(d, SEARCH_FIELD_Y) + (lpx(d, SEARCH_FIELD_H) - b.h) / 2 : b.y;
+    return rect_of(right - lpx(d, 220), y, lpx(d, 220), b.h);
 }
 
 /* I1440j: the composer header block (DeepSID facts under the cover row): label/value lines, at most 12; the song rows start below it. */
