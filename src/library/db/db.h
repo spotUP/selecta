@@ -72,7 +72,8 @@ enum { SEL_ART_FIND = 1, SEL_ART_GET, SEL_ART_PUT, SEL_ART_STORE, SEL_ART_ARTIST
        SEL_ART_NEXT_MISSING /* I1003a: the first albums row after `album` with a name, an artist, no 'cover' artwork and no scrape_miss row newer than `len` (epoch seconds); data = "name\0artist\0"; reply = its id, 0 = none */,
        SEL_ART_KINDS /* I1384b: which stills the artwork of `album` holds: reply = mask, bit 0 = 'cover', bit n = 'dz<n>' (n 1..7), SEL_ART_KIND_VIDEO = a 'dz_video' link row */,
        SEL_ART_DS_KEY /* I1440h: the DeepSID key (`hvsc:<path>`, sel_deepsid_key) of the song `ref` into data/cap; reply 1 when it has one */,
-       SEL_ART_SONG_META /* I1401: songs.name and songs.artist of the song `ref` into data/cap as "name\0artist\0"; reply 1 when both are non-empty */ };
+       SEL_ART_SONG_META /* I1401: songs.name and songs.artist of the song `ref` into data/cap as "name\0artist\0"; reply 1 when both are non-empty */,
+       SEL_ART_META_KEY /* I1465a: the meta key (sel_meta_key) of the song `ref` into data/cap; reply 1 */ };
 typedef struct sel_art_op {
     uint32_t op;       /* SEL_ART_* */
     const char* ref;   /* FIND: a queue path or song key; resolved to source + path of the songs row */
@@ -341,7 +342,7 @@ enum {
 };
 
 /* Schema version this build writes (PRAGMA user_version after migration). */
-#define SEL_LIB_SCHEMA_VERSION 25
+#define SEL_LIB_SCHEMA_VERSION 27
 /* I625a8e: file name of the prebuilt empty database (tools/library_template_bake.c). sel_library_open copies it, from the directory
  * of the database path, when that database does not exist, instead of running the 65 DDL statements of SCHEMA_FINAL. */
 #define SEL_LIBTEMPLATE_NAME "library-template.db"
@@ -635,17 +636,34 @@ void sel_library_demozoo_kick(sel_library* lib, const char* ref);
 /* I1401d: remember the cover URL a source offers for song source:path (http/https only); dz_step fetches it as the song's cover. */
 /* I1440h: DeepSID data for a song on the same job thread (design 2026-11-16-i1440-deepsid.md 2.2). _deepsid_kick(ref) resolves the song to its `hvsc:<path>`
  * key, then GET <base>/api/deepsid/file-by-path?path=<p>&full=1 (and /composer, /csdb/<id>), cached as artwork rows of sel_art_dz_id(key): 'ds_file' (server JSON),
- * 'ds_composer' (on the folder key), 'ds_csdb', 'ds_miss' (epoch seconds, retried after SEL_ART_SCRAPE_RETRY_DAYS). The tags also go to the sticker "deepsid.tags"
+ * 'ds_composer' (on the folder key), 'ds_csdb', 'ds_miss2' (a JSON not-found answer only; epoch seconds; I1450 retired the old 'ds_miss' rows, retried after SEL_ART_SCRAPE_RETRY_DAYS). The tags also go to the sticker "deepsid.tags"
  * of the key. Base URL SELECTA_DEEPSID_URL (default https://hippoplayer.se); off like Demozoo (SELECTA_ART_SCRAPE=off). */
 void sel_library_deepsid_kick(sel_library* lib, const char* ref);
 /* I1440k: Song Information rows from a DeepSID 'ds_file' answer (design 3.2). Appends "label\0value\0" pairs to a panel list `out` that already ends in an
  * empty label (the list keeps ending in one): tag groups (Genre tags, Production tags, Origin tags, Digi tags, Other tags), Player, Editor, Chip, Clock, Technical
  * (load, init and play address), Compo placings ("2nd at Assembly 1994, C64 music"), GB64 game. *rows grows by the rows added. Pure: no DB. Returns rows added. */
 uint32_t sel_deepsid_rows(const char* json, char* out, uint32_t cap, uint32_t* rows);
+/* I1465b (design D5a): the YouTube link of a ds_file answer's youtube[]: the isDefault capture, else the first, restricted to `subtune` when > 0 (0 = any). Writes
+ * https://www.youtube.com/watch?v=<id> to url; returns its length, 0 when none. Pure. The scraper stores it as 'dz_video' when Demozoo gave none; D5b lists every capture as "YouTube capture" rows of sel_deepsid_rows. */
+uint32_t sel_deepsid_youtube(const char* json, int subtune, char* url, uint32_t cap);
 /* I1440l: "CSDb release" rows (max 6) from a ds_csdb answer: name, group, year, type when present, and the csdb.dk release URL. Pure. Returns rows added. */
 uint32_t sel_deepsid_csdb_rows(const char* json, char* out, uint32_t cap, uint32_t* rows);
 /* I1440l2: the release ids (max 6) of a ds_csdb answer (row URL, id and artwork key helpers: selecta/uimodel/csdb.h). */
 uint32_t sel_deepsid_csdb_ids(const char* json, int* ids, uint32_t max);
+/* I1468 (design section 4): the release ids (max `max`) of a ds_csdb answer that are the tune's own production, judged with the ds_file answer: csdbType "release" -> the
+ * file's csdbId; csdbType "sid" -> a release whose year equals the copyright year and whose group is in the copyright or whose name equals the title / STIL game name. Pure. */
+uint32_t sel_deepsid_csdb_own(const char* file_json, const char* csdb_json, int* ids, uint32_t max);
+/* I1465f (design D3a): the DeepSID `gb64` field is a PHP-serialized list of related games (a:N:{i:0;a:2:{s:4:"name";s:..:"Uridium v2";s:2:"id";s:5:"11606";}...}). _parse reads
+ * up to `max` entries (a malformed entry ends the list, the ones before it stay); _pick takes the entry whose name equals `title` (letters and digits, case-insensitive), else
+ * starts with / contains it, else the first, returns its id (0 for none); _id does both for a ds_file answer, and only for a game tune (tags hold "Game", application
+ * "RELEASE"); the title is the STIL "[from the C64 game X]" name, else the file title. Pure. */
+typedef struct {
+    char name[64];
+    int id;
+} sel_gb64_entry;
+uint32_t sel_deepsid_gb64_parse(const char* php, sel_gb64_entry* out, uint32_t max);
+int sel_deepsid_gb64_pick(const sel_gb64_entry* e, uint32_t n, const char* title);
+int sel_deepsid_gb64_id(const char* file_json);
 /* I1440k: the same rows for the song `ref` from its cached ds_file row; a song with no row yet is kicked (sel_library_deepsid_kick) and shows them on the next read. */
 uint32_t sel_library_deepsid_panel(sel_library* lib, const char* ref, char* out, uint32_t cap, uint32_t* rows);
 /* I1440j: the composer page header rows (label/value pairs, an empty label ends) from the ds_composer row of the folder of the hvsc: song `ref`; none cached kicks the fetcher. */
@@ -670,6 +688,8 @@ const char* sel_dz_family(uint32_t family);
 const char* sel_dz_pick(const char* js, const char* fam, const char** end);
 void sel_library_scrape_set_enabled(sel_library* lib, int on);
 void sel_library_scrape_kick(sel_library* lib);
+/* I1459: 1 while a cover scrape GET (MusicBrainz, Cover Art Archive, iTunes, Demozoo, DeepSID) is on the wire; the cover spinner shows it. */
+int sel_library_cover_fetching(sel_library* lib);
 int sel_library_scrape_poll(sel_library* lib);
 void sel_library_scrape_wait(sel_library* lib);
 void sel_library_scrape_stats(sel_library* lib, sel_scrape_stats* out);

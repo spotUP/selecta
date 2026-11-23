@@ -8,6 +8,8 @@ if(SEL_AMIGA)
 else()
   if(APPLE)
     set(SEL_WATCH_SOURCE ${PROJECT_SOURCE_DIR}/src/core/macos/watch.c)
+  elseif(EMSCRIPTEN) # I694a: no inotify in the browser
+    set(SEL_WATCH_SOURCE ${PROJECT_SOURCE_DIR}/src/core/web/watch.c)
   else()
     set(SEL_WATCH_SOURCE ${PROJECT_SOURCE_DIR}/src/core/linux/watch.c)
   endif()
@@ -39,6 +41,15 @@ endif()
 # Network (plan 2026-10-25-m3-library.md Phase 3, D-M3-4): the socket table with the guard and host
 # map (one file per OS under src/core/) and the HTTP/1.1 client on top of it.
 target_sources(selecta_library PRIVATE ${SEL_NET_SOURCE} net/netpolicy.c net/http.c net/tls_gate.c net/ftp.c net/mirrors.c net/backoff.c net/devilbox.c md5.c entropy.c support.c cache.c zip_member.c sysfile.c sysfile_fetch.c)
+# I1470: the saved DEViLBOX login in the Mac Keychain behind Touch ID; every other platform keeps the 0600 token file.
+if(APPLE)
+  enable_language(OBJC)
+  target_sources(selecta_library PRIVATE net/keystore_macos.m)
+  target_compile_options(selecta_library PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
+  target_link_libraries(selecta_library PUBLIC "-framework Foundation" "-framework Security" "-framework LocalAuthentication")
+else()
+  target_sources(selecta_library PRIVATE net/keystore_none.c)
+endif()
 if(SEL_AMIGA)
   # I899g: https through the user's AmiSSL v5, opened at runtime (tls_amissl.c); the SDK headers are fetched here.
   include(${PROJECT_SOURCE_DIR}/cmake/amissl_sdk.cmake)
@@ -146,7 +157,7 @@ endif()
 # missing. Install it in the same directory as library.db (the config dir), like songlengths.bin. A SQLite file is platform
 # independent. The Amiga cross build cannot run a tool it builds, so it takes the host-built one:
 # -DSELECTA_TEMPLATEBAKE_EXE=<path to the host library_template_bake>; without it no file is made and the DDL path stays.
-if(NOT SEL_AMIGA)
+if(NOT SEL_AMIGA AND NOT EMSCRIPTEN) # I694a: the browser build takes the DDL path
   add_executable(library_template_bake ${PROJECT_SOURCE_DIR}/tools/library_template_bake.c)
   target_link_libraries(library_template_bake PRIVATE selecta_library selecta_core)
   set(LIBTEMPLATE_CMD library_template_bake)

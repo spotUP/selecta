@@ -1,0 +1,5 @@
+pt3 player, written from the PT3 format layout (Pro Tracker 3 / Vortex Tracker II, .pt3).
+Source: own engine (pt3_player.c). No code from ZXTune, DEViLBOX or any other player was copied.
+Chip: Ayumi (third_party/ayumi, MIT).
+Licence: MIT. Not GPL, so it needs no SELECTA_GPL_PLUGINS gate.
+Unverified against a reference render: note tables (2^(1/12) series), volume table, effects 3, 4, 5, 8, 9.

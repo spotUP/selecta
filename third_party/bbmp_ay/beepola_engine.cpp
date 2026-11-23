@@ -116,7 +116,9 @@ bool load_data(const DataFile& f, std::vector<u8>& out) {
   const char* dir = std::getenv("BBMP_BEEPOLA_DATA");
   if (!dir || !*dir) dir = g_data_dir.c_str();
   if (!*dir) return false;
-  const std::string path = std::string(dir) + "/" + f.name;
+  // AmigaDOS: "SYS:bp/" + "/" is "//" = parent dir, and "SYS:" + "/" too; join only after a plain name
+  const char last = dir[std::strlen(dir) - 1];
+  const std::string path = std::string(dir) + (last == '/' || last == ':' ? "" : "/") + f.name;
   FILE* fp = std::fopen(path.c_str(), "rb");
   if (!fp) return false;
   std::vector<u8> d(f.size + 1);
@@ -252,7 +254,7 @@ class Reader {
   explicit Reader(const std::vector<u8>& d) : d_(d) {}
   bool at_end() const { return pos_ >= d_.size(); }
   u8 byte() {
-    if (pos_ >= d_.size()) throw Refused("the file ends too early");
+    if (pos_ >= d_.size()) fail(kRefused, "the file ends too early");
     return d_[pos_++];
   }
   int32_t int32() {
@@ -294,13 +296,13 @@ int number(const std::string& v) {
 }
 
 int checked_rows(int32_t n) {
-  if (n < 0 || n > 256) throw Refused("a pattern is longer than 256 rows");
+  if (n < 0 || n > 256) fail(kRefused, "a pattern is longer than 256 rows");
   return n;
 }
 
 void read_song(const std::vector<u8>& data, Song& s) {
   static const u8 kMagic[12] = {'B', 'B', 'S', 'O', 'N', 'G', 0, '0', '0', '0', '1', 0};
-  if (data.size() < 12 || std::memcmp(data.data(), kMagic, 12) != 0) throw Refused("not a Beepola song");
+  if (data.size() < 12 || std::memcmp(data.data(), kMagic, 12) != 0) fail(kRefused, "not a Beepola song");
   Reader r(data);
   r.text();
   r.text();
@@ -326,14 +328,14 @@ void read_song(const std::vector<u8>& data, Song& s) {
         if (key == "LoopStart") s.loop = number(value);
         else if (key == "Length") {
           const int n = number(value);
-          if (n < 1 || n > 1024) throw Refused("the song has no length");
+          if (n < 1 || n > 1024) fail(kRefused, "the song has no length");
           s.length = n;
           for (int i = 0; i < n; ++i) s.order[i] = r.byte();
         }
       } else if (block == ":PATTERNDATA") {
         if (key != "PatternCount") continue;
         const int count = number(value);
-        if (count > 256) throw Refused("more than 256 patterns");
+        if (count > 256) fail(kRefused, "more than 256 patterns");
         for (int i = 0; i < count; ++i) {
           std::string k2, v2;
           split(r.text(), k2, v2);
@@ -351,7 +353,7 @@ void read_song(const std::vector<u8>& data, Song& s) {
       } else if (block == ":SVGPATTERNDATA" || block == ":SVGWARPDATA") {
         if (key != "PatternCount") continue;
         const int count = number(value);
-        if (count > 256) throw Refused("more than 256 patterns");
+        if (count > 256) fail(kRefused, "more than 256 patterns");
         for (int i = 0; i < count; ++i) {
           Pattern& p = s.pat[i];
           const int n = checked_rows(r.int32());
@@ -376,7 +378,7 @@ void read_song(const std::vector<u8>& data, Song& s) {
       } else if (block == ":SVGORNAMENTS") {
         if (key != "OrnamentCount") continue;
         const int count = number(value);
-        if (count > 32) throw Refused("more than 32 ornaments");
+        if (count > 32) fail(kRefused, "more than 32 ornaments");
         for (int i = 0; i < count; ++i) {
           Ornament& o = s.orn[i];
           o.length = checked_rows(r.int32());
@@ -386,7 +388,7 @@ void read_song(const std::vector<u8>& data, Song& s) {
       }
     }
   }
-  if (!any) throw Refused("the song has no data");
+  if (!any) fail(kRefused, "the song has no data");
   if (s.loop < 0 || s.loop >= s.length) s.loop = 0;
   for (Pattern& p : s.pat)
     if (p.rows < 1) p.rows = 1;
@@ -400,7 +402,7 @@ struct Memory {
   bool written[65536] = {};
   int wp = 0;  // write position (may run past the end, which is refused)
   void set(int a, u8 v) {
-    if (a < 0x4000 || a > 0xFFFF) throw Refused(kNoFit);
+    if (a < 0x4000 || a > 0xFFFF) fail(kRefused, kNoFit);
     m[a] = v;
     written[a] = true;
   }
@@ -539,9 +541,6 @@ class Sound {
 // ---------------------------------------------------------------------------
 // The step machine.
 
-struct SongOver {};
-struct Unplayable {};   // something the description says never happens
-struct Stopped {};      // the player was closed while pass 2 ran
 
 enum : unsigned { kMark = 1, kR2 = 2, kOn = 4, kOff = 8, kWait = 16, kOut = 32 };
 
@@ -561,11 +560,8 @@ class Machine {
 
   // Runs until the song ends; the end time is end_time.
   void play() {
-    try {
-      run();
-      for (;;) step(4);  // a routine that returned at the outermost level: nothing more
-    } catch (const SongOver&) {
-    }
+    // A routine that returned at the outermost level plays nothing more; the song ends only by kSongOver.
+    caught(kSongOver, [&] { run(); for (;;) step(4); });
     if (sound) sound->advance(end_time);
   }
 
@@ -590,7 +586,7 @@ class Machine {
   void finish(bool by_marks) {
     end_time = t_;
     end_by_marks = by_marks;
-    throw SongOver{};
+    fail(kSongOver);
   }
 
   void frame_check() {
@@ -758,7 +754,7 @@ void sfx_check(const Song& s) {
       std::vector<int> notes;
       sfx_column(s.pat[p], c, &notes);
       for (int n : notes)
-        if (n >= 132 && n <= 254) throw Refused(kCantPlay);
+        if (n >= 132 && n <= 254) fail(kRefused, kCantPlay);
     }
 }
 
@@ -873,7 +869,7 @@ class SpecialFx : public Machine {
       case 1: step(10); K1 = rd(h); step(7); step(13); h++; step(6); step(10); goto R2;
       case 2: step(10); step(13); V1 = V1 & 7; flag = false; step(7); step(13); step(10); goto R5;
       case 3: step(10); step(10); goto R5;
-      default: throw Unplayable{};
+      default: fail(kUnplayable);
     }
   T1:
     c1--; step(4);
@@ -933,7 +929,7 @@ class SpecialFx : public Machine {
       case 1: step(10); K2 = rd(h); step(7); step(13); h++; step(6); step(12); goto R7;
       case 2: step(10); step(13); V2 = V2 & 7; flag = false; step(7); step(13); step(10); goto R8;
       case 3: step(10); step(10); goto R8;
-      default: throw Unplayable{};
+      default: fail(kUnplayable);
     }
   T2:
     c2--; step(4);
@@ -1148,7 +1144,7 @@ class SpecialFx : public Machine {
           step(10);
           return;
         default:
-          throw Unplayable{};
+          fail(kUnplayable);
       }
     }
   }
@@ -1724,7 +1720,7 @@ class Phaser : public Machine {
         return;
       }
     }
-    if (x > 126) throw Unplayable{};
+    if (x > 126) fail(kUnplayable);
     static const u16 kStart[3] = {0x09B0, 0x042E, 0x016D};
     static const u8 kHold[3] = {1, 10, 101};
     u16 g = kStart[x - 124];
@@ -1809,7 +1805,7 @@ void savage_check(const Song& s) {
       std::vector<int> notes;
       savage_column(s.pat[p], c, &notes);
       for (int n : notes)
-        if (n == 131 || (n >= 136 && n <= 191)) throw Refused(kCantPlay);
+        if (n == 131 || (n >= 136 && n <= 191)) fail(kRefused, kCantPlay);
     }
 }
 
@@ -1839,7 +1835,7 @@ void savage_layout(const Song& s, Memory& m) {
     if (n > 0) m.put(n);
     m.put(0);
   }
-  if (m.wp > 0xFE00) throw Refused(kNoFit);
+  if (m.wp > 0xFE00) fail(kRefused, kNoFit);
   m.wp = 35000;
   for (int k = 0; k < 3; ++k) {
     m.put(s.length * 2);
@@ -1871,10 +1867,9 @@ void savage_layout(const Song& s, Memory& m) {
     m.set_word(35002 + 4 * k, m.wp);
     for (int i = 0; i < s.length; ++i) m.put_word(lists[k][s.order[i]]);
   }
-  if (m.wp > 36000) throw Refused("the song's list of patterns is too long for the Savage engine");
+  if (m.wp > 36000) fail(kRefused, "the song's list of patterns is too long for the Savage engine");
 }
 
-struct BackToLoop {};
 
 class Savage : public Machine {
  public:
@@ -1937,7 +1932,7 @@ class Savage : public Machine {
 
   void tone_loop() {
     for (;;) {
-      try {
+      caught(kBackToLoop, [&] {
         for (;;) {
           // G1
           cb ^= 1; step(4);
@@ -1988,8 +1983,7 @@ class Savage : public Machine {
             step(10);
           }
         }
-      } catch (const BackToLoop&) {
-      }
+      });
     }
   }
 
@@ -2016,7 +2010,7 @@ class Savage : public Machine {
         step(12); step(14, kR2); step(17);
         row(0);
         quantum2();
-        throw BackToLoop{};
+        fail(kBackToLoop);
       }
       step(7); step(10);
       vo[1].rows--; step(11);
@@ -2024,7 +2018,7 @@ class Savage : public Machine {
         step(12); step(10); step(14, kR2); step(17);
         row(1);
         quantum3();
-        throw BackToLoop{};
+        fail(kBackToLoop);
       }
       step(7); step(13);
       tc = tempo; step(8, kR2);
@@ -2039,14 +2033,14 @@ class Savage : public Machine {
       both();
       step(14, kR2); step(12);
       step(4, kOn);
-      throw BackToLoop{};
+      fail(kBackToLoop);
     }
     step(12); step(17);
     key();
     step(17);
     drums();
     quantum1();
-    throw BackToLoop{};
+    fail(kBackToLoop);
   }
 
   void drums() {
@@ -2093,7 +2087,7 @@ class Savage : public Machine {
   void noise(int k) {
     static const u8 kCount[5] = {32, 207, 40, 192, 224};
     static const u8 kMask[5] = {15, 63, 63, 161, 31};
-    if (k > 4) throw Unplayable{};
+    if (k > 4) fail(kUnplayable);
     const u8 mask = kMask[k];
     step(10);
     if (k != 2) step(12);
@@ -2188,7 +2182,7 @@ class Savage : public Machine {
             z = rd(g); step(7); g++; step(6); v.skewchg = z; step(19, kR2); step(12);
             continue;
           default:
-            throw Unplayable{};
+            fail(kUnplayable);
         }
       }
       step(7);
@@ -2347,7 +2341,7 @@ void beep_check(const Song& s) {
     const Pattern& p = s.pat[pn];
     for (int r = 0; r < p.rows; ++r)
       for (int c = 0; c < 2; ++c)
-        if (beep_byte(p.col[c][r]) >= 130) throw Refused(kCantPlay);
+        if (beep_byte(p.col[c][r]) >= 130) fail(kRefused, kCantPlay);
   }
 }
 
@@ -2454,7 +2448,7 @@ class RomBeep : public Machine {
       step(10);
       return;
     }
-    if (v < 60 || v > 129) throw Unplayable{};
+    if (v < 60 || v > 129) fail(kUnplayable);
     const BeepTiming& bt = kBeep[v - 60];
     const i64 s = t_;
     i64 off_at = s + bt.prep;
@@ -2588,8 +2582,6 @@ void plip_layout(const Song& s, Memory& m) {
   m.wp = end;
 }
 
-struct NoteOver {};
-struct DrumOver {};
 
 class PlipPlop : public Machine {
  public:
@@ -2603,17 +2595,13 @@ class PlipPlop : public Machine {
 
   void run() override {
     t_ = 5898;
-    try {
-      interpret(0);
-    } catch (const NoteOver&) {
-      throw Unplayable{};
-    } catch (const DrumOver&) {
-      throw Unplayable{};
-    }
+    const int got = attempt([&] { interpret(0); });
+    if (got == kNoteOver || got == kDrumOver) fail(kUnplayable);
+    if (got != 0) fail(got);
   }
 
   void interpret(int depth) {
-    if (depth > 64) throw Unplayable{};
+    if (depth > 64) fail(kUnplayable);
     for (;;) {
       const u8 x = rd(ptr); step(7);
       ptr++; step(6);
@@ -2641,11 +2629,10 @@ class PlipPlop : public Machine {
         f--; step(4);
         L = f; step(4);
         step(4, kOn);
-        try {
+        caught(kNoteOver, [&] {
           step(17);
           buzz(b);
-        } catch (const NoteOver&) {
-        }
+        });
         L++; step(6);
         step(12);
       } else {
@@ -2655,11 +2642,10 @@ class PlipPlop : public Machine {
         step(4);
         L = f; step(4);
       }
-      try {
+      caught(kNoteOver, [&] {
         step(17);
         wait_note();
-      } catch (const NoteOver&) {
-      }
+      });
       step(4, kOff);
       step(4); step(12);
     }
@@ -2708,7 +2694,7 @@ class PlipPlop : public Machine {
         bend();
         break;
       default:
-        throw Unplayable{};
+        fail(kUnplayable);
     }
     step(12);
   }
@@ -2756,11 +2742,10 @@ class PlipPlop : public Machine {
       else { step(7); w = TG; step(20, kR2); }
       CP = w; step(20, kR2);
       L = 1; step(7);
-      try {
+      caught(kNoteOver, [&] {
         step(17);
         buzz(w);
-      } catch (const NoteOver&) {
-      }
+      });
       step(4);
       out(11, 0);
       step(4, kOff);
@@ -2821,7 +2806,7 @@ class PlipPlop : public Machine {
       target = kNormal; step(16);
       step(14, kR2); steps({10, 10, 10, 10});
       end_of_tick();
-      throw DrumOver{};
+      fail(kDrumOver);
     }
     steps({11, 4, 11, 4, 4, 7, 10});
     const u8 z = don; step(13);
@@ -2833,11 +2818,10 @@ class PlipPlop : public Machine {
       if (dw == 0) {
         step(7); step(10); step(14, kR2); step(15, kR2);
         step(4, kOn);
-        try {
+        caught(kDrumOver, [&] {
           step(14);
           drum();
-        } catch (const DrumOver&) {
-        }
+        });
         return;
       }
       step(12);
@@ -2857,7 +2841,7 @@ class PlipPlop : public Machine {
     step(7); step(10); step(10);
     step(4, kOn);
     step(14);
-    throw NoteOver{};
+    fail(kNoteOver);
   }
 
   void drum() {
@@ -2957,10 +2941,10 @@ class Beepola : public Engine {
     kind_ = -1;
     for (int i = 0; i < 8; ++i)
       if (song_.engine == kKinds[i].name) kind_ = i;
-    if (kind_ < 0) throw Refused("the song is for an engine that isn't known: " + song_.engine);
+    if (kind_ < 0) fail(kRefused, "the song is for an engine that isn't known");
     const std::string name = kKinds[kind_].name;
     if (name != "SFX" && name != "PLP" && song_.length > 127)
-      throw Refused("the song has more positions than the engine can count");
+      fail(kRefused, "the song has more positions than the engine can count");
     if (name == "SFX") sfx_check(song_);
     else if (name == "SVG") savage_check(song_);
     else if (name == "RMB") beep_check(song_);
@@ -2974,7 +2958,7 @@ class Beepola : public Engine {
     else if (name == "SVG") savage_layout(song_, m);
     else if (name == "RMB") beep_layout(song_, m);
     else plip_layout(song_, m);
-    if (m.wp > 0xFE00) throw Refused(kNoFit);
+    if (m.wp > 0xFE00) fail(kRefused, kNoFit);
 
     const char* dump = std::getenv("BBMP_BEEPOLA_DUMP");
     if (dump && *dump) write_layout(std::string(dump) + ".layout", m);
@@ -2997,24 +2981,26 @@ class Beepola : public Engine {
     Log log;
     std::unique_ptr<Machine> first = make_machine(needs);
     if (dump && *dump) first->log = &log;
-    bool unplayable = false;
-    try {
-      first->play();
-    } catch (const Unplayable&) {
-      unplayable = true;
-    }
+    const bool unplayable = caught(kUnplayable, [&] { first->play(); });
     std::string missing;
+    auto refuse = [&](const char* why) {  // fail() runs no destructors: free this frame's heap first
+      first.reset();
+      log = Log();
+      bytes = std::vector<u8>();
+      missing = std::string();
+      fail(kRefused, why);
+    };
     auto lack = [&](bool need, bool have, const char* file) {
       if (need && !have) missing += std::string(missing.empty() ? "" : ", ") + file;
     };
     lack(needs.rom, have_rom_, kRomFile.name);
     lack(needs.samples, have_samples_, kSampleFile.name);
     lack(needs.tail, have_tail_, kTailFile.name);
-    if (!missing.empty()) throw Refused("This song needs Beepola's data (" + missing + "), which is not here");
-    if (unplayable) throw Refused(kCantPlay);
+    if (!missing.empty()) refuse("This song needs Beepola's data, which is not here");
+    if (unplayable) refuse(kCantPlay);
     end_ = first->end_time;
     if (dump && *dump) write_log(dump, log, *first);
-    if (end_ < 350000 || first->changes <= 100) throw Refused("the engine plays nothing");
+    if (end_ < 350000 || first->changes <= 100) refuse("the engine plays nothing");
 
     info.tracks = 1;
     info.title = song_.title;
@@ -3065,7 +3051,7 @@ class Beepola : public Engine {
 
    protected:
     void frame(int16_t s) override {
-      if (owner_.pcm_.size() >= kMaxPcm) throw Stopped{};
+      if (owner_.pcm_.size() >= kMaxPcm) fail(kStopped);
       owner_.pcm_.push_back(s);
     }
 
@@ -3080,7 +3066,10 @@ class Beepola : public Engine {
       if (buf_.empty()) return;
       std::unique_lock<std::mutex> lock(owner_.mu_);
       owner_.cv_.wait(lock, [&] { return owner_.queue_.size() < (1u << 17) || owner_.stop_; });
-      if (owner_.stop_) throw Stopped{};
+      if (owner_.stop_) {
+        lock.unlock();  // fail() runs no destructors
+        fail(kStopped);
+      }
       owner_.queue_.insert(owner_.queue_.end(), buf_.begin(), buf_.end());
       buf_.clear();
       lock.unlock();
@@ -3116,18 +3105,12 @@ class Beepola : public Engine {
   }
 
   void second_pass() {
-    try {
-      Needs needs;
-      std::unique_ptr<Machine> machine = make_machine(needs);
-      Output output(*this, rate_);
-      machine->sound = &output;
-      try {
-        machine->play();
-      } catch (const Unplayable&) {
-      }
-      output.flush();
-    } catch (const Stopped&) {
-    }
+    Needs needs;
+    std::unique_ptr<Machine> machine = make_machine(needs);
+    Output output(*this, rate_);
+    machine->sound = &output;
+    const int got = attempt([&] { machine->play(); });  // kUnplayable: flush what was played; kStopped: closed
+    if (got != kStopped) attempt([&] { output.flush(); });
 #ifndef BBAY_NO_THREADS
     {
       std::lock_guard<std::mutex> lock(mu_);

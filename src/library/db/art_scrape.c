@@ -8,6 +8,9 @@
  *
  * Threads: runs on the library job thread (job.c), one album per turn, never on the UI or engine thread.
  * Without threads: sel_library_scrape_poll does one album per call from the engine idle tick (the hash pass pattern). */
+#if !defined(__amigaos__) && !defined(AMIGA)
+#include <unistd.h>
+#endif
 #include "db_internal.h"
 
 #include "../net/http.h"
@@ -51,6 +54,14 @@ static int buf_sink(void* ctx, const void* data, size_t len) {
     return 1;
 }
 
+/* I1459: 1 while a scrape GET is on the wire (from request start to the body in hand); the UI cover spinner reads it via sel_library_cover_fetching.
+ * One job thread runs every scrape GET, so a plain store is enough. SELECTA_SCRAPE_HOLD_MS (test knob) keeps the flag up that long per GET. */
+static int g_fetching;
+
+int sel_library_cover_fetching(sel_library* lib) {
+    return lib != NULL && __atomic_load_n(&g_fetching, __ATOMIC_RELAXED);
+}
+
 /* One GET into `b`. 1 = 200 with a body, 0 = a definite no (404 and other 4xx but 429), -1 = try again later
  * (no connection, 429, 5xx). */
 static int scrape_get(const char* url, scrape_buf* b, sel_scrape_stats* st) {
@@ -64,7 +75,12 @@ static int scrape_get(const char* url, scrape_buf* b, sel_scrape_stats* st) {
     req.user_agent = SCRAPE_UA;
     b->len = 0;
     st->requests++;
+    __atomic_store_n(&g_fetching, 1, __ATOMIC_RELAXED);
+#if !defined(__amigaos__) && !defined(AMIGA)
+    if (getenv("SELECTA_SCRAPE_HOLD_MS") != NULL) usleep((useconds_t)atol(getenv("SELECTA_SCRAPE_HOLD_MS")) * 1000u);
+#endif
     e = sel_http_request(&req, buf_sink, b, &res);
+    __atomic_store_n(&g_fetching, 0, __ATOMIC_RELAXED);
     if (e != SEL_HTTP_OK) return -1;
     if (res.status == 200 && b->len > 0) return 1;
     if (res.status == 200 || res.status == 404 || (res.status >= 400 && res.status < 500 && res.status != 429)) return 0;
@@ -406,7 +422,7 @@ static int folder_each(void* ctx, const char* name, int is_dir) {
 }
 
 /* 1 = cover stored under the song's key, 0 = none found. */
-static int folder_art(sel_library* lib, const char* key, int id) {
+static int folder_art(sel_library* lib, const char* key, const char* mk, int id) {
     char source[32], path[SCRAPE_URL_MAX], dir[SCRAPE_URL_MAX], full[SCRAPE_URL_MAX + 520];
     folder_pick f;
     FILE* fp;
@@ -440,7 +456,7 @@ static int folder_art(sel_library* lib, const char* key, int id) {
     b.len = n;
     if (n < DZ_IMAGE_MAX && is_image(&b)) {
         dz_put(lib, id, "cover", buf, n);
-        dz_put(lib, id, "dz_key", key, strlen(key));
+        dz_put(lib, id, "dz_key", mk, strlen(mk));
         n = 1;
     } else {
         n = 0;
@@ -461,12 +477,12 @@ void sel_library_cover_url_put(sel_library* lib, const char* source, const char*
 }
 
 /* 1 = the stored cover URL answered with an image, now the song's cover. */
-static int url_art(sel_library* lib, const char* key, int id, sel_scrape_stats* st) {
+static int url_art(sel_library* lib, const char* key, const char* mk, int id, sel_scrape_stats* st) {
     char url[SCRAPE_URL_MAX];
     uint8_t* buf;
     scrape_buf b;
     int ok = 0;
-    int n = dz_has(lib, id, "cover_url", (uint8_t*)url, sizeof url - 1u);
+    int n = dz_has(lib, sel_art_dz_id(key), "cover_url", (uint8_t*)url, sizeof url - 1u); /* the source writes it under its own key */
 
     if (n <= 0) return 0;
     url[n] = '\0';
@@ -477,14 +493,41 @@ static int url_art(sel_library* lib, const char* key, int id, sel_scrape_stats* 
     b.len = 0;
     if (scrape_get(url, &b, st) == 1 && b.len < DZ_IMAGE_MAX && is_image(&b)) {
         dz_put(lib, id, "cover", buf, b.len);
-        dz_put(lib, id, "dz_key", key, strlen(key));
+        dz_put(lib, id, "dz_key", mk, strlen(mk));
         ok = 1;
     }
     free(buf);
     return ok;
 }
 
+/* I1454: a song keeps every still it has: the first is its 'cover', the next ones 'dz1'..'dz7' (the slide show of I1384b cycles them). An image the
+ * song already holds (same bytes) is not added twice. 1 = stored, 0 = duplicate or no free slot. */
+static int still_add(sel_library* lib, int id, const char* key, const void* data, size_t len) {
+    uint8_t* tmp = (uint8_t*)malloc(DZ_IMAGE_MAX);
+    char kind[8];
+    int k, ok = 0;
+
+    if (tmp == NULL) return 0;
+    for (k = 0; k < 8; k++) {
+        int n;
+
+        if (k == 0) strcpy(kind, "cover");
+        else snprintf(kind, sizeof kind, "dz%d", k);
+        n = dz_has(lib, id, kind, tmp, DZ_IMAGE_MAX);
+        if (n <= 0) {
+            dz_put(lib, id, kind, data, len);
+            dz_put(lib, id, "dz_key", key, strlen(key));
+            ok = 1;
+            break;
+        }
+        if ((size_t)n == len && memcmp(tmp, data, len) == 0) break;
+    }
+    free(tmp);
+    return ok;
+}
+
 static int ds_step(sel_library* lib, const char* ref, sel_scrape_stats* st);
+static int csdb_cover(sel_library* lib, const char* key, int id, sel_scrape_stats* st);
 
 /* I1440i (design 2.3, D5): a SID song with no folder art or cover_url takes the DeepSID composer photo as its cover. The ds_composer row is the
  * cache of I1440h's fetcher (ds_step runs when the row is missing); the photo is the server's resized JPEG, never the original. The placeholder
@@ -518,9 +561,10 @@ static int composer_art(sel_library* lib, const char* key, int id, sel_scrape_st
                 img.cap = DZ_IMAGE_MAX;
                 img.len = 0;
                 if (scrape_get(url, &img, st) == 1 && img.len < DZ_IMAGE_MAX && is_image(&img)) {
-                    dz_put(lib, id, "cover", img.data, img.len);
-                    dz_put(lib, id, "dz_key", key, strlen(key));
-                    ok = 1;
+                    int first = dz_has(lib, id, "cover", NULL, 0) <= 0; /* I1488: only a photo that becomes the cover is marked; the overlay draws over the cover */
+
+                    ok = still_add(lib, id, key, img.data, img.len);
+                    if (ok && first) dz_put(lib, id, "cover_photo", "1", 1);
                 }
             }
         }
@@ -530,26 +574,50 @@ static int composer_art(sel_library* lib, const char* key, int id, sel_scrape_st
     return ok;
 }
 
-static int dz_step(sel_library* lib, const char* key, sel_scrape_stats* st) {
-    char base[256], url[SCRAPE_URL_MAX], ke[1500], meta[600], shot[SCRAPE_URL_MAX], kind[12], stamp[24];
+/* I1465a: `own` is the song's key; everything stored or asked (stills, dz_key, misses, DeepSID, the Demozoo query) uses its meta key `key`. */
+static int dz_step(sel_library* lib, const char* own, sel_scrape_stats* st) {
+    char key[1100], base[256], url[SCRAPE_URL_MAX], ke[1500], meta[600], shot[SCRAPE_URL_MAX], stamp[24];
     uint8_t seen[24];
     scrape_buf js, img;
     sel_art_op op;
     const char *p, *end = NULL, *fam = NULL;
-    int id, alb, n = 0, r, shots_max = DZ_SHOTS_MAX;
+    int id, alb, n = 0, r, sid, shots_max = DZ_SHOTS_MAX;
     const char* cap_env = getenv("SELECTA_ART_DZ_SHOTS"); /* test knob: a live check fetches one image */
 
     if (cap_env != NULL && atoi(cap_env) > 0 && atoi(cap_env) < shots_max) shots_max = atoi(cap_env);
+    memset(&op, 0, sizeof op);
+    op.op = SEL_ART_META_KEY;
+    op.ref = own;
+    op.data = (uint8_t*)key;
+    op.cap = sizeof key;
+    if (art_request(lib, &op) <= 0) snprintf(key, sizeof key, "%s", own);
     id = sel_art_dz_id(key);
     memset(&op, 0, sizeof op);
     op.op = SEL_ART_FIND;
-    op.ref = key;
+    op.ref = own;
     alb = art_request(lib, &op);
-    if (alb != 0 && dz_has(lib, alb, "cover", NULL, 0) > 0) return 1; /* real art, or screenshots already cached */
-    if (folder_art(lib, key, id) || url_art(lib, key, id, st) || composer_art(lib, key, id, st)) {
+    if (alb != 0 && dz_has(lib, alb, "cover", NULL, 0) > 0) { /* real art, or screenshots already cached */
+        if (alb == id && dz_has(lib, id, "dz_more3", NULL, 0) <= 0 && csdb_cover(lib, key, id, st) >= 0) { /* I1454: a SID cover cached before the rotation gets the CSDb shots once the CSDb answer is in; dz_more2: old dz_more rows were written without one; dz_more3 (I1465f): dz_more2 rows were written before the GameBase64 still */
+            dz_put(lib, id, "dz_more3", "1", 1);
+        }
+        return 1;
+    }
+    if (folder_art(lib, own, key, id) || url_art(lib, own, key, id, st)) {
         st->scraped++;
         return 1;
     }
+    sid = composer_art(lib, key, id, st); /* I1454: the composer photo, then the CSDb shots, then Demozoo: all of them rotate, not the first only */
+    r = csdb_cover(lib, key, id, st);
+    if (sid || r > 0) {
+        st->scraped++;
+        if (r >= 0) dz_put(lib, id, "dz_more3", "1", 1); /* no CSDb answer yet (fetch failed): the next play asks again */
+    }
+    memset(&op, 0, sizeof op);
+    op.op = SEL_ART_DS_KEY;
+    op.ref = key;
+    op.data = (uint8_t*)meta;
+    op.cap = sizeof meta;
+    if (art_request(lib, &op) > 0) return 1; /* I1468 R4: a SID with a DeepSID key gets no Demozoo stills; the title+author match is the fuzzy class that showed other productions */
     memset(meta, 0, sizeof meta);
     if (strncmp(key, "modland:pub/modules/", 20) != 0) { /* I1401: any other source is asked by title + artist from the songs row */
         memset(&op, 0, sizeof op);
@@ -593,9 +661,7 @@ static int dz_step(sel_library* lib, const char* key, sel_scrape_stats* st) {
             r = scrape_get(shot, &img, st);
             if (r < 0) break;
             if (r == 1 && img.len < img.cap && is_image(&img)) {
-                if (n == 0) strcpy(kind, "cover");
-                else snprintf(kind, sizeof kind, "dz%d", n);
-                dz_put(lib, id, kind, img.data, img.len);
+                still_add(lib, id, key, img.data, img.len);
                 n++;
             }
         }
@@ -653,6 +719,104 @@ static void csdb_thumbs(sel_library* lib, const char* base, const char* json, se
     free(img.data);
 }
 
+/* I1465f (design D3a): a game tune's still is the GameBase64 screenshot of its game. The id comes from the ds_file answer of the DeepSID key `dk`
+ * (sel_deepsid_gb64_id: game tunes only); the image is fetched once per gb64 id into the 'cover' row of the key "gb64:<id>" and added to the song's stills.
+ * A 404 writes 'gb64_miss' (epoch seconds) on that key and is not asked again for a day; a 429 or network failure records nothing.
+ * 1 = a still stored, 0 = nothing to add, -1 = network trouble (the caller must not mark the song done, so the next play asks again). */
+static int gb64_cover(sel_library* lib, const char* dk, const char* key, int id, sel_scrape_stats* st) {
+    char gkey[40], base[256], url[SCRAPE_URL_MAX], stamp[24];
+    uint8_t seen[24];
+    scrape_buf img;
+    uint8_t* file = malloc(DS_JSON_MAX);
+    int n = 0, gid, len = 0, r, ok = 0;
+
+    img.data = malloc(DZ_IMAGE_MAX);
+    if (file != NULL && img.data != NULL && (len = dz_has(lib, sel_art_dz_id(dk), "ds_file", file, DS_JSON_MAX - 1u)) > 0) {
+        file[len] = '\0';
+        n = sel_deepsid_gb64_id((const char*)file);
+    }
+    if (n > 0) {
+        snprintf(gkey, sizeof gkey, "gb64:%d", n);
+        gid = sel_art_dz_id(gkey);
+        len = dz_has(lib, gid, "cover", img.data, DZ_IMAGE_MAX);
+        memset(seen, 0, sizeof seen);
+        if (len <= 0 && !(dz_has(lib, gid, "gb64_miss", seen, sizeof seen - 1u) > 0 && (time_t)atol((const char*)seen) > time(NULL) - 86400)) {
+            len = 0;
+            base_url("SELECTA_DEEPSID_URL", "https://hippoplayer.se", base, sizeof base);
+            snprintf(url, sizeof url, "%s/api/deepsid/image/gb64/%d.png?w=320", base, n);
+            img.cap = DZ_IMAGE_MAX;
+            img.len = 0;
+            r = scrape_get(url, &img, st);
+            if (r == 1 && img.len < DZ_IMAGE_MAX && is_image(&img)) {
+                dz_put(lib, gid, "cover", img.data, img.len);
+                dz_put(lib, gid, "dz_key", gkey, strlen(gkey));
+                len = (int)img.len;
+            } else if (r >= 0) { /* 404, or an answer that is no image: a definite no for a day */
+                snprintf(stamp, sizeof stamp, "%lu", (unsigned long)time(NULL));
+                dz_put(lib, gid, "gb64_miss", stamp, strlen(stamp));
+                st->misses++;
+            }
+            else ok = -1;
+        }
+        if (len > 0) ok = still_add(lib, id, key, img.data, (size_t)len);
+    }
+    free(file);
+    free(img.data);
+    return ok;
+}
+
+/* I1450 (design D5): after the composer photo, the first CSDb release screenshot of the song is its cover, before the Demozoo fallback. The ids come from
+ * the ds_csdb row of I1440h (ds_step fetches it when missing); the image is the server's resized JPEG, as in csdb_thumbs. 1 = a still stored,
+ * 0 = the CSDb answer is cached but added nothing, -1 = no CSDb answer (not a DeepSID song, or the fetch failed). */
+static int csdb_cover(sel_library* lib, const char* key, int id, sel_scrape_stats* st) {
+    char dk[1100], base[256], url[SCRAPE_URL_MAX];
+    sel_art_op op;
+    scrape_buf js, img;
+    uint8_t* file;
+    int ids[3], ok = -1, n, i, ni;
+
+    memset(&op, 0, sizeof op);
+    op.op = SEL_ART_DS_KEY;
+    op.ref = key;
+    op.data = (uint8_t*)dk;
+    op.cap = sizeof dk;
+    if (art_request(lib, &op) <= 0) return -1;
+    ds_step(lib, key, st);
+    js.data = malloc(DS_JSON_MAX);
+    img.data = malloc(DZ_IMAGE_MAX);
+    if (js.data != NULL && img.data != NULL && (n = dz_has(lib, sel_art_dz_id(dk), "ds_csdb", js.data, DS_JSON_MAX - 1u)) > 0) {
+        js.data[n] = '\0';
+        ok = 0;
+        file = malloc(DS_JSON_MAX);
+        n = file != NULL ? dz_has(lib, sel_art_dz_id(dk), "ds_file", file, DS_JSON_MAX - 1u) : 0;
+        if (n > 0) file[n] = '\0';
+        ni = n > 0 ? (int)sel_deepsid_csdb_own((const char*)file, (const char*)js.data, ids, 3u) : 0; /* I1468 R3: only the tune's own production; no file answer = no still */
+        free(file);
+        base_url("SELECTA_DEEPSID_URL", "https://hippoplayer.se", base, sizeof base);
+        for (i = 0; i < ni; i++) {
+            snprintf(url, sizeof url, "%s/api/deepsid/image/csdb/%d.jpg?w=320", base, ids[i]);
+            img.cap = DZ_IMAGE_MAX;
+            img.len = 0;
+            if (scrape_get(url, &img, st) == 1 && img.len < DZ_IMAGE_MAX && is_image(&img) && still_add(lib, id, key, img.data, img.len)) ok = 1;
+        }
+    }
+    n = gb64_cover(lib, dk, key, id, st);
+    if (n > 0 && ok < 1) ok = 1; /* a game tune may have no CSDb answer; its GB64 shot still counts as a still stored */
+    if (n < 0) ok = -1; /* GB64 fetch failed: report no answer so the caller leaves dz_more3 unset and the next play retries */
+    free(js.data);
+    free(img.data);
+    return ok;
+}
+
+/* I1465b (design D5a): the default DeepSID capture becomes the song's 'dz_video' link unless Demozoo already stored one. Subtune 0: the playing subtune is not known here. */
+static void ds_video(sel_library* lib, const char* key, const char* json) {
+    char url[128];
+    int id = sel_art_dz_id(key);
+
+    if (dz_has(lib, id, "dz_video", NULL, 0) > 0 || sel_deepsid_youtube(json, 0, url, sizeof url) == 0) return;
+    dz_put(lib, id, "dz_video", url, strlen(url));
+}
+
 /* The names of the "tags" array of a file answer, joined by ", ", into the sticker "deepsid.tags" of the key (an emptied list clears it). */
 static void ds_tags(sel_library* lib, const char* key, const char* json) {
     char all[512], name[96];
@@ -707,13 +871,29 @@ static int ds_list_step(sel_library* lib, const char* spec, sel_scrape_stats* st
     return r < 0 ? -1 : 1;
 }
 
+/* The ds_csdb row (and its 160 px thumbnails) of the song `key` whose ds_file answer is in js; js is reused for the answer. A file with a null or 0
+ * csdbId has no CSDb release. A failed fetch records nothing, so the next ds_step of the song asks again (I1454). */
+static void ds_csdb_step(sel_library* lib, const char* base, const char* key, scrape_buf* js, sel_scrape_stats* st) {
+    char url[SCRAPE_URL_MAX];
+    const char* p = strstr((const char*)js->data, "\"csdbId\"");
+
+    p = p != NULL ? json_value(p + 8) : NULL;
+    if (p == NULL || *p < '1' || *p > '9') return;
+    p = strstr((const char*)js->data, "\"id\"");
+    p = p != NULL ? json_value(p + 4) : NULL;
+    if (p == NULL || atoi(p) <= 0) return;
+    snprintf(url, sizeof url, "%s/api/deepsid/csdb/%d", base, atoi(p));
+    js->cap = DS_JSON_MAX - 1u;
+    if (ds_fetch(lib, key, "ds_csdb", url, js, st) == 1) csdb_thumbs(lib, base, (const char*)js->data, st);
+}
+
 /* One song. Returns 1 done (stored, cached or nothing to ask), -1 network trouble (nothing recorded). */
 static int ds_step(sel_library* lib, const char* ref, sel_scrape_stats* st) {
     char base[256], key[1100], fkey[1100], enc[1100], url[SCRAPE_URL_MAX], stamp[24];
     uint8_t seen[24];
     scrape_buf js;
     sel_art_op op;
-    const char *p, *slash;
+    const char* slash;
     int id, r;
 
     memset(&op, 0, sizeof op);
@@ -723,9 +903,22 @@ static int ds_step(sel_library* lib, const char* ref, sel_scrape_stats* st) {
     op.cap = sizeof key;
     if (art_request(lib, &op) <= 0) return 1; /* not a SID of HVSC/CGSC: no DeepSID data */
     id = sel_art_dz_id(key);
-    if (dz_has(lib, id, "ds_file", NULL, 0) > 0) return 1;
+    if (dz_has(lib, id, "ds_file", NULL, 0) > 0) {
+        if ((js.data = malloc(DS_JSON_MAX)) == NULL) return 1;
+        js.cap = DS_JSON_MAX - 1u;
+        r = dz_has(lib, id, "ds_file", js.data, js.cap);
+        if (r > 0) { /* I1454: a cached file whose CSDb fetch failed (route missing, network) asks again, else its SID never gets the release stills */
+            js.data[r < (int)js.cap ? r : (int)js.cap] = '\0';
+            base_url("SELECTA_DEEPSID_URL", "https://hippoplayer.se", base, sizeof base);
+            ds_tags(lib, key, (const char*)js.data); /* I1465b: songs cached before the tags sticker existed get it too, no fetch */
+            ds_video(lib, key, (const char*)js.data); /* I1465b5: local parse of the cached answer, no fetch; fills songs cached before ds_video existed */
+            if (dz_has(lib, id, "ds_csdb", NULL, 0) <= 0) ds_csdb_step(lib, base, key, &js, st);
+        }
+        free(js.data);
+        return 1;
+    }
     memset(seen, 0, sizeof seen);
-    if (dz_has(lib, id, "ds_miss", seen, sizeof seen - 1u) > 0 && (time_t)atol((const char*)seen) > time(NULL) - (time_t)SEL_ART_SCRAPE_RETRY_DAYS * 86400) return 1;
+    if (dz_has(lib, id, "ds_miss2", seen, sizeof seen - 1u) > 0 && (time_t)atol((const char*)seen) > time(NULL) - (time_t)SEL_ART_SCRAPE_RETRY_DAYS * 86400) return 1;
     js.data = malloc(DS_JSON_MAX);
     js.cap = DS_JSON_MAX - 1u;
     if (js.data == NULL) return -1;
@@ -736,16 +929,8 @@ static int ds_step(sel_library* lib, const char* ref, sel_scrape_stats* st) {
     r = ds_fetch(lib, key, "ds_file", url, &js, st);
     if (r == 1) {
         ds_tags(lib, key, (const char*)js.data);
-        p = strstr((const char*)js.data, "\"csdbId\"");
-        p = p != NULL ? json_value(p + 8) : NULL;
-        if (p != NULL && *p >= '1' && *p <= '9') { /* null or 0: the file has no CSDb release */
-            p = strstr((const char*)js.data, "\"id\"");
-            p = p != NULL ? json_value(p + 4) : NULL;
-            if (p != NULL && atoi(p) > 0) {
-                snprintf(url, sizeof url, "%s/api/deepsid/csdb/%d", base, atoi(p));
-                if (ds_fetch(lib, key, "ds_csdb", url, &js, st) == 1) csdb_thumbs(lib, base, (const char*)js.data, st); /* a failure here is retried never: the file row is the cache gate; shortcut, upgrade when CSDb flaps */
-            }
-        }
+        ds_video(lib, key, (const char*)js.data);
+        ds_csdb_step(lib, base, key, &js, st);
         slash = strrchr(key, '/');
         if (slash != NULL && (size_t)(slash - key) < sizeof fkey) {
             snprintf(fkey, sizeof fkey, "%.*s", (int)(slash - key), key);
@@ -755,9 +940,11 @@ static int ds_step(sel_library* lib, const char* ref, sel_scrape_stats* st) {
             }
         }
         st->scraped++;
-    } else if (r == 0) {
+    } else if (r == 0 && js.len > 0 && js.data[0] == '{') {
+        /* I1450: only a JSON answer is the API saying "not found". An HTML 404 (route missing on the site) records nothing, so the next scrape retries.
+         * The kind is ds_miss2: the old ds_miss rows were written while the route was missing and are ignored once. */
         snprintf(stamp, sizeof stamp, "%lu", (unsigned long)time(NULL));
-        dz_put(lib, id, "ds_miss", stamp, strlen(stamp));
+        dz_put(lib, id, "ds_miss2", stamp, strlen(stamp));
         st->misses++;
     } else {
         st->errors++;

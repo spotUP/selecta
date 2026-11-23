@@ -31,6 +31,9 @@ int art_known(desk_art* a, const char* title);
 /* I689: drops the entries that resolved to no album and the failed-cover marks, so the next art_load looks them up again. Called when the
  * library changes: a lookup that missed before the scan created the albums row must not outlive it. Entries with a cover stay. */
 void art_forget_misses(desk_art* a);
+/* I1454: reads the stills and video link of a loaded `title` again on the worker, entry kept meanwhile, so stills a scrape stores
+ * during the play join the rotation without a restart. No-op for a title not loaded or already queued. */
+void art_recheck(desk_art* a, const char* title);
 /* The tile pixels (DESK_ART_TILE_EDGE squared) of the album of the song at queue path `title`, NULL when it has no artwork. */
 const uint32_t* art_tile(desk_art* a, const char* title);
 /* I1384d: the cover of the album of `title` decoded from the stored full image into edge x edge pixels (aspect kept, black bars), for views
@@ -41,6 +44,9 @@ const uint32_t* art_big(desk_art* a, const char* title, int32_t edge);
 uint32_t art_frames(desk_art* a, const char* title);
 const uint32_t* art_big_frame(desk_art* a, const char* title, int32_t edge, uint32_t n);
 const char* art_video(desk_art* a, const char* title);
+/* I1488: 1 when still `frame` of the album of `title` is its cover and that cover is an artist/composer photo (I1488d: the slide show's
+ * screenshots of a photo-cover album are not). */
+int art_is_photo(desk_art* a, const char* title, uint32_t frame);
 /* I678e: the dominant colour (0xAARRGGBB) of the cover of the album of the song at `title`; 0 when it has no artwork. Computed once per art
  * entry and cached; art_dominants counts the computations. */
 int art_dominant(desk_art* a, const char* title, uint32_t* argb);

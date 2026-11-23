@@ -115,16 +115,10 @@ static uint32_t tree_playlist(const char* tree, uint32_t folder_id, const char* 
     return 0;
 }
 
-/* Id of the top level folder FOLDER_NAME, made when missing; 0 on failure. Leaves the tree text in s->tree. */
-static uint32_t ensure_folder(sync_state* s) {
-    const char* l = s->tree;
-    uint32_t count = 0, id = 0;
+/* Id of the top level folder FOLDER_NAME in the tree text, 0 when none. */
+static uint32_t tree_folder(const char* l) {
     size_t fl = sizeof FOLDER_NAME - 1u;
 
-    s->tree[0] = '\0';
-    if (sel_library_folder_tree(s->cfg->lib, s->tree, TREE_BYTES, &count) != SEL_FOLDER_OK) {
-        return 0;
-    }
     while (l != NULL && *l != '\0') {
         if (l[0] == 'F' && l[1] == ' ') {
             char* after;
@@ -139,7 +133,37 @@ static uint32_t ensure_folder(sync_state* s) {
             l++;
         }
     }
+    return 0;
+}
+
+/* Id of the top level folder FOLDER_NAME, made when missing; 0 on failure. Leaves the tree text in s->tree. */
+static uint32_t ensure_folder(sync_state* s) {
+    uint32_t count = 0, id = 0;
+
+    s->tree[0] = '\0';
+    if (sel_library_folder_tree(s->cfg->lib, s->tree, TREE_BYTES, &count) != SEL_FOLDER_OK) {
+        return 0;
+    }
+    id = tree_folder(s->tree);
+    if (id != 0) {
+        return id;
+    }
     return sel_library_folder_add(s->cfg->lib, FOLDER_NAME, 0, &id) == SEL_FOLDER_OK ? id : 0;
+}
+
+uint32_t sel_hippo_playlist_named(sel_library* lib, const sel_host* host, const char* title) {
+    char* tree = host->mem_alloc(host, TREE_BYTES, SEL_MEM_FAST);
+    uint32_t count = 0, id = 0, folder;
+
+    if (tree == NULL) {
+        return 0;
+    }
+    tree[0] = '\0';
+    if (sel_library_folder_tree(lib, tree, TREE_BYTES, &count) == SEL_FOLDER_OK && (folder = tree_folder(tree)) != 0) {
+        id = tree_playlist(tree, folder, title);
+    }
+    host->mem_free(host, tree);
+    return id;
 }
 
 int sel_hippo_file_keys(const sel_host* host, const char* path, char* out, size_t cap) {

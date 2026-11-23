@@ -210,8 +210,12 @@ int sel_dup_rebuild(sqlite3* db);
 /* I1276: the `hvsc:` key owning the STIL stickers of a modland-HVSC or hvsc.c64.org URL key; any other key maps to itself. */
 void sel_stil_owner_key(const char* key, char* out, size_t cap);
 /* I1440g: the DeepSID key `hvsc:<path>` of a SID song, by route (design 2.1). Returns SEL_DEEPSID_*; out is empty on NONE. */
-enum { SEL_DEEPSID_NONE, SEL_DEEPSID_HVSC, SEL_DEEPSID_MODLAND, SEL_DEEPSID_MD5, SEL_DEEPSID_SUFFIX };
+enum { SEL_DEEPSID_NONE, SEL_DEEPSID_HVSC, SEL_DEEPSID_MODLAND, SEL_DEEPSID_MD5, SEL_DEEPSID_SUFFIX, SEL_DEEPSID_TWIN };
 int sel_deepsid_key(sqlite3* db, const char* source, const char* path, const char* md5, char* out, size_t cap);
+/* I1465a: the meta key of song key `key` (design 3), the key all artwork and metadata of the song hangs off; written to out, cached in song_meta_key.
+ * Returns the route (SEL_META_*); SEL_META_OWN: out is the song's own key. */
+enum { SEL_META_OWN, SEL_META_SID, SEL_META_HASH, SEL_META_TWIN };
+int sel_meta_key(sqlite3* db, const char* key, char* out, size_t cap);
 /* I1094b: the single-row writers' two halves. sel_dup_md5_of reads the md5 of song `key` ("" when no row or none) BEFORE the write;
  * sel_dup_after regroups that old md5 and the md5 `key` has AFTER the write (a delete leaves no row: only the old group moves). */
 void sel_dup_md5_of(sqlite3* db, const char* key, char out[33]);
@@ -324,7 +328,8 @@ int sel_fetch_job_pending(sel_library* lib);  /* job_lock held */
 void sel_sysf_job_run(sel_library* lib);     /* job_lock held on entry and exit; one request per call */
 void sel_fetch_job_run(sel_library* lib);     /* job_lock held on entry and exit; drops it around the transfer */
 #endif
-int sel_art_dz_id(const char* key);                /* art.c: the artwork.album_id (negative, no albums row) that holds the Demozoo screenshots of song key `key` (I1303c) */
+int sel_art_photo_backfill(sqlite3* db);           /* art.c (I1488c): marks old composer-photo covers with 'cover_photo'; idempotent, returns rows added */
+int sel_art_dz_id(const char* key);               /* art.c: the artwork.album_id (negative, no albums row) that holds the Demozoo screenshots of song key `key` (I1303c) */
 void sel_pin_job_run(sel_library* lib);       /* I406b: writes the queued pinned hits as one SCAN_BATCH (no lock held) */
 void sel_rating_job_run(sel_library* lib);    /* sends every pending rating (no lock held) */
 

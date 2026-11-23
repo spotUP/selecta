@@ -4,6 +4,9 @@
 #include <selecta/uimodel/keys.h>
 
 #include <SDL3/SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/html5.h>
+#endif
 #ifdef __APPLE__
 #include "macos/route_picker.h"
 #endif
@@ -224,6 +227,17 @@ desk_sdl* desk_sdl_open(int32_t w, int32_t h) {
     if (b->window != NULL) { /* the offscreen and dummy drivers have no GL: render in software */
         b->renderer = SDL_CreateRenderer(b->window, b->headless ? "software" : NULL);
     }
+#ifdef __EMSCRIPTEN__ /* I694a: name the renderer SDL picked, the browser round 4 could not tell */
+    {
+        int ww = 0, wh = 0, pw = 0, ph = 0, ow = 0, oh = 0;
+        SDL_GetWindowSize(b->window, &ww, &wh);
+        SDL_GetWindowSizeInPixels(b->window, &pw, &ph);
+        if (b->renderer != NULL) {
+            SDL_GetCurrentRenderOutputSize(b->renderer, &ow, &oh);
+        }
+        fprintf(stderr, "selecta: web renderer %s, request %dx%d window %dx%d pixels %dx%d render %dx%d density %.2f\n", b->renderer != NULL ? SDL_GetRendererName(b->renderer) : "none", (int)w, (int)h, ww, wh, pw, ph, ow, oh, (double)SDL_GetWindowPixelDensity(b->window));
+    }
+#endif
     if (b->renderer == NULL || !make_texture(b, w, h)) {
         if (b->renderer == NULL) {
             fprintf(stderr, "selecta: SDL %s failed: %s\n", b->window == NULL ? "window" : "renderer", SDL_GetError());
@@ -302,7 +316,20 @@ static uint64_t hash_surface(const SDL_Surface* s, int32_t w, int32_t h) {
 
 void desk_sdl_present(desk_sdl* b, const sel_gui_canvas* c) {
     const uint32_t* px = (const uint32_t*)c->pixels;
+#ifndef __EMSCRIPTEN__
     uint32_t i;
+#endif
+#ifdef __EMSCRIPTEN__ /* I694a: the web texture keeps only what was uploaded; upload the whole canvas so a lost or partial dirty list never leaves black regions */
+    {
+        SDL_Rect all;
+        all.x = 0;
+        all.y = 0;
+        all.w = c->w;
+        all.h = c->h;
+        SDL_UpdateTexture(b->texture, &all, px, c->w * 4);
+        b->upload_pixels += (uint32_t)all.w * (uint32_t)all.h;
+    }
+#else
     for (i = 0; i < c->dirty_n; i++) {
         SDL_Rect r;
         r.x = c->dirty[i].x;
@@ -312,6 +339,7 @@ void desk_sdl_present(desk_sdl* b, const sel_gui_canvas* c) {
         SDL_UpdateTexture(b->texture, &r, px + (size_t)r.y * (size_t)c->w + (size_t)r.x, c->w * 4);
         b->upload_pixels += (uint32_t)r.w * (uint32_t)r.h;
     }
+#endif
     SDL_RenderClear(b->renderer);
     SDL_RenderTexture(b->renderer, b->texture, NULL, NULL);
     SDL_RenderPresent(b->renderer);
@@ -411,8 +439,13 @@ int desk_sdl_open_folder_dialog(desk_sdl* b) {
     if (b == NULL || b->window == NULL || b->headless) {
         return 0;
     }
+#ifdef __EMSCRIPTEN__ /* I694a: the SDL 3.2.22 Emscripten port has no file dialogs */
+    (void)folder_chosen;
+    return 0;
+#else
     SDL_ShowOpenFolderDialog(folder_chosen, b, b->window, NULL, 0);
     return 1;
+#endif
 }
 
 /* I652c: the native file dialog for a playlist file (.m3u .m3u8 .pls); the answer arrives like the folder dialog's, as a drop. */
@@ -451,8 +484,13 @@ int desk_sdl_open_file_dialog(desk_sdl* b) {
     if (b == NULL || b->window == NULL || b->headless) {
         return 0;
     }
+#ifdef __EMSCRIPTEN__ /* I694a: the SDL 3.2.22 Emscripten port has no file dialogs */
+    (void)filters;
+    return 0;
+#else
     SDL_ShowOpenFileDialog(folder_chosen, b, b->window, filters, 1, NULL, 0);
     return 1;
+#endif
 }
 
 int desk_sdl_next_input(desk_sdl* b, sel_gui_input* ev) {
@@ -606,7 +644,10 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
         case SDL_EVENT_MOUSE_BUTTON_UP:
         case SDL_EVENT_MOUSE_MOTION:
         case SDL_EVENT_MOUSE_WHEEL:
-        case SDL_EVENT_PINCH_UPDATE: {
+#ifndef __EMSCRIPTEN__ /* I694a: the SDL 3.2.22 Emscripten port has no pinch events (touch lands in I694j) */
+        case SDL_EVENT_PINCH_UPDATE:
+#endif
+        {
             sel_gui_raw raw;
             memset(&raw, 0, sizeof raw);
             SDL_ConvertEventToRenderCoordinates(b->renderer, &ev);
@@ -619,9 +660,11 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
                 raw.kind = SEL_GUI_RAW_WHEEL;
                 raw.dx = q16_of(ev.wheel.x * dir);
                 raw.dy = q16_of(ev.wheel.y * dir);
+#ifndef __EMSCRIPTEN__
             } else if (ev.type == SDL_EVENT_PINCH_UPDATE) {
                 raw.kind = SEL_GUI_RAW_PINCH;
                 raw.scale = q16_of(ev.pinch.scale);
+#endif
             } else {
                 raw.kind = ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? SEL_GUI_RAW_BUTTON_DOWN : SEL_GUI_RAW_BUTTON_UP;
                 raw.x = (int32_t)ev.button.x;
@@ -684,6 +727,17 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
             result = DESK_SDL_ACTIVITY;
         }
     }
+#ifdef __EMSCRIPTEN__ /* I694a: the canvas may be sized after the window opens without any resize event; re-read the pixel size so the first layout uses it */
+    if (result != DESK_SDL_RESIZE) {
+        int pw = 0, ph = 0;
+        SDL_GetWindowSizeInPixels(b->window, &pw, &ph);
+        if (pw > 0 && ph > 0 && (pw != b->w || ph != b->h)) {
+            *w = pw;
+            *h = ph;
+            result = DESK_SDL_RESIZE;
+        }
+    }
+#endif
     return result;
 }
 

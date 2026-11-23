@@ -1,0 +1,3 @@
+# I1504d: the settings slider and toggle send PREF_SET, not the commands; the stage must follow.
+PREF_SET output.led "on"
+PREF_SET mix.stereo_width "50"

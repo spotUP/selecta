@@ -2,6 +2,7 @@
 #include "art.h"
 
 #include <selecta/engine.h>
+#include <selecta/uimodel.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -172,31 +173,6 @@ static uint8_t* fetch(const sel_ui_art* src, int64_t album, const char* kind, ui
     return buf;
 }
 
-/* I1384c: the whole picture fits the edge x edge square `px`, aspect kept, black bars on the short side: Demozoo screenshots are wide
- * (360x284) and a centre crop cut off their sides. Square album covers fill it. 0 on out of memory. */
-static int fit_square(const uint32_t* img, int32_t w, int32_t h, uint32_t* px, int32_t edge) {
-    int32_t fw = w >= h ? edge : (int32_t)((int64_t)edge * w / h);
-    int32_t fh = w >= h ? (int32_t)((int64_t)edge * h / w) : edge;
-    uint32_t* sq;
-    int32_t y, x;
-
-    if (fw < 1) fw = 1;
-    if (fh < 1) fh = 1;
-    sq = (uint32_t*)malloc((size_t)fw * (size_t)fh * sizeof *sq);
-    if (sq == NULL) {
-        return 0;
-    }
-    sel_gui_image_scale(img, w, h, sq, fw, fh);
-    for (y = 0; y < edge * edge; y++) px[y] = 0xFF000000u;
-    for (y = 0; y < fh; y++) {
-        for (x = 0; x < fw; x++) {
-            px[(size_t)(y + (edge - fh) / 2) * (size_t)edge + (size_t)(x + (edge - fw) / 2)] = sq[(size_t)y * (size_t)fw + (size_t)x];
-        }
-    }
-    free(sq);
-    return 1;
-}
-
 /* Worker side. Thumb row first; else decode the cover, scale it to the tile size and write the thumb row back. Fills `px`
  * (DESK_ART_TILE_EDGE squared); 0 when the album has no usable cover. */
 static int load_album(art_job* j, int64_t album, const char* thumb_kind, uint32_t* px) {
@@ -220,7 +196,7 @@ static int load_album(art_job* j, int64_t album, const char* thumb_kind, uint32_
         if (img != NULL) {
             uint8_t* out = (uint8_t*)malloc(ART_THUMB_MAX);
             j->decodes++;
-            if (out != NULL && fit_square(img, w, h, px, DESK_ART_TILE_EDGE)) {
+            if (out != NULL && sel_gui_image_fit_square(img, w, h, px, DESK_ART_TILE_EDGE)) {
                 len = sel_gui_thumb_pack(px, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE, out, ART_THUMB_MAX);
                 if (len > 0u) {
                     j->src->put(j->src->ctx, album, thumb_kind, out, len);
@@ -300,7 +276,16 @@ static void job_merge(desk_art* a) {
         if (j->album[i] == 0 && j->gen != a->gen) {
             continue; /* a miss from before art_forget_misses: it is looked up again */
         }
-        if (find_entry(a, j->title[i]) != NULL || a->count >= ART_TITLES) {
+        if ((e = find_entry(a, j->title[i])) != NULL) {
+            if (e->album != 0 && e->album == j->album[i]) { /* I1454: an art_recheck: stills that landed after the first read join the rotation */
+                e->kmask = j->kmask[i];
+                free(e->video);
+                e->video = j->video[i];
+                j->video[i] = NULL;
+            }
+            continue;
+        }
+        if (a->count >= ART_TITLES) {
             continue;
         }
         e = &a->entry[a->count++];
@@ -405,6 +390,30 @@ void art_forget_misses(desk_art* a) {
     a->gen++;
 }
 
+void art_recheck(desk_art* a, const char* title) {
+    char* c;
+    if (a == NULL || title == NULL || find_entry(a, title) == NULL || in_pending(a, title)) {
+        return; /* not loaded yet (art_load reads it fresh) or already queued */
+    }
+    if (a->pend_n == a->pend_cap) {
+        uint32_t cap = a->pend_cap != 0u ? a->pend_cap * 2u : 64u;
+        char** p = (char**)realloc(a->pend, cap * sizeof *p);
+        if (p == NULL) {
+            return;
+        }
+        a->pend = p;
+        a->pend_cap = cap;
+    }
+    if ((c = (char*)malloc(strlen(title) + 1u)) == NULL) {
+        return;
+    }
+    strcpy(c, title);
+    a->pend[a->pend_n++] = c;
+    if (art_threaded()) {
+        job_start(a);
+    }
+}
+
 void art_load(desk_art* a, const char* const* titles, uint32_t n) {
     uint32_t i;
     if (a == NULL) {
@@ -467,7 +476,7 @@ static void big_worker(void* ctx) {
         free(blob);
         if (img != NULL) {
             b->px = (uint32_t*)malloc((size_t)b->edge * (size_t)b->edge * sizeof *b->px);
-            if (b->px != NULL && !fit_square(img, w, h, b->px, b->edge)) {
+            if (b->px != NULL && !sel_gui_image_fit_square(img, w, h, b->px, b->edge)) {
                 free(b->px);
                 b->px = NULL;
             }
@@ -478,15 +487,14 @@ static void big_worker(void* ctx) {
 
 uint32_t art_frames(desk_art* a, const char* title) {
     art_entry* e = a != NULL ? find_entry(a, title) : NULL;
-    uint32_t n = 0u, k;
 
-    if (e == NULL || e->album == 0) {
-        return 0u;
-    }
-    for (k = 0; k < 8u; k++) {
-        n += (e->kmask >> k) & 1u;
-    }
-    return n > 0u ? n : 1u; /* a source without kinds holds just the cover */
+    return e == NULL || e->album == 0 ? 0u : sel_uim_art_frames(e->kmask);
+}
+
+int art_is_photo(desk_art* a, const char* title, uint32_t frame) {
+    art_entry* e = a != NULL ? find_entry(a, title) : NULL;
+
+    return e != NULL && e->album != 0 && sel_uim_art_photo_shown(e->kmask, frame);
 }
 
 const char* art_video(desk_art* a, const char* title) {
@@ -497,20 +505,13 @@ const char* art_video(desk_art* a, const char* title) {
 const uint32_t* art_big_frame(desk_art* a, const char* title, int32_t edge, uint32_t n) {
     art_entry* e;
     art_big_job* b;
-    uint32_t i, k;
+    uint32_t i;
     int32_t frame = 0;
 
     if (a == NULL || edge <= DESK_ART_TILE_EDGE || edge > 2048 || (e = find_entry(a, title)) == NULL || e->album == 0) {
         return NULL;
     }
-    if (e->kmask != 0u) { /* the n-th present still */
-        for (k = 0; k < 8u; k++) {
-            if (((e->kmask >> k) & 1u) != 0u && n-- == 0u) {
-                frame = (int32_t)k;
-                break;
-            }
-        }
-    }
+    frame = (int32_t)sel_uim_art_frame_kind(e->kmask, n); /* the n-th present still */
     for (i = 0; i < a->big_n; i++) {
         if (a->big[i].album == e->album && a->big[i].edge == edge && a->big[i].frame == frame) {
             return a->big[i].px;

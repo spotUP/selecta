@@ -266,6 +266,25 @@ static void test_scrim_shadow(void) {
     drop(c);
 }
 
+/* I1502b: the cover scrim ramp: strip i of n gets (peak * (i + 1) / n) * weight >> 16. */
+static void test_scrim_ramp(void) {
+    sel_gui_canvas* c = make(SEL_GUI_RGBA32, 8, 20);
+    uint32_t top, bot;
+    sel_gui_fill_rect(c, R(0, 0, 8, 20), 0xFFFFFFFFu);
+    sel_gui_scrim_ramp(c, R(0, 0, 8, 20), 0x000000u, 200u, 2, 65536); /* n = 10: first alpha 20, last 200 */
+    top = chan(sel_gui_pixel(c, 3, 0), 16);
+    bot = chan(sel_gui_pixel(c, 3, 19), 16);
+    CHECK(top >= 234u && top <= 236u);
+    CHECK(bot >= 54u && bot <= 56u);
+    sel_gui_fill_rect(c, R(0, 0, 8, 20), 0xFFFFFFFFu);
+    sel_gui_scrim_ramp(c, R(0, 0, 8, 20), 0x000000u, 200u, 2, 0);
+    CHECK(sel_gui_pixel(c, 3, 19) == 0xFFFFFFu && sel_gui_pixel(c, 3, 0) == 0xFFFFFFu); /* weight 0 draws nothing */
+    sel_gui_scrim_ramp(c, R(0, 0, 8, 20), 0x000000u, 200u, 2, 32768);   /* half: last alpha 100 */
+    bot = chan(sel_gui_pixel(c, 3, 19), 16);
+    CHECK(bot >= 154u && bot <= 156u);
+    drop(c);
+}
+
 /* I513: the shadow of a rounded card follows its corners. The square ring left the box corner outside the arc at the
  * background colour, a light notch inside a dark square bracket. */
 static void test_shadow_round_card(void) {
@@ -692,6 +711,7 @@ int main(void) {
     test_line_mask_image();
     test_blit_image_round();
     test_scrim_shadow();
+    test_scrim_ramp();
     test_shadow_round_card();
     test_index8_text_blend();
     test_headline_shades();

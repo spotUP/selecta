@@ -98,14 +98,16 @@ static int test_set(void) {
     memset(&v, 0, sizeof v);
     memset(&f, 0, sizeof f);
     CHECK(sel_uim_budget_for(&b, "rgba32"), "budget");
-    CHECK(mui_vizset_load(&s, fake_find, NULL) == 3u && s.n == 3u, "load found %u, want 3 (missing plugin skipped)", s.n);
-    CHECK(strcmp(s.name_[0], "Fake Scope") == 0 && strcmp(s.name_[1], "viz_spectrum") == 0 && strcmp(s.name_[2], "SID PatternScope") == 0 && s.name_[3] == NULL, "names");
+    CHECK(mui_vizset_load(&s, fake_find, NULL) == 4u && s.n == 4u, "load found %u, want 4 (missing plugin skipped, Cover Art added)", s.n);
+    CHECK(strcmp(s.name_[0], "Fake Scope") == 0 && strcmp(s.name_[1], "viz_spectrum") == 0 && strcmp(s.name_[2], "SID PatternScope") == 0 && strcmp(s.name_[3], "Cover Art") == 0 && s.name_[4] == NULL, "names");
     CHECK(mui_vizset_select(&s, "viz_spectrum") == 1 && s.sel == 1u, "select by id");
     CHECK(mui_vizset_select(&s, "viz_levels") == -1 && s.sel == 1u, "unknown id keeps selection");
-    CHECK(mui_vizset_load(&s, fake_find, "viz_spectrum") == 3u && s.sel == 1u, "pref selects");
+    CHECK(mui_vizset_select(&s, "viz_cover") == 3 && s.fn[3] == NULL && strstr(mui_vizset_line(&s), "ui.desktop.viz viz_cover") != NULL, "cover entry"); /* I1386m */
+    (void)mui_vizset_select(&s, "viz_spectrum");
+    CHECK(mui_vizset_load(&s, fake_find, "viz_spectrum") == 4u && s.sel == 1u, "pref selects");
     CHECK(mui_vizset_line(&s) != NULL && strstr(mui_vizset_line(&s), "ui.desktop.viz viz_spectrum") != NULL, "pick line");
     CHECK(mui_vizset_load(&s, NULL, NULL) == 0u && mui_vizset_line(&s) == NULL, "no registry, no plugins");
-    CHECK(mui_vizset_load(&s, fake_find, NULL) == 3u, "reload");
+    CHECK(mui_vizset_load(&s, fake_find, NULL) == 4u, "reload");
     calls0 = fake_calls;
     f.seq = 0;
     CHECK(mui_vizset_step(&s, &v, &f, &b, 1000u, 6u, 2u, 256, px) == 0 && fake_calls == calls0, "seq 0 rendered");

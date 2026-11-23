@@ -183,6 +183,20 @@ int sel_song_key_of_url(const char* ref, char* out, size_t n) {
     if (ref == NULL || out == NULL || n == 0) {
         return 0;
     }
+    if (strncmp(ref, "http", 4) == 0) { /* I285b: a pasted URL of a streams source (youtube.com, youtu.be) through its path_in */
+        uint32_t i;
+        char path[SEL_SONG_KEY_MAX];
+
+        sel_source_register_builtin();
+        for (i = 0; i < sel_source_count(); i++) {
+            const sel_source* s = sel_source_get(i);
+
+            if (s != NULL && (s->flags & SEL_SOURCE_STREAMS) != 0 && s->path_in != NULL && s->path_in(ref, path, sizeof path) &&
+                sel_song_key(s->id, path, out, n)) {
+                return 1;
+            }
+        }
+    }
     if (url_host_prefix(ref, &p, &kp) == 0 || (strcmp(kp, "modland:") == 0 && strncmp(p, "pub/modules/", 12) != 0)) {
         size_t len = strlen(ref);
         if (len + 1u > n) {
@@ -342,6 +356,27 @@ static uint32_t g_search_runs;
 
 uint32_t sel_source_search_runs(void) {
     return SEL_COUNT_GET(&g_search_runs);
+}
+
+int sel_source_stats(const char* id, uint32_t* runs, const char** state) {
+    uint32_t i, n = id != NULL && g_reg_count != NULL && g_reg_get != NULL ? g_reg_count() : 0;
+
+    for (i = 0; i < n; i++) {
+        const sel_tag* desc = g_reg_get(i);
+        const sel_tag* hooks = desc != NULL && sel_tag_find(desc, SEL_PLUGIN_KIND, 0) == (uintptr_t)SEL_PLUGIN_KIND_SOURCE
+                                   ? sel_plugin_resolve((const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0))
+                                   : NULL;
+        const sel_source* src = hooks != NULL ? (const sel_source*)sel_tag_find(hooks, SEL_SRC_DESCRIPTOR, 0) : NULL;
+        void (*fn)(uint32_t*, const char**) = NULL;
+        uintptr_t p = hooks != NULL ? sel_tag_find(hooks, SEL_SRC_STATS, 0) : 0;
+
+        if (src != NULL && src->id != NULL && strcmp(src->id, id) == 0 && p != 0) {
+            memcpy(&fn, &p, sizeof fn); /* a function pointer through the tag's integer, as pedantic C has no direct cast */
+            fn(runs, state);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int sel_source_search(const sel_host* host, const char* id, const char* query, sel_search_sink* out) {

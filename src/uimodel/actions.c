@@ -129,6 +129,7 @@ static const struct {
     {"CANCEL_OPEN", "sent by the Cancel button on the loading now-playing bar (I1415), shown only while an open runs"},
     {"SYSFILE_INSTALL", "sent by the Get File button and the system file dialog (I710ga6), which pick the file name and path"},
     {"SYSFILE_RETRY", "sent by the Retry Download button of the system file dialog (I710ga6), which names the waiting file"},
+    {"SUPPORT_GET", "sent by the Download Support Files button of Settings (I1223f), which names the plugin and the mode (get or count)"},
 };
 #undef ARG
 #undef PROTO
