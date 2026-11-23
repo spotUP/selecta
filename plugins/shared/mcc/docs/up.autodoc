@@ -623,10 +623,10 @@
 *       UPA_Button_Caption -- attribute of UP-Button.mcc
 *
 *   FUNCTION
-*       STRPTR shown text
+*       STRPTR shown text; a set relayouts the parent and updates the tooltip
 *
 *   INPUTS
-*       UPA_Button_Caption - access I. Tag value from <mcc/up.h>.
+*       UPA_Button_Caption - access ISG. Tag value from <mcc/up.h>.
 *
 *   RESULT
 *       Read with GetAttr/get(), set with SetAttrs/set() or in the MUI_NewObject tag list, as the access letters allow (I = initial, S = set, G = get).
@@ -680,10 +680,48 @@
 *       UPA_Button_AltIcon -- attribute of UP-Button.mcc
 *
 *   FUNCTION
-*       STRPTR icon name swapped in by mui_aabtn_set_alt; NULL, absent or unknown = none
+*       STRPTR icon name swapped in by UPA_Button_Alt; NULL, absent or unknown = none
 *
 *   INPUTS
 *       UPA_Button_AltIcon - access I. Tag value from <mcc/up.h>.
+*
+*   RESULT
+*       Read with GetAttr/get(), set with SetAttrs/set() or in the MUI_NewObject tag list, as the access letters allow (I = initial, S = set, G = get).
+*
+*   SEE ALSO
+*       <mcc/up.h>, UP-Button.mcc
+*
+******/
+
+/****** UP-Button.mcc/UPA_Button_Alt ******
+*
+*   NAME
+*       UPA_Button_Alt -- attribute of UP-Button.mcc
+*
+*   FUNCTION
+*       BOOL show UPA_Button_AltIcon instead of UPA_Button_Icon (play/pause); redraws and relayouts when live
+*
+*   INPUTS
+*       UPA_Button_Alt - access IS. Tag value from <mcc/up.h>.
+*
+*   RESULT
+*       Read with GetAttr/get(), set with SetAttrs/set() or in the MUI_NewObject tag list, as the access letters allow (I = initial, S = set, G = get).
+*
+*   SEE ALSO
+*       <mcc/up.h>, UP-Button.mcc
+*
+******/
+
+/****** UP-Button.mcc/UPA_Button_On ******
+*
+*   NAME
+*       UPA_Button_On -- attribute of UP-Button.mcc
+*
+*   FUNCTION
+*       BOOL lit state (a tab strip lights its active tab); redraws when live
+*
+*   INPUTS
+*       UPA_Button_On - access IS. Tag value from <mcc/up.h>.
 *
 *   RESULT
 *       Read with GetAttr/get(), set with SetAttrs/set() or in the MUI_NewObject tag list, as the access letters allow (I = initial, S = set, G = get).

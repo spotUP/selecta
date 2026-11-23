@@ -6,8 +6,6 @@
  * class needs no instance data (BOOPSI cl_InstSize is a UWORD). */
 #include "mui_listview_class.h"
 
-#include "mui_aa_draw.h"
-
 #include <stdint.h>
 
 #include <clib/alib_protos.h>
@@ -24,6 +22,7 @@ static struct MUI_CustomClass* g_lv_class;
 static struct MUI_EventHandlerNode g_lv_ehn; /* one song Listview per process */
 static ULONG g_lv_sm_base; /* ReturnID of Song menu item 0, from mui_ui.c CTL_SM_BASE */
 static ULONG g_lv_sm_count;
+static int g_lv_live; /* I1490b S-b: set in MUIM_Setup, cleared in MUIM_Cleanup (replaces the package-private aa_live) */
 
 static ULONG __attribute__((used)) lv_dispatch_c(struct IClass* cl, Object* obj, Msg msg);
 
@@ -35,7 +34,8 @@ __asm__(".text\n.even\n.globl _lv_dispatch\n_lv_dispatch:\n"
 static ULONG __attribute__((used)) lv_dispatch_c(struct IClass* cl, Object* obj, Msg msg) {
     if (msg->MethodID == MUIM_Setup) {
         ULONG r = DoSuperMethodA(cl, obj, msg);
-        if (r != 0 && aa_live(obj)) {
+        if (r != 0) {
+            g_lv_live = 1;
             g_lv_ehn.ehn_Priority = 0;
             g_lv_ehn.ehn_Flags = 0;
             g_lv_ehn.ehn_Object = obj;
@@ -46,7 +46,10 @@ static ULONG __attribute__((used)) lv_dispatch_c(struct IClass* cl, Object* obj,
         return r;
     }
     if (msg->MethodID == MUIM_Cleanup) {
-        DoMethod(_win(obj), MUIM_Window_RemEventHandler, (ULONG)&g_lv_ehn);
+        if (g_lv_live) {
+            DoMethod(_win(obj), MUIM_Window_RemEventHandler, (ULONG)&g_lv_ehn);
+            g_lv_live = 0;
+        }
         return DoSuperMethodA(cl, obj, msg);
     }
     if (msg->MethodID == MUIM_HandleEvent) {
