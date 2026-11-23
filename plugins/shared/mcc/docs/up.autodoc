@@ -205,7 +205,7 @@
 *       UPA_Cycle_Entries -- attribute of UP-Cycle.mcc
 *
 *   FUNCTION
-*       Char**: NULL terminated, must outlive the object
+*       Char**: NULL terminated, must outlive the object; optional: without it the cycle is empty (draws no text, no popup, Up/Down do nothing)
 *
 *   INPUTS
 *       UPA_Cycle_Entries - access I. Tag value from <mcc/up.h>.
