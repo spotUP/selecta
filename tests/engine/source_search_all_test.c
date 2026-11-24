@@ -233,7 +233,7 @@ int main(void) {
     drain(e);
     CHECK(same_tokens(g_log, "i1019a:abc;i1019c:abc;i1019d:abc;i1019e:abc;i1019f:abc;")); /* I1044: all start at once, order is arrival; i1019b (disabled) and modulespl never ran */
     CHECK(g_rows_a == 2);
-    CHECK(same_tokens(g_done_log, "i1019a=2;i1019d=0;i1019e=1;i1019f=1;")); /* the unreachable source gives no search_done; the fan-out leaves local out (I1009r: the Library section lists those rows) */
+    CHECK(same_tokens(g_done_log, "i1019a=2;i1019c=0;i1019d=0;i1019e=1;i1019f=1;")); /* I285c: the unreachable source still ends its ask with search_done 0; the fan-out leaves local out (I1009r: the Library section lists those rows) */
     CHECK(g_failed == 1);
 
     /* Cancel mid-search: a new query while the first query's task blocks. */
@@ -255,7 +255,7 @@ int main(void) {
     drain(e);
     CHECK(g_stale_seen == 0); /* the stale task's hits were dropped */
     CHECK(same_tokens(g_log, "i1019a:slow;i1019c:slow;i1019d:slow;i1019e:slow;i1019f:slow;i1019a:fast;i1019c:fast;i1019d:fast;i1019e:fast;i1019f:fast;")); /* I1044: the stale query's sources all started at once; none of their answers landed */
-    CHECK(same_tokens(g_done_log, "i1019a=2;i1019d=0;i1019e=1;i1019f=1;") && g_rows_a == 2);
+    CHECK(same_tokens(g_done_log, "i1019a=2;i1019c=0;i1019d=0;i1019e=1;i1019f=1;") && g_rows_a == 2);
     CHECK(g_failed == 1);
 
     /* I285d: 18 more sources with 40 long hits each. The Search view text is 16 KB: before each source got a fair share of it, the
