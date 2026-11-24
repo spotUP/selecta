@@ -107,13 +107,13 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/sid)
 endif()
 
-# CHIPNSFX via CNGSoft's tracker code (I432): GPL-3 module, loadable module only, opt-in, host only.
+# CHIPNSFX via CNGSoft's tracker code (I432): GPL-3 module, loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
 if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/chipnsfx)
 endif()
 
-# mdxmini (I699): GPL-2 module over the mdxmini library, loadable module only, opt-in, host only.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# mdxmini (I699): GPL-2 module over the mdxmini library, loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/mdxmini)
 endif()
 
@@ -122,17 +122,17 @@ if(SELECTA_KSS_DRIVERS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/kss)
 endif()
 
-# TIATracker (I429): GPL-2 module over TIATracker's replay code and Stella's TIA sound, loadable module only, opt-in, host only.
+# TIATracker (I429): GPL-2 module over TIATracker's replay code and Stella's TIA sound, loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
 if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/tiatracker)
 endif()
 
-# QSF (I704): GPL-3 module over Highly Quixotic (Capcom QSound) and psflib, loadable module only, opt-in, host only.
+# QSF (I704): GPL-3 module over Highly Quixotic (Capcom QSound) and psflib, loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
 if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/qsf)
 endif()
 
-# SNSF (I705a): GPL-3 module over the vendored bsnes core (third_party/bsnes) and psflib, loadable module only, opt-in, host only.
+# SNSF (I705a): GPL-3 module over the vendored bsnes core (third_party/bsnes) and psflib, loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
 if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/snsf)
 endif()
@@ -182,7 +182,7 @@ if(SEL_AMIGA)
   sel_add_plugin(arexx 9 scripting/arexx/arexx_plugin.c scripting/arexx/arexx_core.c scripting/arexx/arexx_amiga.c)
 endif()
 
-# VGM/S98/DRO/GYM via libvgm (I431): GPL-2.0-or-later module (GPL sound cores), loadable module only, opt-in, host only.
+# VGM/S98/DRO/GYM via libvgm (I431): GPL-2.0-or-later module (GPL sound cores), loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
 if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/libvgm)
 endif()
@@ -232,8 +232,8 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
 endif()
 
 # bbmp_buzz (I710d): Jeskola Buzz songs (.bmx) on the public-domain BmxPlay machines, GPL-3.0 bbmp engine glue, behind the GPL-plugin
-# gate. Host only (the engine glue is GPL, so it stays out of the MIT Amiga core).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# gate. Amiga: LoadSeg module Players/sel_bbmp_buzz (I1503A); the MIT core links only the manifest.
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_buzz)
 endif()
 
@@ -371,8 +371,8 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
 endif()
 
 # bbmp_kdm (I710j): Ken's Digital Music songs (.kdm), bbmp csrc/synth/kdm_engine (clean-room C engine, GPL 3 or later), behind the
-# GPL-plugin gate. Host only (no Amiga module build of the GPL tier). The instruments (waves.kwv) are fetched beside the song.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# GPL-plugin gate. Amiga: LoadSeg module (I1503A). The instruments (waves.kwv) are fetched beside the song.
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_kdm)
 endif()
 
@@ -407,8 +407,8 @@ if(SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32))
 endif()
 
 # bbmp_sbstudio (I710v): SBStudio songs (.pac), libpac 0.9.0 (ISC, plain C) plus our own adapter; bbmp's GPL wrapper is not used. No GPL gate.
-# Host only for now; the Amiga build is tried in row I710v.
-if(NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# Amiga: LoadSeg module (I1503A).
+if(SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32))
   add_subdirectory(replayers/bbmp_sbstudio)
 endif()
 
