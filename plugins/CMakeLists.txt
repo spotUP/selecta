@@ -198,8 +198,8 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/bbmp_adlib)
 endif()
 
-# Tracker formats libopenmpt and UADE do not play, via libxmp (I697): MIT module, loadable module only, host only.
-if(NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# Tracker formats libopenmpt and UADE do not play, via libxmp (I697): MIT module, loadable module only; Amiga LoadSeg segment (I1503A).
+if(SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32))
   add_subdirectory(replayers/xmp)
 endif()
 

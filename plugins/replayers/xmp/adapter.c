@@ -5,6 +5,8 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
 #include <xmp.h>
 
 #include <stdint.h>
@@ -13,7 +15,6 @@
 
 #define XMP_TEXT 128u
 #define XMP_CHUNK_FRAMES 256u
-#define XMP_EXTENSIONS "liq,mgt,musx,coc,fuchs,med"
 
 typedef struct xmp_state {
     const sel_host* host;
@@ -36,24 +37,6 @@ static int claimed_type(const char* type) {
     return type_ends_with(type, " MED2") || type_ends_with(type, " MED3") || type_ends_with(type, " MED4") ||
            strstr(type, "Liquid") != NULL || strstr(type, "Megatracker") != NULL ||
            strstr(type, "Archimedes") != NULL || strstr(type, "Coconizer") != NULL || strstr(type, "Fuchs") != NULL;
-}
-
-/* Content probe through libxmp's own loader tests. ProWizard-packed files report the generic "prowizard" type; the
- * open decides whether one is Fuchs Tracker. Everything else must name one of the claimed loaders. */
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    struct xmp_test_info ti;
-    (void)name;
-    if (size == 0u || size > 0x7fffffffu) {
-        return SEL_PROBE_NO;
-    }
-    memset(&ti, 0, sizeof ti);
-    if (xmp_test_module_from_memory(data, (long)size, &ti) != 0) {
-        return SEL_PROBE_NO;
-    }
-    if (claimed_type(ti.type)) {
-        return SEL_PROBE_YES;
-    }
-    return strcmp(ti.type, "prowizard") == 0 ? SEL_PROBE_UNSURE : SEL_PROBE_NO;
 }
 
 static void copy_text(char* dst, const char* src) {
@@ -163,31 +146,24 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[13];
+static sel_tag g_hooks[16];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
+#define set xmp_set_tag
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t k;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "xmp");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) XMP_EXTENSIONS);
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_FORMATS, (uintptr_t) XMP_EXTENSIONS);
-    set(&g_hooks[12], SEL_TAG_END, 0);
+    k = xmp_static_hooks(g_hooks);
+    set(&g_hooks[k++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    set(&g_hooks[k++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    set(&g_hooks[k++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    set(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    set(&g_hooks[k++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    set(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    set(&g_hooks[k], SEL_TAG_END, 0);
 
     set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
     set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "xmp");
