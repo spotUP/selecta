@@ -6,7 +6,7 @@ Session 2026-10-22 (2). Finish line: RULES.md rule 0 (plans and ledger never sta
 ## YouTube checklist (Johan 2026-11-24: "dont miss/skip anything"; tick here as each row lands, status line in every reply)
 - [x] I285h play works (pipe + ffmpeg, pipefail) c866e917 0287ad0f f94eb671
 - [x] FLAC transcode instead of MP3 (max quality) 038e9787; build ok, youtube tests 3/3 pass; Johan listen test OPEN (Mac, relaunch newest build first)
-- [ ] I285q login via browser cookies (Johan said "ok implement": row running next, Premium 256 kbps, private playlists)
+- [~] I285q login via browser cookies: CODE DONE on branch worktree-agent-ae33a6663c182b053 (pref sources.youtube_login, Settings row shared by Mac, text and MUI), not merged; Johan Mac check open (Keychain prompt, Premium)
 - [ ] I285j music-only search, proper names and metadata, lazy description (needed by scrub for duration)
 - [ ] I285l scrub / seek (pipe restart at time, duration from I285j)
 - [ ] I285k playlists: URL import, then playlist hits in search

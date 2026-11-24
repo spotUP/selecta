@@ -337,6 +337,7 @@ static const sel_uim_pref_row g_pref_rows[] = {
     {"sid.rom.kernal", "C64 KERNAL ROM", SEL_UIM_PREF_ROM, "kernal", SEL_UIM_MACH_HOST},
     {"sid.rom.basic", "C64 BASIC ROM", SEL_UIM_PREF_ROM, "basic", SEL_UIM_MACH_HOST},
     {"sid.rom.chargen", "C64 Character ROM", SEL_UIM_PREF_ROM, "chargen", SEL_UIM_MACH_HOST},
+    {"sources.youtube_login", "YouTube Login (Google may flag heavy use)", SEL_UIM_PREF_CYCLE, "none,safari,chrome,firefox", SEL_UIM_MACH_HOST},
     {"view.title_format", "Title Format", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_ALL},
     {"view.status_format", "Status Format", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_ALL},
 };
