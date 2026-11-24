@@ -4680,6 +4680,11 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_pipe.cmake")
   set_tests_properties(youtube-pipe PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_pipe_ok")
+  # I285p-P3: bandcamp and mixcloud search scraped through a fake curl, album import through a fake yt-dlp.
+  add_test(NAME ytdlp-site-curlsearch
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/ytdlp_site_curlsearch.cmake")
+  set_tests_properties(ytdlp-site-curlsearch PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "ytdlp_site_curlsearch_ok")
   # I285o4: the thumbnail of a YouTube song is its cover (maxresdefault, hqdefault on 404), no Demozoo request.
   add_test(NAME youtube-thumb
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/youtube_thumb.cmake")

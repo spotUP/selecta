@@ -128,6 +128,7 @@ void ytdlp_stats(uint32_t* runs, const char** state) {
 
 typedef struct entry {
     char id[256];
+    char url[300];
     char title[160];
     char uploader[96];
     char channel[96];
@@ -137,6 +138,10 @@ static char* field_of(entry* e, const char* key, size_t* n) {
     if (strcmp(key, "id") == 0) {
         *n = sizeof e->id;
         return e->id;
+    }
+    if (strcmp(key, "url") == 0) {
+        *n = sizeof e->url;
+        return e->url;
     }
     if (strcmp(key, "title") == 0) {
         *n = sizeof e->title;
@@ -220,6 +225,9 @@ int ytdlp_read_entries(FILE* f, sel_search_sink* out, const ytdlp_site* site) {
                 }
                 if (c != '{' || !read_entry(f, &e)) {
                     return rows;
+                }
+                if (site->from_url != NULL && !site->from_url(e.url, e.id, sizeof e.id)) {
+                    continue; /* a site whose flat ids are not its paths (Bandcamp, Mixcloud): the path comes from the entry url */
                 }
                 if (!site->path_ok(e.id) || e.title[0] == '\0') {
                     continue; /* a channel or playlist entry: songs only (Q-YT-2) */

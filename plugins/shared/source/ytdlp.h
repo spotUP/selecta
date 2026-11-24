@@ -26,6 +26,9 @@ typedef struct ytdlp_site {
     /* yt-dlp's argument for a valid path (YouTube: the bare id; other sites: the page URL); 0 when it does not fit */
     int (*play_arg)(const char* path, char* out, size_t n);
     void (*tidy)(char* title, char* artist); /* row title cleanup, or NULL */
+    /* optional (I285p-P3): sites whose flat entry id is not the song path derive the path from the entry's "url" instead;
+     * 0 = skip the entry. NULL for YouTube and the sites whose id is the path. */
+    int (*from_url)(const char* url, char* path, size_t n);
 } ytdlp_site;
 
 /* Appends `s` single-quoted to cmd (a quote inside becomes '\''). 0 when it does not fit. */
