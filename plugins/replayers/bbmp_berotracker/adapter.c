@@ -5,7 +5,11 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+/* libnix (Amiga) has no pthreads: there the seek fast-forwards on the player task, synchronously. */
+#if !defined(__amigaos__)
+#define BBBRT_SEEK_THREAD 1
 #include <pthread.h>
+#endif
 #include <stdatomic.h>
 
 #include "probe.h"
@@ -27,7 +31,9 @@ typedef struct bbbrt_state {
     uint32_t rate;
     int started;
     /* I710bd: a seek fast-forwards on a worker so RP_SEEK returns at once; while it runs, RP_RENDER gives silence and the worker owns song/pos. */
+#if BBBRT_SEEK_THREAD
     pthread_t worker;
+#endif
     int worker_live;
     atomic_int seeking;
     atomic_int cancel;
@@ -39,7 +45,9 @@ typedef struct bbbrt_state {
 static void seek_stop(bbbrt_state* s) {
     if (s->worker_live) {
         atomic_store(&s->cancel, 1);
+#if BBBRT_SEEK_THREAD
         pthread_join(s->worker, NULL);
+#endif
         s->worker_live = 0;
         atomic_store(&s->seeking, 0);
     }
@@ -158,11 +166,13 @@ static int rp_seek(void* state, uint32_t ms) {
     }
     atomic_store(&s->cancel, 0);
     atomic_store(&s->seeking, 1);
-    if (pthread_create(&s->worker, NULL, seek_run, s) != 0) {
-        seek_run(s); /* no thread: fast-forward in place */
+#if BBBRT_SEEK_THREAD
+    if (pthread_create(&s->worker, NULL, seek_run, s) == 0) {
+        s->worker_live = 1;
         return 1;
     }
-    s->worker_live = 1;
+#endif
+    seek_run(s); /* no thread: fast-forward in place */
     return 1;
 }
 
