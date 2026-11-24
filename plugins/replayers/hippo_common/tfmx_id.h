@@ -1,5 +1,5 @@
 /* TFMX song identification, ported from id_TFMX_PRO / id_TFMX7V in Hippo puu016.s (one channel-table walk; the
- * Pro test is "no type-3 channel seen", the 7V test the opposite). Not run on a real module in I1503H: UNVERIFIED. */
+ * Pro test is "no type-3 channel seen", the 7V test the opposite). Checked line by line against id_TFMX7V (id_TFMX_PRO is the same walk, in a REM block) in I1503H-a5: bmi test fixed; no real module run: UNVERIFIED. */
 #ifndef SEL_HP_TFMX_ID_H
 #define SEL_HP_TFMX_ID_H
 #include <stddef.h>
@@ -53,7 +53,7 @@ static inline int hp_tfmx_kind(const uint8_t* data, size_t size) {
                 d1 = 0xffffu;
                 d0 = (d0 + 1u) & 0xffffu;
                 continue;
-            } else if (d1 == 0xffffu) { /* paired */
+            } else if ((d1 & 0x8000u) != 0u) { /* bmi: any negative word = paired */
                 d1 = hp_tfmx_be16(data + a + 6);
             }
             d1 = (d1 - 1u) & 0xffffu;
