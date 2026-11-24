@@ -1,7 +1,8 @@
 /* puma (PumaTracker) signature probe (I1503H-a4). Port of id_pumatracker_ from HippoPlayer puu016.s: header fields
  * song length (+$c), pattern count (+$e), sound count (+$10), sample offsets (+$14, +$18) must be non-negative and the
- * word "patt" must occur. UNVERIFIED: the second "patt" search in the Hippo id has an unclear d0 contract; only the
- * first occurrence is required here (looser than Hippo). No build or run in I1503H. */
+ * word "patt" must occur twice (Hippo searches again from the first match). UNVERIFIED: the exact start offset of the
+ * second search (Hippo's search routine was not read); here it starts one byte after the first match. No build or run
+ * in I1503H. */
 #include "probe.h"
 
 #include <string.h>
@@ -17,7 +18,13 @@ int hp_puma_probe(const uint8_t* data, size_t size, const char* name) {
     }
     for (i = 0x1c; i + 4 <= size; i++) {
         if (memcmp(data + i, "patt", 4) == 0) {
-            return SEL_PROBE_YES;
+            size_t j;
+            for (j = i + 1; j + 4 <= size; j++) {
+                if (memcmp(data + j, "patt", 4) == 0) {
+                    return SEL_PROBE_YES;
+                }
+            }
+            return SEL_PROBE_NO;
         }
     }
     return SEL_PROBE_NO;
