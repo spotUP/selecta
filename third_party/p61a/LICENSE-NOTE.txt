@@ -1,0 +1,1 @@
+P6112-Play.i and p61a_shim.s: Photon P61A playroutine (Aminet mus/misc/P6112.lha); copied from branch i1503h-c commit 7c6d0632 (I1503H-C5). No licence text in P6112.readme (Aminet scene release); see scene-files-free-to-use policy.
