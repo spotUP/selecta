@@ -8,6 +8,7 @@
 #include <string.h>
 
 enum { HN_WORK_SIZE = 4096 }; /* scratch the player is pointed at: words, null sample, scope dummy; UNMEASURED */
+enum { HN_NREG = 11 }; /* d0-d3, a0-a5, d4 */
 enum { W_VOL = 0, W_SONGEND = 2, W_POS = 4, W_RUN = 8, W_NULL = 16, W_SCOPE = 32 };
 
 typedef struct hn_inst {
@@ -29,15 +30,16 @@ typedef struct hn_inst {
 static hn_inst* g_owner;
 
 #ifdef __m68k__
-/* Calls code+entry with d0-d3 and a0-a5 loaded from r[0..9] and stores d0 back into r[0]. */
+/* Calls code+entry with d0-d3, a0-a5 and d4 (r[10]) loaded from r[0..10] and stores d0 back into r[0]. */
 static void hn_call(const hn_desc* d, uint32_t entry, uint32_t* r) {
-    register uint32_t* blk __asm__("d4") = r;
-    register uint32_t tgt __asm__("d5") = (uint32_t)(uintptr_t)(d->code + entry);
+    register uint32_t* blk __asm__("d6") = r;
+    register uint32_t tgt __asm__("d7") = (uint32_t)(uintptr_t)(d->code + entry);
     __asm__ volatile("movem.l %%d2-%%d7/%%a2-%%a6,-(%%sp)\n\t"
-                     "move.l %%d4,-(%%sp)\n\t"
-                     "move.l %%d4,%%a6\n\t"
-                     "move.l %%d5,-(%%sp)\n\t"
+                     "move.l %%d6,-(%%sp)\n\t"
+                     "move.l %%d6,%%a6\n\t"
+                     "move.l %%d7,-(%%sp)\n\t"
                      "movem.l (%%a6),%%d0-%%d3/%%a0-%%a5\n\t"
+                     "move.l 40(%%a6),%%d4\n\t"
                      "move.l (%%sp)+,%%a6\n\t"
                      "jsr (%%a6)\n\t"
                      "move.l (%%sp)+,%%a6\n\t"
@@ -62,7 +64,7 @@ static void hn_vb_add(hn_inst* s, int add) {
 
 static int hn_vb_code(register hn_inst* s __asm__("a1")) {
     if (s->playing && !s->paused && s->d->play_off != HN_NONE) {
-        uint32_t r[10] = {0};
+        uint32_t r[HN_NREG] = {0};
         hn_call(s->d, s->d->play_off, r);
     }
     return 0; /* Z set: let the server chain continue */
@@ -116,7 +118,7 @@ static void stop(hn_inst* s) {
     }
     if (s->playing && g_owner == s) {
         if (s->d->end_off != HN_NONE) {
-            uint32_t r[10] = {0};
+            uint32_t r[HN_NREG] = {0};
             hn_call(s->d, s->d->end_off, r);
         }
         g_owner = NULL;
@@ -154,7 +156,7 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
 }
 
 static int rp_start_impl(hn_inst* s) {
-    uint32_t r[10];
+    uint32_t r[HN_NREG];
     int i;
     stop(s);
     if (g_owner != NULL) {
@@ -163,7 +165,7 @@ static int rp_start_impl(hn_inst* s) {
     memset(s->work, 0, HN_WORK_SIZE);
     s->work[W_VOL + 1] = 64;
     s->work[W_RUN] = 1; /* role U: DigiBooster16 plays while this byte is non-zero */
-    for (i = 0; i < 10; i++) {
+    for (i = 0; i < HN_NREG; i++) {
         r[i] = role_value(s, s->d->init_regs[i]);
     }
     hn_call(s->d, s->d->init_off, r);
@@ -213,7 +215,7 @@ static int h_start(void* state, uint32_t subsong, uint32_t rate, const sel_voice
 static void h_pause(void* state, uint32_t paused) {
     hn_inst* s = (hn_inst*)state;
     if (s->d->cont_off != 0) { /* self-driven player (no play entry): pause through its own stop and continue entries */
-        uint32_t r[10] = {0};
+        uint32_t r[HN_NREG] = {0};
         hn_call(s->d, paused ? s->d->stop_off : s->d->cont_off, r);
     }
     s->work[W_RUN] = paused ? 0 : 1;

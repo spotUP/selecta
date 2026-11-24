@@ -17,7 +17,7 @@ extern "C" {
 
 #define HN_NONE 0xffffu /* no such jump table entry */
 
-/* Register roles for the init call, one character per register slot d0 d1 d2 d3 a0 a1 a2 a3 a4 a5 (10 characters):
+/* Register roles for the init call, one character per register slot d0 d1 d2 d3 a0 a1 a2 a3 a4 a5 d4 (11 characters; a 10 character string leaves d4 at 0):
  * M module address, L module length, V address of the main volume word (set to 64), S address of the song end word,
  * P address of a position/length word pair, N address of a zeroed chip "null sample", C address of a zeroed scope
  * buffer, X dmawait routine address (Hippo's, on the Amiga; W stays 0), U address of a run byte (1 playing, 0 paused),
@@ -28,7 +28,7 @@ typedef struct hn_desc {
     uint8_t* code;           /* assembled player binary */
     const uint32_t* code_size;
     uint16_t init_off, play_off, end_off, stop_off; /* jump table offsets, HN_NONE when absent */
-    const char* init_regs;   /* 10 role characters, see above */
+    const char* init_regs;   /* 10 or 11 role characters, see above */
     uint32_t voices;
     uint32_t min_cpu;
     uint32_t memory;         /* declared RAM peak: UNMEASURED, see report */
