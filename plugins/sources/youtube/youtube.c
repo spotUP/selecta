@@ -76,15 +76,32 @@ static int quote_into(char* cmd, size_t n, const char* s) {
     return 1;
 }
 
+/* I285q: pref sources.youtube_login = none|safari|chrome|firefox adds `--cookies-from-browser <browser>` (Premium quality, private
+ * playlists). Only a name from this fixed list ever reaches the shell string, and the cookies stay with yt-dlp: Selecta never reads,
+ * stores or logs them. Anything else (a bad pref value) reads as none. */
+static const char* login_flag(const sel_host* host) {
+    static const char* const ok[] = {"safari", "chrome", "firefox"};
+    static const char* const flag[] = {"--cookies-from-browser safari ", "--cookies-from-browser chrome ", "--cookies-from-browser firefox "};
+    const char* v = host != NULL && host->config_get != NULL ? host->config_get(host, "sources.youtube_login", "none") : NULL;
+    size_t i;
+
+    for (i = 0; v != NULL && i < sizeof ok / sizeof ok[0]; i++) {
+        if (strcmp(v, ok[i]) == 0) {
+            return flag[i];
+        }
+    }
+    return "";
+}
+
 /* Runs `yt-dlp <flags> <arg>` and returns its stdout stream (caller pclose). stderr is dropped: the exit status carries the failure. */
-static FILE* helper_open(const char* flags, const char* arg) {
+static FILE* helper_open(const sel_host* host, const char* flags, const char* arg) {
     char cmd[2048];
 
     /* t() ends a hung helper after HELPER_SECONDS (SIGALRM, so pclose reports a failure) */
     snprintf(cmd, sizeof cmd,
              YTDLP_PATH_SETUP "t() { if command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV' "
-             HELPER_SECONDS " \"$@\"; else \"$@\"; fi; }; t yt-dlp --no-warnings --socket-timeout 15 %s ",
-             flags);
+             HELPER_SECONDS " \"$@\"; else \"$@\"; fi; }; t yt-dlp --no-warnings --socket-timeout 15 %s%s ",
+             login_flag(host), flags);
     if (!quote_into(cmd, sizeof cmd, arg) || strlen(cmd) + 12u > sizeof cmd) {
         return NULL;
     }
@@ -434,12 +451,11 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
     FILE* f;
     int rows;
 
-    (void)host;
     if (query != NULL && out != NULL && (rows = music_search(query, out)) > 0) {
         return rows;
     }
     if (query == NULL || out == NULL || snprintf(arg, sizeof arg, "ytsearch" SEARCH_ROWS ":%s", query) >= (int)sizeof arg ||
-        (f = helper_open("--dump-single-json --flat-playlist", arg)) == NULL) {
+        (f = helper_open(host, "--dump-single-json --flat-playlist", arg)) == NULL) {
         return -1;
     }
     rows = read_entries(f, out);
@@ -450,14 +466,13 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
  * `pipe:` source, yt-dlp's stdout (webm/opus, transcoded to FLAC (lossless, no second lossy step) by ffmpeg when present (not under the SELECTA_YTDLP_DIRS test hook) because Selecta has no Opus decoder; no wall-clock alarm: a long song downloads for minutes). The engine's live stream
  * path reads the pipe and kills the child on STOP, cancel or a new OPEN. */
 static int yt_play_url(const sel_host* host, const char* path, char* out, size_t n) {
-    (void)host;
     if (path == NULL || !id_ok(path)) {
         return 0;
     }
     __atomic_fetch_add(&g_runs, 1u, __ATOMIC_RELAXED);
-    return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "set -o pipefail; yt-dlp --no-warnings --socket-timeout 15 -f 'bestaudio[ext=webm]/bestaudio' "
+    return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "set -o pipefail; yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' "
                             "--no-playlist -o - '%s' 2>/dev/null | if [ -z \"${SELECTA_YTDLP_DIRS+x}\" ] && command -v ffmpeg >/dev/null 2>&1; then "
-                            "ffmpeg -loglevel error -i pipe:0 -vn -c:a flac -compression_level 0 -f flac pipe:1; else cat; fi", path) < (int)n;
+                            "ffmpeg -loglevel error -i pipe:0 -vn -c:a flac -compression_level 0 -f flac pipe:1; else cat; fi", login_flag(host), path) < (int)n;
 }
 
 static void yt_stats(uint32_t* runs, const char** state) {

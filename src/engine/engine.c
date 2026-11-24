@@ -9230,7 +9230,7 @@ static void search_start(sel_engine* e, uint32_t b) {
     e->search_n = 0; /* I1130a: no search_serial move; the staged hits show at search_collect, the list emptied in search_supersede (both builds) */
     e->search_rc = -1;
     memset(&e->search_ctx, 0, sizeof e->search_ctx);
-    e->search_ctx.scfg.host = e->host;
+    e->search_ctx.scfg.host = &e->pl_host; /* I285q: engine prefs (sources.youtube_login) reach the search plugin, as for play */
     e->search_ctx.scfg.lib = e->lib;
 #if defined(SEL_LI_THREAD)
     e->search_cmd_thread = pthread_self();
@@ -9476,7 +9476,7 @@ static void search_start_group(sel_engine* e) {
     j->gen = e->search_gen;
     snprintf(j->id, sizeof j->id, "%s", "(catalogue)");
     snprintf(j->query, sizeof j->query, "%s", e->search_wait_query);
-    j->ctx.scfg.host = e->host;
+    j->ctx.scfg.host = &e->pl_host;
     j->ctx.scfg.lib = e->lib;
     if (e->search_jobs == NULL) {
         e->search_t0_ms = search_now_ms();
@@ -9537,7 +9537,7 @@ static void search_start_next(sel_engine* e) {
             j->chit = (sel_search_hit*)e->host->mem_alloc(e->host, SEL_SEARCH_HITS_PER_SOURCE * sizeof *j->chit, SEL_MEM_FAST);
         }
         snprintf(j->query, sizeof j->query, "%s", e->search_wait_query);
-        j->ctx.scfg.host = e->host;
+        j->ctx.scfg.host = &e->pl_host;
         j->ctx.scfg.lib = e->lib;
         if (e->search_jobs == NULL) {
             e->search_t0_ms = search_now_ms();

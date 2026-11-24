@@ -39,6 +39,31 @@ if(NOT rc EQUAL 0 OR "${o}${e}" MATCHES "open_failed|http_status")
 endif()
 file(READ "${dir}/argv.log" argv)
 need("helper argv" "${argv}" "-o\n-\naaaaaaaaaaa\n")
+if("${argv}" MATCHES "cookies")
+  message(FATAL_ERROR "I285q: the default (none) passed --cookies-from-browser\n${argv}")
+endif()
+
+# I285q: pref sources.youtube_login adds --cookies-from-browser <browser> to the play pipe and the search; a name outside the
+# fixed list (a shell injection try) is ignored.
+foreach(case chrome:yes safari:yes none:no "x;touch\$HOME/pwn:no" evil:no)
+  string(REPLACE ":" ";" parts "${case}")
+  list(GET parts 0 browser)
+  list(GET parts 1 want)
+  file(REMOVE "${dir}/argv.log")
+  file(WRITE "${dir}/l.sel" "PREF_SET sources.youtube_login ${browser}\nOPEN https://youtu.be/lllllllllll\nPLAY\n@render 4410\n@sleep 100\nSOURCE_SEARCH youtube q\n@search_wait\n")
+  execute_process(COMMAND "${CLI}" script "${dir}/l.sel" --db "${dir}/l.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+  file(READ "${dir}/argv.log" argv)
+  if(want STREQUAL "yes")
+    need("login ${browser} argv" "${argv}" "--cookies-from-browser\n${browser}\n")
+    string(REGEX MATCHALL "--cookies-from-browser" hits "${argv}")
+    list(LENGTH hits nhits)
+    if(NOT nhits EQUAL 2)
+      message(FATAL_ERROR "I285q: expected the flag on play and search, got ${nhits}\n${argv}")
+    endif()
+  elseif("${argv}" MATCHES "cookies")
+    message(FATAL_ERROR "I285q: login '${browser}' reached yt-dlp\n${argv}")
+  endif()
+endforeach()
 
 # 2. STOP kills the child
 file(WRITE "${dir}/bin2/yt-dlp" "#!/bin/sh
