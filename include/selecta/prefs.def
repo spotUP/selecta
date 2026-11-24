@@ -96,6 +96,8 @@ SEL_PREF(LIBRARY_SMART_TOP,  "library.smart_top",  "3",                         
 SEL_PREF(SOURCES_JAMENDO_CLIENT_ID, "sources.jamendo_client_id", "",                              SEL_PREF_PLAIN)
 /* I285q: browser whose cookies yt-dlp reads for YouTube (none, safari, chrome, firefox); none = no login. Google may flag heavy use. */
 SEL_PREF(SOURCES_YOUTUBE_LOGIN, "sources.youtube_login", "none",                                  SEL_PREF_PLAIN)
+/* I285i: "http://<host>:<port>" of a `selecta-cli ytrelay` on the LAN; YouTube songs then play as MP3 from it (the Amiga's only way). */
+SEL_PREF(SOURCES_YOUTUBE_RELAY, "sources.youtube_relay", "",                                      SEL_PREF_PLAIN)
 /* I725f: Podcast Index search key and secret (free, https://api.podcastindex.org/). Empty: the podcast source falls back to
  * SELECTA_PODCAST_INDEX_KEY / SELECTA_PODCAST_INDEX_SECRET; without them only subscribing by feed URL works. */
 SEL_PREF(SOURCES_PODCAST_INDEX_KEY,    "sources.podcast_index_key",    "",                          SEL_PREF_PLAIN)

@@ -549,6 +549,12 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
     char purl[96];
     int rows;
 
+#ifdef __amigaos__
+    /* shortcut: no relay search yet (design I285i), so the Amiga only plays songs whose keys arrive from elsewhere (Cat Rave, shares). */
+    (void)host, (void)query, (void)out, (void)arg, (void)f, (void)purl, (void)rows;
+    fputs("youtube: on the Amiga YouTube plays through a host relay (sources.youtube_relay); search is not relayed yet\n", stderr);
+    return -1;
+#endif
     warm_ytdlp_once();
     if (query != NULL && out != NULL && playlist_url(query, purl, sizeof purl)) {
         return playlist_rows(host, purl, out);
@@ -623,6 +629,19 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
     } else if (path[ID_LEN] != '\0') {
         return 0;
     }
+    {
+        /* I285i: with sources.youtube_relay = "http://<host>:<port>" the song plays as plain MP3 over HTTP from the host relay
+         * (`selecta-cli ytrelay`, which runs this same pipe), so the Amiga, which has no yt-dlp, plays YouTube with its HTTP + MP3 path. */
+        const char* relay = host != NULL && host->config_get != NULL ? host->config_get(host, "sources.youtube_relay", "") : NULL;
+
+        if (relay != NULL && strncmp(relay, "http://", 7) == 0) {
+            return (start > 0ul ? snprintf(out, n, "%s/yt/%s.mp3?start=%lu", relay, id, start) : snprintf(out, n, "%s/yt/%s.mp3", relay, id)) <
+                   (int)n;
+        }
+    }
+#ifdef __amigaos__
+    return 0; /* no relay set: the Amiga has no yt-dlp to run */
+#endif
     sect[0] = '\0';
     if (start > 0ul) {
         snprintf(sect, sizeof sect, "--download-sections '*%lu-' ", start);
