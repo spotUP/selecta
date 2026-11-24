@@ -322,8 +322,8 @@ if((SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
 endif()
 
 # stonetracker (I710ae): StoneTracker songs (.spm + .sps), the authors' StonePlayer_Hard.bin (a user system file) on Musashi's 68020, MIT, so a core
-# module. Host only: the Amiga build runs the same bin on the real CPU (row I710aea), so it needs no emulator.
-if(NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# module. Amiga: LoadSeg module (I1503A), Musashi cross built with a configure-time host m68kmake.
+if(SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32))
   add_subdirectory(replayers/stonetracker)
 endif()
 
