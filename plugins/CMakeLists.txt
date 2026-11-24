@@ -149,6 +149,21 @@ if(SEL_AMIGA)
   add_subdirectory(replayers/kplayer)
 endif()
 
+# Hippo native players wrapped for the Amiga (I1503H batch B): LoadSeg modules, HW kind, kplayer pattern.
+if(SEL_AMIGA)
+  add_subdirectory(replayers/bpsm)
+  add_subdirectory(replayers/soundmon3)
+  add_subdirectory(replayers/bendaglish)
+  add_subdirectory(replayers/davelowe)
+  add_subdirectory(replayers/custommade)
+  add_subdirectory(replayers/gmc)
+  add_subdirectory(replayers/gluemon)
+  add_subdirectory(replayers/medley)
+  add_subdirectory(replayers/vss)
+  add_subdirectory(replayers/jamcracker)
+  add_subdirectory(replayers/aon4)
+endif()
+
 # Native playsid.library player (I434b): PSID/RSID through LIBS:playsid.library (not bundled), HW kind, Amiga only.
 # Host builds keep libsidplayfp above.
 if(SEL_AMIGA)
