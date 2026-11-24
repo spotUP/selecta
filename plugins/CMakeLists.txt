@@ -82,15 +82,11 @@ add_subdirectory(replayers/stb_vorbis)
 add_subdirectory(replayers/dr_flac) # I436: FLAC, integer decoder
 add_subdirectory(replayers/arkos) # I433a: Arkos Tracker 3 song model + .aks importer (MIT, C, all targets)
 
-# Game Music Emu (I426): C++ library, desktop first (no 68k build yet).
-if(NOT SEL_AMIGA)
-  add_subdirectory(replayers/gme)
-endif()
+# Game Music Emu (I426): C++ library; Amiga LoadSeg module since I1503A.
+add_subdirectory(replayers/gme)
 
-# StSound (I428): Atari ST / Amstrad YM2149 chip music, C++ library, desktop first (no 68k build yet).
-if(NOT SEL_AMIGA)
-  add_subdirectory(replayers/ym)
-endif()
+# StSound (I428): Atari ST / Amstrad YM2149 chip music, C++ library; Amiga LoadSeg module since I1503A.
+add_subdirectory(replayers/ym)
 
 # SNDH via sc68 (I427b): GPL-3, loadable module only, opt-in.
 if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
@@ -108,12 +104,12 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
 endif()
 
 # CHIPNSFX via CNGSoft's tracker code (I432): GPL-3 module, loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/chipnsfx)
 endif()
 
 # mdxmini (I699): GPL-2 module over the mdxmini library, loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
-if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
+if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/mdxmini)
 endif()
 
@@ -123,7 +119,7 @@ if(SELECTA_KSS_DRIVERS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
 endif()
 
 # TIATracker (I429): GPL-2 module over TIATracker's replay code and Stella's TIA sound, loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/tiatracker)
 endif()
 
@@ -183,18 +179,18 @@ if(SEL_AMIGA)
 endif()
 
 # VGM/S98/DRO/GYM via libvgm (I431): GPL-2.0-or-later module (GPL sound cores), loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/libvgm)
 endif()
 
 # OPL/AdLib songs via AdPlug (I696): LGPL-2.1-or-later engine linked statically, own opt-in module, host only.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/adplug)
 endif()
 
 # bbmp Ad Lib helper formats (I710as): Pixel Painters, SIG2, Lemmings, First Samurai, Shadowlands, Vibrants; bbmp csrc/adlib (GPL 3 or later) on AdPlug's OPL, so after
 # replayers/adplug. Host only (C++17 engines, no Amiga module path; exemption in row I710as).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_adlib)
 endif()
 
@@ -227,13 +223,13 @@ endif()
 
 # bbmp_sclub (I710ac): Sound Club and Sound Club 2 (.sn, .sn2), GPL-3.0 bbmp engine, behind the GPL-plugin gate. Host only (C++17
 # engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_sclub)
 endif()
 
 # bbmp_buzz (I710d): Jeskola Buzz songs (.bmx) on the public-domain BmxPlay machines, GPL-3.0 bbmp engine glue, behind the GPL-plugin
 # gate. Amiga: LoadSeg module Players/sel_bbmp_buzz (I1503A); the MIT core links only the manifest.
-if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
+if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/bbmp_buzz)
 endif()
 
@@ -245,13 +241,13 @@ endif()
 
 # bbmp_fac (I710ak): FAC SoundTracker for MSX (.mus), GPL-3.0 bbmp engine on the MIT emu8950 / emu2413 chips, behind the GPL-plugin
 # gate. Host only (C++17 engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_fac)
 endif()
 
 # bbmp_iigs (I710ad): SoundSmith songs of the Apple IIGS, GPL-3.0 bbmp engine on an Ensoniq 5503 emulation, behind the GPL-plugin
 # gate. Host only (C++17 engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_iigs)
 endif()
 
@@ -269,13 +265,13 @@ endif()
 
 # bbmp_vgemm (I710ah): VGM Music Maker songs (.vge), bbmp csrc/retro/vgemm_engine (clean-room, GPL 3 or later) played by libvgm (static libs of replayers/libvgm, added above), behind the
 # GPL-plugin gate. Host only (C++17 engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_vgemm)
 endif()
 
 # bbmp_smx (I710am): SCC-Musixx songs (.sng, MSX SCC), bbmp csrc/retro/smx_engine (GPL 3 or later) on emu2212 (MIT), behind the GPL-plugin gate. Host only (C++17 engine,
 # no Amiga module path; exemption in row I710am).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_smx)
 endif()
 
@@ -287,31 +283,31 @@ endif()
 
 # bbmp_synder (I710an): Synder SNG-Player songs (.sng, C64 tunes as synthesizer settings), bbmp csrc/synder (GPL 3 or later), behind the GPL-plugin gate. Host only (C++17 engine,
 # no Amiga module path; exemption in row I710an).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_synder)
 endif()
 
 # bbmp_monotone (I710ao): MONOTONE songs (.mon, PC speaker tracker), bbmp csrc/pcmusic/monotone.cpp (GPL 3 or later port of a public-domain player), behind the GPL-plugin gate. Host only
 # (C++17 engine, no Amiga module path; exemption in row I710ao).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_monotone)
 endif()
 
 # bbmp_digitrekker (I710ap): DigiTrekker songs (.dtm), bbmp csrc/pcmusic/digitrekker.cpp (GPL 3 or later), behind the GPL-plugin gate. Host only (C++17 engine, no Amiga
 # module path; exemption in row I710ap).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_digitrekker)
 endif()
 
 # bbmp_wwsnd (I710aj): Westwood SND songs (.snd, PC speaker), bbmp csrc/retro/wwsnd_engine (GPL 3 or later), behind the GPL-plugin gate. Host only (C++17 engine,
 # no Amiga module path; exemption in row I710aj).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_wwsnd)
 endif()
 
 # bbmp_victracker (I710ai): VIC-TRACKER songs (.vt), bbmp csrc/retro/victracker_engine (GPL 3 or later) running the tracker's own BSD player on a 6502 + VIC sound, behind the
 # GPL-plugin gate. Host only (C++17 engine, no Amiga module path; exemption in row I710ai).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_victracker)
 endif()
 
@@ -348,7 +344,7 @@ endif()
 
 # bbmp_ntgs (I710p): Noise Tracker GS 1 modules of the Apple IIGS, GPL-3.0 bbmp engine (ntgs_cr.cpp) on the Ensoniq 5503
 # emulation shared with bbmp_iigs, behind the GPL-plugin gate. Host only (C++17 engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_ntgs)
 endif()
 
@@ -372,7 +368,7 @@ endif()
 
 # bbmp_kdm (I710j): Ken's Digital Music songs (.kdm), bbmp csrc/synth/kdm_engine (clean-room C engine, GPL 3 or later), behind the
 # GPL-plugin gate. Amiga: LoadSeg module (I1503A). The instruments (waves.kwv) are fetched beside the song.
-if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
+if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/bbmp_kdm)
 endif()
 
