@@ -1,0 +1,6 @@
+Powered by SunVox (modular synth & tracker)
+Copyright (c) 2008 - 2026, Alexander Zolotov <nightradio@gmail.com>, WarmPlace.ru
+
+Selecta plays newer .sunvox songs with the SunVox 2.x engine, built from the MIT licensed source of SunVox Library 2.1.4d
+(https://warmplace.ru/soft/sunvox/sunvox_lib.php), vendored in third_party/sunvox2. The licence texts sit in
+third_party/sunvox2/license and ship with the Amiga Players folder.
