@@ -16,9 +16,19 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include <mm_malloc.h>
-#include <xmmintrin.h>
-#include <emmintrin.h>
+
+// The sound code takes only _mm_malloc/_mm_free from the SSE headers (no intrinsics are used), so they are plain C here: portable to the
+// Amiga (m68k) and every other CPU. The block keeps its unaligned start in the word before the aligned pointer.
+inline void* _mm_malloc(size_t size, size_t align) {
+  void* raw = std::malloc(size + align + sizeof(void*));
+  if (!raw) return nullptr;
+  uintptr_t a = (reinterpret_cast<uintptr_t>(raw) + sizeof(void*) + align - 1) & ~(uintptr_t)(align - 1);
+  reinterpret_cast<void**>(a)[-1] = raw;
+  return reinterpret_cast<void*>(a);
+}
+inline void _mm_free(void* p) {
+  if (p) std::free(reinterpret_cast<void**>(p)[-1]);
+}
 
 #ifndef WIN64
 #define WIN64 1          // 64-bit: DarkPlug.h and Util.h choose by it
