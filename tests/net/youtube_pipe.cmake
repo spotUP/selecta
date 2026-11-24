@@ -43,6 +43,7 @@ if("${argv}" MATCHES "cookies")
   message(FATAL_ERROR "I285q: the default (none) passed --cookies-from-browser\n${argv}")
 endif()
 
+set(ENV{SELECTA_YTMUSIC} "0") # I285j: search goes through yt-dlp so the login flag is seen on search too
 # I285q: pref sources.youtube_login adds --cookies-from-browser <browser> to the play pipe and the search; a name outside the
 # fixed list (a shell injection try) is ignored.
 foreach(case chrome:yes safari:yes none:no "x;touch\$HOME/pwn:no" evil:no)
