@@ -43,6 +43,12 @@ if [ ! -d "$WORK/src" ]; then
 fi
 
 cd "$WORK/apps/selecta-zxtune"
-make -j"${ZXTUNE_JOBS:-2}" platform=$PLATFORM release=1 system.zlib=1 \
-  cxx_flags="-D_LIBCPP_ENABLE_CXX20_REMOVED_FEATURES -isystem /opt/homebrew/include -include $PLUGIN/stdint-both.h"
+if [ -n "${CROSS_CXX:-}" ]; then
+  # Amiga cross build (I1503): the m68k compilers drive ZXTune's linux platform. UNVERIFIED against ZXTune's make files.
+  make -j"${ZXTUNE_JOBS:-2}" platform=$PLATFORM release=1 system.zlib=1 CC="$CROSS_CC" CXX="$CROSS_CXX" AR="$CROSS_AR" \
+    cxx_flags="$CROSS_FLAGS -include $PLUGIN/stdint-both.h"
+else
+  make -j"${ZXTUNE_JOBS:-2}" platform=$PLATFORM release=1 system.zlib=1 \
+    cxx_flags="-D_LIBCPP_ENABLE_CXX20_REMOVED_FEATURES -isystem /opt/homebrew/include -include $PLUGIN/stdint-both.h"
+fi
 touch "$STAMP"

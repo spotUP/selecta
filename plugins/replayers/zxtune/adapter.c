@@ -5,6 +5,7 @@
  * Creator, Pro Sound Maker, Vortex (VTX), PSG dumps, Sam Coupe COP, Digital Studio (DST, CHI, PDT, ...), TurboFM
  * and Multi-Track Container files. ZXTune identifies the format from the content; the extension list only decides
  * which files are offered to the probe. A song with no stored length plays the ZXTune duration, then ends. */
+#include "probe.h"
 #include "shim.h"
 #include "song_mend.h"
 
@@ -142,32 +143,24 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[12];
+static sel_tag g_hooks[13];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
+#define set zx_set_tag
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t n;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "zxtune");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS,
-        (uintptr_t) "pt1,pt2,pt3,stc,st1,st3,stp,asc,as0,sqt,psc,psm,pse,ts,ftc,gtr,fxm,psg,vtx,pdt,chi,str,dst,"
-                    "dmm,ptd,sqd,cop,tfc,tfd,tfe,tf0,mtc,hob");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_TAG_END, 0);
+    n = zx_static_hooks(g_hooks, rp_probe); /* probe.c: shared with the Amiga manifest (I1503) */
+    set(&g_hooks[n++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    set(&g_hooks[n++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    set(&g_hooks[n++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    set(&g_hooks[n++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    set(&g_hooks[n++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    set(&g_hooks[n++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    set(&g_hooks[n], SEL_TAG_END, 0);
 
     set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
     set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "zxtune");

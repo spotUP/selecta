@@ -2,7 +2,10 @@
 # Creator, Vortex, PSG, Sam Coupe COP, Digital Studio, TurboFM, ...) through ZXTune (LGPL-3.0), built from the upstream
 # revision bbmp uses (ZXTUNE_REVISION) with bbmp's patches. The adapter and wrapper are GPL-3.0-or-later (LICENSE), so
 # this only ever builds as a loadable module, and only when SELECTA_GPL_PLUGINS=ON; the core binaries never link it.
-# Host only: the Amiga cost is measured in thoughts/spot/agent-reports/I421.md.
+# Amiga (I1503): the same sources cross-built with m68k-amigaos-gcc as the LoadSeg module Players/sel_zxtune; the registry links
+# only probe.c as the manifest. The ZXTune libraries are then built by build_zxtune.sh with the cross compilers (CROSS_*
+# environment). UNVERIFIED: ZXTune's own platform files for m68k, and its use of exceptions/RTTI (the Amiga toolchain passes
+# -fno-exceptions -fno-rtti). The size/speed cost is measured in thoughts/spot/agent-reports/I421.md.
 #
 # ZXTune is far too big to vendor (about 650 MB with its sample corpus). Point SELECTA_ZXTUNE_SRC at a clean checkout of
 # github.com/vitamin-caig/zxtune at the revision in ZXTUNE_REVISION; without it the plugin is skipped with a notice.
@@ -16,7 +19,9 @@ if(NOT SELECTA_ZXTUNE_SRC OR NOT EXISTS "${SELECTA_ZXTUNE_SRC}/src/core")
   return()
 endif()
 
-if(APPLE)
+if(SEL_AMIGA)
+  set(SEL_ZXTUNE_PLATFORM linux) # ZXTune knows no amiga platform: build as linux with the cross compilers
+elseif(APPLE)
   set(SEL_ZXTUNE_PLATFORM darwin)
 else()
   set(SEL_ZXTUNE_PLATFORM linux)
@@ -30,6 +35,12 @@ set(SEL_ZXTUNE_LIBS
   formats_archived_multitrack formats_chiptune formats_packed formats_multitrack io l10n_stub module module_conversion
   module_properties parameters platform platform_version sound strings tools hvl lazyusf2 v2m lhasa lzma)
 
+set(SEL_ZXTUNE_CROSS_ENV "")
+if(SEL_AMIGA)
+  # The libraries must be built with the m68k compilers and the toolchain's flags (68020, libnix, no exceptions).
+  set(SEL_ZXTUNE_CROSS_ENV "CROSS_CC=${CMAKE_C_COMPILER}" "CROSS_CXX=${CMAKE_CXX_COMPILER}" "CROSS_AR=${CMAKE_AR}"
+    "CROSS_FLAGS=${CMAKE_CXX_FLAGS_INIT} -std=gnu++20 -funsigned-char -w")
+endif()
 set(SEL_ZXTUNE_ARCHIVES "")
 foreach(lib ${SEL_ZXTUNE_LIBS})
   list(APPEND SEL_ZXTUNE_ARCHIVES "${SEL_ZXTUNE_LIBDIR}/lib${lib}.a")
@@ -38,7 +49,8 @@ file(GLOB SEL_ZXTUNE_BUILD_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}
 list(APPEND SEL_ZXTUNE_BUILD_INPUTS "${CMAKE_CURRENT_SOURCE_DIR}/build_zxtune.sh"
   "${CMAKE_CURRENT_SOURCE_DIR}/trim_players.py" "${CMAKE_CURRENT_SOURCE_DIR}/app.Makefile" "${CMAKE_CURRENT_SOURCE_DIR}/lazyusf2.Makefile")
 add_custom_command(OUTPUT "${SEL_ZXTUNE_STAMP}"
-  COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/build_zxtune.sh" "${SELECTA_ZXTUNE_SRC}" "${SEL_ZXTUNE_WORK}"
+  COMMAND ${CMAKE_COMMAND} -E env ${SEL_ZXTUNE_CROSS_ENV}
+    sh "${CMAKE_CURRENT_SOURCE_DIR}/build_zxtune.sh" "${SELECTA_ZXTUNE_SRC}" "${SEL_ZXTUNE_WORK}"
     "${CMAKE_CURRENT_SOURCE_DIR}" "${SEL_ZXTUNE_STAMP}"
   # The archives are link inputs of the module: Ninja refuses a clean build unless a rule names them as outputs.
   BYPRODUCTS ${SEL_ZXTUNE_ARCHIVES}
@@ -48,7 +60,16 @@ add_custom_command(OUTPUT "${SEL_ZXTUNE_STAMP}"
 add_custom_target(zxtune_libs DEPENDS "${SEL_ZXTUNE_STAMP}")
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
-sel_add_plugin(zxtune 1 MODULE adapter.c song_mend.c shim.cpp THIRD_PARTY_INCLUDES
+if(SEL_AMIGA)
+  sel_add_plugin(zxtune 1 adapter.c song_mend.c shim.cpp probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES
+    "${SEL_ZXTUNE_WORK}" "${SEL_ZXTUNE_WORK}/include" "${SEL_ZXTUNE_WORK}/src")
+  add_dependencies(sel_seg_zxtune zxtune_libs)
+  target_compile_options(sel_seg_zxtune PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20 -funsigned-char -w>)
+  # The module links with the C driver: libstdc++ is named here, as for bbmp_ptk. zlib is the toolchain's.
+  target_link_libraries(sel_seg_zxtune PRIVATE -Wl,--start-group ${SEL_ZXTUNE_ARCHIVES} -Wl,--end-group z stdc++ m)
+  return()
+endif()
+sel_add_plugin(zxtune 1 MODULE adapter.c song_mend.c shim.cpp probe.c THIRD_PARTY_INCLUDES
   "${SEL_ZXTUNE_WORK}" "${SEL_ZXTUNE_WORK}/include" "${SEL_ZXTUNE_WORK}/src")
 add_dependencies(sel_module_zxtune zxtune_libs)
 target_include_directories(sel_module_zxtune PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
