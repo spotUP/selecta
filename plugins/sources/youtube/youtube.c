@@ -530,6 +530,16 @@ static int playlist_rows(const sel_host* host, const char* url, sel_search_sink*
     return helper_close(f, "playlist") ? rows : -1;
 }
 
+/* I285z2b: yt-dlp's first run in a process costs seconds (Python import, extractor load, JS player fetch), paid inside the click path.
+ * One background `--simulate` at the first search warms the disk cache and the player cache. Skipped under the test hook. */
+static void warm_ytdlp_once(void) {
+    static int done;
+
+    if (done || getenv("SELECTA_YTDLP_DIRS") != NULL) return;
+    done = 1;
+    (void)system(YTDLP_PATH_SETUP "(yt-dlp --simulate -q --no-warnings -f bestaudio --no-playlist 'https://www.youtube.com/watch?v=jNQXAC9IVRw' >/dev/null 2>&1 &) ");
+}
+
 /* Search: `yt-dlp --dump-single-json --flat-playlist ytsearch25:<query>`. Returns the row count, -1 when the helper fails. */
 static int yt_search(const sel_host* host, const char* query, sel_search_sink* out) {
     char arg[400];
@@ -537,6 +547,7 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
     char purl[96];
     int rows;
 
+    warm_ytdlp_once();
     if (query != NULL && out != NULL && playlist_url(query, purl, sizeof purl)) {
         return playlist_rows(host, purl, out);
     }
