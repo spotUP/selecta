@@ -129,6 +129,7 @@ typedef struct tui {
     uint32_t cmdline_runs, palette_opens; /* T28 sentinels */
     uint32_t lib_opens, lib_searches;      /* T98 sentinels */
     uint32_t sfacets, ssrc;                /* I1456: search chips on, bit sets (facets Songs 1 Albums 2 Artists 4; one bit per From section in order); 0 = All */
+    uint32_t expand_seen;                  /* I285v: engine expand_runs the page was opened for */
     uint32_t folder_opens;                 /* T83 sentinel: openings of the playlist folder tree */
     uint32_t table_actions;                /* I1184 sentinel: keys that fired a line of the shared action table */
     char table_log[192];                   /* I1184: those lines in order, '|' separated (the tail is kept) */
@@ -1433,6 +1434,20 @@ static void tui_acct_key(tui* u, uint32_t code) {
 }
 
 /* Takes the request's answer: logged in, or the server's error text on the status line. */
+/* I285v: a playlist search hit became a playlist; open its page so the songs are listed (same trigger as the desktop UI). */
+static void tui_expand_follow(tui* u) {
+    sel_engine_stats es;
+    char key[16];
+    sel_engine_stats_get(u->engine, &es);
+    if (es.expand_runs == u->expand_seen) {
+        return;
+    }
+    u->expand_seen = es.expand_runs;
+    snprintf(key, sizeof key, "%u", (unsigned)es.expand_id);
+    (void)tui_route(u, SEL_ROUTE_HOME_TILE, (uint32_t)SEL_LIB_ITEM_PLAYLIST, es.expand_id, key, "Playlist", "");
+    u->dirty = 1;
+}
+
 static void tui_acct_follow(tui* u) {
     int ok = 0;
     char err[160];
@@ -3531,6 +3546,7 @@ static int tui_wait(void* state, uint32_t timeout_ms) {
     tui_briefs_follow(u);
     tui_menu_playlists_follow(u);
     tui_acct_follow(u);
+    tui_expand_follow(u);
     {
         sel_open_progress op;
         if (tui_loading(u, &op)) {
