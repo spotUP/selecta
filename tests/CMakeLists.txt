@@ -5164,6 +5164,13 @@ if(NOT SEL_AMIGA)
   add_test(NAME source-search-view COMMAND source_search_view_test)
   set_tests_properties(source-search-view PROPERTIES LABELS m3 TIMEOUT 60 PASS_REGULAR_EXPRESSION "source_search_view_ok")
 
+  # I285d: 18 sources x 40 long hits overflow the Search view text; the last source's From heading must still be listed.
+  add_executable(search_fanout_share_test engine/search_fanout_share_test.c)
+  target_include_directories(search_fanout_share_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(search_fanout_share_test PRIVATE selecta_core selecta_library)
+  add_test(NAME search-fanout-share COMMAND search_fanout_share_test)
+  set_tests_properties(search-fanout-share PROPERTIES LABELS m3 TIMEOUT 60 PASS_REGULAR_EXPRESSION "search_fanout_share_ok")
+
   # I1043: a search hit keeps its whole format name (the longest table label), not 15 characters.
   add_executable(source_search_format_test engine/source_search_format_test.c)
   target_include_directories(source_search_format_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
