@@ -174,13 +174,13 @@ static int art_store(sqlite3* db, const sel_art_op* op) {
     return art_put(db, &put);
 }
 
-static int art_artist(sqlite3* db, const sel_art_op* op) {
+static int art_text_column(sqlite3* db, const sel_art_op* op, const char* sql) {
     sqlite3_stmt* st = NULL;
     int ok = 0;
 
     if (op->data == NULL || op->cap == 0) return 0;
     op->data[0] = '\0';
-    if (sqlite3_prepare_v2(db, "SELECT artist FROM albums WHERE id = ?1", -1, &st, NULL) != SQLITE_OK) return 0;
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) return 0;
     sqlite3_bind_int64(st, 1, op->album);
     if (sqlite3_step(st) == SQLITE_ROW && sqlite3_column_type(st, 0) == SQLITE_TEXT) {
         snprintf((char*)op->data, op->cap, "%s", (const char*)sqlite3_column_text(st, 0));
@@ -189,6 +189,11 @@ static int art_artist(sqlite3* db, const sel_art_op* op) {
     sqlite3_finalize(st);
     return ok;
 }
+
+static int art_artist(sqlite3* db, const sel_art_op* op) { return art_text_column(db, op, "SELECT artist FROM albums WHERE id = ?1"); }
+
+/* I1390a: the album name, for the now-playing card. */
+static int art_album_name(sqlite3* db, const sel_art_op* op) { return art_text_column(db, op, "SELECT name FROM albums WHERE id = ?1"); }
 
 /* I1003a: the next album the cover scraper looks up. Needs a name and an artist (a search by name alone matches the wrong
  * record), no cover, and no scrape_miss row newer than op->len. data = "name\0artist\0". Reply: the albums id, 0 = none. */
@@ -366,6 +371,8 @@ void sel_library_art_op(sel_library* lib, const sel_art_op* op, sel_message* rep
         v = art_find(lib->db, op);
     } else if (op->op == SEL_ART_ARTIST) {
         v = art_artist(lib->db, op);
+    } else if (op->op == SEL_ART_ALBUM_NAME) {
+        v = art_album_name(lib->db, op);
     } else if (op->op == SEL_ART_GET && op->kind != NULL) {
         v = art_get(lib->db, op);
     } else if (op->op == SEL_ART_PUT && op->kind != NULL && op->data != NULL) {
@@ -443,6 +450,17 @@ static uint32_t prov_kinds(void* ctx, int64_t album) {
     return (uint32_t)art_call((sel_library*)ctx, &op);
 }
 
+static int prov_album_name(void* ctx, int64_t album, char* out, uint32_t cap) {
+    sel_art_op op;
+
+    memset(&op, 0, sizeof op);
+    op.op = SEL_ART_ALBUM_NAME;
+    op.album = album;
+    op.data = (uint8_t*)out;
+    op.cap = cap;
+    return art_call((sel_library*)ctx, &op) > 0;
+}
+
 int sel_library_album_artist(sel_library* lib, int64_t album, char* out, uint32_t cap) {
     sel_art_op op;
 
@@ -460,4 +478,5 @@ void sel_library_art_provider(sel_library* lib, sel_ui_art* out) {
     out->get = prov_get;
     out->put = prov_put;
     out->kinds = prov_kinds;
+    out->album_name = prov_album_name;
 }

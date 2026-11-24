@@ -14,7 +14,7 @@ if(APPLE)
   set_source_files_properties(nowplaying/macos/nowplaying.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   target_compile_options(sel_plugin_nowplaying PRIVATE -fobjc-arc)
   target_compile_options(sel_sdkcheck_nowplaying PRIVATE -fobjc-arc)
-  target_link_libraries(sel_plugin_nowplaying PUBLIC "-framework Foundation" "-framework MediaPlayer")
+  target_link_libraries(sel_plugin_nowplaying PUBLIC "-framework Foundation" "-framework MediaPlayer" "-framework AppKit")
   set(SEL_HAVE_NOWPLAYING 1 CACHE INTERNAL "macOS Now Playing plugin is built")
 endif()
 

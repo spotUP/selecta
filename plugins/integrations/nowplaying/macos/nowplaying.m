@@ -7,6 +7,7 @@
  * that run loop for zero seconds once per shell turn, so every handler runs
  * inside INT_POLL and queues its line there, never from INT_ON_EVENT. */
 #import <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
 #import <MediaPlayer/MediaPlayer.h>
 
 #include <selecta/engine.h>
@@ -16,20 +17,53 @@
 #include <selecta/tags.h>
 
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 
 typedef struct np_state {
     sel_int_host ih;
     __strong id targets[6]; /* command handler tokens, removed on close */
+    __strong id album;      /* I1390a: album title and cover of the song at `art_path`, looked up when the track changes, not per tick */
+    __strong id artwork;
+    char art_path[1024];
 } np_state;
 
-static void publish(const sel_state* snap) {
+/* I1390a: the album and cover are fetched once per track; an elapsed-time tick reuses them. */
+static void refresh_art(np_state* s, const sel_state* snap) {
+    char album[256];
+    uint8_t* data = NULL;
+    uint32_t len = 0;
+    if (strcmp(s->art_path, snap->song.path) == 0) {
+        return;
+    }
+    snprintf(s->art_path, sizeof s->art_path, "%s", snap->song.path);
+    s->album = nil;
+    s->artwork = nil;
+    if (s->ih.album != NULL && s->ih.album(s->ih.ctx, snap->song.path, album, sizeof album) && album[0] != '\0') {
+        s->album = [NSString stringWithUTF8String:album];
+    }
+    if (s->ih.cover != NULL && s->ih.cover(s->ih.ctx, snap->song.path, &data, &len)) {
+        NSImage* img = [[NSImage alloc] initWithData:[NSData dataWithBytesNoCopy:data length:len freeWhenDone:YES]];
+        if (img != nil) {
+            s->artwork = [[MPMediaItemArtwork alloc] initWithBoundsSize:img.size
+                                                         requestHandler:^NSImage*(CGSize size) {
+                                                           (void)size;
+                                                           return img;
+                                                         }];
+        }
+    }
+}
+
+static void publish(np_state* s, const sel_state* snap) {
     MPNowPlayingInfoCenter* center = [MPNowPlayingInfoCenter defaultCenter];
     NSMutableDictionary* info = [NSMutableDictionary dictionary];
     const char* title = snap->song.meta != NULL ? (const char*)sel_tag_find(snap->song.meta, SEL_META_TITLE, 0) : NULL;
     const char* author =
         snap->song.meta != NULL ? (const char*)sel_tag_find(snap->song.meta, SEL_META_AUTHOR, 0) : NULL;
     if (snap->song.path == NULL) {
+        s->art_path[0] = '\0';
+        s->album = nil;
+        s->artwork = nil;
         center.nowPlayingInfo = nil;
         center.playbackState = MPNowPlayingPlaybackStateStopped;
         return;
@@ -38,6 +72,13 @@ static void publish(const sel_state* snap) {
         info[MPMediaItemPropertyTitle] = [NSString stringWithUTF8String:title];
     } else {
         info[MPMediaItemPropertyTitle] = [[NSString stringWithUTF8String:snap->song.path] lastPathComponent];
+    }
+    refresh_art(s, snap);
+    if (s->album != nil) {
+        info[MPMediaItemPropertyAlbumTitle] = s->album;
+    }
+    if (s->artwork != nil) {
+        info[MPMediaItemPropertyArtwork] = s->artwork;
     }
     if (author != NULL && author[0] != '\0') {
         info[MPMediaItemPropertyArtist] = [NSString stringWithUTF8String:author];
@@ -95,10 +136,9 @@ static void* np_open(const sel_host* host, const sel_int_host* ih) {
 }
 
 static void np_on_event(void* state, const sel_message* evt, const sel_state* snap) {
-    (void)state;
     if (evt->id == SEL_EVT_STATE || evt->id == SEL_EVT_SONG_OPENED || evt->id == SEL_EVT_SEEKED ||
         evt->id == SEL_EVT_SONG_ENDED) {
-        publish(snap);
+        publish(state, snap);
     }
 }
 
