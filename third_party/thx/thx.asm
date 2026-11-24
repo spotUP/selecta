@@ -177,7 +177,7 @@ BSS_P	dc.b	0	;Dynamic mem pointer
 	dc.b	0
 	dc.b	0
 	dc.b	0
-BSS_C	dc.l	0
+BSS_CHIP	dc.l	0
 BSS_P_size	dc.l	0
 BSS_C_size	dc.l	0
 modulePointer	dc.b	0
@@ -213,13 +213,13 @@ lbC00007E	MOVE.L	A0,pokeCiaTimerPtr-lbC000000(A4)
 initCiaInterrupt	MOVE.L	A0,softIntServerCodePtr-lbC000000(A4)
 	LEA	pokeCiaTimer(PC),A0
 	MOVE.L	A0,pokeCiaTimerPtr-lbC000000(A4)
-	LEA	AHXcAbyss.MSG(PC),A0
+	LEA	AHXcAbyss_MSG(PC),A0
 	MOVE.L	A0,ciaIntServerName-lbC000000(A4)
 	LEA	softIntServerStruct(PC),A0
 	MOVE.L	A0,ciaIntServerData-lbC000000(A4)
 	LEA	ciaIntServerCode(PC),A0
 	MOVE.L	A0,ciaIntServerCodePtr-lbC000000(A4)
-	LEA	ciaaresource.MSG(PC),A1
+	LEA	ciaaresource_MSG(PC),A1
 	MOVE.L	A1,-(SP)
 	MOVE.B	#$61,3(A1)
 	MOVEQ	#0,D0
@@ -386,10 +386,10 @@ activeCiaRegister	dc.w	0
 activeCiaResourceBase	dc.w	0
 	dc.w	0
 activeCiaTimerNumber	dc.b	0
-ciaaresource.MSG	dc.b	'ciaa.resource',0 
+ciaaresource_MSG	dc.b	'ciaa.resource',0 
  EREM
  
-AHXcAbyss.MSG	dc.b	'AHX (c) Abyss!',0
+AHXcAbyss_MSG	dc.b	'AHX (c) Abyss!',0
  even
  
 KillPlayer	MOVEM.L	D0-D7/A0-A6,-(SP)
@@ -404,7 +404,7 @@ KillPlayer	MOVEM.L	D0-D7/A0-A6,-(SP)
 lbC0002AE	MOVE.L	BSS_C_size(PC),D0
 	BEQ.S	lbC0002C4
 	MOVE.L	4.W,A6
-	MOVE.L	BSS_C(PC),A1
+	MOVE.L	BSS_CHIP(PC),A1
 	JSR	_LVOFreeMem(A6)
 	CLR.L	BSS_C_size-lbC000000(A5)
 lbC0002C4	MOVEM.L	(SP)+,D0-D7/A0-A6
@@ -490,7 +490,7 @@ InitPlayer	MOVEM.L	D1-D7/A0-A6,-(SP)
 	MOVE.W	D1,lbB0007FE-lbC000000(A5)
 	move.l	a2,pokeCiaTimerPtr-lbC000000(a5) ; added
 	ST	    ciaTimerAvailable-lbC000000(A5)  ; added
-	MOVE.L	A1,BSS_C-lbC000000(A5)
+	MOVE.L	A1,BSS_CHIP-lbC000000(A5)
 	MOVE.L	A0,BSS_P-lbC000000(A5)
 	BNE.S	lbC0003A2
 	MOVE.L	4.W,A6
@@ -500,7 +500,7 @@ InitPlayer	MOVEM.L	D1-D7/A0-A6,-(SP)
 	JSR	_LVOAllocMem(A6)
 	MOVE.L	D0,BSS_P-lbC000000(A5)
 	BEQ.W	lbC0007F8
-lbC0003A2	LEA	BSS_C(PC),A6
+lbC0003A2	LEA	BSS_CHIP(PC),A6
 	TST.L	(A6)
 	BNE.S	lbC0003C6
 	MOVE.L	4.W,A6
@@ -508,7 +508,7 @@ lbC0003A2	LEA	BSS_C(PC),A6
 	MOVE.L	D0,BSS_C_size-lbC000000(A5)
 	MOVE.L	#$10002,D1
 	JSR	_LVOAllocMem(A6)
-	MOVE.L	D0,BSS_C-lbC000000(A5)
+	MOVE.L	D0,BSS_CHIP-lbC000000(A5)
 lbC0003C6	SF	lbB000800-lbC000000(A5)
 	TST.W	lbB0007FC-lbC000000(A5)
 	BNE.W	lbC00048C
@@ -516,10 +516,10 @@ lbC0003C6	SF	lbB000800-lbC000000(A5)
 	BNE.W	lbC00048C
 	MOVE.L	4.W,A6
 	MOVEQ	#0,D0
-	LEA	doslibrary.MSG(PC),A1
+	LEA	doslibrary_MSG(PC),A1
 	JSR	_LVOOldOpenLibrary(A6)
 	MOVE.L	D0,A6
-	LEA	SahxWavesLoca.MSG(PC),A1
+	LEA	SahxWavesLoca_MSG(PC),A1
 	MOVE.L	A1,D1
 	MOVE.L	#$3ED,D2
 	JSR	-$1E(A6)
@@ -785,7 +785,7 @@ lbC000708	MOVE.L	BSS_P(PC),A6
 	MOVE.L	A6,A0
 	ADD.L	#$32CEC,A0
 	MOVE.L	A0,$566(A6)
-	MOVE.L	BSS_C(PC),A5
+	MOVE.L	BSS_CHIP(PC),A5
 	MOVE.L	BSS_P(PC),A6
 	MOVEQ	#14,D0
 	LEA	0(A5),A3
@@ -848,8 +848,8 @@ lbB000800	dc.b	0
 lbB000802	dc.b	0
 	dc.b	0
 	dc.w	0
-doslibrary.MSG	dc.b	'dos.library',0
-SahxWavesLoca.MSG	dc.b	'S:ahxWaves.Location',0,0
+doslibrary_MSG	dc.b	'dos.library',0
+SahxWavesLoca_MSG	dc.b	'S:ahxWaves.Location',0,0
 	dc.b	$40
 
 InitModule	MOVEM.L	D2-D7/A0-A6,-(SP)
