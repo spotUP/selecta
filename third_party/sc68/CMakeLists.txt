@@ -16,11 +16,7 @@ target_include_directories(selecta_sc68 PUBLIC
   "${SC68_DIR}/libsc68/emu68" "${SC68_DIR}/libsc68/io68" "${SC68_DIR}/file68/src" "${SC68_DIR}/file68/sc68" "${SC68_DIR}/libsc68/sc68")
 target_compile_definitions(selecta_sc68 PRIVATE HAVE_CONFIG_H=1)
 target_compile_options(selecta_sc68 PRIVATE -w -fvisibility=hidden)
-set_target_properties(selecta_sc68 PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
-# m68k-amigaos GCC 6.5 dies with an ICE (print_operand_address2) under -fPIC; LoadSeg modules need no PIC.
-if(NOT SEL_AMIGA)
-  set_target_properties(selecta_sc68 PROPERTIES POSITION_INDEPENDENT_CODE ON)
-else()
-  # GCC predefines amiga=1 there, which breaks sc68.h's bitfield of that name.
+set_target_properties(selecta_sc68 PROPERTIES C_STANDARD 99 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+if(SEL_AMIGA) # GCC predefines amiga=1 there, which breaks sc68.h's bitfield of that name.
   target_compile_options(selecta_sc68 PUBLIC -Uamiga)
 endif()

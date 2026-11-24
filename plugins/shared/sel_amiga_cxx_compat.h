@@ -1,7 +1,7 @@
 /* Amiga C++ compat (I1503A): force-included into every C++ source of an Amiga LoadSeg module (sel_add_seg).
  * bebbo's GCC 6.5 libstdc++ is built without _GLIBCXX_USE_C99_MATH_TR1 (no std::lrint & co), without gthreads
  * (no std::mutex / std::once_flag), against libnix which has no <fenv.h>, and predates the C++17 std::gcd and
- * std::clamp. The bbmp engines are written against a modern host toolchain; this header fills exactly those gaps
+ * std::clamp; libnix has lrint/lrintf/lround/rint/nearbyint but no exp2. The bbmp engines are written against a modern host toolchain; this header fills exactly those gaps
  * so the vendored sources stay untouched. Host builds never see it. */
 #ifndef SEL_AMIGA_CXX_COMPAT_H
 #define SEL_AMIGA_CXX_COMPAT_H
@@ -15,10 +15,18 @@
 namespace std {
 #ifndef _GLIBCXX_USE_C99_MATH_TR1
 using ::lrint;
+using ::lrintf;
 using ::lround;
 using ::llrint;
 using ::llround;
 using ::nearbyint;
+using ::rint;
+inline long lrint(float x) { return ::lrintf(x); }
+inline long lround(float x) { return ::lround(static_cast<double>(x)); }
+inline float rint(float x) { return static_cast<float>(::rint(static_cast<double>(x))); }
+inline float nearbyint(float x) { return static_cast<float>(::nearbyint(static_cast<double>(x))); }
+inline double exp2(double x) { return ::pow(2.0, x); }
+inline float exp2(float x) { return static_cast<float>(::pow(2.0, static_cast<double>(x))); }
 #endif
 
 #if __GNUC__ < 7
