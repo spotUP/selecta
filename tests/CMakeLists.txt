@@ -4655,6 +4655,12 @@ if(NOT SEL_AMIGA)
   set_tests_properties(ccmixter-search PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 90 PASS_REGULAR_EXPRESSION "ccmixter_search_ok")
 
+  # I285r: Cat Rave source over a local selector-data.min.json fixture: sync rows and label, genre search, random, cache, bad shape.
+  add_test(NAME catrave-search
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/catrave_search.cmake")
+  set_tests_properties(catrave-search PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "catrave_search_ok")
+
   # I1024b: SOURCE_SEARCH jamendo over a local /tracks fixture: client id, audio filter, sink rows, -1 when unreachable or keyless.
   add_test(NAME jamendo-search
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/jamendo_search.cmake")
