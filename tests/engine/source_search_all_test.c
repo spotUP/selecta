@@ -139,6 +139,19 @@ static int hook_b(const sel_host* host, const char* q, sel_search_sink* out) {
     return 0;
 }
 
+static int hook_many(const sel_host* host, const char* q, sel_search_sink* out) { /* I285d: 40 long hits */
+    char p[64], t[96];
+    int i;
+
+    (void)host;
+    for (i = 0; i < 40; i++) {
+        snprintf(p, sizeof p, "%d/%s", i, q);
+        snprintf(t, sizeof t, "A rather long hit title number %d that fills the Search view text quickly for %s", i, q);
+        if (!out->row(out->ctx, p, t, "Some Artist Name", "mod")) break;
+    }
+    return 40;
+}
+
 #define SRC(ID, HOOK) { ID, ID, "", "I1019a stand-in.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, HOOK, NULL, NULL }
 static const sel_source g_a = SRC("i1019a", hook_a), g_b = SRC("i1019b", hook_b), g_c = SRC("i1019c", hook_c), g_d = SRC("i1019d", hook_d),
                        g_e = SRC("i1019e", hook_e), g_f = SRC("i1019f", hook_f);
@@ -244,6 +257,31 @@ int main(void) {
     CHECK(same_tokens(g_log, "i1019a:slow;i1019c:slow;i1019d:slow;i1019e:slow;i1019f:slow;i1019a:fast;i1019c:fast;i1019d:fast;i1019e:fast;i1019f:fast;")); /* I1044: the stale query's sources all started at once; none of their answers landed */
     CHECK(same_tokens(g_done_log, "i1019a=2;i1019d=0;i1019e=1;i1019f=1;") && g_rows_a == 2);
     CHECK(g_failed == 1);
+
+    /* I285d: 18 more sources with 40 long hits each. The Search view text is 16 KB: before each source got a fair share of it, the
+     * first sources filled it and the last source's "From <name>" heading was dropped. */
+    {
+        static sel_source many[18];
+        static char ids[18][8];
+        const sel_view_state* sv;
+        char found = 0;
+
+        for (i = 0; i < 18; i++) {
+            snprintf(ids[i], sizeof ids[i], "fan%02u", i);
+            many[i] = g_a;
+            many[i].id = many[i].name = ids[i];
+            many[i].search = hook_many;
+            CHECK(sel_source_register(&many[i]));
+        }
+        CHECK(send_line(e, "VIEW_SOURCE search"));
+        CHECK(send_line(e, "VIEW_WINDOW 256"));
+        CHECK(send_line(e, "SOURCE_SEARCH * \"many\""));
+        drain(e);
+        sv = sel_engine_state(e)->view;
+        CHECK(sv != NULL && sv->rows != NULL);
+        for (i = 0; i < sv->row_n; i++) found |= sv->rows[i].text != NULL && strstr(sv->rows[i].text, "From fan17") != NULL;
+        CHECK(found); /* the last source's heading is in the view text */
+    }
 
     sel_engine_destroy(e);
     sel_library_close(lib);
