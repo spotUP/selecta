@@ -4560,7 +4560,9 @@ static void smart_sync(sel_engine* e, int allowed) {
 static void pw_sync(sel_engine* e, uint32_t next) {
     const char* want;
     uint32_t end;
-    if (e->state.play != SEL_PLAYING || e->cur == SEL_SLOT_NONE) {
+    /* e->deferred: an OPEN waits a pump (I906g library read, I1415 Starting) with q_playing already on the new entry, so `next`
+     * is the entry after it; syncing now would stop the parked stream that very OPEN is about to adopt. */
+    if (e->state.play != SEL_PLAYING || e->cur == SEL_SLOT_NONE || e->deferred) {
         return; /* paused, stopped or opening: leave the parked stream for the OPEN that adopts it */
     }
     want = next < e->queue.count ? sel_queue_path(&e->queue, next) : NULL;
