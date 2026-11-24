@@ -128,10 +128,10 @@ void ytdlp_stats(uint32_t* runs, const char** state) {
 
 typedef struct entry {
     char id[256];
+    char url[300];
     char title[160];
     char uploader[96];
     char channel[96];
-    char url[300];
     char webpage_url[300];
     char artist[96];
     char album[96];
@@ -144,6 +144,10 @@ static char* field_of(entry* e, const char* key, size_t* n) {
         *n = sizeof e->id;
         return e->id;
     }
+    if (strcmp(key, "url") == 0) {
+        *n = sizeof e->url;
+        return e->url;
+    }
     if (strcmp(key, "title") == 0) {
         *n = sizeof e->title;
         return e->title;
@@ -155,10 +159,6 @@ static char* field_of(entry* e, const char* key, size_t* n) {
     if (strcmp(key, "channel") == 0) {
         *n = sizeof e->channel;
         return e->channel;
-    }
-    if (strcmp(key, "url") == 0) {
-        *n = sizeof e->url;
-        return e->url;
     }
     if (strcmp(key, "webpage_url") == 0) {
         *n = sizeof e->webpage_url;
@@ -276,6 +276,9 @@ int ytdlp_read_entries(FILE* f, sel_search_sink* out, const ytdlp_site* site) {
 
                 if (site->ext && e.track[0] != '\0') {
                     memcpy(e.title, e.track, sizeof e.title);
+                }
+                if (site->from_url != NULL && !site->from_url(e.url, e.id, sizeof e.id)) {
+                    continue; /* a site whose flat ids are not its paths (Bandcamp, Mixcloud): the path comes from the entry url */
                 }
                 if (site->entry_path != NULL) {
                     path = site->entry_path(e.webpage_url[0] != '\0' ? e.webpage_url : e.url, pbuf, sizeof pbuf) ? pbuf : NULL;

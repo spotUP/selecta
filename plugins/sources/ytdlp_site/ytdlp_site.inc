@@ -86,7 +86,7 @@ static int url_to_path(const char* url, char* path, size_t n) {
     return path_ok(path);
 }
 
-static const ytdlp_site g_site = {SITE_ID, SITE_NAME, path_ok, play_arg, NULL, url_to_path, 1};
+static const ytdlp_site g_site = {SITE_ID, SITE_NAME, path_ok, play_arg, NULL, url_to_path, 1, NULL};
 
 static int site_search(const sel_host* host, const char* query, sel_search_sink* out) {
 #ifdef __amigaos__
