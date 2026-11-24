@@ -13,39 +13,16 @@
 #include <selecta/plugin.h>
 #include <selecta/source.h>
 #include "source/descriptor.h"
-#include "source/json_scan.h"
+#include "source/ytdlp.h"
 
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <dirent.h>
-#include <unistd.h>
 
 #define ID_LEN 11u
 #define SEARCH_ROWS "25"
-#define HELPER_SECONDS "60"
-/* A GUI started from Finder or a launcher has PATH=/usr/bin:/bin, without the Homebrew dirs where yt-dlp lives (I285c): append them,
- * after PATH so a system yt-dlp still wins; SELECTA_YTDLP_DIRS replaces the list (tests). Exit 127 when yt-dlp is absent. */
-#define YTDLP_PATH_SETUP \
-    "PATH=\"$PATH:${SELECTA_YTDLP_DIRS-/opt/homebrew/bin:/usr/local/bin}\"; export PATH; command -v yt-dlp >/dev/null 2>&1 || exit 127; "
-#ifdef __amigaos__
-/* I285i: the Amiga plays YouTube only through the relay, so it never starts a yt-dlp or curl child (popen fails at once and libc
- * needs none), and on its single CPU the stats counters are plain accesses (m68k gcc has no lock-free atomics: no libatomic link). */
-#define popen(cmd, mode) ((void)(cmd), (void)(mode), (FILE*)NULL)
-#define pclose(f) ((void)(f), -1)
-#define YT_ADD(p, v) (*(p) += (v))
-#define YT_STORE(p, v) (*(p) = (v))
-#define YT_LOAD(p) (*(p))
-#else
-#define YT_ADD(p, v) __atomic_fetch_add(p, v, __ATOMIC_RELAXED)
-#define YT_STORE(p, v) __atomic_store_n(p, v, __ATOMIC_RELAXED)
-#define YT_LOAD(p) __atomic_load_n(p, __ATOMIC_RELAXED)
-#endif
-
-static uint32_t g_runs;
-static const char* g_state = "idle"; /* a string literal pointer: ok, missing, failed */
 
 static const sel_tag g_tags[] = {
     {SEL_TAG_END, 0},
@@ -61,161 +38,6 @@ static int id_ok(const char* s) {
         }
     }
     return s[ID_LEN] == '\0';
-}
-
-/* Appends `s` single-quoted to cmd (a quote inside becomes '\''). 0 when it does not fit. */
-static int quote_into(char* cmd, size_t n, const char* s) {
-    size_t o = strlen(cmd);
-
-    if (o + 2u >= n) {
-        return 0;
-    }
-    cmd[o++] = '\'';
-    for (; *s != '\0'; s++) {
-        if (*s == '\'') {
-            if (o + 4u >= n) {
-                return 0;
-            }
-            memcpy(cmd + o, "'\\''", 4u);
-            o += 4u;
-        } else {
-            if (o + 1u >= n) {
-                return 0;
-            }
-            cmd[o++] = *s;
-        }
-    }
-    if (o + 2u > n) {
-        return 0;
-    }
-    cmd[o++] = '\'';
-    cmd[o] = '\0';
-    return 1;
-}
-
-/* I285q: pref sources.youtube_login = none|safari|chrome|firefox adds `--cookies-from-browser <browser>` (Premium quality, private
- * playlists). Only a name from this fixed list ever reaches the shell string, and the cookies stay with yt-dlp: Selecta never reads,
- * stores or logs them. Anything else (a bad pref value) reads as none. */
-static const char* login_flag(const sel_host* host) {
-    static const char* const ok[] = {"safari", "chrome", "firefox"};
-    static const char* const flag[] = {"--cookies-from-browser safari ", "--cookies-from-browser chrome ", "--cookies-from-browser firefox "};
-    const char* v = host != NULL && host->config_get != NULL ? host->config_get(host, "sources.youtube_login", "none") : NULL;
-    size_t i;
-
-    for (i = 0; v != NULL && i < sizeof ok / sizeof ok[0]; i++) {
-        if (strcmp(v, ok[i]) == 0) {
-            return flag[i];
-        }
-    }
-    return "";
-}
-
-/* Runs `yt-dlp <flags> <arg>` and returns its stdout stream (caller pclose). stderr is dropped: the exit status carries the failure. */
-static FILE* helper_open(const sel_host* host, const char* flags, const char* arg) {
-    char cmd[2048];
-
-    /* t() ends a hung helper after HELPER_SECONDS (SIGALRM, so pclose reports a failure) */
-    snprintf(cmd, sizeof cmd,
-             YTDLP_PATH_SETUP "t() { if command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV' "
-             HELPER_SECONDS " \"$@\"; else \"$@\"; fi; }; t yt-dlp --no-warnings --socket-timeout 15 %s%s ",
-             login_flag(host), flags);
-    if (!quote_into(cmd, sizeof cmd, arg) || strlen(cmd) + 12u > sizeof cmd) {
-        return NULL;
-    }
-    strcat(cmd, " 2>/dev/null");
-    YT_ADD(&g_runs, 1u);
-    return popen(cmd, "r");
-}
-
-static int helper_close(FILE* f, const char* what) {
-    int st = pclose(f);
-
-    if (st != 0) {
-        int missing = st == 127 << 8;
-
-        YT_STORE(&g_state, missing ? "missing" : "failed");
-        fprintf(stderr, "youtube: yt-dlp %s failed (%s)\n", what, missing ? "yt-dlp not found: install it, e.g. brew install yt-dlp" : "see yt-dlp");
-        return 0;
-    }
-    YT_STORE(&g_state, "ok");
-    return 1;
-}
-
-typedef struct entry {
-    char id[ID_LEN + 8u];
-    char title[160];
-    char uploader[96];
-    char channel[96];
-} entry;
-
-static char* field_of(entry* e, const char* key, size_t* n) {
-    if (strcmp(key, "id") == 0) {
-        *n = sizeof e->id;
-        return e->id;
-    }
-    if (strcmp(key, "title") == 0) {
-        *n = sizeof e->title;
-        return e->title;
-    }
-    if (strcmp(key, "uploader") == 0) {
-        *n = sizeof e->uploader;
-        return e->uploader;
-    }
-    if (strcmp(key, "channel") == 0) {
-        *n = sizeof e->channel;
-        return e->channel;
-    }
-    return NULL;
-}
-
-/* One entry object, its '{' consumed. Strings are kept when named in field_of; every other value is skipped. */
-static int read_entry(FILE* f, entry* e) {
-    char key[24];
-    int c;
-
-    memset(e, 0, sizeof *e);
-    for (;;) {
-        c = sel_json_skip_ws(f);
-        if (c == '}') {
-            return 1;
-        }
-        if (c == ',') {
-            continue;
-        }
-        if (c != '"' || !sel_json_read_string(f, key, sizeof key) || sel_json_skip_ws(f) != ':') {
-            return 0;
-        }
-        c = sel_json_skip_ws(f);
-        if (c == '"') {
-            size_t n = 0;
-            char* dst = field_of(e, key, &n);
-
-            if (!sel_json_read_string(f, dst, dst != NULL ? n : 0)) {
-                return 0;
-            }
-            c = sel_json_skip_ws(f);
-            if (c == '}') {
-                return 1;
-            }
-        } else {
-            int end = 0;
-
-            if (c == EOF || !sel_json_skip_value(f, c, &end)) {
-                return 0;
-            }
-            if (end == '}') {
-                return 1;
-            }
-        }
-    }
-}
-
-static void clean(char* s) {
-    for (; *s != '\0'; s++) {
-        if ((unsigned char)*s < 32u) {
-            *s = ' ';
-        }
-    }
 }
 
 /* Removes the first "(...)" or "[...]" group whose text names video-site noise ("Official Video", "HD", "Lyrics"); 1 when one went. */
@@ -279,56 +101,12 @@ static void tidy_entry(char* title, char* artist) {
     }
 }
 
-/* The answer is {"entries":[{..}, ..], ..}: rows go to the sink; returns the row count. */
-static int read_entries(FILE* f, sel_search_sink* out) {
-    char key[24];
-    entry e;
-    int c, rows = 0;
-
-    if (sel_json_skip_ws(f) != '{') {
-        return 0;
-    }
-    for (;;) {
-        c = sel_json_skip_ws(f);
-        if (c == ',') {
-            continue;
-        }
-        if (c != '"' || !sel_json_read_string(f, key, sizeof key) || sel_json_skip_ws(f) != ':') {
-            return rows;
-        }
-        c = sel_json_skip_ws(f);
-        if (strcmp(key, "entries") == 0 && c == '[') {
-            while ((c = sel_json_skip_ws(f)) != EOF && c != ']') {
-                if (c == ',') {
-                    continue;
-                }
-                if (c != '{' || !read_entry(f, &e)) {
-                    return rows;
-                }
-                if (!id_ok(e.id) || e.title[0] == '\0') {
-                    continue; /* a channel or playlist entry: songs only (Q-YT-2) */
-                }
-                clean(e.title);
-                clean(e.uploader);
-                if (e.uploader[0] == '\0') {
-                    memcpy(e.uploader, e.channel, sizeof e.uploader);
-                }
-                tidy_entry(e.title, e.uploader);
-                rows++;
-                if (!out->row(out->ctx, e.id, e.title, e.uploader, "YouTube")) {
-                    return rows;
-                }
-            }
-            return rows;
-        } else {
-            int end = 0;
-
-            if (c == EOF || !sel_json_skip_value(f, c, &end) || end == '}') {
-                return rows;
-            }
-        }
-    }
+/* yt-dlp is handed the bare 11 character id, as before the I285p-P1 extraction. */
+static int id_arg(const char* path, char* out, size_t n) {
+    return snprintf(out, n, "%s", path) < (int)n;
 }
+
+static const ytdlp_site g_site = {"youtube", "YouTube", id_ok, id_arg, tidy_entry};
 
 /* JSON string at s (after the opening quote) into dst; decodes \\uXXXX (BMP) to UTF-8. Returns the pointer past the closing quote. */
 static const char* json_text(const char* s, char* dst, size_t n) {
@@ -450,9 +228,9 @@ static int music_rows(char* body, sel_search_sink* out, int pl) {
                 }
                 n++;
             }
-            clean(title);
-            clean(artist);
-            clean(album);
+            ytdlp_clean(title);
+            ytdlp_clean(artist);
+            ytdlp_clean(album);
             if ((pl ? pl_ok(id) : id_ok(id)) && title[0] != '\0') {
                 const char* fmt = pl ? "YouTube playlist" : "YouTube";
 
@@ -498,7 +276,7 @@ static int music_search(const char* query, sel_search_sink* out, int pl) {
     memcpy(body + o, "\"}", 3u);
     snprintf(cmd, sizeof cmd,
              "curl -s -f --max-time 20 -H 'Content-Type: application/json' -H 'Origin: https://music.youtube.com' --data-binary ");
-    if (!quote_into(cmd, sizeof cmd, body) || strlen(cmd) + 90u > sizeof cmd) {
+    if (!ytdlp_quote(cmd, sizeof cmd, body) || strlen(cmd) + 90u > sizeof cmd) {
         return -1;
     }
     strcat(cmd, " 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false' 2>/dev/null");
@@ -533,28 +311,6 @@ static int playlist_url(const char* q, char* url, size_t n) {
         len++;
     }
     return len > 0 && snprintf(url, n, "https://www.youtube.com/playlist?list=%.*s", (int)len, p) < (int)n;
-}
-
-/* Playlist import: `yt-dlp --flat-playlist --dump-single-json <playlist url>`, rows through the same sink as a search. */
-static int playlist_rows(const sel_host* host, const char* url, sel_search_sink* out) {
-    FILE* f = helper_open(host, "--dump-single-json --flat-playlist", url);
-    int rows;
-
-    if (f == NULL) {
-        return -1;
-    }
-    rows = read_entries(f, out);
-    return helper_close(f, "playlist") ? rows : -1;
-}
-
-/* I285z2b: yt-dlp's first run in a process costs seconds (Python import, extractor load, JS player fetch), paid inside the click path.
- * One background `--simulate` at the first search warms the disk cache and the player cache. Skipped under the test hook. */
-static void warm_ytdlp_once(void) {
-    static int done;
-
-    if (done || getenv("SELECTA_YTDLP_DIRS") != NULL) return;
-    done = 1;
-    (void)system(YTDLP_PATH_SETUP "(yt-dlp --simulate -q --no-warnings -f bestaudio --no-playlist 'https://www.youtube.com/watch?v=jNQXAC9IVRw' >/dev/null 2>&1 &) ");
 }
 
 /* I285i: the host relay (`selecta-cli ytrelay`, design 2026-11-23-i285g-youtube-video section 12): its "http://<host>:<port>" from
@@ -664,9 +420,9 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
     (void)arg, (void)f, (void)purl, (void)rows;
     return relay_search(host, query, out); /* I285i: the Amiga has no yt-dlp; the host relay runs this same search */
 #endif
-    warm_ytdlp_once();
+    ytdlp_warm_once();
     if (query != NULL && out != NULL && playlist_url(query, purl, sizeof purl)) {
-        return playlist_rows(host, purl, out);
+        return ytdlp_expand(host, &g_site, purl, out);
     }
     if (query != NULL && out != NULL && (rows = music_search(query, out, 0)) > 0) {
         int more = music_search(query, out, 1); /* I285k step 2: one more request, the playlists, rows flagged by their format */
@@ -674,114 +430,52 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
         return more > 0 ? rows + more : rows;
     }
     if (query == NULL || out == NULL || snprintf(arg, sizeof arg, "ytsearch" SEARCH_ROWS ":%s", query) >= (int)sizeof arg ||
-        (f = helper_open(host, "--dump-single-json --flat-playlist", arg)) == NULL) {
+        (f = ytdlp_open(host, "--dump-single-json --flat-playlist", arg)) == NULL) {
         return -1;
     }
-    rows = read_entries(f, out);
-    return helper_close(f, "search") ? rows : -1;
+    rows = ytdlp_read_entries(f, out, &g_site);
+    return ytdlp_close(f, "search", "youtube") ? rows : -1;
 }
 
-/* I285z3: the spool directory (see yt_play_url); emptied at exit. */
-static char g_spool[256];
-
-static void spool_clean(void) {
-    DIR* d = opendir(g_spool);
-    struct dirent* de;
-    char p[320];
-
-    if (d == NULL) {
-        return;
-    }
-    while ((de = readdir(d)) != NULL) {
-        if (de->d_name[0] != '.' && snprintf(p, sizeof p, "%s/%s", g_spool, de->d_name) < (int)sizeof p) {
-            unlink(p);
-        }
-    }
-    closedir(d);
-    rmdir(g_spool);
-}
-
-static void spool_dir_init(void) {
-    const char* t = getenv("TMPDIR");
-
-    if (g_spool[0] != '\0') {
-        return;
-    }
-    if (t == NULL || t[0] != '/' || strchr(t, '\'') != NULL || strlen(t) > 200u) {
-        t = "/tmp";
-    }
-    snprintf(g_spool, sizeof g_spool, "%s/selecta-yt-spool-%lu", t, (unsigned long)getuid());
-    atexit(spool_clean);
-}
-
-/* Play (I285h): googlevideo URLs answer 403 to any client but yt-dlp's own, so Selecta does not fetch the URL: the stream is a
- * `pipe:` source, yt-dlp's stdout (webm/opus, transcoded to FLAC (lossless, no second lossy step) by ffmpeg when present (not under the SELECTA_YTDLP_DIRS test hook) because Selecta has no Opus decoder; no wall-clock alarm: a long song downloads for minutes). The engine's live stream
- * path reads the pipe and kills the child on STOP, cancel or a new OPEN. */
+/* Play: the shared yt-dlp -> ffmpeg FLAC pipe with its spool and "<id>@<seconds>" seek (ytdlp_play_url, I285h/I285l/I285z3). */
 static int yt_play_url(const sel_host* host, const char* path, char* out, size_t n) {
-    char id[ID_LEN + 1], sect[48];
-    unsigned long start = 0;
+    /* I285i: with sources.youtube_relay = "http://<host>:<port>" the song plays as plain MP3 over HTTP from the host relay
+     * (`selecta-cli ytrelay`, which runs this same pipe), so the Amiga, which has no yt-dlp, plays YouTube with its HTTP + MP3 path. */
+    const char* relay = relay_url(host);
 
-    if (path == NULL || strlen(path) < ID_LEN) {
-        return 0;
-    }
-    memcpy(id, path, ID_LEN);
-    id[ID_LEN] = '\0';
-    if (!id_ok(id)) {
-        return 0;
-    }
-    if (path[ID_LEN] == '@') { /* I285l: "<id>@<seconds>" restarts the download at that time (a seek) */
-        char* end;
-        start = strtoul(path + ID_LEN + 1, &end, 10);
-        if (end == path + ID_LEN + 1 || *end != '\0' || start > 86400ul) {
+    if (relay != NULL) {
+        char id[ID_LEN + 1], what[24];
+        unsigned long start = 0;
+        size_t o;
+
+        if (path == NULL || strlen(path) < ID_LEN) {
             return 0;
         }
-    } else if (path[ID_LEN] != '\0') {
-        return 0;
-    }
-    {
-        /* I285i: with sources.youtube_relay = "http://<host>:<port>" the song plays as plain MP3 over HTTP from the host relay
-         * (`selecta-cli ytrelay`, which runs this same pipe), so the Amiga, which has no yt-dlp, plays YouTube with its HTTP + MP3 path. */
-        const char* relay = relay_url(host);
-        char what[24];
-
-        if (relay != NULL) {
-            size_t o;
-
-            snprintf(what, sizeof what, "%s.mp3", id);
-            if (!relay_base(host, relay, what, out, n)) {
+        memcpy(id, path, ID_LEN);
+        id[ID_LEN] = '\0';
+        if (!id_ok(id)) {
+            return 0;
+        }
+        if (path[ID_LEN] == '@') { /* I285l: "<id>@<seconds>" restarts the download at that time (a seek) */
+            char* end;
+            start = strtoul(path + ID_LEN + 1, &end, 10);
+            if (end == path + ID_LEN + 1 || *end != '\0' || start > 86400ul) {
                 return 0;
             }
-            o = strlen(out);
-            return start == 0ul || snprintf(out + o, n - o, "&start=%lu", start) < (int)(n - o);
+        } else if (path[ID_LEN] != '\0') {
+            return 0;
         }
+        snprintf(what, sizeof what, "%s.mp3", id);
+        if (!relay_base(host, relay, what, out, n)) {
+            return 0;
+        }
+        o = strlen(out);
+        return start == 0ul || snprintf(out + o, n - o, "&start=%lu", start) < (int)(n - o);
     }
 #ifdef __amigaos__
     return 0; /* no relay set: the Amiga has no yt-dlp to run */
 #endif
-    sect[0] = '\0';
-    if (start > 0ul) {
-        snprintf(sect, sizeof sect, "--download-sections '*%lu-' ", start);
-    }
-    YT_ADD(&g_runs, 1u);
-    spool_dir_init();
-    /* I285z3: the FLAC of a whole play is spooled to <dir>/<id>.flac (.part while it arrives, renamed only when the pipeline ends cleanly, so a
-     * killed pipe leaves no half file). A seek with the finished spool present is `ffmpeg -ss` on that file: no yt-dlp restart, no 10 s resolve.
-     * Without ffmpeg (or under the test hook) nothing is spooled and a seek restarts yt-dlp as before. Other songs' files are removed first,
-     * except the 3 newest (I285m: a prewarm of the next song runs this while the current song still spools, so the current one must survive). */
-    return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "set -o pipefail; S='%s'; F=\"$S/%s.flac\"; mkdir -p \"$S\"; "
-                            "ls -t \"$S\" | tail -n +4 | while IFS= read -r f; do case \"$S/$f\" in \"$F\"*) ;; *) rm -f \"$S/$f\";; esac; done; "
-                            "if [ -z \"${SELECTA_YTDLP_DIRS+x}\" ] && command -v ffmpeg >/dev/null 2>&1; then "
-                            "if [ -s \"$F\" ]; then exec ffmpeg -loglevel error -ss %lu -i \"$F\" -c copy -f flac pipe:1; fi; "
-                            "yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' --no-playlist %s-o - '%s' 2>/dev/null | "
-                            "ffmpeg -loglevel error -i pipe:0 -vn -c:a flac -compression_level 0 -f flac pipe:1%s; "
-                            "else yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' --no-playlist %s-o - '%s' 2>/dev/null | cat; fi",
-                    g_spool, id, start, login_flag(host), sect, id,
-                    start == 0ul ? " | tee \"$F.part\" && mv \"$F.part\" \"$F\"" : "", login_flag(host), sect, id) < (int)n;
-}
-
-static void yt_stats(uint32_t* runs, const char** state) {
-    *runs = YT_LOAD(&g_runs);
-    *state = YT_LOAD(&g_state);
+    return ytdlp_play_url(host, &g_site, path, out, n);
 }
 
 static int yt_url(const char* path, char* out, size_t n) {
@@ -834,7 +528,7 @@ static int yt_expand(const sel_host* host, const char* path, sel_search_sink* ou
     char url[96];
 
     return path != NULL && pl_ok(path) && snprintf(url, sizeof url, "https://www.youtube.com/playlist?list=%s", path) < (int)sizeof url
-               ? playlist_rows(host, url, out)
+               ? ytdlp_expand(host, &g_site, url, out)
                : -1;
 }
 
@@ -848,5 +542,5 @@ static const sel_source g_youtube = {
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     (void)host_api;
-    return sel_source_plugin_descriptor_stats("youtube", &g_youtube, (const void*)(uintptr_t)yt_stats);
+    return sel_source_plugin_descriptor_stats("youtube", &g_youtube, (const void*)(uintptr_t)ytdlp_stats);
 }
