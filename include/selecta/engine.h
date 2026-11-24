@@ -370,7 +370,8 @@ typedef enum sel_open_phase {
     SEL_OPEN_CONNECTING,
     SEL_OPEN_DOWNLOADING,
     SEL_OPEN_UNPACKING,
-    SEL_OPEN_STARTING
+    SEL_OPEN_STARTING,
+    SEL_OPEN_BUFFERING /* I285z2b: a pipe stream (YouTube) waits for its helper's first byte */
 } sel_open_phase;
 typedef struct sel_open_progress {
     uint32_t active, phase;

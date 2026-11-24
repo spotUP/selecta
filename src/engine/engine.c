@@ -1216,6 +1216,8 @@ static void emit_log(sel_engine* e, const char* a, const char* b) {
 /* One RESULT line answering the verb being dispatched. The text is copied, so it may live on the caller's stack. A
  * line that does not fit the arena (or is over SEL_RESULT_LINE_MAX) is dropped and one result_truncated ERROR is
  * emitted per pump; the control layer then answers the whole command with that error. */
+static void open_progress_live(const sel_engine* e, sel_open_progress* out);
+
 static void emit_result(sel_engine* e, const char* text) {
     size_t len = strlen(text);
     sel_message m;
@@ -1842,6 +1844,17 @@ static void cmd_STATUS(sel_engine* e, const sel_message* m) {
     snprintf(line, sizeof line, "queue_pos=%u/%u", (unsigned)pos, (unsigned)st->queue_count);
     emit_result(e, line);
     /* the text of the latest failure: over ARexx RC=10 carries only a number, so a script reads the reason here */
+    {
+        static const char* const phase[] = {"none", "connecting", "downloading", "unpacking", "starting", "buffering"};
+        sel_open_progress op;
+        open_progress_live(e, &op);
+        snprintf(line, sizeof line, "open=%s", phase[op.active && op.phase <= SEL_OPEN_BUFFERING ? op.phase : 0u]); /* I285z2b: UI hook for "Buffering" */
+        emit_result(e, line);
+        snprintf(line, sizeof line, "open_ms=%u", (unsigned)(op.active ? op.elapsed_ms : 0u));
+        emit_result(e, line);
+        snprintf(line, sizeof line, "prewarm_hits=%u", (unsigned)sel_stream_prewarm_hits());
+        emit_result(e, line);
+    }
     snprintf(line, sizeof line, "last_play_error=%s", e->last_play_error);
     emit_result(e, line);
     snprintf(line, sizeof line, "last_error=%s", e->last_error);
@@ -2293,7 +2306,10 @@ static void net_stream(sel_engine* e, const char* path, int want_live, unsigned 
          * a new file per OPEN and per ICY title change. */
         const char* rec = e->state.options[SEL_OPT_RECORD_TO];
         sel_live* st = NULL;
-        if (seekable && rec[0] == '\0') {
+        if (rec[0] == '\0' && sel_stream_is_pipe(path)) {
+            st = sel_live_take_prewarm(path, &e->cancel_gen, start, e->host->clock_ms(e->host)); /* I285z2b: yt-dlp already resolving */
+        }
+        if (st == NULL && seekable && rec[0] == '\0') {
             st = sel_live_open_seekable(e->host, path, &e->cancel_gen, start);
         }
         if (st == NULL) {
@@ -2308,6 +2324,7 @@ static void net_stream(sel_engine* e, const char* path, int want_live, unsigned 
             /* I1080: an ID3v2 tag too long to leave the probe its frames inside the head (podcast cover art, hundreds
              * of KB) is skipped as it streams: the ring never holds it and the probe sees the first frames behind it.
              * A short tag stays in the head (the title reader needs it). */
+            if (in_rd && sel_stream_is_pipe(path)) e->op_phase = SEL_OPEN_BUFFERING; /* I285z2b: the helper has not sent its first byte */
             if (!sel_live_head(st, first, sizeof first, &nfirst)) {
                 if (NET_CANCELED()) r->cancelled = 1;
                 r->fail = 1;
@@ -3650,7 +3667,14 @@ static void wq_cache_drop_run(sel_library* lib, sel_wq_op* op) {
 static void wq_pin_run(sel_library* lib, sel_wq_op* op) {
     const char* artist = (const char*)op->res;
 
-    sel_library_pin(lib, op->s[0], op->s[1], op->s[2], artist, artist + strlen(artist) + 1u);
+    const char* format = artist + strlen(artist) + 1u;
+    const char* ms = format + strlen(format) + 1u; /* the hit's length in ms, "0" = unknown */
+    char key[SEL_DEFERRED_PATH_MAX];
+
+    sel_library_pin(lib, op->s[0], op->s[1], op->s[2], artist, format);
+    if (strcmp(ms, "0") != 0 && snprintf(key, sizeof key, "%s:%s", op->s[0], op->s[1]) < (int)sizeof key) { /* I285y: the length outlives the search table, so a replay from the library can scrub */
+        sel_library_sticker_set(lib, key, "lengths_ms", ms);
+    }
 }
 
 static void wq_pin_done(sel_engine* e, sel_wq_op* op) {
@@ -3743,6 +3767,16 @@ static int expand_hit(sel_engine* e, const char* key, int start) {
     return 1;
 }
 
+/* I285z2b: opens the pipe of a streams source's song early (YouTube: its resolve takes 4-19 s), so a later OPEN of the same song adopts it.
+ * Called where a search hit is selected into the queue and for the next queue entry; sel_live_prewarm dedups by pipe command. */
+static void stream_prewarm(sel_engine* e, const char* key) {
+    sel_net_read r;
+
+    memset(&r, 0, sizeof r);
+    net_station(e, key, &r, 0u);
+    if (!r.fail && r.station) sel_live_prewarm(e->host, r.path, e->host->clock_ms(e->host));
+}
+
 static int search_pin(sel_engine* e, const char* key) {
     uint32_t i, total = search_total(e);
 
@@ -3760,8 +3794,13 @@ static int search_pin(sel_engine* e, const char* key) {
             }
             const char* artist = hit->artist;
             const char* format = hit->format;
-            size_t an = strlen(artist) + 1u, fn = strlen(format) + 1u;
-            char* res = (char*)e->host->mem_alloc(e->host, an + fn, SEL_MEM_FAST);
+            char ms[16];
+            size_t an = strlen(artist) + 1u, fn = strlen(format) + 1u, mn;
+            char* res;
+
+            snprintf(ms, sizeof ms, "%u", (unsigned)(hit->duration * 1000u));
+            mn = strlen(ms) + 1u;
+            res = (char*)e->host->mem_alloc(e->host, an + fn + mn, SEL_MEM_FAST);
             sel_wq_op* op = res != NULL ? wq_new(e, wq_pin_run, wq_pin_done, source, key + strlen(source) + 1u, hit->title) : NULL;
 
             if (op == NULL) {
@@ -3770,8 +3809,10 @@ static int search_pin(sel_engine* e, const char* key) {
             } else {
                 memcpy(res, artist, an);
                 memcpy(res + an, format, fn);
+                memcpy(res + an + fn, ms, mn);
                 op->res = res;
                 wq_submit(e);
+                stream_prewarm(e, key);
             }
             return 1;
         }
@@ -4540,6 +4581,7 @@ static void prefetch_sync(sel_engine* e) {
     if (e->state.play == SEL_PLAYING && e->cur != SEL_SLOT_NONE && e->q_playing != 0 && e->repeat != 1u) {
         next = queue_next_index(e);
     }
+    if (next < e->queue.count) stream_prewarm(e, sel_queue_path(&e->queue, next));
     if (next < e->queue.count && sel_cache_is_remote(sel_queue_path(&e->queue, next))) {
         if (e->pf_id != e->queue.entries[next].id || e->pf_qver != e->queue.version) {
             char rules[512];
@@ -12579,6 +12621,7 @@ uint32_t sel_engine_quit_queue_dropped(void) {
 void sel_engine_destroy(sel_engine* e) {
     if (e) {
         SEL_THREAD_NOT_AUDIO(e);
+        sel_live_prewarm_clear();
         uint32_t i;
         if (e->snap != NULL) {
             free(e->aux_pool);

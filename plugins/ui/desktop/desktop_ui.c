@@ -226,8 +226,14 @@ typedef struct desk {
     int32_t hover_tile;     /* 1-based tile under the pointer, 0 = none */
     int live;               /* sdl on a real display without --input: the window stays until it is closed */
     int repaint;            /* the next present paints the whole canvas (first frame, resize) */
+    int32_t seek_drag;      /* seek bar fraction (q16) under a held pointer, -1 when no drag; the knob follows it, the seek is sent on release */
     int32_t seek_fill;      /* pixel width of the seek bar fill last drawn; -1 = not drawn since the last full repaint */
     int32_t vol_fill;       /* the same for the volume bar */
+    int seek_hold;          /* I285z1: a seek was sent and the engine position has not reached it yet; knob and time stay at the target */
+    int seek_hold_wide;     /* the clock box was last drawn wide for the Buffering word */
+    uint32_t seek_hold_ms, seek_hold_t0, seek_holds; /* target, UI clock at the release, holds started */
+    uint32_t seek_hold_id;  /* queue_playing when the hold began */
+    int seek_hold_play;     /* play state when the hold began */
     char seek_length[16];   /* the length text last drawn, so a clock tick marks it dirty only when it changed */
     int32_t scale;          /* the backend pixel density 1, 2 or 3 (DUI-P2-8) */
     int32_t scale_q16;      /* density times zoom, Q16.16 (I458): layout is in logical units, drawn times this */
@@ -1530,6 +1536,12 @@ static int32_t footer_y0(const desk* d) {
     return pl.y + lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_SPACING]);
 }
 
+/* I285z1: the seek bar fill while a seek is held: the target as a fraction of the song length. */
+static uint32_t seek_hold_q16(const desk* d) {
+    uint32_t dur = sel_engine_state(d->engine)->song.duration_ms;
+    return dur == 0u || d->seek_hold_ms >= dur ? 65536u : (uint32_t)(((uint64_t)d->seek_hold_ms << 16) / dur);
+}
+
 static void seek_span(const desk* d, int32_t* x0, int32_t* tw) {
     sel_gui_rect pl = region_rect(d, "player");
     int32_t lw = lpx(d, 40), w = lpx(d, 560);
@@ -1651,11 +1663,18 @@ static void draw_widget(desk* d, uint32_t bit) {
         int32_t lw = lpx(d, 40), tw, x0;
         seek_span(d, &x0, &tw);
         int len_changed = strncmp(d->seek_length, f->length, sizeof d->seek_length) != 0;
-        draw_frame_text(d, rect_of(x0, y0, lw, lpx(d, 16)), f->clock, 12, 1);
+        if (d->seek_hold || d->seek_hold_wide) { /* I285z1: the word is wider than the clock; a wide box is cleared when the hold ends */
+            int32_t ex = lpx(d, 16);
+            draw_frame_text(d, rect_of(x0 - ex, y0, lw + ex, lpx(d, 16)), d->seek_hold ? "Buffering" : "", 12, 1);
+            d->seek_hold_wide = d->seek_hold;
+        }
+        if (!d->seek_hold) {
+            draw_frame_text(d, rect_of(x0, y0, lw, lpx(d, 16)), f->clock, 12, 1);
+        }
         if (d->open_shown) { /* I1415: the seek bar is the load bar until the sound starts */
             d->open_bar_draws++;
         }
-        draw_bar(d, seek_bar_rect(d), d->open_shown ? open_bar_q16(d) : f->progress_q16, &d->seek_fill, 1);
+        draw_bar(d, seek_bar_rect(d), d->open_shown ? open_bar_q16(d) : d->seek_drag >= 0 ? (uint32_t)d->seek_drag : d->seek_hold ? seek_hold_q16(d) : f->progress_q16, &d->seek_fill, 1);
         draw_frame_text(d, rect_of(x0 + tw - lw, y0, lw, lpx(d, 16)), f->length, 12, len_changed);
         snprintf(d->seek_length, sizeof d->seek_length, "%s", f->length);
         d->home_parts |= HP_SEEK;
@@ -9368,9 +9387,9 @@ static const char* library_dump_build(desk* d) {
     }
     if (o + 200u < sizeof d->library_dump) { /* the footer bars (I312) */
         sel_gui_rect vb = vol_bar_rect(d), skb = seek_bar_rect(d);
-        o = dump_put(d, o, "footer vol_bar %d %d %d %d seek_bar %d %d %d %d vol_clicks=%u seek_clicks=%u seek_fill=%d\n", (int)vb.x,
+        o = dump_put(d, o, "footer vol_bar %d %d %d %d seek_bar %d %d %d %d vol_clicks=%u seek_clicks=%u seek_fill=%d seek_hold=%d seek_holds=%u hold_ms=%u\n", (int)vb.x,
                      (int)vb.y, (int)vb.w, (int)vb.h, (int)skb.x, (int)skb.y, (int)skb.w, (int)skb.h,
-                     (unsigned)d->vol_clicks, (unsigned)d->seek_clicks, (int)d->seek_fill);
+                     (unsigned)d->vol_clicks, (unsigned)d->seek_clicks, (int)d->seek_fill, d->seek_hold, (unsigned)d->seek_holds, (unsigned)d->seek_hold_ms);
         {
             sel_gui_rect db = dev_btn_rect(d);
             o = dump_put(d, o, "devices btn %d %d %d %d n=%u clicks=%u picks=%u pick=%s\n", (int)db.x, (int)db.y, (int)db.w, (int)db.h,
@@ -15101,6 +15120,23 @@ static int desk_sync_follow(desk* d) {
     return 1;
 }
 
+/* I285z1: ends a seek hold when the engine position is near the target, the track or play state changed, or 30 s passed. */
+#define SEEK_HOLD_NEAR_MS 2000u
+#define SEEK_HOLD_MAX_MS 30000u
+static void desk_seek_follow(desk* d) {
+    const sel_state* st = sel_engine_state(d->engine);
+    uint32_t pos = st->song.position_ms;
+    uint32_t diff = pos > d->seek_hold_ms ? pos - d->seek_hold_ms : d->seek_hold_ms - pos;
+    if (!d->seek_hold) {
+        return;
+    }
+    if (diff <= SEEK_HOLD_NEAR_MS || st->queue_playing != d->seek_hold_id || (int)st->play != d->seek_hold_play
+        || d->now_ms - d->seek_hold_t0 >= SEEK_HOLD_MAX_MS) {
+        d->seek_hold = 0;
+        d->uim.dirty |= SEL_UIM_DIRTY_PROGRESS;
+    }
+}
+
 /* I1415: polls the song open snapshot like the sync progress; a change of what the open shows repaints the full frame. */
 static void desk_open_follow(desk* d) {
     sel_open_progress p;
@@ -16001,8 +16037,24 @@ static int songs_play_row(desk* d, int32_t row) {
  * Returns 1 when the event was on a bar, 0 otherwise (the caller keeps routing it). */
 static int footer_bar_pointer(desk* d, const sel_gui_input* ev) {
     sel_gui_rect bars[2] = {vol_bar_rect(d), seek_bar_rect(d)};
+    int held = ev->kind == SEL_GUI_IN_MOVE && ev->code == 1u;
     int32_t x = ev->kind == SEL_GUI_IN_DRAG ? ev->x2 : ev->x;
     char line[32];
+    if (held) { /* the knob follows a held pointer that was pressed on the seek bar; the SEEK goes out on release */
+        sel_gui_rect b = bars[1];
+        int32_t band = lpx(d, 16);
+        if (b.w > 0 && sel_engine_state(d->engine)->song.duration_ms > 0u &&
+            in_rect(rect_of(b.x, b.y + b.h / 2 - band / 2, b.w, band), ev->x2, ev->y2)) {
+            int64_t at = x < b.x ? 0 : x > b.x + b.w ? b.w : x - b.x;
+            d->seek_drag = (int32_t)(at * 65536 / b.w);
+            d->uim.dirty |= SEL_UIM_DIRTY_PROGRESS;
+            return 1;
+        }
+        return 0;
+    }
+    if (ev->kind == SEL_GUI_IN_DRAG || ev->kind == SEL_GUI_IN_CLICK) {
+        d->seek_drag = -1;
+    }
     if (!(ev->kind == SEL_GUI_IN_CLICK && ev->button == 0u) && ev->kind != SEL_GUI_IN_DRAG) {
         return 0;
     }
@@ -16038,6 +16090,16 @@ static int footer_bar_pointer(desk* d, const sel_gui_input* ev) {
             }
             snprintf(line, sizeof line, "SEEK %u", (unsigned)(at * dur / b.w));
             d->seek_clicks++;
+            { /* I285z1: a slow reopen (YouTube) keeps reporting the old position; hold knob and time at the target meanwhile */
+                const sel_state* hs = sel_engine_state(d->engine);
+                d->seek_hold = 1;
+                d->seek_hold_ms = (uint32_t)(at * dur / b.w);
+                d->seek_hold_t0 = d->now_ms;
+                d->seek_hold_id = hs->queue_playing;
+                d->seek_hold_play = (int)hs->play;
+                d->seek_holds++;
+                d->uim.dirty |= SEL_UIM_DIRTY_PROGRESS;
+            }
         }
         d->clicks++;
         desk_send(d, line);
@@ -18257,6 +18319,7 @@ static void* desk_open(const sel_ui_open_args* a) {
         return NULL;
     }
     memset(d, 0, sizeof *d);
+    d->seek_drag = -1;
     d->set_focus = -1; /* I799a */
     sel_uim_selset_init(&d->sel);
     d->side_stale = 1u; /* I608: the first sidebar draw reads the saved playlists */
@@ -18645,6 +18708,7 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
     desk_playlist_job_follow(d);
     desk_sync_follow(d);
     desk_open_follow(d);
+    desk_seek_follow(d);
     desk_search_spin_follow(d);
     desk_side_follow(d);
     if (!d->nag_asked) { /* sync on launch (I527): the engine marks remote sources never synced or stale in its SOURCES rows; asked on the first turn, when the engine answers UI events */
