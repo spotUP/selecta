@@ -11,7 +11,7 @@ set(HN_DIR "${PROJECT_SOURCE_DIR}/third_party/vss")
 set(HN_BIN "${CMAKE_CURRENT_BINARY_DIR}/vss.bin")
 set(HN_C "${CMAKE_CURRENT_BINARY_DIR}/vss_blob.c")
 add_custom_command(OUTPUT "${HN_BIN}"
-  COMMAND "${SEL_VASM}" -quiet -m68000 -no-opt -Fbin -I "${HN_DIR}" -I "${PROJECT_SOURCE_DIR}/third_party/hippo_native_include"
+  COMMAND "${SEL_VASM}" -quiet -m68000 -no-opt -Fbin -ldots -DTEST=0 -I "${HN_DIR}" -I "${PROJECT_SOURCE_DIR}/third_party/hippo_native_include"
     -I "${CMAKE_CURRENT_SOURCE_DIR}/../kplayer/asm-include" -I "${AMIGA_GCC_ROOT}/m68k-amigaos/ndk-include"
     -o "${HN_BIN}" "${HN_DIR}/vss.s"
   DEPENDS "${HN_DIR}/vss.s"

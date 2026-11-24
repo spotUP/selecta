@@ -1,7 +1,7 @@
 # aon4: HippoPlayer-68k aon4channel.s (MIT) as the Amiga LoadSeg module Players/sel_aon4 (I1503H, kplayer pattern).
 # Assembled the way HippoPlayer's Makefile does (vasm -m68000 -no-opt -Fbin); the flat binary is embedded and jumped into
 # by ../hippo_native/hn_common.c. The source includes misc/eagleplayer.i, exec_lib.i and friends: put HippoPlayer's
-# include tree in third_party/hippo_native_include (not present yet, so this assembly fails until it is added).
+# include tree in third_party/hippo_native_include (added in I1503H-INC; vasm needs -ldots -DTEST=0 like HippoPlayer's Makefile).
 find_program(SEL_VASM vasmm68k_mot HINTS /opt/homebrew/bin /usr/local/bin NO_CMAKE_FIND_ROOT_PATH)
 if(NOT SEL_VASM)
   message(WARNING "vasmm68k_mot not found: the aon4 replayer is not built")
@@ -11,7 +11,7 @@ set(HN_DIR "${PROJECT_SOURCE_DIR}/third_party/aon4")
 set(HN_BIN "${CMAKE_CURRENT_BINARY_DIR}/aon4.bin")
 set(HN_C "${CMAKE_CURRENT_BINARY_DIR}/aon4_blob.c")
 add_custom_command(OUTPUT "${HN_BIN}"
-  COMMAND "${SEL_VASM}" -quiet -m68000 -no-opt -Fbin -I "${HN_DIR}" -I "${PROJECT_SOURCE_DIR}/third_party/hippo_native_include"
+  COMMAND "${SEL_VASM}" -quiet -m68000 -no-opt -Fbin -ldots -DTEST=0 -I "${HN_DIR}" -I "${PROJECT_SOURCE_DIR}/third_party/hippo_native_include"
     -I "${CMAKE_CURRENT_SOURCE_DIR}/../kplayer/asm-include" -I "${AMIGA_GCC_ROOT}/m68k-amigaos/ndk-include"
     -o "${HN_BIN}" "${HN_DIR}/aon4channel.s"
   DEPENDS "${HN_DIR}/aon4channel.s"
