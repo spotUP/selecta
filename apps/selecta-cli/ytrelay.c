@@ -1,7 +1,9 @@
-/* `selecta-cli ytrelay [--port N] [--login none|safari|chrome|firefox]` (row I285i, design 2026-11-23-i285g-youtube-video
- * section 12): the YouTube host relay for the Amiga, which has no yt-dlp or Python. GET /yt/<11 char id>.mp3?key=<k>[&start=<s>]
- * answers the song as MP3 over plain HTTP; GET /yt/search?key=<k>&q=<query> answers the source's search as text lines. The audio comes from the youtube source's own play pipe (sel_source_stream_url on
- * "youtube:<id>[@<s>]"), piped through ffmpeg to MP3: there is no second yt-dlp invocation path. One forked child per
+/* `selecta-cli ytrelay [--port N] [--login none|safari|chrome|firefox]` (rows I285i, I285p-P8, designs 2026-11-23-i285g-youtube-video
+ * section 12 and 2026-11-24-i285p-ytdlp-sites section 6): the yt-dlp host relay for the Amiga, which has no yt-dlp or Python.
+ * GET /s/<source>/<percent-encoded path>.mp3?key=<k>[&start=<s>] answers the song as MP3 over plain HTTP; GET /s/<source>/search?key=<k>&q=<query>
+ * answers that source's search as text lines; <source> is youtube or any other streams source with the pipe seek. /yt/... stays as the
+ * alias of /s/youtube/... so a deployed Amiga keeps working. The audio comes from the source's own play pipe (sel_source_stream_url on
+ * "<source>:<path>[@<s>]"), piped through ffmpeg to MP3: there is no second yt-dlp invocation path. One forked child per
  * request; the child's process group is killed when the client goes away. Without ffmpeg (or under the SELECTA_YTDLP_DIRS
  * test hook) the pipe's bytes pass through unchanged. Listens on all interfaces;
  * every request needs the shared key (Johan 2026-11-24: LAN plus a shared key), else 403. */
@@ -33,7 +35,7 @@ static const char* relay_config(const sel_host* h, const char* key, const char* 
     if (strcmp(key, "sources.youtube_login") == 0) {
         return g_login;
     }
-    return strcmp(key, "sources.youtube_relay") == 0 ? "" : def; /* never relay to ourselves */
+    return strcmp(key, "sources.ytdlp_relay") == 0 || strcmp(key, "sources.youtube_relay") == 0 ? "" : def; /* never relay to ourselves */
 }
 
 static void reply(int h, const char* status) {
@@ -83,21 +85,66 @@ static int param(const char* q, const char* name, char* out, size_t n) {
     return 0;
 }
 
-/* "/yt/<11 char id>.mp3" plus an optional start=<s> into the source key "youtube:<id>[@<s>]". 1 on success. */
-static int song_key(const char* path, const char* q, char* key, size_t n) {
-    char v[16], *end;
-    unsigned long start = 0;
-    size_t i;
+/* Percent-decodes src[0..len) into out (no '+' rule: a path, not a form). 1 when it fits and holds no control byte. */
+static int path_decode(const char* src, size_t len, char* out, size_t n) {
+    size_t i, o = 0;
 
-    if (strlen(path) != 19u || strncmp(path, "/yt/", 4) != 0 || strcmp(path + 15, ".mp3") != 0) {
-        return 0;
-    }
-    for (i = 4; i < 15u; i++) {
-        char c = path[i];
+    for (i = 0; i < len; i++) {
+        int c = (unsigned char)src[i];
 
-        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_')) {
+        if (c == '%' && i + 2 < len && isxdigit((unsigned char)src[i + 1]) && isxdigit((unsigned char)src[i + 2])) {
+            char hex[3] = {src[i + 1], src[i + 2], '\0'};
+
+            c = (int)strtol(hex, NULL, 16);
+            i += 2;
+        }
+        if (c < 0x20 || c == 0x7f || o + 1 >= n) {
             return 0;
         }
+        out[o++] = (char)c;
+    }
+    out[o] = '\0';
+    return o > 0;
+}
+
+/* The sources the relay serves: a streams source with the pipe seek (youtube and every site of the yt-dlp table), nothing else. */
+static int relay_source_ok(const char* id) {
+    const sel_source* s = sel_source_find(id);
+
+    return s != NULL && sel_source_is_stream(id) && (s->flags & SEL_SOURCE_PIPE_SEEK) != 0;
+}
+
+/* The `/s/<source>/` (or the old `/yt/`, source youtube) prefix of `path`: the source id into src, the rest of the path returned. */
+static const char* split_source(const char* path, char* src, size_t n) {
+    const char* slash;
+    size_t len;
+
+    if (strncmp(path, "/yt/", 4) == 0) {
+        strcpy(src, "youtube");
+        return path + 4;
+    }
+    if (strncmp(path, "/s/", 3) != 0 || (slash = strchr(path + 3, '/')) == NULL) {
+        return NULL;
+    }
+    len = (size_t)(slash - path - 3);
+    if (len == 0 || len >= n || strspn(path + 3, "abcdefghijklmnopqrstuvwxyz0123456789_") < len) {
+        return NULL;
+    }
+    memcpy(src, path + 3, len);
+    src[len] = '\0';
+    return slash + 1;
+}
+
+/* "/s/<source>/<encoded path>.mp3" (or "/yt/<id>.mp3") plus an optional start=<s> into the source key "<source>:<path>[@<s>]". 1 on success. */
+static int song_key(const char* path, const char* q, char* key, size_t n) {
+    char v[16], src[32], dec[900], *end;
+    const char* rest = split_source(path, src, sizeof src);
+    unsigned long start = 0;
+    size_t len;
+
+    if (rest == NULL || (len = strlen(rest)) <= 4u || strcmp(rest + len - 4, ".mp3") != 0 || !relay_source_ok(src) ||
+        !path_decode(rest, len - 4u, dec, sizeof dec)) {
+        return 0;
     }
     if (param(q, "start", v, sizeof v)) {
         start = strtoul(v, &end, 10);
@@ -105,7 +152,7 @@ static int song_key(const char* path, const char* q, char* key, size_t n) {
             return 0;
         }
     }
-    return (start > 0ul ? snprintf(key, n, "youtube:%.11s@%lu", path + 4, start) : snprintf(key, n, "youtube:%.11s", path + 4)) < (int)n;
+    return (start > 0ul ? snprintf(key, n, "%s:%s@%lu", src, dec, start) : snprintf(key, n, "%s:%s", src, dec)) < (int)n;
 }
 
 /* Search hits as text lines "path TAB title TAB artist TAB format TAB album TAB seconds" (the Amiga's relay_search reads them). */
@@ -143,11 +190,11 @@ static int tsv_row(void* ctx, const char* path, const char* title, const char* a
     return tsv_row_ext(ctx, path, title, artist, format, "", 0u);
 }
 
-/* GET /yt/search?q=<query>: the youtube source's own search (no second yt-dlp path), 502 when it fails. */
-static void search_reply(const sel_host* host, int h, const char* q) {
+/* GET /s/<source>/search?q=<query>: that source's own search (no second yt-dlp path), 502 when it fails. */
+static void search_reply(const sel_host* host, int h, const char* source, const char* q) {
     static tsv t;
     static const char head[] = "HTTP/1.0 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n";
-    const sel_source* src = sel_source_find("youtube");
+    const sel_source* src = sel_source_find(source);
     sel_search_sink sink;
     char query[400];
 
@@ -169,7 +216,7 @@ static void search_reply(const sel_host* host, int h, const char* q) {
 }
 
 static void serve(const sel_host* host, int h) {
-    char req[2048], tgt[2048], k[128], key[48], url[4096], cmd[4600], buf[16384], *q;
+    char req[2048], tgt[2048], k[128], key[1000], url[4096], cmd[4600], buf[16384], *q;
     size_t used = 0, got;
     FILE* f;
 
@@ -198,9 +245,14 @@ static void serve(const sel_host* host, int h) {
         reply(h, "403 Forbidden");
         return;
     }
-    if (strcmp(tgt, "/yt/search") == 0) {
-        search_reply(host, h, q);
-        return;
+    {
+        char src[32];
+        const char* rest = split_source(tgt, src, sizeof src);
+
+        if (rest != NULL && strcmp(rest, "search") == 0 && relay_source_ok(src)) {
+            search_reply(host, h, src, q);
+            return;
+        }
     }
     if (!song_key(tgt, q, key, sizeof key)) {
         reply(h, "404 Not Found");
