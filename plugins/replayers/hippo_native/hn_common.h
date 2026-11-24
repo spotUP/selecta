@@ -20,7 +20,8 @@ extern "C" {
 /* Register roles for the init call, one character per register slot d0 d1 d2 d3 a0 a1 a2 a3 a4 a5 (10 characters):
  * M module address, L module length, V address of the main volume word (set to 64), S address of the song end word,
  * P address of a position/length word pair, N address of a zeroed chip "null sample", C address of a zeroed scope
- * buffer, W dmawait (0: not provided), 1 the number 1, 0 the number 0, - unused (0). */
+ * buffer, X dmawait routine address (Hippo's, on the Amiga; W stays 0), U address of a run byte (1 playing, 0 paused),
+ * A AHI flag 1, R mix rate 44100, D AHI mode id 0, 1 the number 1, 0 the number 0, - unused (0). */
 typedef struct hn_desc {
     const char* id;          /* plugin id and Players/sel_<id> module name */
     const char* exts;        /* comma separated extensions, no dots */
@@ -33,6 +34,7 @@ typedef struct hn_desc {
     uint32_t memory;         /* declared RAM peak: UNMEASURED, see report */
     int (*probe)(const uint8_t* data, size_t size, const char* name);
     uint32_t manifest_flags; /* extra SEL_RP_ flags value, 0 when none */
+    uint16_t cont_off;       /* continue entry; 0 = none (offset 0 is always init). With stop_off set, pause calls stop/cont */
 } hn_desc;
 
 /* The plugin entry the module exports (SEL_PLUGIN_ENTRY) for descriptor d. */

@@ -18,6 +18,13 @@ P = [
  ("aon4", "aon4channel.s", "aon,aon4", 'hn_magic_at(d, n, 0, "AON4")', "magic AON4 at 0 (UNVERIFIED against a file)", "----MVS-C-", (0,4,8,None)),
  # I1503H-C: same init/play/end/stop/continue table and a0..a4 contract as aon4 (read from aon8_player8ch_18feb19953.s lines 85-110). 68020 and Paula 8-voice mix per HippoPlayer design doc.
  ("aon8", "aon8_player8ch_18feb19953.s", "aon8", 'hn_magic_at(d, n, 0, "AON8")', "magic AON8 at 0 (UNVERIFIED against a file; same family as AON4)", "----MVS-C-", (0,4,8,None), 68020),
+ # I1503H-C2 (AHI-style players). Row 9 is a dict: cont = continue entry, ahi = SEL_RP_NEEDS_AHI value. Roles: A AHI flag, R rate, D AHI mode, U run byte, X dmawait.
+ # xmaplay060: entry table read from xmaplay060.s (init 0, end 4, stop 8, cont 12); init d0 AHI flag, d1 rate, d2 mode id, d3 length, a0 module, a1 songend; self-driven (no play entry).
+ ("xmaplay060", "xmaplay060.s", "xm", 'hn_magic_at(d, n, 0, "Extended Module:")', "magic 'Extended Module:' at 0 (FastTracker 2 XM header; not in nuade signatures.c, UNVERIFIED against a file)", "ARDLMS----", (0,None,4,8), 68020, {"cont": 12, "ahi": 1, "needinc": ["devices/ahi.i", "devices/ahi_lib.i", "libraries/amigus.i", "libraries/amigus_lib.i", "libraries/timer_lib.i", "devices/timer.i", "libraries/expansion_lib.i"]}),
+ # DigiBooster16: table init 0, db_end 4; init a0 module, a1 songover, a2 byte (non-zero = playing); self-driven via CIA, no AHI, pause through the run byte.
+ ("digibooster16", "DigiBooster16.s", "digi", 'hn_magic_at(d, n, 0, "DIGI Booster")', "magic 'DIGI Booster' at 0 (UNVERIFIED against a file)", "----MSU---", (0,None,4,None), 68000, {"asm": 68020}),
+ # Hippelcoso_ahi5 in Paula mode: init d0 song 0, d1 length, d2 use-AHI 0, a0 module, a1 songend, a2 dmawait routine, a3 scope data; entries ini 0, Int 4, end 8. AHI mode (d2/d3/d4) not used: d4 has no register slot.
+ ("hippelcoso", "Hippelcoso_ahi5.s", "hip,hipc,soc,coso", 'hn_magic_at(d, n, 0, "COSO") && hn_magic_at(d, n, 0x20, "TFMX")', "magic COSO at 0 and TFMX at $20 (from the source's own check comment, line 701)", "0L--MSXC--", (0,4,8,None), 68000, {"needinc": ["devices/ahi.i", "devices/ahi_lib.i"]}),
 ]
 ROOT = os.getcwd()
 CPU = 68000
@@ -25,13 +32,19 @@ def off(v): return "HN_NONE" if v is None else str(v)
 ONLY = set(os.environ.get("HN_ONLY", "").split(",")) - {""}
 for row in P:
     name, src, exts, expr, why, regs, offs = row[:7]
-    CPU = row[7] if len(row) > 7 else 68000   # I1503H-C: per-row min CPU, also the vasm -m flag
+    CPU = row[7] if len(row) > 7 else 68000
+    X = row[8] if len(row) > 8 else {}
+    ASM = X.get('asm', CPU)
+    CONT = X.get('cont', 0); AHI = X.get('ahi', 0)
+    NH = 9 if AHI else 8   # I1503H-C: per-row min CPU, also the vasm -m flag
     if ONLY and name not in ONLY: continue
     assert len(regs) == 10, (name, regs)
     s = src.replace(" ", "_")
     tp = f"{ROOT}/third_party/{name}"; os.makedirs(tp, exist_ok=True)
     shutil.copy(f"{HIP}/pl/{src}", f"{tp}/{s}")
     open(f"{tp}/LICENSE-NOTE.txt", "w").write(f"{src} is from HippoPlayer-68k (code/pl/), MIT licence (code/LICENSE.md). Copied unmodified by plugins/replayers/hippo_native/gen.py (I1503H).\n")
+    NEEDINC = ''.join(f'if(NOT EXISTS "${{PROJECT_SOURCE_DIR}}/third_party/hippo_native_include/{i}")\n  message(WARNING "{name} replayer not built: third_party/hippo_native_include/{i} is missing (AHI SDK headers, not in the repo)")\n  return()\nendif()\n' for i in X.get('needinc', []))
+    AHI_LINE = f'    set(&t[8], SEL_RP_NEEDS_AHI, {AHI}); /* hidden where SEL_MACHINE_AUDIO has no ahi */\n' if AHI else ''
     d = f"{ROOT}/plugins/replayers/{name}"; os.makedirs(d, exist_ok=True)
     body = f"    return {expr} ? SEL_PROBE_YES : SEL_PROBE_NO;" if expr else \
            "    return " + " || ".join(f'hn_name_is(name, "{e}")' for e in exts.split(",")) + " ? SEL_PROBE_UNSURE : SEL_PROBE_NO;"
@@ -72,11 +85,11 @@ size_t hn_{name}_static_hooks(sel_tag* t) {{
     set(&t[5], SEL_RP_MIN_CPU, {CPU});
     set(&t[6], SEL_RP_PRIORITY, 10);
     set(&t[7], SEL_RP_MEMORY, 131072); /* UNMEASURED guess: no build or rig run yet (I1503H) */
-    return 8u;
+{AHI_LINE}    return {NH}u;
 }}
 
 #ifdef SEL_PLUGIN_MANIFEST
-static sel_tag g_hooks[9];
+static sel_tag g_hooks[{NH+1}];
 static sel_tag g_desc[6];
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {{
@@ -105,7 +118,7 @@ extern const uint32_t sel_hn_{name}_size;
 
 static const hn_desc g_hn = {{"{name}", "{exts}", sel_hn_{name}_code, &sel_hn_{name}_size,
                              {off(offs[0])}, {off(offs[1])}, {off(offs[2])}, {off(offs[3])}, "{regs}", 4, {CPU},
-                             131072, hn_{name}_probe, 0}};
+                             131072, hn_{name}_probe, 0, {CONT}}};
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {{
     return hn_entry(&g_hn, host_api);
@@ -120,11 +133,11 @@ if(NOT SEL_VASM)
   message(WARNING "vasmm68k_mot not found: the {name} replayer is not built")
   return()
 endif()
-set(HN_DIR "${{PROJECT_SOURCE_DIR}}/third_party/{name}")
+{NEEDINC}set(HN_DIR "${{PROJECT_SOURCE_DIR}}/third_party/{name}")
 set(HN_BIN "${{CMAKE_CURRENT_BINARY_DIR}}/{name}.bin")
 set(HN_C "${{CMAKE_CURRENT_BINARY_DIR}}/{name}_blob.c")
 add_custom_command(OUTPUT "${{HN_BIN}}"
-  COMMAND "${{SEL_VASM}}" -quiet -m{CPU} -no-opt -Fbin -ldots -DTEST=0 -I "${{HN_DIR}}" -I "${{PROJECT_SOURCE_DIR}}/third_party/hippo_native_include"
+  COMMAND "${{SEL_VASM}}" -quiet -m{ASM} -no-opt -Fbin -ldots -DTEST=0 -I "${{HN_DIR}}" -I "${{PROJECT_SOURCE_DIR}}/third_party/hippo_native_include"
     -I "${{CMAKE_CURRENT_SOURCE_DIR}}/../kplayer/asm-include" -I "${{AMIGA_GCC_ROOT}}/m68k-amigaos/ndk-include"
     -o "${{HN_BIN}}" "${{HN_DIR}}/{s}"
   DEPENDS "${{HN_DIR}}/{s}"

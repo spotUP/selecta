@@ -8,7 +8,7 @@
 #include <string.h>
 
 enum { HN_WORK_SIZE = 4096 }; /* scratch the player is pointed at: words, null sample, scope dummy; UNMEASURED */
-enum { W_VOL = 0, W_SONGEND = 2, W_POS = 4, W_NULL = 16, W_SCOPE = 32 };
+enum { W_VOL = 0, W_SONGEND = 2, W_POS = 4, W_RUN = 8, W_NULL = 16, W_SCOPE = 32 };
 
 typedef struct hn_inst {
     /* the exec Interrupt node must come first and stay 4-aligned: ln_Succ ln_Pred ln_Type ln_Pri ln_Name is_Data is_Code */
@@ -79,6 +79,16 @@ static void hn_vb_add(hn_inst* s, int add) {
 }
 #endif
 
+#ifdef __m68k__
+/* Role 'X': Hippo's dmawait routine (puu016.s), registers preserved: waits about 12 raster lines for Paula DMA. */
+extern void hn_dmawait(void);
+__asm__(".text\n.even\n.globl hn_dmawait\nhn_dmawait:\n movem.l %d0-%d1,-(%sp)\n moveq #11,%d1\n"
+        "1: move.b 0xdff006,%d0\n2: cmp.b 0xdff006,%d0\n beq.b 2b\n dbf %d1,1b\n movem.l (%sp)+,%d0-%d1\n rts\n");
+#define HN_DMAWAIT ((uint32_t)(uintptr_t)hn_dmawait)
+#else
+#define HN_DMAWAIT 0u
+#endif
+
 static uint32_t role_value(const hn_inst* s, char c) {
     const uint8_t* w = s->work;
     switch (c) {
@@ -89,6 +99,11 @@ static uint32_t role_value(const hn_inst* s, char c) {
     case 'P': return (uint32_t)(uintptr_t)(w + W_POS);
     case 'N': return (uint32_t)(uintptr_t)(w + W_NULL);
     case 'C': return (uint32_t)(uintptr_t)(w + W_SCOPE);
+    case 'X': return HN_DMAWAIT;
+    case 'U': return (uint32_t)(uintptr_t)(w + W_RUN);
+    case 'A': return 1;      /* AHI flag: use AHI (xmaplay060 d0; its other values 0 Paula, -1 AmiGUS, -2 are not used) */
+    case 'R': return 44100;  /* mix rate Hz (UNVERIFIED: xmaplay060 d1 range not checked against the source) */
+    case 'D': return 0;      /* AHI mode id 0 = AHI_DEFAULT_ID (UNVERIFIED: xmaplay060 d2 stores it as AHIA_AudioID) */
     case '1': return 1;
     default: return 0;
     }
@@ -147,6 +162,7 @@ static int rp_start_impl(hn_inst* s) {
     }
     memset(s->work, 0, HN_WORK_SIZE);
     s->work[W_VOL + 1] = 64;
+    s->work[W_RUN] = 1; /* role U: DigiBooster16 plays while this byte is non-zero */
     for (i = 0; i < 10; i++) {
         r[i] = role_value(s, s->d->init_regs[i]);
     }
@@ -196,6 +212,11 @@ static int h_start(void* state, uint32_t subsong, uint32_t rate, const sel_voice
 }
 static void h_pause(void* state, uint32_t paused) {
     hn_inst* s = (hn_inst*)state;
+    if (s->d->cont_off != 0) { /* self-driven player (no play entry): pause through its own stop and continue entries */
+        uint32_t r[10] = {0};
+        hn_call(s->d, paused ? s->d->stop_off : s->d->cont_off, r);
+    }
+    s->work[W_RUN] = paused ? 0 : 1;
     s->paused = paused ? 1u : 0u; /* the interrupt stops calling play; Paula keeps its last note (unverified: no silence) */
 }
 static void h_release(void* state) {
