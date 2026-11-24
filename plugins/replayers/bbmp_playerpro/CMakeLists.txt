@@ -33,7 +33,7 @@ sel_add_plugin(bbmp_playerpro 1 ${BBMP_PLAYERPRO_KIND} adapter.c probe.c ${BBPP_
 if(SEL_AMIGA)
   target_compile_options(${BBMP_PLAYERPRO_T} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions>)
 endif()
-set_source_files_properties(${BBPP_SOURCES} PROPERTIES COMPILE_OPTIONS "-w;-std=gnu17;-fno-strict-aliasing")
+set_source_files_properties(${BBPP_SOURCES} PROPERTIES COMPILE_OPTIONS "-w;-std=gnu11;-fno-strict-aliasing")
 target_compile_definitions(${BBMP_PLAYERPRO_T} PRIVATE __UNIX__ __LITTLE_ENDIAN__=1 BUILDINGPPRO EMBEDPLUGS=1)
 if(NOT APPLE)
   target_compile_definitions(${BBMP_PLAYERPRO_T} PRIVATE MADCFReadStreamType=0x7fff)
