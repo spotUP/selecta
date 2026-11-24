@@ -1,6 +1,5 @@
 # GoatTracker 1 and 2 replayer (I710al): GoatTracker 2.77's own play routine and song loader (third_party/goattracker, GPL-2.0) with reSID (GPL-2.0-or-later)
-# under Selecta's own glue (gt_engine.cpp, GPL-2.0-or-later). GPL, so its own loadable module under SELECTA_GPL_PLUGINS. Host only: C++ reSID, global
-# engine state (exemption in row I710al).
+# under Selecta's own glue (gt_engine.cpp, GPL-2.0-or-later). GPL, so its own loadable module under SELECTA_GPL_PLUGINS. Amiga: LoadSeg module (I1503A), the pthread lock is a no-op there.
 enable_language(CXX)
 set(GT_DIR "${PROJECT_SOURCE_DIR}/third_party/goattracker")
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")

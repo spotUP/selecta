@@ -10,7 +10,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#ifdef __amigaos__
+// AmigaOS: no pthreads. The engine globals are guarded by the host calling one replayer at a time; the lock is a no-op (I1503A).
+#define GT_LOCK() ((void)0)
+#define GT_UNLOCK() ((void)0)
+#else
 #include <pthread.h>
+#define GT_LOCK() pthread_mutex_lock(&g_lock)
+#define GT_UNLOCK() pthread_mutex_unlock(&g_lock)
+#endif
 
 #include <unordered_set>
 #include <vector>
@@ -83,7 +91,9 @@ static unsigned char kAltSidOrder[] = {0x15, 0x16, 0x18, 0x17, 0x04, 0x00, 0x01,
 extern "C" unsigned char sid_getorder(unsigned char index) { return adparam >= 0xf000 ? kAltSidOrder[index] : kSidOrder[index]; }
 
 static uint32_t g_rate = 44100;
+#ifndef __amigaos__
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+#endif
 
 struct gtsong {
     unsigned char* data;
@@ -273,7 +283,7 @@ gtsong* gtsong_open(const uint8_t* d, size_t n) {
     if (!s->data) { free(s); return NULL; }
     memcpy(s->data, d, n);
     s->size = n;
-    pthread_mutex_lock(&g_lock);
+    GT_LOCK();
     bool ok = load_locked(s);
     if (ok) {
         memcpy(s->title, songname, MAX_STR);
@@ -282,7 +292,7 @@ gtsong* gtsong_open(const uint8_t* d, size_t n) {
         start_locked();
         s->frames = run_locked([] {});
     }
-    pthread_mutex_unlock(&g_lock);
+    GT_UNLOCK();
     if (!ok || !s->frames) { free(s->data); free(s); return NULL; }
     return s;
 }
@@ -321,7 +331,7 @@ static int fill_frame(SID* sid, short* ptr, int samples) {
 /* Renders the whole song to stereo 16-bit PCM (malloc'd, caller frees). */
 int gtsong_render(gtsong* s, uint32_t rate, int16_t** pcm, uint64_t* frames) {
     int ok = 0;
-    pthread_mutex_lock(&g_lock);
+    GT_LOCK();
     if (load_locked(s)) {
         SID* sid = new SID;
         g_rate = rate;
@@ -347,7 +357,7 @@ int gtsong_render(gtsong* s, uint32_t rate, int16_t** pcm, uint64_t* frames) {
         }
         delete sid;
     }
-    pthread_mutex_unlock(&g_lock);
+    GT_UNLOCK();
     return ok;
 }
 
