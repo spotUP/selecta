@@ -1,6 +1,7 @@
 // bbmp_monotone shim (row I710ao): C entry points over bbmp's unchanged csrc/pcmusic/monotone.cpp (GPL-3.0-or-later). That file is the engine half of the
 // bbmp-pcmusic helper and calls the helper's I/O functions (common.h); they are restated here over memory: readFile returns the song in memory, emit collects
 // the PCM, header keeps the song's facts. playMonotone() is the helper's own render loop.
+#include <memory>
 #include <algorithm>
 #include <cstdlib>
 #include "monotone.cpp"

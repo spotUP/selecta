@@ -3,6 +3,7 @@
 // the PCM, header keeps the song's facts. playDigitrekker() is the helper's own render loop.
 #include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include "digitrekker.cpp"
 
 namespace pcmusic {

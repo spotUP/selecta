@@ -147,6 +147,10 @@ class Vic {
   double carry_ = 0;
   double lowBeta_, highBeta_, low_ = 0, high_ = 0;
 };
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 7
+// GCC 6 (m68k Amiga) has no C++17 inline variables: the ODR-used constexpr table needs a definition.
+constexpr int Vic::kDivider[4];
+#endif
 
 void Machine::write(uint16_t a, uint8_t v) {
   if (a >= 0x9000 && a < 0x9010) {

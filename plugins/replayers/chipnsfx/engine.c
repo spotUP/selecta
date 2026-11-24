@@ -70,12 +70,25 @@ int chp_load(const unsigned char* data, size_t size, chp_info* info, const char*
     if (size == 0 || size > (1u << 20)) { *why = "can't read the file"; return 0; }
     song = tidy(data, size, &tidy_size);
     if (!song) { *why = "out of memory"; return 0; }
+#ifdef __amigaos__
+    /* libnix has no fmemopen: the tidied song goes through a file in T: (RAM disk).
+       shortcut: one fixed name, so two CHIPNSFX loads at the same moment would clash; give it a unique name if that ever happens. */
+    mem = fopen("T:selecta_chipnsfx.tmp", "w+b");
+    if (mem && (fwrite(song, 1, tidy_size, mem) != tidy_size || fseek(mem, 0, SEEK_SET) != 0)) {
+        fclose(mem);
+        mem = NULL;
+    }
+#else
     mem = fmemopen(song, tidy_size, "r");
+#endif
     if (!mem) { free(song); *why = "out of memory"; return 0; }
     stdin = mem; /* loadsong("-") reads stdin */
     ok = loadsong("-");
     stdin = saved_in;
     fclose(mem);
+#ifdef __amigaos__
+    remove("T:selecta_chipnsfx.tmp");
+#endif
     free(song);
     if (!ok) { *why = "not a CHIPNSFX song"; return 0; }
     if (!(hertz >= 1 && hertz <= 1000 && divisor >= 1 && divisor <= 255)) {
