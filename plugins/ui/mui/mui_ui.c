@@ -428,6 +428,7 @@ typedef struct mui_state {
     Object* cyc_scope;
     const char* scope_ent[MUI_SCOPE_COUNT + 1u];
     uint32_t scope_seen;            /* the scope index the Cycle shows, from st->options[SEL_OPT_SCOPE] */
+    uint32_t expand_seen;           /* I285v: engine expand_runs the UI has opened a playlist page for */
     sel_uim_sync_all sync_all;      /* I1486: the Sync Sources ask, waits for the whole SOURCES answer (shared with the text UI) */
     mui_srcs srcs;                  /* I1175: the Sources page rows (map/mui_sources.c), filled by mui_on_event on the engine pump */
     Object* src_page;               /* I1175: the Sources page: row list, Switch and Sync */
@@ -2037,6 +2038,20 @@ static int mui_playlist_page(mui_state* s, const sel_view_row* row, const char* 
     char key[16];
     snprintf(key, sizeof key, "%u", (unsigned)row->id);
     return mui_route_click(&s->route, SEL_ROUTE_SIDEBAR_ROW, (uint32_t)SEL_LIB_ITEM_PLAYLIST, row->id, key, name, "", mui_route_send, s);
+}
+
+/* I285v: a playlist search hit became a playlist; open its page so the songs are listed (desk_expand_follow, tui_expand_follow). */
+static void mui_expand_follow(mui_state* s) {
+    sel_engine_stats es;
+    sel_view_row row;
+    sel_engine_stats_get(s->engine, &es);
+    if (es.expand_runs == s->expand_seen) {
+        return;
+    }
+    s->expand_seen = es.expand_runs;
+    memset(&row, 0, sizeof row);
+    row.id = es.expand_id;
+    (void)mui_playlist_page(s, &row, "Playlist");
 }
 
 /* I1307: a page whose children are all bounded (buttons, Text) or hidden at runtime has a fixed maximum height; the page group takes
@@ -3831,6 +3846,7 @@ static void mui_refresh(mui_state* s) {
         mui_text_set(s->status, s->status_buf);
     }
     mui_acct_follow(s);  /* I1469m */
+    mui_expand_follow(s); /* I285v */
     if (mui_toast_tick(&s->toast, mui_now_ms())) { /* MUI-P4-11: the toast went away after 3 s (6 s for an error) */
         snprintf(s->status_buf, sizeof s->status_buf, "Ready");
         mui_text_set(s->status, s->status_buf);
