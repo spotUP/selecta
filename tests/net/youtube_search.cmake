@@ -17,6 +17,7 @@ file(CHMOD "${dir}/bin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 # answers it. Rows: a song with an escaped quote, a song without artist run, a row without flexColumns (skipped).
 file(WRITE "${dir}/bin/curl" "#!/bin/sh
 for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/curl.log\"; done
+case \" $* \" in *EgeKAQQ*) [ -f \"${dir}/ytm-pl.json\" ] && exec cat \"${dir}/ytm-pl.json\"; exit 22;; esac
 [ -f \"${dir}/ytm.json\" ] && exec cat \"${dir}/ytm.json\"
 exit 22
 ")
@@ -84,6 +85,25 @@ execute_process(COMMAND "${CLI}" script "${dir}/m.sel" --db "${db}"
 set(raw "${o}${e}")
 need("cached album" "${raw}" "SRC_ALBUM=\"?Album One")
 need("cached duration" "${raw}" "SRC_DURATION=225")
+
+# I285k step 2: the second (playlists filter) request adds playlist hits flagged by the format; the "Playlist" label and the song
+# count run are not the artist; a row without a VL browseId is skipped. Cached again, the flag survives (format string in the blob).
+file(WRITE "${dir}/ytm.json" "{\"contents\":[{\"musicResponsiveListItemRenderer\":{\"overlay\":{\"videoId\":\"mmmmmmmmmmm\"},\"flexColumns\":[{\"a\":{\"text\":{\"runs\":[{\"text\":\"Song One\"}]}}},{\"a\":{\"text\":{\"runs\":[{\"text\":\"Artist One\"}]}}}],\"menu\":{}}}]}")
+file(WRITE "${dir}/ytm-pl.json" "{\"contents\":[{\"musicResponsiveListItemRenderer\":{\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"VLPLabc_123-x\"}},\"flexColumns\":[{\"a\":{\"text\":{\"runs\":[{\"text\":\"Chip Mix\"}]}}},{\"a\":{\"text\":{\"runs\":[{\"text\":\"Playlist\"},{\"text\":\" \\u2022 \"},{\"text\":\"Some Curator\"},{\"text\":\" \\u2022 \"},{\"text\":\"12 songs\"}]}}}],\"menu\":{}}}]}")
+execute_process(COMMAND "${CLI}" script "${dir}/m.sel" --db "${dir}/pl.db"
+  OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+set(raw "${o}${e}")
+need("playlist hit row" "${raw}" "youtube:PLabc_123-x")
+need("playlist hit format" "${raw}" "YouTube playlist")
+need("playlist hit artist" "${raw}" "Some Curator")
+need("song row still there" "${raw}" "youtube:mmmmmmmmmmm")
+need("done count songs plus playlist" "${raw}" "search_done[^\n]*2")
+file(READ "${dir}/curl.log" curllog)
+need("playlists filter request" "${curllog}" "EgeKAQQoAEABagwQDhAKEAMQBBAJEAU=")
+file(REMOVE "${dir}/ytm.json" "${dir}/ytm-pl.json")
+execute_process(COMMAND "${CLI}" script "${dir}/m.sel" --db "${dir}/pl.db"
+  OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+need("cached playlist hit" "${o}${e}" "youtube:PLabc_123-x[^\n]*YouTube playlist|YouTube playlist[^\n]*youtube:PLabc_123-x")
 
 # I285b: OPEN of a pasted youtube.com / youtu.be link resolves through the helper (-g, the id), counted by STREAMSOURCE; the
 # stream itself (a dead local port) fails after the resolve, which is not what this row checks.

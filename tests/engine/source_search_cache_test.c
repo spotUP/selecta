@@ -60,7 +60,7 @@ static int hook(const sel_host* host, const char* q, sel_search_sink* out) {
 }
 
 static const sel_source g_live = {"i1231bl", "i1231bl", "", "I1231b stand-in.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                                  0u, NULL, NULL, hook, NULL};
+                                  0u, NULL, NULL, hook, NULL, NULL};
 
 static void sink(void* ctx, const sel_message* evt) {
     (void)ctx;

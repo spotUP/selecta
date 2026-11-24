@@ -41,5 +41,26 @@ foreach(link "https://www.youtube.com/playlist?list=PLabc_123-x" "https://youtu.
     message(FATAL_ERROR "I285k: helper argv\n${argv}")
   endif()
 endforeach()
+
+# I285k step 2: a playlist hit from the playlists-filter search is opened (Enter): the engine expands it through yt-dlp into a
+# Selecta playlist of the 3 tracks (named after the hit) and starts it. Music search on for this part, curl answers the hit.
+unset(ENV{SELECTA_YTMUSIC})
+file(WRITE "${dir}/ytm-pl.json" "{\"contents\":[{\"musicResponsiveListItemRenderer\":{\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"VLPLabc_123-x\"}},\"flexColumns\":[{\"a\":{\"text\":{\"runs\":[{\"text\":\"Chip Mix\"}]}}},{\"a\":{\"text\":{\"runs\":[{\"text\":\"Curator\"}]}}}],\"menu\":{}}}]}")
+file(WRITE "${dir}/bin/curl" "#!/bin/sh
+case \" $* \" in *EgeKAQQ*) exec cat \"${dir}/ytm-pl.json\";; esac
+exit 22
+")
+file(REMOVE "${dir}/argv.log")
+file(WRITE "${dir}/e.sel" "SOURCE_SEARCH youtube chipmix\n@search_wait\nOPEN youtube:PLabc_123-x\n@sleep 1500\n@folder_tree\n@queue\n")
+execute_process(COMMAND "${CLI}" script "${dir}/e.sel" --db "${dir}/ex.db"
+  OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+set(raw "${o}${e}")
+message(STATUS "${raw}")
+if(NOT raw MATCHES "Chip Mix")
+  message(FATAL_ERROR "I285k step 2: no playlist named after the hit\n${raw}")
+endif()
+if(NOT raw MATCHES "QUEUE[^\n]*ids=[0-9]+,[0-9]+,[0-9]+(\n|$)")
+  message(FATAL_ERROR "I285k step 2: the expanded playlist is not 3 queued tracks\n${raw}")
+endif()
 file(REMOVE_RECURSE "${dir}")
 message(STATUS "youtube_playlist_ok")
