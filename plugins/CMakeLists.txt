@@ -149,6 +149,15 @@ if(SEL_AMIGA)
   add_subdirectory(replayers/kplayer)
 endif()
 
+# HippoPlayer-68k native replayers (I1503H batch A): vblank family, HW kind, LoadSeg plugins, Amiga only. They outrank
+# nuade (priority 10). Not coded here: tfmx, tfmx7c, thx (own CIA timing, companion files), puma (no magic known).
+if(SEL_AMIGA)
+  include(replayers/hippo_common/hippo.cmake)
+  foreach(hp fc14 fc10 soundfx sidmon sonicarranger delta okta)
+    add_subdirectory(replayers/${hp})
+  endforeach()
+endif()
+
 # Native playsid.library player (I434b): PSID/RSID through LIBS:playsid.library (not bundled), HW kind, Amiga only.
 # Host builds keep libsidplayfp above.
 if(SEL_AMIGA)

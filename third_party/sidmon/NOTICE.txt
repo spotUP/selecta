@@ -1,0 +1,2 @@
+Source: HippoPlayer-68k code/pl/SidMon_v2.0.s (Hippo player sources, original replayer author credited in the file header).
+Licence: as shipped with HippoPlayer-68k; scene replayer, unlicensed, used per owner decision 2026-11-24 (scene files free to use).
