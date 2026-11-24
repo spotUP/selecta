@@ -16,11 +16,17 @@ P = [
  ("vss", "vss.s", "vss", None, "name only (vss): footer VSS0 in the last bytes is unverified", "L---MS----", (0,4,8,None)),
  ("jamcracker", "jamcrackerproreplay.asm", "jam,jc", 'hn_magic_at(d, n, 0, "BeEp")', "magic BeEp at 0 (nuade signatures.c row)", "----MWSVNC", (0,4,None,None)),
  ("aon4", "aon4channel.s", "aon,aon4", 'hn_magic_at(d, n, 0, "AON4")', "magic AON4 at 0 (UNVERIFIED against a file)", "----MVS-C-", (0,4,8,None)),
+ # I1503H-C: same init/play/end/stop/continue table and a0..a4 contract as aon4 (read from aon8_player8ch_18feb19953.s lines 85-110). 68020 and Paula 8-voice mix per HippoPlayer design doc.
+ ("aon8", "aon8_player8ch_18feb19953.s", "aon8", 'hn_magic_at(d, n, 0, "AON8")', "magic AON8 at 0 (UNVERIFIED against a file; same family as AON4)", "----MVS-C-", (0,4,8,None), 68020),
 ]
 ROOT = os.getcwd()
 CPU = 68000
 def off(v): return "HN_NONE" if v is None else str(v)
-for name, src, exts, expr, why, regs, offs in P:
+ONLY = set(os.environ.get("HN_ONLY", "").split(",")) - {""}
+for row in P:
+    name, src, exts, expr, why, regs, offs = row[:7]
+    CPU = row[7] if len(row) > 7 else 68000   # I1503H-C: per-row min CPU, also the vasm -m flag
+    if ONLY and name not in ONLY: continue
     assert len(regs) == 10, (name, regs)
     s = src.replace(" ", "_")
     tp = f"{ROOT}/third_party/{name}"; os.makedirs(tp, exist_ok=True)
@@ -108,7 +114,7 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {{
     open(f"{d}/CMakeLists.txt", "w").write(f"""# {name}: HippoPlayer-68k {src} (MIT) as the Amiga LoadSeg module Players/sel_{name} (I1503H, kplayer pattern).
 # Assembled the way HippoPlayer's Makefile does (vasm -m68000 -no-opt -Fbin); the flat binary is embedded and jumped into
 # by ../hippo_native/hn_common.c. The source includes misc/eagleplayer.i, exec_lib.i and friends: put HippoPlayer's
-# include tree in third_party/hippo_native_include (not present yet, so this assembly fails until it is added).
+# include tree in third_party/hippo_native_include (added in I1503H-INC; vasm needs -ldots -DTEST=0 like HippoPlayer's Makefile).
 find_program(SEL_VASM vasmm68k_mot HINTS /opt/homebrew/bin /usr/local/bin NO_CMAKE_FIND_ROOT_PATH)
 if(NOT SEL_VASM)
   message(WARNING "vasmm68k_mot not found: the {name} replayer is not built")
@@ -118,7 +124,7 @@ set(HN_DIR "${{PROJECT_SOURCE_DIR}}/third_party/{name}")
 set(HN_BIN "${{CMAKE_CURRENT_BINARY_DIR}}/{name}.bin")
 set(HN_C "${{CMAKE_CURRENT_BINARY_DIR}}/{name}_blob.c")
 add_custom_command(OUTPUT "${{HN_BIN}}"
-  COMMAND "${{SEL_VASM}}" -quiet -m68000 -no-opt -Fbin -I "${{HN_DIR}}" -I "${{PROJECT_SOURCE_DIR}}/third_party/hippo_native_include"
+  COMMAND "${{SEL_VASM}}" -quiet -m{CPU} -no-opt -Fbin -ldots -DTEST=0 -I "${{HN_DIR}}" -I "${{PROJECT_SOURCE_DIR}}/third_party/hippo_native_include"
     -I "${{CMAKE_CURRENT_SOURCE_DIR}}/../kplayer/asm-include" -I "${{AMIGA_GCC_ROOT}}/m68k-amigaos/ndk-include"
     -o "${{HN_BIN}}" "${{HN_DIR}}/{s}"
   DEPENDS "${{HN_DIR}}/{s}"

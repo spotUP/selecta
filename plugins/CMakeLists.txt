@@ -162,6 +162,7 @@ if(SEL_AMIGA)
   add_subdirectory(replayers/vss)
   add_subdirectory(replayers/jamcracker)
   add_subdirectory(replayers/aon4)
+  add_subdirectory(replayers/aon8)  # I1503H-C
 endif()
 
 # Native playsid.library player (I434b): PSID/RSID through LIBS:playsid.library (not bundled), HW kind, Amiga only.
