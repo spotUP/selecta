@@ -44,8 +44,10 @@ fi
 
 cd "$WORK/apps/selecta-zxtune"
 if [ -n "${CROSS_CXX:-}" ]; then
-  # Amiga cross build (I1503): the m68k compilers drive ZXTune's linux platform. UNVERIFIED against ZXTune's make files.
-  make -j"${ZXTUNE_JOBS:-2}" platform=$PLATFORM release=1 system.zlib=1 CC="$CROSS_CC" CXX="$CROSS_CXX" AR="$CROSS_AR" \
+  # Amiga cross build (I1503): the m68k compilers drive ZXTune's linux platform. make/compilers/gcc.mak takes its tools
+  # from tools.cxx/tools.cc/tools.ar (CC/CXX are ignored), so those are overridden.
+  make -j"${ZXTUNE_JOBS:-2}" platform=linux release=1 system.zlib=1 \
+    tools.cc="$CROSS_CC" tools.cxx="$CROSS_CXX" tools.ld="$CROSS_CXX" tools.ar="$CROSS_AR" \
     cxx_flags="$CROSS_FLAGS -include $PLUGIN/stdint-both.h"
 else
   make -j"${ZXTUNE_JOBS:-2}" platform=$PLATFORM release=1 system.zlib=1 \
