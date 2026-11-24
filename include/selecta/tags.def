@@ -508,6 +508,8 @@ SEL_TAG(SRC, STATS,            0x701d, PTR)
 /* SOURCES rows (I285c): the helper outcome word of the source's stats hook (ok, missing, failed, idle); absent for a source without helpers.
  * A UI words "missing" as an install hint (sel_uim_src_hint) so it needs no helper knowledge. */
 SEL_TAG(SRC, STATE,            0x701e, STR)
+/* Search hit rows (I285j2): the album of a hit whose source knows it (SRC_DURATION above carries its seconds). */
+SEL_TAG(SRC, ALBUM,            0x701f, STR)
 
 /* META STR values come from the song file. The host stores and draws UTF-8: a value that is valid UTF-8 is kept,
  * anything else is read as ISO-8859-1 (Amiga module text) and converted where it enters the host (I444,

@@ -353,8 +353,28 @@ static const char* json_text(const char* s, char* dst, size_t n) {
 
 /* I285j: YouTube Music songs search (InnerTube WEB_REMIX). Each musicResponsiveListItemRenderer holds the video id and the
  * flexColumns "text" runs: title, then artist, separator, album, separator, duration (plays may follow). Own scan, no parser
- * library. shortcut: artist is the first run only (a "A & B" credit keeps "A"); album and duration are not passed on because the
- * search sink has no field for them yet (rows I285j2/I285j3). */
+ * library. shortcut: artist is the first run only (a "A & B" credit keeps "A"); the album is the run right after the first
+ * separator, the duration the first later run shaped like m:ss or h:mm:ss (I285j2; both go out through the sink's row_ext). */
+static uint32_t clock_secs(const char* s) {
+    uint32_t total = 0, part = 0;
+    int digits = 0, colons = 0;
+
+    for (; *s != '\0'; s++) {
+        if (*s >= '0' && *s <= '9') {
+            part = part * 10u + (uint32_t)(*s - '0');
+            digits++;
+        } else if (*s == ':' && digits > 0 && colons < 2) {
+            total = total * 60u + part;
+            part = 0;
+            digits = 0;
+            colons++;
+        } else {
+            return 0;
+        }
+    }
+    return colons > 0 && digits > 0 ? total * 60u + part : 0u;
+}
+
 static int music_rows(char* body, sel_search_sink* out) {
     static const char tag[] = "\"musicResponsiveListItemRenderer\"";
     char* p = strstr(body, tag);
@@ -365,10 +385,11 @@ static int music_rows(char* body, sel_search_sink* out) {
         char* vid = strstr(p, "\"videoId\":\"");
         char* fx = strstr(p, "\"flexColumns\"");
         char* menu = fx != NULL ? strstr(fx, "\"menu\"") : NULL;
-        char id[ID_LEN + 8u], title[160], artist[96], run[96];
+        char id[ID_LEN + 8u], title[160], artist[96], album[96], run[96];
         int n = 0;
+        uint32_t secs = 0;
 
-        title[0] = artist[0] = '\0';
+        title[0] = artist[0] = album[0] = '\0';
         if (vid != NULL && fx != NULL && (next == NULL || (vid < next && fx < next))) {
             char* t = fx;
 
@@ -382,15 +403,20 @@ static int music_rows(char* body, sel_search_sink* out) {
                     memcpy(title, run, sizeof title < sizeof run ? sizeof title : sizeof run);
                 } else if (n == 1) {
                     memcpy(artist, run, sizeof artist);
+                } else if (n >= 2 && (secs = clock_secs(run)) != 0u) {
                     break;
+                } else if (n == 3) {
+                    memcpy(album, run, sizeof album);
                 }
                 n++;
             }
             clean(title);
             clean(artist);
+            clean(album);
             if (id_ok(id) && title[0] != '\0') {
                 rows++;
-                if (!out->row(out->ctx, id, title, artist, "YouTube")) {
+                if (!(out->row_ext != NULL ? out->row_ext(out->ctx, id, title, artist, "YouTube", album, secs)
+                                           : out->row(out->ctx, id, title, artist, "YouTube"))) {
                     return rows;
                 }
             }

@@ -230,7 +230,9 @@ typedef struct sel_search_hit { /* one SOURCE_SEARCH hit; tags point into the sa
     char title[SEL_SEARCH_TEXT_MAX];
     char artist[SEL_SEARCH_ARTIST_MAX];
     char format[SEL_SEARCH_FORMAT_MAX];
-    sel_tag tags[7];
+    char album[SEL_SEARCH_ARTIST_MAX]; /* I285j2: album and duration (seconds, 0 = unknown) of a hit whose source knows them */
+    uint32_t duration;
+    sel_tag tags[9];
 } sel_search_hit;
 #define SEARCH_ONE_TIMEOUT_MS 70000u /* I285c: a search of ONE named source holds nothing else open; yt-dlp takes 11-15 s and its own helper alarm is 60 s */
 #define SEARCH_TIMEOUT_MS 12000u /* safety net: online sources answer in 0.5-2.9 s (I1400), but modules.pl answered after 10-11 s when it worked (I816) */
@@ -9073,12 +9075,28 @@ static void search_hit_tags(sel_search_hit* h, const char* source) {
     t[4].value = (uintptr_t)h->artist;
     t[5].tag = SEL_SRC_FORMAT;
     t[5].value = (uintptr_t)h->format;
-    t[6].tag = SEL_TAG_END;
-    t[6].value = 0;
+    t[6].tag = SEL_SRC_ALBUM;
+    t[6].value = (uintptr_t)h->album;
+    t[7].tag = SEL_SRC_DURATION;
+    t[7].value = h->duration;
+    t[8].tag = SEL_TAG_END;
+    t[8].value = 0;
+}
+
+/* The one place a sink row becomes a hit (I285j2): all three engine sinks fill it, so a new field is added once. */
+static void search_hit_fill(sel_search_hit* h, const char* key_source, const char* path, const char* title, const char* artist,
+                            const char* format, const char* album, uint32_t duration) {
+    snprintf(h->key, sizeof h->key, "%s:%s", key_source, path);
+    snprintf(h->title, sizeof h->title, "%s", title);
+    snprintf(h->artist, sizeof h->artist, "%s", artist);
+    snprintf(h->format, sizeof h->format, "%s", format);
+    snprintf(h->album, sizeof h->album, "%s", album != NULL ? album : "");
+    h->duration = duration;
 }
 
 #if !defined(SEL_LI_THREAD)
-static int search_row(void* ctx, const char* path, const char* title, const char* artist, const char* format) {
+static int search_row_ext(void* ctx, const char* path, const char* title, const char* artist, const char* format, const char* album,
+                          uint32_t duration) {
     sel_engine* e = ctx;
     uint32_t i = e->search_n;
     sel_search_hit* h;
@@ -9087,13 +9105,14 @@ static int search_row(void* ctx, const char* path, const char* title, const char
         return 0;
     }
     h = &e->search_hit[i];
-    snprintf(h->key, sizeof h->key, "%s:%s", e->search_source, path);
-    snprintf(h->title, sizeof h->title, "%s", title);
-    snprintf(h->artist, sizeof h->artist, "%s", artist);
-    snprintf(h->format, sizeof h->format, "%s", format);
+    search_hit_fill(h, e->search_source, path, title, artist, format, album, duration);
     search_hit_tags(h, e->search_source);
     e->search_n++;
     return 1;
+}
+
+static int search_row(void* ctx, const char* path, const char* title, const char* artist, const char* format) {
+    return search_row_ext(ctx, path, title, artist, format, "", 0u);
 }
 
 static void search_task(void* ctx) {
@@ -9109,6 +9128,7 @@ static void search_task(void* ctx) {
     sel_sync_host_bind(&shost, e->host, &e->search_ctx);
     sink.ctx = e;
     sink.row = search_row;
+    sink.row_ext = search_row_ext;
     e->search_rc = sel_source_search(&shost, e->search_source, e->search_query, &sink);
     sel_sync_ctx_release(&e->search_ctx);
 }
@@ -9132,7 +9152,7 @@ static void search_view_changed(sel_engine* e) {
  * evicted. Synced catalogue sections (local FTS, a few ms) are not cached; a catalogue source that fell back to its live hook
  * (not synced) is. */
 #define SEARCH_CACHE_BLOB_MAX \
-    (SEL_SEARCH_HITS_PER_SOURCE * (SEL_SEARCH_KEY_MAX + SEL_SEARCH_TEXT_MAX + SEL_SEARCH_ARTIST_MAX + SEL_SEARCH_FORMAT_MAX))
+    (2u + SEL_SEARCH_HITS_PER_SOURCE * (SEL_SEARCH_KEY_MAX + SEL_SEARCH_TEXT_MAX + 2u * SEL_SEARCH_ARTIST_MAX + SEL_SEARCH_FORMAT_MAX + 12u))
 
 static int search_cache_wanted(const sel_engine* e, uint32_t b) {
     const sel_source* src = sel_source_find(e->search_bucket[b].id);
@@ -9140,7 +9160,9 @@ static int search_cache_wanted(const sel_engine* e, uint32_t b) {
     return e->lib != NULL && src != NULL && ((src->flags & SEL_SOURCE_CATALOGUE_SEARCH) == 0u || e->search_bucket[b].solo);
 }
 
-/* The stored hits of (id, query) into out[]: key, title, artist and format of each hit as NUL-terminated fields. */
+/* The stored hits of (id, query) into out[]: NUL-terminated fields per hit. Blob v2 (I285j2) starts with the bytes 0x01 0x00 and
+ * stores key, title, artist, format, album, duration (decimal); a blob without the marker is the old 4-field layout (a key never
+ * starts with 0x01), read with album empty and duration 0. */
 static uint32_t search_cache_load(const sel_host* host, sel_library* lib, const char* id, const char* query, sel_search_hit* out) {
     char* buf = (char*)host->mem_alloc(host, SEARCH_CACHE_BLOB_MAX, SEL_MEM_FAST);
     uint32_t len = 0, at = 0, n = 0;
@@ -9149,21 +9171,29 @@ static uint32_t search_cache_load(const sel_host* host, sel_library* lib, const 
         return 0;
     }
     if (sel_library_search_cache_get(lib, id, query, 0, buf, SEARCH_CACHE_BLOB_MAX, &len)) {
+        unsigned nf = 4u;
+
+        if (len >= 2u && buf[0] == 1 && buf[1] == 0) {
+            nf = 6u;
+            at = 2u;
+        }
         while (n < SEL_SEARCH_HITS_PER_SOURCE && at < len) {
-            const char* f[4];
+            const char* f[6];
             unsigned k;
 
-            for (k = 0; k < 4u; k++) {
+            for (k = 0; k < nf; k++) {
                 const char* z = (const char*)memchr(buf + at, 0, len - at);
                 if (z == NULL) break;
                 f[k] = buf + at;
                 at = (uint32_t)(z - buf) + 1u;
             }
-            if (k < 4u) break;
+            if (k < nf) break;
             snprintf(out[n].key, sizeof out[n].key, "%s", f[0]);
             snprintf(out[n].title, sizeof out[n].title, "%s", f[1]);
             snprintf(out[n].artist, sizeof out[n].artist, "%s", f[2]);
             snprintf(out[n].format, sizeof out[n].format, "%s", f[3]);
+            snprintf(out[n].album, sizeof out[n].album, "%s", nf == 6u ? f[4] : "");
+            out[n].duration = nf == 6u ? (uint32_t)strtoul(f[5], NULL, 10) : 0u;
             n++;
         }
     }
@@ -9179,15 +9209,21 @@ static void search_cache_store(const sel_host* host, sel_library* lib, const cha
     if (buf == NULL) {
         return;
     }
+    buf[len++] = 1;
+    buf[len++] = 0;
     for (i = 0; i < n; i++) {
-        const char* f[4];
+        char dur[12];
+        const char* f[6];
         unsigned k;
 
+        snprintf(dur, sizeof dur, "%u", (unsigned)hit[i].duration);
         f[0] = hit[i].key;
         f[1] = hit[i].title;
         f[2] = hit[i].artist;
         f[3] = hit[i].format;
-        for (k = 0; k < 4u; k++) {
+        f[4] = hit[i].album;
+        f[5] = dur;
+        for (k = 0; k < 6u; k++) {
             size_t l = strlen(f[k]) + 1u;
             memcpy(buf + len, f[k], l);
             len += (uint32_t)l;
@@ -9304,7 +9340,8 @@ static uint64_t search_now_ms(void) {
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
 }
 
-static int search_job_row(void* ctx, const char* path, const char* title, const char* artist, const char* format) {
+static int search_job_row_ext(void* ctx, const char* path, const char* title, const char* artist, const char* format,
+                              const char* album, uint32_t duration) {
     struct sel_search_job* j = ctx;
     sel_search_hit* h;
 
@@ -9312,11 +9349,12 @@ static int search_job_row(void* ctx, const char* path, const char* title, const 
         return 0;
     }
     h = &j->hit[j->n++];
-    snprintf(h->key, sizeof h->key, "%s:%s", j->id, path);
-    snprintf(h->title, sizeof h->title, "%s", title);
-    snprintf(h->artist, sizeof h->artist, "%s", artist);
-    snprintf(h->format, sizeof h->format, "%s", format);
+    search_hit_fill(h, j->id, path, title, artist, format, album, duration);
     return 1;
+}
+
+static int search_job_row(void* ctx, const char* path, const char* title, const char* artist, const char* format) {
+    return search_job_row_ext(ctx, path, title, artist, format, "", 0u);
 }
 
 /* I1231: the sink of one source of a grouped job. */
@@ -9334,10 +9372,7 @@ static int search_group_row(void* ctx, const char* path, const char* title, cons
         return 0;
     }
     h = &j->hit[g->i * SEL_SEARCH_HITS_PER_SOURCE + j->gn[g->i]++];
-    snprintf(h->key, sizeof h->key, "%s:%s", j->gid[g->i], path);
-    snprintf(h->title, sizeof h->title, "%s", title);
-    snprintf(h->artist, sizeof h->artist, "%s", artist);
-    snprintf(h->format, sizeof h->format, "%s", format);
+    search_hit_fill(h, j->gid[g->i], path, title, artist, format, "", 0u);
     return 1;
 }
 
@@ -9359,6 +9394,7 @@ static void* search_group_main(void* arg) {
         gs[i].i = i;
         sink[i].ctx = &gs[i];
         sink[i].row = search_group_row;
+        sink[i].row_ext = NULL;
         ids[i] = j->gid[i];
         j->grc[i] = -1;
     }
@@ -9391,6 +9427,7 @@ static void* search_job_main(void* arg) {
     sel_sync_host_bind(&shost, j->e->host, &j->ctx);
     sink.ctx = j;
     sink.row = search_job_row;
+    sink.row_ext = search_job_row_ext;
     /* I1231b: the cache never makes a search wait. The library's call lock is held for a whole library job (I782), e.g. the FTS
      * search of the same query; a busy lock skips the read (the network answer lands as before) or the write. */
     if (j->chit != NULL) {
