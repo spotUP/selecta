@@ -9159,6 +9159,13 @@ static void search_hit_tags(sel_search_hit* h, const char* source) {
     t[8].value = 0;
 }
 
+/* I285u: a playlist hit is flagged by the format suffix " playlist"; the live row and the cached row both derive the flag here. */
+static int format_is_playlist(const char* format) {
+    size_t n = strlen(format);
+
+    return n > 9u && strcmp(format + n - 9u, " playlist") == 0;
+}
+
 /* The one place a sink row becomes a hit (I285j2): all three engine sinks fill it, so a new field is added once. */
 static void search_hit_fill(sel_search_hit* h, const char* key_source, const char* path, const char* title, const char* artist,
                             const char* format, const char* album, uint32_t duration) {
@@ -9168,7 +9175,7 @@ static void search_hit_fill(sel_search_hit* h, const char* key_source, const cha
     snprintf(h->format, sizeof h->format, "%s", format);
     snprintf(h->album, sizeof h->album, "%s", album != NULL ? album : "");
     h->duration = duration;
-    h->playlist = strlen(format) > 9u && strcmp(format + strlen(format) - 9u, " playlist") == 0;
+    h->playlist = format_is_playlist(format);
 }
 
 #if !defined(SEL_LI_THREAD)
@@ -9269,6 +9276,7 @@ static uint32_t search_cache_load(const sel_host* host, sel_library* lib, const 
             snprintf(out[n].title, sizeof out[n].title, "%s", f[1]);
             snprintf(out[n].artist, sizeof out[n].artist, "%s", f[2]);
             snprintf(out[n].format, sizeof out[n].format, "%s", f[3]);
+            out[n].playlist = format_is_playlist(out[n].format);
             snprintf(out[n].album, sizeof out[n].album, "%s", nf == 6u ? f[4] : "");
             out[n].duration = nf == 6u ? (uint32_t)strtoul(f[5], NULL, 10) : 0u;
             n++;
