@@ -150,10 +150,10 @@ if(SEL_AMIGA)
 endif()
 
 # HippoPlayer-68k native replayers (I1503H batch A): vblank family, HW kind, LoadSeg plugins, Amiga only. They outrank
-# nuade (priority 10). Not coded here: thx, puma (see I1503H-a4 report).
+# nuade (priority 10). thx: AHX via HP_F_AHX (I1503H-a5).
 if(SEL_AMIGA)
   include(replayers/hippo_common/hippo.cmake)
-  foreach(hp fc14 fc10 soundfx sidmon sonicarranger delta okta tfmx tfmx7c puma)
+  foreach(hp fc14 fc10 soundfx sidmon sonicarranger delta okta tfmx tfmx7c puma thx)
     add_subdirectory(replayers/${hp})
   endforeach()
 endif()

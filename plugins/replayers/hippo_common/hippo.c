@@ -85,6 +85,17 @@ __asm__(".text\n\t.even\n_hp_dmawait:\n\t"
         "rts\n");
 extern void hp_dmawait(void) __asm__("_hp_dmawait");
 
+/* AHX tempo callback (a2 of InitPlayer, called as `jsr (a2)` with the CIA-B timer A value in d0: the contract of Hippo's
+ * ciaint_setTempoFromD0 in puu016.s): remember the value and poke the timer latch. */
+__asm__(".text\n\t.even\n_hp_ahx_cb:\n\t"
+        "move.w %d0,_hp_ahx_timer\n\t"
+        "move.b %d0,0xbfd400\n\t"
+        "lsr.w #8,%d0\n\t"
+        "move.b %d0,0xbfd500\n\t"
+        "rts\n");
+extern void hp_ahx_cb(void) __asm__("_hp_ahx_cb");
+uint16_t hp_ahx_timer __asm__("_hp_ahx_timer");
+
 static int32_t hp_irq(register void* data __asm__("a1")) {
     hp_state* s = (hp_state*)data;
     if (s->playing && !s->paused && g_owner == s) {
@@ -169,16 +180,52 @@ static int hp_cia_add(hp_state* s, uint32_t ticks) {
     (void)ticks;
     return 1;
 }
+static void hp_ahx_cb(void) {}
+static uint16_t hp_ahx_timer;
 #endif
+
+/* End calls: the player's end entry, then for AHX the KillPlayer entry after StopSong (frees its AllocMem blocks). */
+static void hp_end_calls(void) {
+    int ne;
+    void* a[6] = {0, 0, 0, 0, 0, 0};
+    if (g_player->end_entry == HP_NO_ENTRY) {
+        return;
+    }
+    hp_call(g_player->end_entry, g_nod, a, &ne);
+    if ((g_player->flags & HP_F_AHX) != 0u) {
+        hp_call(g_player->end_entry + 4, g_nod, a, &ne);
+    }
+}
+
+/* AHX init: the four-call sequence of Hippo's thx .init (puu016.s p_thx). a0 = a1 = 0 lets InitPlayer AllocMem its
+ * own public and chip blocks; d0 = 0 / d1 = 0 let it load S:ahxWaves.Location if present, else compute the waves;
+ * d1 = 1 for a v0 module (byte 3 == 0, no filters). The a2 callback sets the CIA timer; the table base is the image
+ * (the player finds itself by pc, a2 is not returned by InitPlayer: Hippo's own test harness passes it in a2/a3). */
+static int hp_ahx_init(hp_state* s) {
+    uint32_t d[5] = {0, s->module[3] == 0 ? 1u : 0u, 0, 0, 0};
+    void* a[6] = {0, 0, (void*)hp_ahx_cb, 0, 0, 0};
+    int ne;
+    hp_ahx_timer = 0;
+    if (hp_call(g_player->init_entry, d, a, &ne) != 0) {
+        return 0; /* d0 != 0: AllocMem failed, nothing to free */
+    }
+    d[1] = 0;
+    a[0] = s->module;
+    a[2] = 0;
+    if (hp_call(g_player->init_entry + 4, d, a, &ne) != 0) { /* InitModule: d0 != 0 = bad module */
+        hp_end_calls();
+        return 0;
+    }
+    d[0] = s->song;
+    hp_call(g_player->init_entry + 8, d, a, &ne); /* InitSubSong, calls the tempo callback */
+    g_d2 = hp_ahx_timer;
+    return 1;
+}
 
 static void hp_stop(hp_state* s) {
     if (s->playing && g_owner == s) {
         hp_irq_remove(s);
-        if (g_player->end_entry != HP_NO_ENTRY) {
-            int ne;
-            void* a[6] = {0, 0, 0, 0, 0, 0};
-            hp_call(g_player->end_entry, g_nod, a, &ne);
-        }
+        hp_end_calls();
         hp_silence();
         g_owner = NULL;
     }
@@ -339,11 +386,18 @@ static int hp_start(void* state, uint32_t subsong, uint32_t rate, const sel_voic
     for (i = 0; i < 6; i++) {
         a[i] = (void*)hp_arg(s, g_player->a[i]);
     }
+    if ((g_player->flags & HP_F_AHX) != 0u) {
+        if (!hp_ahx_init(s)) {
+            return 0;
+        }
+        goto started;
+    }
     rc = hp_call(g_player->init_entry, d, a, &ne);
     bad = g_player->error_is_z ? ne != 0 : (g_player->flags & HP_F_OKNZ) != 0u ? rc == 0 : rc != 0;
     if ((g_player->flags & HP_F_NOERR) == 0u && bad) {
         return 0;
     }
+started:
     s->playing = 1;
     s->paused = 0;
     g_owner = s;
@@ -351,6 +405,9 @@ static int hp_start(void* state, uint32_t subsong, uint32_t rate, const sel_voic
         if (!hp_cia_add(s, g_d2)) {
             g_owner = NULL;
             s->playing = 0;
+            if ((g_player->flags & HP_F_AHX) != 0u) {
+                hp_end_calls();
+            }
             return 0;
         }
     } else if (g_player->play_entry != HP_NO_ENTRY) {

@@ -39,6 +39,7 @@ enum {
     HP_F_NOERR = 2,     /* init reports nothing usable (d0 and flags undefined on return, the glue never checks) */
     HP_F_OKNZ = 4,      /* d0 != 0 is success (TFMX), else d0 == 0 is success */
     HP_F_SELF = 8,      /* the replayer drives itself from its own CIA/audio interrupt: no vblank server, no play entry */
+    HP_F_AHX = 64,      /* AHX binary player: InitPlayer(+4), InitModule(+8), InitSubSong(+12), then Interrupt(+16) per CIA tick; end_entry = StopSong, KillPlayer is the entry after it; tempo arrives via the a2 callback */
     HP_F_CIA = 32,      /* play entry runs from CIA-B timer A at the tick count init returns in d2 (SonicArranger) */
     HP_F_COMPANION = 16 /* load the sibling `smpl.*` file of an `mdat.*` song into HP_ARG_SAMPLES */
 };
