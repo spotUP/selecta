@@ -5,6 +5,8 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,20 +25,6 @@ typedef struct bbbrt_state {
     int started;
     sel_tag meta[5];
 } bbbrt_state;
-
-static int ext_is_brt(const char* name) {
-    size_t nl = name != NULL ? strlen(name) : 0u;
-    return nl >= 5u && name[nl - 4u] == '.' && (name[nl - 3u] | 0x20) == 'b' && (name[nl - 2u] | 0x20) == 'r' &&
-           (name[nl - 1u] | 0x20) == 't';
-}
-
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    if (size < 16u || memcmp(data, "BRTF", 4) != 0) {
-        return SEL_PROBE_NO;
-    }
-    /* The signature is enough; the extension only raises confidence. The engine's loader validates the rest. */
-    return ext_is_brt(name) ? SEL_PROBE_YES : SEL_PROBE_UNSURE;
-}
 
 static void rp_close(void* state) {
     bbbrt_state* s = (bbbrt_state*)state;
@@ -162,33 +150,24 @@ static const sel_tag* rp_metadata(void* state) {
 static sel_tag g_hooks[13];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
-
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t k;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "bbmp_berotracker");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "brt");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_PRIORITY, 10);
-    set(&g_hooks[12], SEL_TAG_END, 0);
+    k = bbmp_berotracker_static_hooks(g_hooks); /* shared with the Amiga manifest (probe.c) */
+    bbmp_berotracker_set_tag(&g_hooks[k++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    bbmp_berotracker_set_tag(&g_hooks[k++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    bbmp_berotracker_set_tag(&g_hooks[k++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    bbmp_berotracker_set_tag(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    bbmp_berotracker_set_tag(&g_hooks[k++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    bbmp_berotracker_set_tag(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    bbmp_berotracker_set_tag(&g_hooks[k], SEL_TAG_END, 0);
 
-    set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
-    set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_berotracker");
-    set(&g_desc[2], SEL_PLUGIN_VERSION, 1);
-    set(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
-    set(&g_desc[4], SEL_TAG_END, 0);
+    bbmp_berotracker_set_tag(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
+    bbmp_berotracker_set_tag(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_berotracker");
+    bbmp_berotracker_set_tag(&g_desc[2], SEL_PLUGIN_VERSION, 1);
+    bbmp_berotracker_set_tag(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
+    bbmp_berotracker_set_tag(&g_desc[4], SEL_TAG_END, 0);
     return g_desc;
 }
