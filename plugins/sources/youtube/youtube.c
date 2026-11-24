@@ -2,7 +2,7 @@
  * itself: it runs the user's `yt-dlp` (not bundled, desktop only) for the search list and for the stream URL, and plays that
  * URL through the one stream path (SEL_SOURCE_STREAMS, sel_live). A song key is `youtube:<11 character video id>`.
  * Defaults taken for the plan's open questions: Q-YT-1 Opus/WebM first (the resolve asks bestaudio[ext=webm]), Q-YT-2 songs
- * only (flat search entries, no playlist import), Q-YT-3 pinned rows are normal songs.
+ * only per search hit (flat entries); I285k: a pasted playlist URL is imported as rows (step 1; playlist hits in search are step 2), Q-YT-3 pinned rows are normal songs.
  * Missing yt-dlp: a search answers -1 with the line "youtube: yt-dlp not found" on stderr.
  * I285b: every helper spawn is counted and the last outcome kept (stats hook: helper_runs, state ok|missing|failed|idle); the helper
  * runs under a 60 s wall-clock alarm (perl, when installed) on top of yt-dlp's --socket-timeout.
@@ -445,12 +445,47 @@ static int music_search(const char* query, sel_search_sink* out) {
     return rows;
 }
 
+/* I285k: a pasted youtube.com / music.youtube.com / youtu.be link carrying list=<id> becomes the canonical playlist URL in url
+ * (only [A-Za-z0-9_-] of the id reach the shell). Returns 0 for any other query. */
+static int playlist_url(const char* q, char* url, size_t n) {
+    const char* p = strstr(q, "list=");
+    size_t len = 0;
+
+    if (strstr(q, "youtube.com/") == NULL && strstr(q, "youtu.be/") == NULL) {
+        return 0;
+    }
+    if (p == NULL || p == q || (p[-1] != '?' && p[-1] != '&')) {
+        return 0;
+    }
+    p += 5;
+    while (isalnum((unsigned char)p[len]) || p[len] == '_' || p[len] == '-') {
+        len++;
+    }
+    return len > 0 && snprintf(url, n, "https://www.youtube.com/playlist?list=%.*s", (int)len, p) < (int)n;
+}
+
+/* Playlist import: `yt-dlp --flat-playlist --dump-single-json <playlist url>`, rows through the same sink as a search. */
+static int playlist_rows(const sel_host* host, const char* url, sel_search_sink* out) {
+    FILE* f = helper_open(host, "--dump-single-json --flat-playlist", url);
+    int rows;
+
+    if (f == NULL) {
+        return -1;
+    }
+    rows = read_entries(f, out);
+    return helper_close(f, "playlist") ? rows : -1;
+}
+
 /* Search: `yt-dlp --dump-single-json --flat-playlist ytsearch25:<query>`. Returns the row count, -1 when the helper fails. */
 static int yt_search(const sel_host* host, const char* query, sel_search_sink* out) {
     char arg[400];
     FILE* f;
+    char purl[96];
     int rows;
 
+    if (query != NULL && out != NULL && playlist_url(query, purl, sizeof purl)) {
+        return playlist_rows(host, purl, out);
+    }
     if (query != NULL && out != NULL && (rows = music_search(query, out)) > 0) {
         return rows;
     }

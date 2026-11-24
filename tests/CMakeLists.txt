@@ -4672,6 +4672,10 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/youtube_search.cmake")
   set_tests_properties(youtube-search PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 90 PASS_REGULAR_EXPRESSION "youtube_search_ok")
+  add_test(NAME youtube-playlist
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/youtube_playlist.cmake")
+  set_tests_properties(youtube-playlist PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "youtube_playlist_ok")
   add_test(NAME youtube-pipe
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_pipe.cmake")
   set_tests_properties(youtube-pipe PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
