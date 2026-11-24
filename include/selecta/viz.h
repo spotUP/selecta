@@ -46,6 +46,9 @@ typedef struct sel_viz_frame {
     int16_t pcm[SEL_VIZ_PCM_FRAMES * 2u];                    /* interleaved L/R, oldest first */
     int16_t band[SEL_VIZ_BANDS]; /* Q15, 43 Hz to 16 kHz log spaced (pump side) */
     int16_t correlation;         /* Q15, +32767 mono, -32767 inverted (pump side) */
+    /* I1390b2: the replayer's pattern position (RP_POSITION) when the block closed, so a delayed reader sees the row
+     * that matches the sound it hears. pos_valid 0: the replayer reports none. */
+    uint32_t pos_valid, pos_order, pos_row, pos_pattern;
 } sel_viz_frame;
 
 /* The audio-side tap: the post-mix ring, the VU state and the triple buffer.
@@ -68,6 +71,12 @@ typedef struct sel_viz_tap {
      * `shown`, that holds the frame handed out as current. NULL while delay is 0. */
     sel_viz_frame* queue;
     uint32_t delay, q_head, q_count;
+    /* Pump private, I1390b2: the second reader (TV screen). It reads the same queue `tv_delay` blocks behind the newest
+     * frame (tv_delay < delay; otherwise it shares the shown frame). Its frame is the queue's slot delay + 2 and carries
+     * its own analysis and falloff state. */
+    uint32_t tv_delay, tv_fresh;
+    int16_t tv_smooth[SEL_VIZ_BANDS];
+    uint32_t tv_smooth_seq, tv_falloff_runs;
 } sel_viz_tap;
 
 void sel_viz_tap_init(sel_viz_tap* t);
@@ -77,6 +86,10 @@ void sel_viz_tap_init(sel_viz_tap* t);
 uint32_t sel_viz_set_delay(sel_viz_tap* t, uint32_t blocks);
 uint32_t sel_viz_delay(const sel_viz_tap* t);
 void sel_viz_tap_free(sel_viz_tap* t);
+/* I1390b2, pump thread: the TV reader holds frames back by `blocks` blocks (audio latency minus the video path latency).
+ * A value at or above the main delay shares the main reader's frame. Returns the delay the TV reader sees. */
+uint32_t sel_viz_set_tv_delay(sel_viz_tap* t, uint32_t blocks);
+uint32_t sel_viz_tv_delay(const sel_viz_tap* t);
 
 /* Audio thread. Frames of the open block still to render; opens a block of
  * `rate / 50` frames (at least 1) when none is open. */
@@ -103,9 +116,13 @@ void sel_viz_sid_glow(sel_viz_sid_chip* now, const uint8_t prev_reg[SEL_VIZ_SID_
  * and makes it current). The current frame is valid until the next call. */
 int sel_viz_acquire(sel_viz_tap* t);
 const sel_viz_frame* sel_viz_current(const sel_viz_tap* t);
+/* I1390b2: the TV reader's frame (the current frame when it has no delay of its own), valid until the next acquire. */
+const sel_viz_frame* sel_viz_tv_current(const sel_viz_tap* t);
 /* Pump thread. Fills band[], correlation and spectrum_valid of the current
  * frame from its PCM ring. `with_spectrum` 0 leaves the bands at zero. */
 void sel_viz_analyse(sel_viz_tap* t, int with_spectrum);
+/* I1390b2: the same for the TV reader's frame when the last acquire gave it a new one; call after every acquire. */
+void sel_viz_analyse_tv(sel_viz_tap* t, int with_spectrum);
 
 /* Peak falloff (I292b). Q15 per second a band falls: a full scale bar empties in about 1.3 s. */
 #define SEL_VIZ_FALL_PER_SECOND 25000u
