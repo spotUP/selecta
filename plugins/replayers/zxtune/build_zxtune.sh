@@ -17,7 +17,10 @@ case "$(uname -s)" in
   *) PLATFORM=linux ;;
 esac
 
-if [ ! -d "$WORK/src" ]; then
+# The marker is written last: an interrupted copy or patch run (buildq kills I/O-bound jobs it sees as hung) is redone
+# from scratch instead of being built half-patched.
+if [ ! -f "$WORK/.selecta-prepared" ]; then
+  rm -rf "$WORK"
   mkdir -p "$WORK"
   # Skip the sample corpus, regression data and the build output of an already built checkout. Only top-level names
   # are skipped: a tar --exclude=lib would also drop 3rdparty/lhasa/lib, which the LHA decoder needs.
@@ -40,7 +43,10 @@ if [ ! -d "$WORK/src" ]; then
   cp "$PLUGIN/stub.cpp" "$WORK/apps/selecta-zxtune/stub.cpp"
   cp "$PLUGIN/lazyusf2.Makefile" "$WORK/3rdparty/lazyusf2/Makefile"
   cp "$WORK/3rdparty/lazyusf2/usf/resampler.c" "$WORK/3rdparty/lazyusf2/usf/resampler.h" "$WORK/3rdparty/lazyusf2/rsp_hle/audio.c" "$WORK/3rdparty/lazyusf2/"
+  touch "$WORK/.selecta-prepared"
 fi
+# ZXTUNE_PREPARE_ONLY=1: copy and patch only (I/O bound, so it can run outside the build queue).
+[ -z "${ZXTUNE_PREPARE_ONLY:-}" ] || exit 0
 
 cd "$WORK/apps/selecta-zxtune"
 if [ -n "${CROSS_CXX:-}" ]; then
