@@ -32,7 +32,7 @@ if [ ! -f "$WORK/.selecta-prepared" ]; then
     esac
   done
   tar -C "$SRC" --exclude=.git -cf - "$@" | tar -C "$WORK" -xf -
-  for p in pt2-player pt2-patterns pt3-byte-sums no-z80ex no-ps2-bios no-rar-vgmstream no-libvgm no-shared-ptr-unique; do
+  for p in pt2-player pt2-patterns pt3-byte-sums no-z80ex no-ps2-bios no-rar-vgmstream no-libvgm no-shared-ptr-unique amiga-m68k; do
     patch -d "$WORK" -p1 -s -i "$PLUGIN/patches/$p.patch"
   done
   rm -f "$WORK/src/module/players/xsf/scph10000_he.inc" "$WORK/src/formats/archived/generic/rar.cpp" \
