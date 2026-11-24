@@ -8,13 +8,16 @@
 #include "../../core/count.h"
 
 #include <string.h>
+#if !defined(SEL_LIBRARY_NO_THREAD)
+#include <unistd.h>
+#endif
 #if !defined(SEL_LIBRARY_NO_THREAD) && !defined(NDEBUG)
 #include <execinfo.h>
 #include <stdlib.h>
 #include <unistd.h>
 #endif
 
-enum { QUEUE_SLOTS = 16 };
+enum { QUEUE_SLOTS = 16, SEL_NOWAIT_BRIEF_MS = 300 };
 
 #if !defined(SEL_LIBRARY_NO_THREAD)
 static __thread int g_nowait;
@@ -63,7 +66,7 @@ int sel_library_site_stat(uint32_t index, const char** site, uint32_t* req, uint
 
 int sel_library_nowait(int on) {
     int was = g_nowait;
-    g_nowait = on != 0;
+    g_nowait = on; /* 1: never wait; 2 (I285x): wait for the call lock up to SEL_NOWAIT_BRIEF_MS, for reads many threads make at once */
     return was;
 }
 
@@ -276,9 +279,16 @@ int sel_library_request(sel_library* lib, uint32_t req, const void* payload, sel
     sel_library_ui_wait_check("req", req);
 #endif
     if (g_nowait) { /* I782: the call lock is held for a whole job and between a sync's requests; a draw never queues behind them */
-        if (pthread_mutex_trylock(&lib->call_lock) != 0) {
-            SEL_COUNT_ADD(&g_deferred, 1u);
-            return 0;
+        uint32_t tries = g_nowait == 2 ? SEL_NOWAIT_BRIEF_MS : 0u;
+
+        /* I285x: a fan-out starts one search thread per source and all read their cache at once; a bare trylock let one win and
+         * skipped the rest, so most cached sections never showed. A brief poll lets them take turns (each read is microseconds). */
+        while (pthread_mutex_trylock(&lib->call_lock) != 0) {
+            if (tries-- == 0u) {
+                SEL_COUNT_ADD(&g_deferred, 1u);
+                return 0;
+            }
+            usleep(1000);
         }
     } else {
         call_enter(lib);

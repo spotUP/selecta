@@ -9529,7 +9529,7 @@ static void* search_job_main(void* arg) {
     /* I1231b: the cache never makes a search wait. The library's call lock is held for a whole library job (I782), e.g. the FTS
      * search of the same query; a busy lock skips the read (the network answer lands as before) or the write. */
     if (j->chit != NULL) {
-        int was = sel_library_nowait(1);
+        int was = sel_library_nowait(2); /* I285x: brief wait, so the fan-out's threads take turns instead of skipping */
         j->cn = search_cache_load(j->e->host, j->e->lib, j->id, j->query, j->chit);
         sel_library_nowait(was);
         __atomic_store_n(&j->cached, 1, __ATOMIC_RELEASE);
