@@ -264,6 +264,7 @@ int sel_cli_ytrelay(int argc, char** argv) {
         (void)mkdir(tmp, 0700);
         (void)setenv("TMPDIR", tmp, 1);
     }
+    host = *sel_host_default(); /* plugins call the other host callbacks (log, query...) at init; a zeroed host jumps to NULL */
     host.config_get = relay_config;
     sel_cli_registry_init(&host);
     sel_source_set_plugins(sel_registry_count, sel_registry_get, &host);
