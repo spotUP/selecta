@@ -4680,6 +4680,11 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_pipe.cmake")
   set_tests_properties(youtube-pipe PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_pipe_ok")
+  # I285o4: the thumbnail of a YouTube song is its cover (maxresdefault, hqdefault on 404), no Demozoo request.
+  add_test(NAME youtube-thumb
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/youtube_thumb.cmake")
+  set_tests_properties(youtube-thumb PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "youtube_thumb_ok")
   add_test(NAME youtube-prefetch
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_prefetch.cmake")
   set_tests_properties(youtube-prefetch PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
