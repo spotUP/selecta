@@ -8,6 +8,8 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
 #include "mdxmini.h"
 
 #include <stdlib.h>
@@ -31,18 +33,6 @@ typedef struct mdx_state {
     sel_tag meta[8];
     char format[8];
 } mdx_state;
-
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    size_t i, lim = size < 1024u ? size : 1024u;
-    (void)name;
-    /* No magic: the file starts with the title, which ends in CR LF EOF (0x0D 0x0A 0x1A). */
-    for (i = 0; i + 2u < lim; i++) {
-        if (data[i] == 0x0Du && data[i + 1u] == 0x0Au && data[i + 2u] == 0x1Au) {
-            return SEL_PROBE_UNSURE;
-        }
-    }
-    return SEL_PROBE_NO;
-}
 
 static void close_song(mdx_state* s) {
     if (s->is_open) {
@@ -220,36 +210,28 @@ static unsigned rp_content_companions(const char* name, const uint8_t* data, siz
     return 1;
 }
 
-static sel_tag g_hooks[13];
+static sel_tag g_hooks[20];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
-
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t k;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "mdxmini");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "mdx");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_CONTENT_COMPANIONS, SEL_TAG_FN(rp_content_companions));
-    set(&g_hooks[12], SEL_TAG_END, 0);
+    k = mdxmini_static_hooks(g_hooks); /* NAME..PRIORITY, shared with the Amiga manifest (probe.c) */
+    mdxmini_set_tag(&g_hooks[k++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    mdxmini_set_tag(&g_hooks[k++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    mdxmini_set_tag(&g_hooks[k++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    mdxmini_set_tag(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    mdxmini_set_tag(&g_hooks[k++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    mdxmini_set_tag(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    mdxmini_set_tag(&g_hooks[k++], SEL_RP_CONTENT_COMPANIONS, SEL_TAG_FN(rp_content_companions));
+    mdxmini_set_tag(&g_hooks[k], SEL_TAG_END, 0);
 
-    set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
-    set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "mdxmini");
-    set(&g_desc[2], SEL_PLUGIN_VERSION, 1);
-    set(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
-    set(&g_desc[4], SEL_TAG_END, 0);
+    mdxmini_set_tag(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
+    mdxmini_set_tag(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "mdxmini");
+    mdxmini_set_tag(&g_desc[2], SEL_PLUGIN_VERSION, 1);
+    mdxmini_set_tag(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
+    mdxmini_set_tag(&g_desc[4], SEL_TAG_END, 0);
     return g_desc;
 }
