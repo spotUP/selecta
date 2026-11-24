@@ -10,9 +10,7 @@
 
 #include <stddef.h>
 
-#include "mui_aabtn_class.h"
-#include "mui_aafield_class.h"
-#include "mui_aatext_class.h"
+#include "../mui_aawrap.h"
 
 #define MUI_L1_TEXT 160 /* the UP- text class holds 160 bytes, the button class 48, a hook cell 256 */
 

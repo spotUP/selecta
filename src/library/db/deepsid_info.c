@@ -314,7 +314,7 @@ uint32_t sel_deepsid_csdb_own(const char* file_json, const char* csdb_json, int*
     if (strcmp(type, "sid") != 0 || csdb_json == NULL) return 0;
     copy[0] = title[0] = stil[0] = '\0';
     sel_json_str(file_json, "copyright", copy, sizeof copy);
-    sel_json_str(file_json, "title", title, sizeof title); /* shortcut: the answer's song-name key is "title"; unverified against the live server */
+    sel_json_str(file_json, "name", title, sizeof title); /* the song name: the first top-level "name" key, before the tags list (live answer 2026-11-21) */
     sel_json_str(file_json, "stil", stil, sizeof stil);
     cy = atoi(copy);
     norm(title, want[0], sizeof want[0]);
@@ -616,8 +616,8 @@ int sel_deepsid_gb64_pick(const sel_gb64_entry* e, uint32_t n, const char* title
 /* The gb64 entry that the art scraper (sel_deepsid_gb64_id) and the metadata row both use: the serialized list of the answer, picked on the STIL game title else the file title.
  * Returns the picked id (0 when absent, null or empty) and fills *out. */
 static int gb64_picked(const char* json, sel_gb64_entry* out) {
-    char raw[2048], title[160], stil[1024];
-    sel_gb64_entry e[8];
+    char raw[4096], title[160], stil[1024];
+    sel_gb64_entry e[32]; /* Great Giana Sisters lists 24 games, its own the 23rd */
     const char* p;
     size_t n = 0;
     uint32_t cnt, i;
@@ -632,10 +632,10 @@ static int gb64_picked(const char* json, sel_gb64_entry* out) {
     }
     raw[n] = '\0';
     title[0] = stil[0] = '\0';
-    sel_json_str(json, "title", title, sizeof title);
+    sel_json_str(json, "name", title, sizeof title); /* the song name, as in sel_deepsid_csdb_own */
     sel_json_str(json, "stil", stil, sizeof stil);
     stil_game(stil, stil, sizeof stil); /* in place: the normalised text is never longer */
-    cnt = sel_deepsid_gb64_parse(raw, e, 8);
+    cnt = sel_deepsid_gb64_parse(raw, e, 32);
     id = sel_deepsid_gb64_pick(e, cnt, stil[0] != '\0' ? stil : title);
     for (i = 0; i < cnt; i++)
         if (e[i].id == id) *out = e[i];

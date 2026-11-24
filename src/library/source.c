@@ -3,6 +3,8 @@
 
 #include "archive/archive.h"
 #include "../core/count.h"
+#include "db/db_internal.h"
+#include "sources/sync_host.h"
 
 #include <selecta/plugin.h>
 #include <selecta/registry.h>
@@ -183,6 +185,20 @@ int sel_song_key_of_url(const char* ref, char* out, size_t n) {
     if (ref == NULL || out == NULL || n == 0) {
         return 0;
     }
+    if (strncmp(ref, "http", 4) == 0) { /* I285b: a pasted URL of a streams source (youtube.com, youtu.be) through its path_in */
+        uint32_t i;
+        char path[SEL_SONG_KEY_MAX];
+
+        sel_source_register_builtin();
+        for (i = 0; i < sel_source_count(); i++) {
+            const sel_source* s = sel_source_get(i);
+
+            if (s != NULL && (s->flags & SEL_SOURCE_STREAMS) != 0 && s->path_in != NULL && s->path_in(ref, path, sizeof path) &&
+                sel_song_key(s->id, path, out, n)) {
+                return 1;
+            }
+        }
+    }
     if (url_host_prefix(ref, &p, &kp) == 0 || (strcmp(kp, "modland:") == 0 && strncmp(p, "pub/modules/", 12) != 0)) {
         size_t len = strlen(ref);
         if (len + 1u > n) {
@@ -308,6 +324,19 @@ int sel_source_key_seekable(const char* key) {
     return sel_source_is_stream(id) && (sel_source_find(id)->flags & SEL_SOURCE_SEEKABLE) != 0;
 }
 
+int sel_source_key_pipe_seek(const char* key) {
+    char id[SEL_SOURCE_ID_MAX];
+    const char* colon = key != NULL ? strchr(key, ':') : NULL;
+    size_t len = colon != NULL ? (size_t)(colon - key) : 0;
+
+    if (len == 0 || len >= sizeof id || colon[1] == '/' || colon[1] == '\0') {
+        return 0;
+    }
+    memcpy(id, key, len);
+    id[len] = '\0';
+    return sel_source_is_stream(id) && (sel_source_find(id)->flags & SEL_SOURCE_PIPE_SEEK) != 0;
+}
+
 const char* sel_source_stream_name(const char* key) {
     char id[SEL_SOURCE_ID_MAX];
     const char* colon = key != NULL ? strchr(key, ':') : NULL;
@@ -335,13 +364,52 @@ int sel_source_stream_url(const sel_host* host, const char* key, char* out, size
         return 0;
     }
     g_stream_resolves++;
-    return sel_source_find(id)->play_url(host, colon + 1, out, n) ? 1 : -1;
+    if (!sel_source_find(id)->play_url(host, colon + 1, out, n)) {
+        return -1;
+    }
+    /* A source that only indexes another one's media (Cat Rave -> YouTube) answers "<other id>:<path>": resolve it once more. */
+    {
+        char first[SEL_SOURCE_ID_MAX], again[1024];
+        const char* c2 = strchr(out, ':');
+        size_t l2 = c2 != NULL ? (size_t)(c2 - out) : 0;
+
+        if (l2 > 0 && l2 < sizeof first && c2[1] != '/' && c2[1] != '\0') {
+            memcpy(first, out, l2);
+            first[l2] = '\0';
+            if (strcmp(first, id) != 0 && sel_source_is_stream(first) &&
+                sel_source_find(first)->play_url(host, c2 + 1, again, sizeof again) && strlen(again) < n) {
+                strcpy(out, again);
+            }
+        }
+    }
+    return 1;
 }
 
 static uint32_t g_search_runs;
 
 uint32_t sel_source_search_runs(void) {
     return SEL_COUNT_GET(&g_search_runs);
+}
+
+int sel_source_stats(const char* id, uint32_t* runs, const char** state) {
+    uint32_t i, n = id != NULL && g_reg_count != NULL && g_reg_get != NULL ? g_reg_count() : 0;
+
+    for (i = 0; i < n; i++) {
+        const sel_tag* desc = g_reg_get(i);
+        const sel_tag* hooks = desc != NULL && sel_tag_find(desc, SEL_PLUGIN_KIND, 0) == (uintptr_t)SEL_PLUGIN_KIND_SOURCE
+                                   ? sel_plugin_resolve((const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0))
+                                   : NULL;
+        const sel_source* src = hooks != NULL ? (const sel_source*)sel_tag_find(hooks, SEL_SRC_DESCRIPTOR, 0) : NULL;
+        void (*fn)(uint32_t*, const char**) = NULL;
+        uintptr_t p = hooks != NULL ? sel_tag_find(hooks, SEL_SRC_STATS, 0) : 0;
+
+        if (src != NULL && src->id != NULL && strcmp(src->id, id) == 0 && p != 0) {
+            memcpy(&fn, &p, sizeof fn); /* a function pointer through the tag's integer, as pedantic C has no direct cast */
+            fn(runs, state);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int sel_source_search(const sel_host* host, const char* id, const char* query, sel_search_sink* out) {
@@ -357,6 +425,71 @@ int sel_source_search(const sel_host* host, const char* id, const char* query, s
     }
     SEL_COUNT_ADD(&g_search_runs, 1u); /* I1044: searches run on parallel threads */
     return src->search(host, query, out);
+}
+
+int sel_source_expand(const sel_host* host, const char* id, const char* path, sel_search_sink* out) {
+    const sel_source* src;
+
+    if (id == NULL || path == NULL || out == NULL || out->row == NULL) {
+        return -1;
+    }
+    sel_source_register_builtin();
+    src = sel_source_find(id);
+    return src != NULL && src->expand != NULL ? src->expand(host, path, out) : -1;
+}
+
+/* I285k step 2: the rows of an expanded playlist hit are pinned as they arrive and collected as newline separated keys. */
+enum { EXPAND_KEYS_MAX = 200000, EXPAND_ROWS_MAX = 2000 };
+typedef struct expand_rows {
+    sel_library* lib;
+    const char* source;
+    char* keys;
+    size_t len;
+    uint32_t n;
+} expand_rows;
+
+static int expand_row(void* ctx, const char* path, const char* title, const char* artist, const char* format) {
+    expand_rows* x = (expand_rows*)ctx;
+    int w = snprintf(x->keys + x->len, EXPAND_KEYS_MAX - x->len, "%s:%s\n", x->source, path);
+
+    if (w < 0 || (size_t)w >= EXPAND_KEYS_MAX - x->len || x->n >= EXPAND_ROWS_MAX) {
+        return 0;
+    }
+    x->len += (size_t)w;
+    x->n++;
+    sel_library_pin(x->lib, x->source, path, title, artist, format);
+    return 1;
+}
+
+int sel_library_import_expand(sel_library* lib, const char* source, const char* path, const char* name, uint32_t* out_id) {
+    const sel_host* base = lib != NULL ? lib->host : NULL;
+    sel_sync_ctx ctx;
+    sel_host host;
+    expand_rows x;
+    sel_search_sink sink;
+    int ok = 0;
+
+    if (base == NULL || (x.keys = base->mem_alloc(base, EXPAND_KEYS_MAX, SEL_MEM_FAST)) == NULL) {
+        return 0;
+    }
+    memset(&ctx, 0, sizeof ctx);
+    ctx.scfg.host = base;
+    ctx.scfg.lib = lib;
+    sel_sync_host_bind(&host, base, &ctx);
+    x.lib = lib;
+    x.source = source;
+    x.keys[0] = '\0';
+    x.len = 0;
+    x.n = 0;
+    sink.ctx = &x;
+    sink.row = expand_row;
+    sink.row_ext = NULL;
+    if (sel_source_expand(&host, source, path, &sink) > 0 && x.n > 0u) {
+        ok = sel_library_playlist_add(lib, name, 0u, x.keys, out_id) == SEL_FOLDER_OK;
+    }
+    sel_sync_ctx_release(&ctx);
+    base->mem_free(base, x.keys);
+    return ok;
 }
 
 typedef struct unzip_member {

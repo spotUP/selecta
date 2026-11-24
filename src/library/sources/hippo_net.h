@@ -33,4 +33,9 @@ int sel_hippo_open_playlist(sel_library* lib, const sel_host* base, uint32_t id)
  * call it only from a worker or CLI thread, never from the pump (I829). The DB layer never calls it. */
 int sel_hippo_ensure_playlist(sel_library* lib, uint32_t id);
 
+/* I1389: the HippoPlayer playlist a source row stands for. A `hippo:<file>` key names a .prg, which is a playlist, never a song:
+ * returns the id of the playlist the sync made for that file (its title from the list index, refetched when the cache lost it),
+ * 0 when the key is not a hippo key or no such playlist exists. May block on HTTP: worker or CLI thread only (I829). */
+uint32_t sel_hippo_playlist_of_key(sel_library* lib, const char* key);
+
 #endif

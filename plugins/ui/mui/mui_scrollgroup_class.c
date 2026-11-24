@@ -4,7 +4,6 @@
 #include "mui_scrollgroup_class.h"
 
 #include "map/mui_map.h"
-#include "mui_aa_draw.h"
 
 #include <stdint.h>
 

@@ -119,7 +119,7 @@ static const struct {
     {"ANALYSE", CTX},        {"CUE_SET", CTX},        {"CUE_GOTO", CTX},        {"SHARE", ARG},
     {"RADIO", ARG},          {"STICKER_SET", PROTO},  {"STICKER_GET", PROTO},   {"STICKER_DEL", PROTO},
     {"FOLDER_ADD", ARG},     {"FOLDER_MOVE", CTX},    {"FOLDER_DEL", CTX},      {"PLAYLIST_MOVE", CTX},
-    {"PLAYLIST_CREATE", ARG}, {"STREAM_ADD", ARG}, {"SOURCE_SEARCH", ARG}, {"SOURCE_PIN", CTX}, {"PLAYLIST_ADD_SONG", CTX}, {"PLAYLIST_IMPORT", CTX}, {"PLAYLIST_ADD_FOLDER", CTX}, {"PLAYLIST_REMOVE_SONG", CTX}, {"PLAYLIST_PLAY", CTX}, {"PLAYLIST_RENAME", ARG}, {"PLAYLIST_DEL", CTX}, {"LIBRARY_TOUCH", CTX}, {"COLLECTION_OPEN", CTX}, {"COLLECTION_VIEW", CTX}, {"COLLECTION_TAG", CTX}, {"LIBRARY_REMOVE", CTX}, {"LIBRARY_CLEAR", CTX}, {"SONGS_RANGES", CTX}, {"SONGS_PLAY", CTX}, {"SONGS_PLAY_NEXT", CTX}, {"PLAY_CONTEXT", CTX}, {"SONGS_QUEUE_ADD", CTX}, {"SONGS_PLAYLIST_ADD", CTX}, {"SONGS_REMOVE", CTX}, {"STICKER_LIST", PROTO}, {"PREF_GET", PROTO},     
+    {"PLAYLIST_CREATE", ARG}, {"STREAM_ADD", ARG}, {"SOURCE_SEARCH", ARG}, {"SOURCE_PIN", CTX}, {"SOURCE_SAVE", CTX}, {"PLAYLIST_ADD_SONG", CTX}, {"PLAYLIST_IMPORT", CTX}, {"PLAYLIST_ADD_FOLDER", CTX}, {"PLAYLIST_REMOVE_SONG", CTX}, {"PLAYLIST_PLAY", CTX}, {"PLAYLIST_RENAME", ARG}, {"PLAYLIST_DEL", CTX}, {"LIBRARY_TOUCH", CTX}, {"COLLECTION_OPEN", CTX}, {"COLLECTION_VIEW", CTX}, {"COLLECTION_TAG", CTX}, {"LIBRARY_REMOVE", CTX}, {"LIBRARY_CLEAR", CTX}, {"SONGS_RANGES", CTX}, {"SONGS_PLAY", CTX}, {"SONGS_PLAY_NEXT", CTX}, {"PLAY_CONTEXT", CTX}, {"SONGS_QUEUE_ADD", CTX}, {"SONGS_PLAYLIST_ADD", CTX}, {"SONGS_REMOVE", CTX}, {"STICKER_LIST", PROTO}, {"PREF_GET", PROTO},     
     {"VIEW_SHOW", CTX},      {"VIEW_SAVE", ARG},       {"VIEW_SOURCE", CTX},
     {"VIEW_WINDOW", PROTO},  {"VIEW_GROUP", CTX},     {"VIEW_EXPAND", CTX},     {"VIEW_COLLAPSE", CTX},
     {"VIEW_DRILL", CTX},     {"MIX_STEREO_WIDTH", ARG}, {"DSP", ARG},           {"BEGIN", PROTO},
@@ -129,6 +129,7 @@ static const struct {
     {"CANCEL_OPEN", "sent by the Cancel button on the loading now-playing bar (I1415), shown only while an open runs"},
     {"SYSFILE_INSTALL", "sent by the Get File button and the system file dialog (I710ga6), which pick the file name and path"},
     {"SYSFILE_RETRY", "sent by the Retry Download button of the system file dialog (I710ga6), which names the waiting file"},
+    {"SUPPORT_GET", "sent by the Download Support Files button of Settings (I1223f), which names the plugin and the mode (get or count)"},
 };
 #undef ARG
 #undef PROTO

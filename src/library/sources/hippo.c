@@ -108,6 +108,7 @@ static const sel_source g_hippo = {
     NULL, parse, NULL, url_of, path_in, NULL, NULL, hippo_sync_host, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_PLAYLISTS_ONLY | SEL_SOURCE_CATALOGUE_SEARCH, NULL, NULL,
     hippo_search, /* search (I1053a: catalogue) */
     NULL, /* search_ready (I1037) */
+    NULL, /* expand (I285k) */
 };
 
 const sel_source* sel_source_hippo(void) {

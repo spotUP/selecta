@@ -55,6 +55,12 @@ sel_live* sel_live_open(const sel_host* host, const char* url, const volatile un
  * length (the view's `total`); the view's `seek` cancels the running download and starts a new one with
  * `Range: bytes=<pos>-`, returning once the first window of the new response arrived. NULL when the server gives no
  * length or the thread did not start; the caller then falls back to sel_live_open. */
+/* I285z2b: park one `pipe:` stream opened early (no cancel generation). sel_live_take_prewarm returns it, bound to `gen`/`start`, when `url`
+ * is the parked one and its helper has not failed or aged out (150 s); NULL otherwise (the caller opens normally). Amiga: no-ops. */
+void sel_live_prewarm(const sel_host* host, const char* url, unsigned now_ms);
+sel_live* sel_live_take_prewarm(const char* url, const volatile unsigned* gen, unsigned start, unsigned now_ms);
+void sel_live_prewarm_clear(void);
+void sel_live_prewarm_cancel(const char* url); /* I285m: drops the parked stream only when it is `url` */
 sel_live* sel_live_open_seekable(const sel_host* host, const char* url, const volatile unsigned* gen, unsigned start);
 /* Waits until `want` bytes arrived or the stream ended, then copies up to `want` of the first bytes WITHOUT
  * consuming them (*n = how many). Returns 0 when the download failed before any byte or the wait was cancelled. */
@@ -95,11 +101,13 @@ sel_live* sel_live_open_record_dir(const sel_host* host, const char* url, const 
 int sel_live_title(const sel_live* s, char* dst, size_t cap);
 unsigned long sel_live_recorded(const sel_live* s); /* bytes written to the record file so far */
 int sel_live_finished(const sel_live* s);           /* download ended (all bytes in, or failed) */
-int sel_live_status(const sel_live* s);             /* HTTP status once the download ended, else 0 (I195g) */
+int sel_live_status(const sel_live* s);             /* HTTP status once the download ended, else 0 (I195g); SEL_LIVE_PIPE_FAILED after a failed pipe */
+#define SEL_LIVE_PIPE_FAILED (-2) /* I285h: a `pipe:` live source's helper exited with an error (or could not start) */
 int sel_live_failed(const sel_live* s);             /* ended without a 2xx body */
 /* Discards up to `max` buffered bytes (a recorder has no decoder reading the ring); returns how many. */
 size_t sel_live_discard(sel_live* s, size_t max);
 
+uint32_t sel_stream_prewarm_hits(void); /* plays that adopted a prewarmed stream (I285z2b) */
 uint32_t sel_stream_live_opens(void);   /* streams started */
 uint32_t sel_stream_audio_bytes(void);  /* bytes received when the first audio frame was rendered (last stream) */
 uint32_t sel_stream_audio_done(void);   /* 1 when the download had already finished at that moment */

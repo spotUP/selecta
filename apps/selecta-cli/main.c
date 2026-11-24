@@ -68,6 +68,7 @@ static int usage(FILE* to) {
           "  devilbox login <user> [--password-stdin] [--config-dir <dir>]  log in to DEViLBOX, store the token (password from stdin) (I173)\n"
           "  lastfm login [--config-dir <dir>]  authorise the last.fm scrobbler, store the session key in prefs.conf (I177b)\n"
           "  record <url> <file> [--bytes N] [--seconds S]  stream-to-disk: write the raw stream bytes as they arrive\n"
+          "  ytrelay [--port N] [--login none|safari|chrome|firefox]  serve YouTube songs as MP3 at /yt/<id>.mp3 for the Amiga (I285i)\n"
           "  support list|get <id|all>|path <file> --cache-dir <d> [--config-dir <d>]  maker-owned support files, opt-in, SHA-256 checked (I751)\n"
           "  fetch <url> [--method M] [--range a-b] [--out file]  one HTTP request, print http_status= and net counters\n"
           "  share make song|playlist|view ...  build a share link, print both forms and the parse round trip (T84)\n"
@@ -342,6 +343,7 @@ static void print_event(void* ctx, const sel_message* evt) {
  *   @share_stats        SHARE links_parsed=N links_made=N songs_opened=N (T84)
  *   @stream_stats       STREAM stream_reads=N stream_bytes=N (T94: OPEN of a URL or pipe path, I195)
  *   @stream_source      STREAMSOURCE resolves=N (I725c: songs of a streams source, radio-browser, resolved to a station URL)
+ *   @source_stats <id>  SOURCESTATS id known=0|1 helper_runs=N state=ok|missing|failed|idle (I285b: a source's helper counters, youtube yt-dlp)
  *   @source_search      SOURCESEARCH runs=N searches=N worker=N (I406: searches that reached a source's hook; I406a: searches started
  *                       by the engine and how many ran off the command thread)
  *   @search_wait        pumps until the SOURCE_SEARCH worker ended and its LIBRARY_RESULT rows went out (I406a)
@@ -533,6 +535,11 @@ static void script_directive(sel_engine* e, const char* line) {
         sel_engine_stats_get(e, &es);
         printf("SOURCESEARCH runs=%u searches=%u worker=%u pins=%u pin_rows=%u\n", (unsigned)sel_source_search_runs(),
                (unsigned)es.source_searches, (unsigned)es.search_worker_runs, (unsigned)es.source_pins, (unsigned)es.pin_rows);
+    } else if (strncmp(line, "@source_stats ", 14) == 0) {
+        uint32_t runs = 0;
+        const char* state = "none";
+        int known = sel_source_stats(line + 14, &runs, &state);
+        printf("SOURCESTATS %s known=%d helper_runs=%u state=%s\n", line + 14, known, (unsigned)runs, state);
     } else if (strcmp(line, "@stream_source") == 0) {
         printf("STREAMSOURCE resolves=%u\n", (unsigned)sel_source_stream_resolves());
     } else if (strcmp(line, "@stream_live") == 0) {
@@ -1157,6 +1164,9 @@ int main(int argc, char** argv)
     }
     if (strcmp(cmd, "record") == 0) {
         return sel_cli_record(argc - 2, argv + 2);
+    }
+    if (strcmp(cmd, "ytrelay") == 0) {
+        return sel_cli_ytrelay(argc - 2, argv + 2);
     }
     if (strcmp(cmd, "render") == 0) {
         return sel_cli_render(argc - 2, argv + 2);

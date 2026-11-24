@@ -677,6 +677,7 @@ static const sel_source g_local = {
     NULL, NULL, NULL, local_url, local_url, NULL, NULL, NULL, SEL_SOURCE_CATALOGUE_SEARCH, NULL, NULL,
     local_search, /* search (I1053a: catalogue) */
     NULL, /* search_ready (I1037) */
+    NULL, /* expand (I285k) */
 };
 
 const sel_source* sel_source_local(void) {

@@ -49,6 +49,10 @@ typedef struct sel_source_playlist {
 typedef struct sel_search_sink {
     void* ctx;
     int (*row)(void* ctx, const char* path, const char* title, const char* artist, const char* format);
+    /* I285j2: optional richer row (album, duration in seconds, 0 = unknown); NULL when the host does not take it, so a source
+     * calls it only when set and falls back to `row`. */
+    int (*row_ext)(void* ctx, const char* path, const char* title, const char* artist, const char* format, const char* album,
+                   uint32_t duration);
 } sel_search_sink;
 
 typedef struct sel_source {
@@ -84,6 +88,9 @@ typedef struct sel_source {
      * All-sources fan-out leaves a source that answers 0 out (no bucket, no request, no section); a search naming that source still
      * runs and reports its own failure. */
     int (*search_ready)(const sel_host* host);
+    /* I285k step 2: NULL or the rows of a search hit that stands for a list of songs (a YouTube playlist, format "<Source> playlist").
+     * `path` is the hit's key part; rows go to `out` like a search. Returns the rows delivered, -1 on failure. May block: worker only. */
+    int (*expand)(const sel_host* host, const char* path, sel_search_sink* out);
 } sel_source;
 enum {
     SEL_SOURCE_REMOTE = 1u,        /* songs live off the machine: fetched through the cache */
@@ -96,6 +103,8 @@ enum {
      * fan-out searches every such source in ONE grouped library query (sel_catalogue.search_many). */
     SEL_SOURCE_CATALOGUE_SEARCH = 128u,
     SEL_SOURCE_SHOWS = 256u,       /* I1381, with STREAMS: the page lists the artist groups (podcast shows), not every song */
+    SEL_SOURCE_SLOW_SEARCH = 512u, /* I285d: the search takes 11-15 s (yt-dlp); the All-sources fan-out gives it the long cap, other sources keep 12 s */
+    SEL_SOURCE_PIPE_SEEK = 1024u,  /* I285l, with STREAMS: play_url takes "<path>@<seconds>" and starts the pipe there, so a seek restarts the stream at the time */
     SEL_SOURCE_SEEKABLE = 32u      /* with STREAMS: the play_url answers HTTP Range, so a seek re-requests from the byte (I725f) */
 };
 

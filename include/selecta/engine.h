@@ -138,6 +138,13 @@ typedef struct sel_view_state {
                                 queue edit): the SONGS_* verbs refuse a selection made against another version (I632b) */
 } sel_view_state;
 
+/* I285o: one chapter of the open song (a YouTube video's chapters); the title is cut to 63 bytes. */
+#define SEL_CHAPTERS_MAX 64u
+typedef struct sel_chapter {
+    uint32_t start_ms;
+    const char* title;
+} sel_chapter;
+
 typedef struct sel_song_state {
     uint32_t queue_id; /* 0 = opened outside the queue */
     uint32_t subsong, subsong_count;
@@ -151,6 +158,9 @@ typedef struct sel_song_state {
     uint32_t sysfile_state;      /* I710ga4: SEL_SYSF_ST_*; not NONE while the requested song waits for a required system file */
     const char* sysfile_label;   /* the waiting file's declared LABEL (registry-owned), NULL when sysfile_state is NONE */
     const char* sysfile_name;    /* I710ga6: the waiting file's store name (the SYSFILE_INSTALL / SYSFILE_RETRY argument), NULL when sysfile_state is NONE */
+    uint32_t chapter_count;      /* I285o: chapters of the open song, 0: none (at most SEL_CHAPTERS_MAX) */
+    const sel_chapter* chapters; /* start order, valid until next pump; NULL when chapter_count is 0 */
+    int32_t chapter_index;       /* the chapter at position_ms, -1: none */
 } sel_song_state;
 #define SEL_SYSF_ST_NONE 0u     /* no song waits for a system file */
 #define SEL_SYSF_ST_FETCHING 1u /* the file is being downloaded in the background */
@@ -267,6 +277,9 @@ typedef struct sel_state {
     uint32_t sources_serial;    /* I1077c: counts SOURCES republishes; the engine re-sends the SOURCES rows after a library change once a client has asked for them */
     uint32_t library_pins;      /* I1038: of the library_serial changes, those that only pinned played online hits (I406b); a result list showing those hits is not stale */
     uint32_t library_playlists; /* I906e: saved playlists, counted with library_songs on the same posted read */
+    uint32_t support_have, support_total; /* I1223f: support files of the last SUPPORT_GET (get or count) present / listed; total 0 before the first answer */
+    uint32_t support_result;    /* the first failure of that run as a sel_support_result number, 0 ok */
+    uint32_t support_serial;    /* counts SUPPORT_GET answers */
     uint32_t library_songs;     /* DUI-P4-18: songs in the catalogue, re-counted when library_serial changes (the Clear Library dialog names it) */
     const char* stats;          /* I192: the stats screen is open: "label\0value\0" pairs read from the stats SQL views, then "\0"; NULL: closed */
     const char* composers;      /* DUI-P4-3: the Library page is open: "canon\0display\0songs\0" per composer (decimal count), then "\0"; NULL: closed */
@@ -366,7 +379,8 @@ typedef enum sel_open_phase {
     SEL_OPEN_CONNECTING,
     SEL_OPEN_DOWNLOADING,
     SEL_OPEN_UNPACKING,
-    SEL_OPEN_STARTING
+    SEL_OPEN_STARTING,
+    SEL_OPEN_BUFFERING /* I285z2b: a pipe stream (YouTube) waits for its helper's first byte */
 } sel_open_phase;
 typedef struct sel_open_progress {
     uint32_t active, phase;
@@ -430,6 +444,7 @@ void sel_engine_account_logout(sel_engine* e);
 int sel_engine_account_wanted(sel_engine* e, const char* key);
 /* I1400b: how long a network search source may stay silent before its section lands as failed (tests shorten it). */
 void sel_engine_set_search_timeout_ms(sel_engine* e, uint32_t ms);
+void sel_engine_set_search_one_timeout_ms(sel_engine* e, uint32_t ms); /* I285d: the cap of a search naming one source or a SEL_SOURCE_SLOW_SEARCH source */
 void sel_engine_scan_wait(sel_engine* e, sel_event_sink sink, void* ctx);
 
 sel_engine* sel_engine_create(const sel_host* host, const sel_engine_config* cfg);
@@ -624,6 +639,8 @@ typedef struct sel_engine_stats {
     uint32_t folder_ops;          /* FOLDER_ADD/MOVE/DEL and PLAYLIST_MOVE run against the library (I178 sentinel) */
     uint32_t import_runs;         /* PLAYLIST_IMPORT files parsed and appended (I652c sentinel) */
     uint32_t import_added;        /* songs the last PLAYLIST_IMPORT appended */
+    uint32_t expand_runs;         /* I285v: playlist search hits turned into a playlist (sentinel) */
+    uint32_t expand_id;           /* I285v: database id of the playlist the last one made */
     uint32_t addf_runs;           /* PLAYLIST_ADD_FOLDER scans finished and appended (I652d sentinel) */
     uint32_t lib_publishes;       /* I1077c sentinel: library_serial publishes made from the store write generation */
     uint32_t lib_models_followed; /* I1077c sentinel: times the engine models were read again after a publish */

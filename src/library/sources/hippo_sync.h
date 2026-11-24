@@ -33,6 +33,9 @@ void sel_hippo_each_file(const sel_host* host, const char* dir, int (*fn)(void* 
 /* I1058a: the title of playlist `id` when it sits directly under the HippoPlayer folder of the Playlists tree. */
 int sel_hippo_playlist_title(sel_library* lib, const sel_host* host, uint32_t id, char* title, size_t cap);
 
+/* I1389: the id of the playlist called `title` directly under the HippoPlayer folder, 0 when none. */
+uint32_t sel_hippo_playlist_named(sel_library* lib, const sel_host* host, const char* title);
+
 /* I1058a: the song keys of the prg file at `path` (NUL separated, extra NUL at the end) into out[cap]. 0 when the file
  * is missing, empty or not a HiPPrg. The one prg reader of the sync and of the lazy open. */
 int sel_hippo_file_keys(const sel_host* host, const char* path, char* out, size_t cap);

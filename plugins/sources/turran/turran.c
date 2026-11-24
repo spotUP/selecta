@@ -34,6 +34,7 @@ static const sel_source g_src = {
     NULL, NULL,
     search,
     NULL, /* search_ready (I1037) */
+    NULL, /* expand (I285k) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

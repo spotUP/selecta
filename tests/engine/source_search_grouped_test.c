@@ -46,7 +46,7 @@ static int hook_g2(const sel_host* h, const char* q, sel_search_sink* o) { retur
 static int hook_g3(const sel_host* h, const char* q, sel_search_sink* o) { return hook("i1231g3", h, q, o); }
 static int hook_p(const sel_host* h, const char* q, sel_search_sink* o) { return hook("i1231p", h, q, o); }
 
-#define SRC(ID, FLAGS, HOOK) { ID, ID, "", "I1231 stand-in.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, FLAGS, NULL, NULL, HOOK, NULL }
+#define SRC(ID, FLAGS, HOOK) { ID, ID, "", "I1231 stand-in.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, FLAGS, NULL, NULL, HOOK, NULL, NULL }
 #define CAT (SEL_SOURCE_SYNCS | SEL_SOURCE_CATALOGUE_SEARCH)
 static const sel_source g_g1 = SRC("i1231g1", CAT, hook_g1), g_g2 = SRC("i1231g2", CAT, hook_g2), g_g3 = SRC("i1231g3", CAT, hook_g3),
                        g_p = SRC("i1231p", 0u, hook_p);

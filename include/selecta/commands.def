@@ -76,6 +76,7 @@ SEL_CMD(LIBRARY_SYNC, "ssu?", "playlists", "source target [limit]", "Synchronise
 SEL_CMD(SOURCE_SEARCH, "ss", "playlists", "source query", "Search Source")
 /* I406b: saves one hit of the last SOURCE_SEARCH (its song key `source:path`) into the library. Play, queue and playlist add pin the same way on their own. */
 SEL_CMD(SOURCE_PIN, "s", "playlists", "key", "Save to Library")
+SEL_CMD(SOURCE_SAVE, "ss?", "playlists", "key [dir]", "Save to Library as File")
 /* DUI-P4-3 Sources tab: one LIBRARY_RESULT per registered source (SRC_KEY id, SRC_KIND, SRC_NAME, SRC_PATH home, SRC_ENABLED, SRC_COUNT songs, SRC_SEARCHABLE 1 when the source has a search hook and can be named in SOURCE_SEARCH, I406a) */
 SEL_CMD(SOURCES, "", "playlists", "", "List Sources")
 SEL_CMD(STATS_SHOW, "", "view", "", "Show Statistics")
@@ -166,3 +167,4 @@ SEL_CMD(DEVICE_TRANSFER, "u", "protocol", "device", "Transfer Playback")
 SEL_CMD(DEVICE_FOLLOW, "u?", "protocol", "[device]", "Follow Device")
 SEL_CMD(SYSFILE_INSTALL, "ss", "transport", "name path", "Install System File")
 SEL_CMD(SYSFILE_RETRY, "s", "transport", "name", "Retry System File Download")
+SEL_CMD(SUPPORT_GET, "ss", "transport", "plugin mode", "Download Support Files")

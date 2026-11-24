@@ -699,6 +699,7 @@ static int shell_turn(shell_loop* L) {
 }
 
 #ifdef __EMSCRIPTEN__
+int sel_web_mount_storage(void); /* src/core/web/storage.c */
 static void shell_web_turn(void* arg) { /* I694a: the desktop UI runs on the browser's main thread, one shell turn per animation frame */
     if (shell_turn((shell_loop*)arg) != 0) {
         emscripten_cancel_main_loop();
@@ -722,6 +723,9 @@ static int app_main(int argc, char** argv)
 int main(int argc, char** argv)
 #endif
 {
+#ifdef __EMSCRIPTEN__
+    sel_web_mount_storage(); /* I694b: config dir, prefs and library.db go to OPFS before anything reads them */
+#endif
     const sel_host* host = sel_host_default();
     const sel_tag* machine_tags = sel_machine_probe(host); /* probed once; the registry hides what it cannot run */
     const char* out_id;
@@ -886,6 +890,9 @@ int main(int argc, char** argv)
     out_set_source = (sel_out_set_source_fn)sel_tag_find(oh, SEL_OUT_SET_SOURCE, 0);
     out_pump = (sel_out_pump_fn)sel_tag_find(oh, SEL_OUT_PUMP, 0);
     clockless = sel_tag_find(oh, SEL_OUT_CLOCKLESS, 0) != 0;
+#ifdef __EMSCRIPTEN__
+    clockless = 0; /* I694b: the page's null output is no test clock; a clockless pump waits up to 60 s for library reads on the browser main thread */
+#endif
     ctx[0] = NULL;
     if (!out_open || !out_close || !out_set_source || !out_pump) {
         STARTUP_FAIL("a plugin lacks a hook");
@@ -913,7 +920,12 @@ int main(int argc, char** argv)
         const char* db = option(argc, argv, "--db", NULL);
         char dbpath[300];
         sel_library_trace_enable(g_trace || g_phase_trace);
-        if (db == NULL && !has_keys && !is_null) {
+#ifdef __EMSCRIPTEN__
+        int no_db = has_keys; /* I694b: the page has no audio output yet, so null is its default output, not a scripted run */
+#else
+        int no_db = has_keys || is_null;
+#endif
+        if (db == NULL && !no_db) {
             db = default_db_path(dbpath, sizeof dbpath);
         }
         if (db != NULL) {
@@ -1279,9 +1291,9 @@ int main(int argc, char** argv)
         printf("text_pages shelf_opens=%u collection_opens=%u page_rows=%u page=%u\n", (unsigned)(pgs & 0xFFu),
                (unsigned)((pgs >> 8) & 0xFFu), (unsigned)((pgs >> 16) & 0xFFu), (unsigned)((pgs >> 24) & 0xFu));
         uintptr_t st = sel_tag_find(ust, SEL_UI_STAT_SETTINGS, 0);
-        printf("text_settings_sets=%u settings_opens=%u settings_row=%u crossfeed=%s stereo_width=%s\n", (unsigned)(st & 0xFFu),
+        printf("text_settings_sets=%u settings_opens=%u settings_row=%u crossfeed=%s stereo_width=%s support_sends=%u\n", (unsigned)(st & 0xFFu),
                (unsigned)(st >> 8 & 0xFFu), (unsigned)(st >> 16 & 0xFFu), ph != NULL ? ph->config_get(ph, "dsp.crossfeed", "") : "",
-               ph != NULL ? ph->config_get(ph, "mix.stereo_width", "") : "");
+               ph != NULL ? ph->config_get(ph, "mix.stereo_width", "") : "", (unsigned)(st >> 24 & 0xFFu));
     }
     printf("seek_path=%u volume=%d view_cursor=%u\n", (unsigned)est.seek_path, (int)sel_engine_state(e)->volume,
            (unsigned)sel_engine_state(e)->view->cursor);

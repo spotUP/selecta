@@ -52,7 +52,7 @@ static void eq(int line, const char* what, int got, int want) {
 
 static int fixture(const char* path, rows* r) {
     FILE* f = fopen(path, "rb");
-    sel_search_sink sink = {r, take};
+    sel_search_sink sink = {r, take, NULL};
     int n;
 
     memset(r, 0, sizeof *r);
@@ -68,7 +68,7 @@ static int fixture(const char* path, rows* r) {
 
 static int one_row(const char* dir, const char* file) {
     rows r;
-    sel_search_sink sink = {&r, take};
+    sel_search_sink sink = {&r, take, NULL};
 
     memset(&r, 0, sizeof r);
     return sel_uhc_remix_row(&sink, dir, file, "t", "a", "");

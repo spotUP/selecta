@@ -42,12 +42,18 @@ int sel_source_is_stream(const char* id);
  * sel_source_stream_resolves() (sentinel). */
 int sel_source_stream_url(const sel_host* host, const char* key, char* out, size_t n);
 uint32_t sel_source_stream_resolves(void);
+/* I285l: 1 when the song key belongs to a streams source whose play_url starts at "<path>@<seconds>" (SEL_SOURCE_PIPE_SEEK). */
+int sel_source_key_pipe_seek(const char* key);
 /* I1072c: the display name of the streams source a song key `<id>:<path>` belongs to, NULL when it is not one. */
 const char* sel_source_stream_name(const char* key);
 /* I406 (D-OS-3): runs source `id`'s search (query to sink). Returns the hits delivered, -1 when the source is unknown,
  * has no search or the service cannot be reached. Counts calls in sel_source_search_runs() (sentinel). */
 int sel_source_search(const sel_host* host, const char* id, const char* query, sel_search_sink* out);
 uint32_t sel_source_search_runs(void);
+/* I285k step 2: runs source `id`'s expand hook (the rows of a playlist hit) into `out`. -1 when the source is unknown or has none. */
+int sel_source_expand(const sel_host* host, const char* id, const char* path, sel_search_sink* out);
+/* I285b: source `id`'s helper counters (the plugin hook SEL_SRC_STATS). 0 when the source is unknown or has none. */
+int sel_source_stats(const char* id, uint32_t* runs, const char** state);
 /* I406: a song file of a SEL_SOURCE_ZIPPED source (song key `<id>:<path>`) that still is a one-member zip is replaced
  * in place by that member. 1 unpacked, 0 nothing to do (other source, not a zip, several members; the file is
  * untouched, so a second call after a cache hit is harmless), -1 the file could not be rewritten. */

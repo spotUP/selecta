@@ -34,6 +34,28 @@ uint32_t sel_uim_src_sync_line(const sel_uim_src_row* r, char* out, uint32_t cap
     return r->enabled && sel_uim_src_syncable(r) ? sel_uim_sync_line(r->key, r->path, out, cap) : 0u;
 }
 
+void sel_uim_sync_all_start(sel_uim_sync_all* s) {
+    s->active = 1;
+    s->seen = 0;
+    s->n = 0u;
+}
+
+void sel_uim_sync_all_row(sel_uim_sync_all* s, const sel_uim_src_row* r) {
+    if (!s->active || s->n >= SEL_SOURCE_MAX) return;
+    s->seen = 1;
+    s->n += sel_uim_src_sync_line(r, s->q[s->n], sizeof s->q[0]) != 0u;
+}
+
+int sel_uim_sync_all_done(sel_uim_sync_all* s, int pending) {
+    if (!s->active || !s->seen || pending) return 0;
+    s->active = 0;
+    return 1;
+}
+
+const char* sel_uim_sync_all_status(uint32_t n) {
+    return n != 0u ? "Syncing sources" : "Nothing to sync";
+}
+
 uint32_t sel_uim_sync_notnow_line(int64_t now, char* out, uint32_t cap) {
     return done(snprintf(out, cap, "PREF_SET library.sync_notice_at %lld", (long long)now), cap);
 }
@@ -48,6 +70,7 @@ void sel_uim_src_parse(const sel_tag* t, sel_uim_src_row* r) {
     snprintf(r->kind, sizeof r->kind, "%s", (const char*)sel_tag_find(t, SEL_SRC_KIND, (uintptr_t)""));
     snprintf(r->name, sizeof r->name, "%s", (const char*)sel_tag_find(t, SEL_SRC_NAME, (uintptr_t)""));
     snprintf(r->path, sizeof r->path, "%s", (const char*)sel_tag_find(t, SEL_SRC_PATH, (uintptr_t)""));
+    snprintf(r->state, sizeof r->state, "%s", (const char*)sel_tag_find(t, SEL_SRC_STATE, (uintptr_t)""));
     r->enabled = sel_tag_find(t, SEL_SRC_ENABLED, 1) != 0;
     r->searchable = sel_tag_find(t, SEL_SRC_SEARCHABLE, 0) != 0;
     r->syncable = sel_tag_find(t, SEL_SRC_SYNCABLE, 0) != 0;
@@ -55,6 +78,22 @@ void sel_uim_src_parse(const sel_tag* t, sel_uim_src_row* r) {
     r->count = (uint32_t)sel_tag_find(t, SEL_SRC_COUNT, 0);
     r->synced = (int64_t)sel_tag_find(t, SEL_SRC_SYNCED, 0);
     r->snooze = (int64_t)sel_tag_find(t, SEL_SRC_SNOOZED, 0);
+}
+
+uint32_t sel_uim_src_hint(const sel_uim_src_row* r, char* out, size_t cap) {
+    int n = strcmp(r->key, "youtube") == 0 && strcmp(r->state, "missing") == 0
+                ? snprintf(out, cap, "yt-dlp not found. Install it: brew install yt-dlp")
+                : 0;
+    return n < 0 ? 0u : (uint32_t)n;
+}
+
+/* I285c: the first install hint among the rows (a search with no scope fans out to every source). 0 when none has one. */
+uint32_t sel_uim_src_hint_any(const sel_uim_src_row* rows, uint32_t n, char* out, size_t cap) {
+    uint32_t i, len = 0;
+    for (i = 0; i < n && len == 0u; i++) {
+        len = sel_uim_src_hint(&rows[i], out, cap);
+    }
+    return len;
 }
 
 int sel_uim_src_remote(const sel_uim_src_row* r) { return strcmp(r->kind, "remote") == 0; }
@@ -174,7 +213,7 @@ uint32_t sel_uim_offer_snooze_line(const sel_uim_src_row* r, uint32_t n, uint32_
     return w < 0 || (uint32_t)w >= cap ? 0u : (uint32_t)w;
 }
 
-static const char* const k_search_sources[SEL_UIM_SEARCH_SOURCES] = {"Library", "Web", "Demozoo"};
+static const char* const k_search_sources[SEL_UIM_SEARCH_SOURCES] = {"Library", "Web", "Demozoo", "YouTube"};
 
 const char* sel_uim_search_source_name(uint32_t i) { return i < SEL_UIM_SEARCH_SOURCES ? k_search_sources[i] : NULL; }
 

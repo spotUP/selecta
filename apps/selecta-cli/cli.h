@@ -66,6 +66,7 @@ int sel_cli_fetch(int argc, char** argv);
 /* support list|get <id|all>|path <file> --cache-dir D [--config-dir C] (I751): the support-file downloader. */
 int sel_cli_support(int argc, char** argv);
 int sel_cli_record(int argc, char** argv); /* F36 stream-to-disk (I196, T94) */
+int sel_cli_ytrelay(int argc, char** argv); /* I285i YouTube host relay for the Amiga */
 
 /* --dry-run [--tooltypes <file>] [KEY=VALUE ...] (T58): parses the start options, prints opts=, prefs_hash=, task_pri=. */
 int sel_cli_dry_run(int argc, char** argv);

@@ -480,6 +480,7 @@ static const sel_source g_jamendo = {
     g_tags, NULL, parse, NULL, url_of, NULL, NULL, NULL, jm_sync, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_STREAMS,
     SITE_HOME, jm_play_url,
     jm_search, jm_search_ready,
+    NULL, /* expand (I285k) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

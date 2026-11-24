@@ -71,6 +71,18 @@ footer_expect("${vdrag}" 25 1 0 FALSE)
 math(EXPR smid "${sx} + ${sw} / 2")
 footer_run(sclick "click ${smid} ${sy}\n")
 footer_expect("${sclick}" 100 0 1 TRUE)
+# 3b. I285z1: the release started one seek hold; the hold ends once the engine position is near the target (the local mod
+# gets there at once) and always ends by the 30 s timeout, so no hold is left over and none starts without a seek.
+if(NOT "${sclick}" MATCHES "seek_hold=([0-9]+) seek_holds=([0-9]+) hold_ms=([0-9]+)")
+  message(FATAL_ERROR "no seek hold fields in:\n${sclick}")
+endif()
+if(NOT CMAKE_MATCH_2 EQUAL 1 OR NOT CMAKE_MATCH_3 GREATER 0)
+  message(FATAL_ERROR "seek_holds=${CMAKE_MATCH_2} hold_ms=${CMAKE_MATCH_3}, expected one hold at a target above 0")
+endif()
+footer_run(sclick_long "click ${smid} ${sy}\nwait 31000\n")
+if(NOT "${sclick_long}" MATCHES "seek_hold=0 seek_holds=1")
+  message(FATAL_ERROR "the seek hold did not end:\n${sclick_long}")
+endif()
 
 # 4. A click well above the volume bar is not on it.
 math(EXPR vy_far "${vy} - 40")

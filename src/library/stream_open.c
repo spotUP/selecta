@@ -211,7 +211,7 @@ uint32_t sel_stream_reads(void) {
 }
 
 /* ---- Live streams (I195b, see stream_open.h) ---- */
-static uint32_t g_live_opens, g_audio_bytes, g_audio_done, g_received, g_record_taps, g_recorded, g_record_files;
+static uint32_t g_prewarm_hits, g_live_opens, g_audio_bytes, g_audio_done, g_received, g_record_taps, g_recorded, g_record_files;
 
 #if defined(__amigaos__) || defined(AMIGA)
 /* No download thread on the Amiga until bsdsocket arrives with I199: OPEN keeps reading the whole file. */
@@ -251,6 +251,22 @@ void sel_live_mark_station(sel_live* s) {
 }
 void sel_live_close(sel_live* s) {
     (void)s;
+}
+void sel_live_prewarm(const sel_host* host, const char* url, unsigned now_ms) {
+    (void)host;
+    (void)url;
+    (void)now_ms;
+}
+sel_live* sel_live_take_prewarm(const char* url, const volatile unsigned* gen, unsigned start, unsigned now_ms) {
+    (void)url;
+    (void)gen;
+    (void)start;
+    (void)now_ms;
+    return NULL;
+}
+void sel_live_prewarm_clear(void) {}
+void sel_live_prewarm_cancel(const char* url) {
+    (void)url;
 }
 sel_live* sel_live_open_seekable(const sel_host* host, const char* url, const volatile unsigned* gen, unsigned start) {
     (void)host;
@@ -306,7 +322,10 @@ size_t sel_live_discard(sel_live* s, size_t max) {
     return 0;
 }
 #else
+#include <poll.h>
 #include <pthread.h>
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define SEL_STREAM_RING (256u * 1024u) /* power of two: the bound on what an endless stream holds in memory */
@@ -593,11 +612,83 @@ static int ring_sink(void* ctx, const void* data, size_t len) {
 
 static const char* const icy_headers[] = {"Icy-MetaData: 1", NULL}; /* radio servers answer with icy-metaint (I196a) */
 
+/* I285h: a `pipe:<shell command>` live source (yt-dlp's stdout for YouTube): the command's stdout feeds the ring like a socket body. The
+ * child runs in its own process group; STOP, cancel or a new OPEN (s->stop, set by sel_live_close) kills the group and it is always
+ * reaped. A nonzero exit or a failed start is SEL_LIVE_PIPE_FAILED. Waits are poll slices, so a silent child never holds the join. */
+static void pipe_download(sel_live* s) {
+    int fd[2], failed = 1, st = 0;
+    pid_t pid;
+    uint8_t buf[16384];
+
+    if (pipe(fd) != 0) {
+        st_store(&s->status, (unsigned)SEL_LIVE_PIPE_FAILED);
+        st_store(&s->failed, 1u);
+        st_store(&s->eof, 1u);
+        return;
+    }
+    pid = fork();
+    if (pid == 0) {
+        setpgid(0, 0);
+        dup2(fd[1], 1);
+        close(fd[0]);
+        close(fd[1]);
+        execl("/bin/sh", "sh", "-c", s->url + 5, (char*)NULL);
+        _exit(127);
+    }
+    close(fd[1]);
+    if (pid > 0) {
+        struct pollfd pf;
+        pf.fd = fd[0];
+        pf.events = POLLIN;
+        for (;;) {
+            ssize_t n;
+            if (ld(&s->stop) != 0u) {
+                break;
+            }
+            if (poll(&pf, 1, 100) <= 0) {
+                continue;
+            }
+            n = read(fd[0], buf, sizeof buf);
+            if (n < 0) {
+                continue;
+            }
+            if (n == 0) {
+                failed = 0; /* end of output: the exit status decides below */
+                break;
+            }
+            if (!s->icy_started) {
+                sink_start(s);
+            }
+            if (!feed_audio(s, buf, (size_t)n)) {
+                break;
+            }
+        }
+        close(fd[0]);
+        if (failed) {
+            kill(-pid, SIGKILL);
+            kill(pid, SIGKILL);
+        }
+        waitpid(pid, &st, 0);
+        failed = failed || !WIFEXITED(st) || WEXITSTATUS(st) != 0;
+    } else {
+        close(fd[0]);
+    }
+    if (failed) {
+        st_store(&s->status, (unsigned)SEL_LIVE_PIPE_FAILED);
+        st_store(&s->failed, 1u);
+    }
+    st_store(&s->eof, 1u);
+}
+
 static void* download(void* arg) {
     sel_live* s = (sel_live*)arg;
     sel_http_req req;
     sel_http_res res;
     int ok;
+    if (strncmp(s->url, "pipe:", 5) == 0) {
+        pipe_download(s);
+        return NULL;
+    }
     sel_net_set_cancel(&s->stop, 0u);
     memset(&req, 0, sizeof req);
     memset(&res, 0, sizeof res);
@@ -922,7 +1013,74 @@ void sel_live_close(sel_live* s) {
     }
     s->host->mem_free(s->host, s);
 }
+
+/* I285z2b: one pre-opened pipe stream (YouTube: yt-dlp resolves for 4-19 s before its first byte). The song most likely played next is opened
+ * early with no cancel generation (an unrelated STOP must not kill it); play adopts it when its url matches and the child is still healthy.
+ * A newer prewarm or an age over PREWARM_MAX_MS closes the old one, so at most one helper process is parked. */
+#define PREWARM_MAX_MS 150000u
+static pthread_mutex_t g_pw_lock = PTHREAD_MUTEX_INITIALIZER;
+static sel_live* g_pw;
+static unsigned g_pw_at;
+
+static void pw_drop(void) {
+    sel_live* old = g_pw;
+    g_pw = NULL;
+    sel_live_close(old);
+}
+
+void sel_live_prewarm(const sel_host* host, const char* url, unsigned now_ms) {
+    if (!sel_stream_is_pipe(url)) {
+        return;
+    }
+    pthread_mutex_lock(&g_pw_lock);
+    if (g_pw != NULL && strcmp(g_pw->url, url) == 0 && now_ms - g_pw_at < PREWARM_MAX_MS && ld(&g_pw->failed) == 0u) {
+        pthread_mutex_unlock(&g_pw_lock);
+        return;
+    }
+    pw_drop();
+    g_pw = sel_live_open(host, url, NULL, 0u);
+    g_pw_at = now_ms;
+    pthread_mutex_unlock(&g_pw_lock);
+}
+
+sel_live* sel_live_take_prewarm(const char* url, const volatile unsigned* gen, unsigned start, unsigned now_ms) {
+    sel_live* s = NULL;
+
+    pthread_mutex_lock(&g_pw_lock);
+    if (g_pw != NULL && strcmp(g_pw->url, url) == 0) {
+        if (now_ms - g_pw_at < PREWARM_MAX_MS && ld(&g_pw->failed) == 0u) {
+            s = g_pw;
+            g_pw = NULL;
+            s->gen = gen; /* the reader has not touched it yet: from here STOP and a newer OPEN end its waits */
+            s->gen_start = start;
+            g_prewarm_hits++;
+        } else {
+            pw_drop();
+        }
+    }
+    pthread_mutex_unlock(&g_pw_lock);
+    return s;
+}
+
+void sel_live_prewarm_clear(void) {
+    pthread_mutex_lock(&g_pw_lock);
+    pw_drop();
+    pthread_mutex_unlock(&g_pw_lock);
+}
+
+/* I285m: the next queue entry changed (skip, queue edit): stop only the helper parked for `url`, so a search-pin prewarm of another url survives. */
+void sel_live_prewarm_cancel(const char* url) {
+    pthread_mutex_lock(&g_pw_lock);
+    if (g_pw != NULL && url != NULL && strcmp(g_pw->url, url) == 0) {
+        pw_drop();
+    }
+    pthread_mutex_unlock(&g_pw_lock);
+}
 #endif
+
+uint32_t sel_stream_prewarm_hits(void) {
+    return g_prewarm_hits;
+}
 
 uint32_t sel_stream_live_opens(void) {
     return g_live_opens;

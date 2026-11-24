@@ -38,7 +38,23 @@ static int slow_search(const sel_host* host, const char* q, sel_search_sink* out
 }
 
 static const sel_source g_slow = {
-    "i1400slow", "I1400 slow", "", "Stays silent.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, slow_search, NULL,
+    "i1400slow", "I1400 slow", "", "Stays silent.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, slow_search, NULL, NULL,
+};
+
+/* I285d: a SEL_SOURCE_SLOW_SEARCH source (yt-dlp) answers after 1 s, past the 300 ms fan-out cap but inside its own cap. */
+static atomic_int g_flag_done;
+
+static int flag_search(const sel_host* host, const char* q, sel_search_sink* out) {
+    (void)host;
+    (void)q;
+    nap(1000);
+    out->row(out->ctx, "k1", "Chip Dream", "up", "mp3");
+    atomic_store(&g_flag_done, 1);
+    return 1;
+}
+
+static const sel_source g_flag = {
+    "i285slow", "I285 slow", "", "Slow but allowed.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, SEL_SOURCE_SLOW_SEARCH, NULL, NULL, flag_search, NULL, NULL,
 };
 
 static unsigned g_done_events;
@@ -78,6 +94,7 @@ int main(void) {
     CHECK(e != NULL);
     CHECK(sel_source_register(&g_slow));
     sel_engine_set_search_timeout_ms(e, 300);
+    sel_engine_set_search_one_timeout_ms(e, 300); /* I285d: the named-source cap is separate */
     CHECK(sel_engine_send_line(e, line, buf, sizeof buf) == 0);
     sel_engine_pump(e, sink, NULL);
     for (i = 0; i < 100 && !atomic_load(&g_slow_started); i++) {
@@ -94,6 +111,21 @@ int main(void) {
     CHECK(atomic_load(&g_slow_done) == 0);
     nap(3200);
     sel_engine_pump(e, sink, NULL); /* the late answer is joined and dropped */
+    /* I285d: the "*" fan-out. The plain slow source lands failed at 300 ms; the flagged one keeps its own cap and lands its row. */
+    CHECK(sel_source_register(&g_flag));
+    atomic_store(&g_slow_done, 0);
+    sel_engine_set_search_one_timeout_ms(e, 5000);
+    CHECK(sel_engine_send_line(e, "SOURCE_SEARCH * \"enigma\"", buf, sizeof buf) == 0);
+    sel_engine_pump(e, sink, NULL);
+    for (i = 0; i < 100 && sel_engine_scan_busy(e) && !atomic_load(&g_flag_done); i++) {
+        sel_engine_pump(e, sink, NULL);
+        nap(10);
+    }
+    for (i = 0; i < 400 && sel_engine_scan_busy(e); i++) { /* the whole fan-out ends, 4 s at most */
+        sel_engine_pump(e, sink, NULL);
+        nap(10);
+    }
+    CHECK(atomic_load(&g_flag_done) == 1); /* without the per-source cap it was cut at 300 ms and dropped */
     sel_engine_destroy(e);
     sel_library_close(lib);
     unlink(path);

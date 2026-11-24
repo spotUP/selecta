@@ -522,6 +522,7 @@ int at3_song_load(const void *data, size_t size, at3_song **out, char *err, size
   *out = NULL;
   memset(&d, 0, sizeof d);
   if (!data || size < 8) { fail(err, err_size, "file too short"); return -1; }
+  if (at3_sks_probe(data, size)) return at3_sks_load(data, size, out, err, err_size);
   if (xml[0] == 'P' && xml[1] == 'K') {
     if (unpack(data, size, &owned, &xsize, err, err_size)) return -1;
     xml = owned;
