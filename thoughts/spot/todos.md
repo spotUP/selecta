@@ -14,6 +14,8 @@ Session 2026-10-22 (2). Finish line: RULES.md rule 0 (plans and ledger never sta
 - [ ] I285n save to library as file
 - [ ] I285o chapters, thumbnails, lyrics
 - [ ] I285p other sites via yt-dlp
+- [ ] I285r Cat Rave mix browser (72,458 sets, public JSON, plays via YouTube pipe)
+- [ ] I285r CAT RAVE MIX BROWSER (Johan 2026-11-24 "can we scrape mixes from thecatrave.com/selector"): feasible, proven by hand. Public JSON https://thecatrave.com/selector-data.min.json (4.4 MB): {"b":[channels],"g":[genres],"s":[[youtubeId, artist, channelIdx, year, seconds, views, likes(-1 none), [genreIdx]]]}, 72,458 sets. robots.txt allows all, no terms found. Plan: new source plugin, fetch live and cache (never commit, bundle or mirror the data), browse by channel, genre, year, random pick; label "artist, channel year" (no titles in data); play through the YouTube pipe by id (scrub needs I285l); parser fails soft if format changes; ask the site owner as courtesy. Own parser (no source reading needed). Mac, text UI, MUI twin or RULES 4a exemption (Amiga needs I285i relay).
 - [ ] I285g video playback (design addendum: auto quality first)
 - [ ] I285i Amiga host relay + RULES 4a exemption note
 - [ ] I1419 YouTube lookup for every played song, all platforms (split rows, platform-name table)
