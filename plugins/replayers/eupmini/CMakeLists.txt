@@ -1,7 +1,7 @@
 # EUPPlayer replayer (I701): FM Towns Euphony (.eup) songs through eupmini (Tomoaki Hayasaka's EUPPlayer with the
 # Win32/SDL ports by Delmonta and Giangiacomo Zaffini, third_party/eupmini). GPL-2.0, so it is its own loadable module
-# under SELECTA_GPL_PLUGINS; the MIT core never links it. Host only: C++ with a tmpfile tick buffer and no Amiga module
-# path (exemption in ledger row I701, RULES 4a).
+# under SELECTA_GPL_PLUGINS; the MIT core never links it. Amiga: the tick buffer is a file in T:
+# (I1503A); the upstream /dev/port TownsFm class is never instantiated (the shim drives EUP_TownsEmulator).
 enable_language(CXX)
 set(EUP_DIR "${PROJECT_SOURCE_DIR}/third_party/eupmini")
 add_library(eupmini_engine STATIC EXCLUDE_FROM_ALL
