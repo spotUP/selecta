@@ -43,6 +43,18 @@ if("${argv}" MATCHES "cookies")
   message(FATAL_ERROR "I285q: the default (none) passed --cookies-from-browser\n${argv}")
 endif()
 
+# I285l: a SEEK restarts the pipe at the target second: the second yt-dlp run gets `--download-sections *5-`, the first (the OPEN) none.
+file(REMOVE "${dir}/argv.log")
+file(WRITE "${dir}/s.sel" "OPEN https://youtu.be/sssssssssss\nPLAY\n@render 4410\nSEEK 5400\n@render 4410\n@sleep 100\n")
+execute_process(COMMAND "${CLI}" script "${dir}/s.sel" --db "${dir}/s.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+file(READ "${dir}/argv.log" argv)
+need("seek argv" "${argv}" "--download-sections\n\\*5-\n")
+string(REGEX MATCHALL "--download-sections" hits "${argv}")
+list(LENGTH hits nhits)
+if(NOT nhits EQUAL 1)
+  message(FATAL_ERROR "I285l: expected one --download-sections (the seek only), got ${nhits}\n${argv}\n${o}${e}")
+endif()
+
 set(ENV{SELECTA_YTMUSIC} "0") # I285j: search goes through yt-dlp so the login flag is seen on search too
 # I285q: pref sources.youtube_login adds --cookies-from-browser <browser> to the play pipe and the search; a name outside the
 # fixed list (a shell injection try) is ignored.
