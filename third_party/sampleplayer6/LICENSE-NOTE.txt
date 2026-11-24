@@ -1,0 +1,1 @@
+sampleplayer6.s is from HippoPlayer-68k (code/pl/), MIT licence (code/LICENSE.md). Copied unmodified (I1503H-C6).

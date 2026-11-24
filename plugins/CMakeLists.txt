@@ -167,6 +167,7 @@ if(SEL_AMIGA)
   add_subdirectory(replayers/digibooster16)  # I1503H-C2
   add_subdirectory(replayers/dbm0)  # I1503H-C5
   add_subdirectory(replayers/hippelcoso)  # I1503H-C2
+  add_subdirectory(replayers/sampleplayer6)  # I1503H-C6
 endif()
 
 # Native playsid.library player (I434b): PSID/RSID through LIBS:playsid.library (not bundled), HW kind, Amiga only.

@@ -17,11 +17,16 @@ extern "C" {
 
 #define HN_NONE 0xffffu /* no such jump table entry */
 
-/* Register roles for the init call, one character per register slot d0 d1 d2 d3 a0 a1 a2 a3 a4 a5 d4 (11 characters; a 10 character string leaves d4 at 0):
+/* Register roles for the init call, one character per register slot d0 d1 d2 d3 a0 a1 a2 a3 a4 a5 d4 d5 d6 a6 (14 characters; a shorter string leaves the rest at 0):
  * M module address, L module length, V address of the main volume word (set to 64), S address of the song end word,
  * P address of a position/length word pair, N address of a zeroed chip "null sample", C address of a zeroed scope
  * buffer, X dmawait routine address (Hippo's, on the Amiga; W stays 0), U address of a run byte (1 playing, 0 paused),
- * A AHI flag 1, R mix rate 44100, D AHI mode id 0, 1 the number 1, 0 the number 0, - unused (0). */
+ * A AHI flag 1, R mix rate 44100, D AHI mode id 0, 0-9 that number, - unused (0).
+ * I1503H-C6 (sampleplayer6): B dos.library base, E graphics.library base (both opened by the adapter, flag HN_F_FILE),
+ * F path of the song file (src->path, else a T: spool file written from the buffer and deleted at stop), T a name string,
+ * K sample format code from the buffer magic (1 IFF 8SVX, 2 AIFF, 3 WAV, 4 mp3), Y allocate-channels stub (moveq #0,d0; rts),
+ * Z free-channels stub (rts). Stack string: items pushed so the first lands at the lowest address; a role character is
+ * a long, 'w' followed by a role character is a word (value low 16 bits); at most 24 bytes. */
 typedef struct hn_desc {
     const char* id;          /* plugin id and Players/sel_<id> module name */
     const char* exts;        /* comma separated extensions, no dots */
@@ -35,7 +40,12 @@ typedef struct hn_desc {
     int (*probe)(const uint8_t* data, size_t size, const char* name);
     uint32_t manifest_flags; /* extra SEL_RP_ flags value, 0 when none */
     uint16_t cont_off;       /* continue entry; 0 = none (offset 0 is always init). With stop_off set, pause calls stop/cont */
+    uint16_t pre_off;        /* entry called once with all registers 0 before init (sampleplayer6 ahinfo); 0 = none */
+    uint16_t vol_off;        /* entry called with d0 = 64 right after init (sampleplayer6 vol); 0 = none */
+    const char* stack;       /* stack item roles for the init call, see above; NULL = none */
+    uint32_t flags;          /* HN_F_ */
 } hn_desc;
+enum { HN_F_FILE = 1 }; /* init reads the song itself through a DOS path: open dos/graphics, keep the path (spool T: when absent) */
 
 /* The plugin entry the module exports (SEL_PLUGIN_ENTRY) for descriptor d. */
 const sel_tag* hn_entry(const hn_desc* d, uint32_t host_api);
