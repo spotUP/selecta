@@ -128,7 +128,7 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
 endif()
 
 # QSF (I704): GPL-3 module over Highly Quixotic (Capcom QSound) and psflib, loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/qsf)
 endif()
 
