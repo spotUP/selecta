@@ -7294,11 +7294,14 @@ static uint32_t search_pick_songs(const sel_engine* e, uint32_t* pick) {
 /* I1019b: one "H From <name> (n)" section per source of the current query, after the library groups. The rows are the source's hits
  * as keyed song rows ("S <source:path>\t<title>  <artist>", the key VIEW_ACTIVATE plays and search_pin finds) or one keyless state
  * row: Searching (queued or running), Could not reach <name> (failed), No results (done, no hits). A row that does not fit the text
- * buffer is left out whole. Returns the new text length. */
+ * buffer is left out whole. I285d: each source's hit rows get a fair share of the text still free (free / sources left), so 40 long
+ * hits from early sources can no longer fill the buffer and drop the heading of a later source (YouTube vanished from the fan-out).
+ * The heading keeps the true count. Returns the new text length. */
 static size_t search_reload_sources(const sel_engine* e, char* text, size_t o, size_t cap) {
     uint32_t b, i;
 
     for (b = 0; b < e->search_buckets; b++) {
+        size_t lim = o + (cap - o) / (e->search_buckets - b);
         const char* id = e->search_bucket[b].id;
         const sel_source* src = sel_source_find(id);
         const char* name = src != NULL && src->name != NULL ? src->name : id;
@@ -7326,7 +7329,7 @@ static size_t search_reload_sources(const sel_engine* e, char* text, size_t o, s
             const sel_search_hit* h = &e->search_bucket[b].hit[i];
 
             w = snprintf(text + o, cap - o, "S %s\t%s\x1f%s\n", h->key, h->title, h->artist);
-            if (w < 0 || (size_t)w >= cap - o) {
+            if (w < 0 || (size_t)w >= cap - o || o + (size_t)w > lim) {
                 break;
             }
             o += (size_t)w;
