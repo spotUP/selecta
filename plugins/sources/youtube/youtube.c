@@ -244,7 +244,7 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
 }
 
 /* Play (I285h): googlevideo URLs answer 403 to any client but yt-dlp's own, so Selecta does not fetch the URL: the stream is a
- * `pipe:` source, yt-dlp's stdout (webm/opus, transcoded to MP3 by ffmpeg when present (not under the SELECTA_YTDLP_DIRS test hook) because Selecta has no Opus decoder; no wall-clock alarm: a long song downloads for minutes). The engine's live stream
+ * `pipe:` source, yt-dlp's stdout (webm/opus, transcoded to FLAC (lossless, no second lossy step) by ffmpeg when present (not under the SELECTA_YTDLP_DIRS test hook) because Selecta has no Opus decoder; no wall-clock alarm: a long song downloads for minutes). The engine's live stream
  * path reads the pipe and kills the child on STOP, cancel or a new OPEN. */
 static int yt_play_url(const sel_host* host, const char* path, char* out, size_t n) {
     (void)host;
@@ -254,7 +254,7 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
     __atomic_fetch_add(&g_runs, 1u, __ATOMIC_RELAXED);
     return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "set -o pipefail; yt-dlp --no-warnings --socket-timeout 15 -f 'bestaudio[ext=webm]/bestaudio' "
                             "--no-playlist -o - '%s' 2>/dev/null | if [ -z \"${SELECTA_YTDLP_DIRS+x}\" ] && command -v ffmpeg >/dev/null 2>&1; then "
-                            "ffmpeg -loglevel error -i pipe:0 -vn -c:a libmp3lame -q:a 2 -f mp3 pipe:1; else cat; fi", path) < (int)n;
+                            "ffmpeg -loglevel error -i pipe:0 -vn -c:a flac -compression_level 0 -f flac pipe:1; else cat; fi", path) < (int)n;
 }
 
 static void yt_stats(uint32_t* runs, const char** state) {
