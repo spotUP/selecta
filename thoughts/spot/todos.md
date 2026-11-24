@@ -30,7 +30,7 @@ Session 2026-10-22 (2). Finish line: RULES.md rule 0 (plans and ledger never sta
 - [ ] I285g video playback (design addendum: auto quality first) ROW 3 CODED 2026-11-24 branch i285g-3 22fcdf46 (video_av.m AVPlayer, video_none.c, backend_sdl open/frame); ROW 4 helper fb51907b (video_sync.h + dui-video-sync, gcc-only pass). Build queued (selecta_ui_desktop, dui_video_sync_unit), uncompiled. Open: draw in Now Playing + Video visualizer + pref UI (desktop_ui.c, after i285v/i285x merge), pump sentinel test, pref default off vs D2 on, Auto quality, URL expiry re-ask. AVPlayer vs googlevideo DASH unverified.
 - [ ] I285i Amiga host relay + RULES 4a exemption note
 - [ ] I1419 YouTube lookup for every played song, all platforms (split rows, platform-name table)
-- [ ] dui-search-youtube test failure (I285d), cause unknown
+- [ ] dui-search-youtube test failure (I285d), cause unknown AGENT adf6a2a3 (opus, 2026-11-24) branch gen-dui-search-yt, report agent-reports/I285d-dui-search-youtube.md.
 - [x] stale header comment youtube.c line 5 ("no playlist import"), fix with I285k
 
 ## Now (2026-11-22 session end, handoff thoughts/spot/next-session.md; no agents running) (track queues; the next agent for a free slot is the first open row of its track, never a list from a session summary)
