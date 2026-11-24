@@ -2,7 +2,8 @@
 # Assembled the way HippoPlayer's Makefile does (vasm -m68000 -no-opt -Fbin); the flat binary is embedded and jumped into
 # by ../hippo_native/hn_common.c. The source includes misc/eagleplayer.i, exec_lib.i and friends: put HippoPlayer's
 # include tree in third_party/hippo_native_include (not present yet, so this assembly fails until it is added).
-find_program(SEL_VASM vasmm68k_mot HINTS /opt/homebrew/bin /usr/local/bin NO_CMAKE_FIND_ROOT_PATH)
+# vasm 2.0b pinned first: Homebrew 2.0d breaks -nocase (I1503H-C3)
+find_program(SEL_VASM vasmm68k_mot HINTS "${AMIGA_GCC_ROOT}/bin" "$ENV{HOME}/opt/amiga16/bin" /opt/homebrew/bin /usr/local/bin NO_CMAKE_FIND_ROOT_PATH)
 if(NOT SEL_VASM)
   message(WARNING "vasmm68k_mot not found: the medley replayer is not built")
   return()

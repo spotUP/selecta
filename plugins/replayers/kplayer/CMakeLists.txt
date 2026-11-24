@@ -5,7 +5,8 @@
 # An on-demand LoadSeg module (I427e4, the bbmp_ptk pattern): Players/sel_kplayer holds the adapter, modwalk.c and the
 # replayer blob; the registry links only probe.c as the manifest (magic probe "M.K."/"M!K!"/"FLT4", no replayer code in
 # any Amiga executable).
-find_program(SEL_VASM vasmm68k_mot HINTS /opt/homebrew/bin /usr/local/bin NO_CMAKE_FIND_ROOT_PATH)
+# vasm 2.0b pinned first: Homebrew 2.0d breaks -nocase (I1503H-C3)
+find_program(SEL_VASM vasmm68k_mot HINTS "${AMIGA_GCC_ROOT}/bin" "$ENV{HOME}/opt/amiga16/bin" /opt/homebrew/bin /usr/local/bin NO_CMAKE_FIND_ROOT_PATH)
 if(NOT SEL_VASM)
   message(WARNING "vasmm68k_mot not found: the kplayer replayer (ProTracker .mod on Amiga) is not built")
   return()

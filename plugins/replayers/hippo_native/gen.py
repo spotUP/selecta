@@ -23,8 +23,8 @@ P = [
  ("xmaplay060", "xmaplay060.s", "xm", 'hn_magic_at(d, n, 0, "Extended Module:")', "magic 'Extended Module:' at 0 (FastTracker 2 XM header; not in nuade signatures.c, UNVERIFIED against a file)", "ARDLMS----", (0,None,4,8), 68020, {"cont": 12, "ahi": 1, "needinc": ["devices/ahi.i", "devices/ahi_lib.i", "libraries/amigus.i", "libraries/amigus_lib.i", "libraries/timer_lib.i", "devices/timer.i", "libraries/expansion_lib.i"]}),
  # DigiBooster16: table init 0, db_end 4; init a0 module, a1 songover, a2 byte (non-zero = playing); self-driven via CIA, no AHI, pause through the run byte.
  ("digibooster16", "DigiBooster16.s", "digi", 'hn_magic_at(d, n, 0, "DIGI Booster")', "magic 'DIGI Booster' at 0 (UNVERIFIED against a file)", "----MSU---", (0,None,4,None), 68000, {"asm": 68020}),
- # Hippelcoso_ahi5 in Paula mode: init d0 song 0, d1 length, d2 use-AHI 0, a0 module, a1 songend, a2 dmawait routine, a3 scope data; entries ini 0, Int 4, end 8. AHI mode (d2/d3/d4) not used: d4 has no register slot.
- ("hippelcoso", "Hippelcoso_ahi5.s", "hip,hipc,soc,coso", 'hn_magic_at(d, n, 0, "COSO") && hn_magic_at(d, n, 0x20, "TFMX")', "magic COSO at 0 and TFMX at $20 (from the source's own check comment, line 701)", "0L--MSXC--", (0,4,8,None), 68000, {"needinc": ["devices/ahi.i", "devices/ahi_lib.i"]}),
+ # Hippelcoso_ahi5 in Paula mode: init d0 song 0, d1 length, d2 use-AHI 0, a0 module, a1 songend, a2 dmawait routine, a3 scope data; entries ini 0, Int 4, end 8. AHI mode would be d2=1, d3=mode id, d4=rate: d4 is now the 11th role slot (R); d2 stays 0 (Paula) so no AHI is needed.
+ ("hippelcoso", "Hippelcoso_ahi5.s", "hip,hipc,soc,coso", 'hn_magic_at(d, n, 0, "COSO") && hn_magic_at(d, n, 0x20, "TFMX")', "magic COSO at 0 and TFMX at $20 (from the source's own check comment, line 701)", "0L--MSXC--R", (0,4,8,None), 68000, {"needinc": ["devices/ahi.i", "devices/ahi_lib.i"]}),
 ]
 ROOT = os.getcwd()
 CPU = 68000
@@ -38,7 +38,7 @@ for row in P:
     CONT = X.get('cont', 0); AHI = X.get('ahi', 0)
     NH = 9 if AHI else 8   # I1503H-C: per-row min CPU, also the vasm -m flag
     if ONLY and name not in ONLY: continue
-    assert len(regs) == 10, (name, regs)
+    assert len(regs) in (10, 11), (name, regs)
     s = src.replace(" ", "_")
     tp = f"{ROOT}/third_party/{name}"; os.makedirs(tp, exist_ok=True)
     shutil.copy(f"{HIP}/pl/{src}", f"{tp}/{s}")
@@ -128,7 +128,7 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {{
 # Assembled the way HippoPlayer's Makefile does (vasm -m68000 -no-opt -Fbin); the flat binary is embedded and jumped into
 # by ../hippo_native/hn_common.c. The source includes misc/eagleplayer.i, exec_lib.i and friends: put HippoPlayer's
 # include tree in third_party/hippo_native_include (added in I1503H-INC; vasm needs -ldots -DTEST=0 like HippoPlayer's Makefile).
-find_program(SEL_VASM vasmm68k_mot HINTS /opt/homebrew/bin /usr/local/bin NO_CMAKE_FIND_ROOT_PATH)
+find_program(SEL_VASM vasmm68k_mot HINTS "${{AMIGA_GCC_ROOT}}/bin" "$ENV{{HOME}}/opt/amiga16/bin" /opt/homebrew/bin /usr/local/bin NO_CMAKE_FIND_ROOT_PATH)
 if(NOT SEL_VASM)
   message(WARNING "vasmm68k_mot not found: the {name} replayer is not built")
   return()
