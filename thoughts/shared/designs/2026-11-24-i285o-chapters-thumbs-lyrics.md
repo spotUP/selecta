@@ -126,3 +126,10 @@ Builds go through `~/.claude/bin/buildq --purpose "<session>: <task>" -- <build 
 5. **Subtitle cost on first sound.** Recommended: fetch subtitles in the play run only if o1 measures less than 0.5 s added; otherwise after the media starts. Trade-off: lyrics may appear a second or two after the music on a slow line.
 6. **Amiga.** Recommended: relay serves chapters, captions and the thumbnail (row o9), so MUI gets all three. Trade-off: one more relay row and a rig check; the alternative is a written RULES 4a exemption (MUI shows none of the three for YouTube).
 7. **Chapter jump keys.** Recommended: Next/Previous Chapter as menu items plus Shift+Right/Left on Mac and `]`/`[` in text. Trade-off: marks-only is less work but you cannot skip to a chapter without dragging.
+
+### Johan's answers (2026-11-24)
+
+- Decision 1: NO caption lyrics (Johan chose against the recommendation). The lyrics part is dropped: no subtitle fetch,
+  no lyrics rows. Decisions 2 and 5 are moot. Scope is now chapters and thumbnails only.
+- Decision 6: the relay serves chapters and the thumbnail (/yt/<id>.json and /yt/<id>.jpg); /yt/<id>.vtt is dropped with lyrics.
+- Decision 3: square centre crop. Decision 4: no thumbnails in search results in this row. Decision 7: Next/Previous Chapter menu items, Shift+Right/Left on Mac, `]`/`[` in text.

@@ -222,7 +222,7 @@ one pasted Bandcamp URL.
 | I285p-P2 | sonnet | 2.3, 3.1 (yt-dlp part), 4 | `ytdlp_site.c` + table, soundcloud and vimeo plugins, `row_ext` mapping; confirm search prefixes and record them in 3.1; tests `ytdlp_site_search`, `ytdlp_site_paste` |
 | I285p-P3 | sonnet | 2.3, 3.1 (curl part) | bandcamp and mixcloud plugins with curl search and album/playlist expand; test `ytdlp_site_curlsearch` |
 | I285p-P4 | opus | 4 | `row_art` sink hook + cover store for all yt-dlp sources incl. YouTube; paste-time metadata fill on the library worker |
-| I285p-P5 | opus | 3.2 | `web` source + engine text/html retry; test `ytdlp_web_fallback` |
+| I285p-P5 DROPPED (Johan D4: known sites only) | opus | 3.2 | `web` source + engine text/html retry; test `ytdlp_web_fallback` |
 | I285p-P6 | sonnet | 5 | resolver `url`/`json` ops with per-site validation (after video design 11 merges) |
 | I285p-P7 Mac | sonnet | 6 | chips/sections/Sources rows/hint check on Mac, hint generalised in `sel_uim_src_hint`; dui goldens |
 | I285p-P7 text | sonnet | 6 | `/search sc:`/`bc:`/`mc:` prefixes, Song Information lines |
@@ -249,3 +249,12 @@ Order: P1, then P2 and P3 in parallel, then P4/P5/P6, then the three P7 parts to
   honest name, one compat line. (b) keep `sources.youtube_relay`: zero change, misleading for SoundCloud.
 - **D7 Login.** (a) one shared login pref for every yt-dlp source (Recommended): one setting; SoundCloud Go+ and Bandcamp
   purchases use the same browser cookies. (b) per-site login: more rows in Settings, rarely needed.
+
+### Johan's answers (2026-11-24)
+
+- D1 + D2: (a) per-site sources sharing one yt-dlp library, SoundCloud, Bandcamp, Mixcloud and Vimeo first.
+- D5: (a) sites play and search through the host relay on the Amiga, hidden when no relay is set.
+- D3: (a) curl the public search pages for Bandcamp and Mixcloud.
+- D4: (b) KNOWN SITES ONLY (against the recommendation): no `web` catch-all source, no engine content-type change; a pasted link from another site fails as today. Drop every `web` row.
+- D6: (a) rename to `sources.ytdlp_relay`, read `sources.youtube_relay` as fallback.
+- D7: (a) one shared login pref for every yt-dlp source.
