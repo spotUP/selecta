@@ -2795,3 +2795,17 @@ b6f2 | Johan 2026-10-25 (Mac): "the home page looks like it should be scrollable
 - [ ] I1503H HIPPOPLAYER-68K NATIVE PLAYERS AS PLUGINS (Johan 2026-11-24 picked "Wrap all, one agent per batch"): only kplayer wrapped (1 of 33 sources in ~/Code/HippoPlayer-68k/code/pl). Wrap rest as HW-kind plugins like plugins/replayers/kplayer; native outranks nuade. Batch 1 agent starts now.
 - [ ] abf2b8d1 I1503H batch A STARTED 2026-11-24 (sonnet, branch i1503h-a): fc14 fc10 tfmx tfmx7c thx soundfx puma okta sidmon sonicarranger delta; brief thoughts/spot/briefs/I1503H-common.md; report agent-reports/I1503H-a.md. Code only.
 - [ ] a324cb2d I1503H batch B STARTED 2026-11-24 (sonnet, branch i1503h-b): bpsm soundmon3 bendaglish davelowe custommade futureplayer gmc gluemon medley vss jamcracker startrekker beathoven aon4; report agent-reports/I1503H-b.md. Code only. Batch C later: aon8 dbpro/DBM0 digibooster16 ps3m xmaplay060 sampleplayer hippelcoso p61a (68020 + AHI ones).
+- [x] I1503H-B bpsm wrapped (coded, unbuilt, unverified on rig): commit e65a3ac2, plugins/replayers/bpsm/adapter.c
+- [x] I1503H-B soundmon3 wrapped (coded, unbuilt, unverified on rig): commit e65a3ac2, plugins/replayers/soundmon3/adapter.c
+- [x] I1503H-B bendaglish wrapped (coded, unbuilt, unverified on rig): commit e65a3ac2, plugins/replayers/bendaglish/adapter.c
+- [x] I1503H-B davelowe wrapped (coded, unbuilt, unverified on rig): commit e65a3ac2, plugins/replayers/davelowe/adapter.c
+- [x] I1503H-B custommade wrapped (coded, unbuilt, unverified on rig): commit e65a3ac2, plugins/replayers/custommade/adapter.c
+- [x] I1503H-B gmc wrapped (coded, unbuilt, unverified on rig): commit e65a3ac2, plugins/replayers/gmc/adapter.c
+- [x] I1503H-B gluemon wrapped (coded, unbuilt, unverified on rig): commit e65a3ac2, plugins/replayers/gluemon/adapter.c
+- [x] I1503H-B medley wrapped (coded, unbuilt, unverified on rig): commit e65a3ac2, plugins/replayers/medley/adapter.c
+- [x] I1503H-B vss wrapped (coded, unbuilt, unverified on rig): commit e65a3ac2, plugins/replayers/vss/adapter.c
+- [x] I1503H-B jamcracker wrapped (coded, unbuilt, unverified on rig): commit e65a3ac2, plugins/replayers/jamcracker/adapter.c
+- [x] I1503H-B aon4 wrapped (coded, unbuilt, unverified on rig): commit e65a3ac2, plugins/replayers/aon4/adapter.c
+- [ ] I1503H-B futureplayer BLOCKED, see thoughts/spot/agent-reports/I1503H-b.md
+- [ ] I1503H-B startrekker BLOCKED, see thoughts/spot/agent-reports/I1503H-b.md
+- [ ] I1503H-B beathoven BLOCKED, see thoughts/spot/agent-reports/I1503H-b.md
