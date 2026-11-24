@@ -82,10 +82,8 @@ add_subdirectory(replayers/stb_vorbis)
 add_subdirectory(replayers/dr_flac) # I436: FLAC, integer decoder
 add_subdirectory(replayers/arkos) # I433a: Arkos Tracker 3 song model + .aks importer (MIT, C, all targets)
 
-# Game Music Emu (I426): C++ library, desktop first (no 68k build yet).
-if(NOT SEL_AMIGA)
-  add_subdirectory(replayers/gme)
-endif()
+# Game Music Emu (I426): C++ library; Amiga LoadSeg module since I1503A.
+add_subdirectory(replayers/gme)
 
 # StSound (I428): Atari ST / Amstrad YM2149 chip music, C++ library, desktop first (no 68k build yet).
 if(NOT SEL_AMIGA)
@@ -336,7 +334,7 @@ endif()
 
 # bbmp_mgb (I710x): Gameboy Tracker songs (.mgb), bbmp csrc/retro/gbt_engine (clean-room, GPL 3 or later) over the GBSoundSystem driver (MIT) and the
 # existing selecta_gme, behind the GPL-plugin gate. Host only (C++17 engine, GBS image played by libgme; Amiga follow-up I710xa).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_mgb)
 endif()
 
@@ -444,7 +442,7 @@ endif()
 
 # bbmp_ned (I1223c): NerdTracker II songs (.ned), bbmp csrc/retro ned engine (GPL 3 or later) over NT2's replay routine, which is two giftware
 # (non-commercial) system files fetched at use, never shipped. Behind the GPL-plugin gate. Host only (C++17 engine, no Amiga build).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_ned)
 endif()
 
