@@ -2797,3 +2797,4 @@ b6f2 | Johan 2026-10-25 (Mac): "the home page looks like it should be scrollable
 - [ ] a324cb2d I1503H batch B STARTED 2026-11-24 (sonnet, branch i1503h-b): bpsm soundmon3 bendaglish davelowe custommade futureplayer gmc gluemon medley vss jamcracker startrekker beathoven aon4; report agent-reports/I1503H-b.md. Code only. Batch C later: aon8 dbpro/DBM0 digibooster16 ps3m xmaplay060 sampleplayer hippelcoso p61a (68020 + AHI ones).
 - [x] I1503H-a fc14 fc10 sidmon delta coded (vasm syntax OK; unbuilt, unverified): commit ed9aea32, thoughts/spot/agent-reports/I1503H-a.md
 - [ ] I1503H-a soundfx sonicarranger okta coded but vasm blocked on NDK asm includes; puma tfmx tfmx7c thx not coded (reasons in report)
+- [x] I1503H-A2 partial: sidmon/delta/soundfx contracts e477f9a0; shims 38a27a5e; open rows in thoughts/spot/agent-reports/I1503H-a2.md
