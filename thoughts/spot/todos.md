@@ -3,6 +3,23 @@ Every task lives here with an ID. Each reply names IDs ticked since the last rep
 Session 2026-10-22 (1). Finish line: design doc complete (sources, feature bar, tiers, view styles, playlist model, tag ABI, decisions), research docs written, ledger restructured, first commit made, next-session prompt written. Done.
 Session 2026-10-23 (3). Finish line: M1.1 plan approved, rows in this ledger (R8, R9, L3).
 Session 2026-10-22 (2). Finish line: RULES.md rule 0 (plans and ledger never stale), M0a plan written and approved, ledger rows I1 to I22 added, implementation started.
+## YouTube checklist (Johan 2026-11-24: "dont miss/skip anything"; tick here as each row lands, status line in every reply)
+- [x] I285h play works (pipe + ffmpeg, pipefail) c866e917 0287ad0f f94eb671
+- [x] FLAC transcode instead of MP3 (max quality) 038e9787; build ok, youtube tests 3/3 pass; Johan listen test OPEN (Mac, relaunch newest build first)
+- [ ] I285q login via browser cookies (Johan said "ok implement": row running next, Premium 256 kbps, private playlists)
+- [ ] I285j music-only search, proper names and metadata, lazy description (needed by scrub for duration)
+- [ ] I285l scrub / seek (pipe restart at time, duration from I285j)
+- [ ] I285k playlists: URL import, then playlist hits in search
+- [ ] I285m prefetch next track
+- [ ] I285n save to library as file
+- [ ] I285o chapters, thumbnails, lyrics
+- [ ] I285p other sites via yt-dlp
+- [ ] I285g video playback (design addendum: auto quality first)
+- [ ] I285i Amiga host relay + RULES 4a exemption note
+- [ ] I1419 YouTube lookup for every played song, all platforms (split rows, platform-name table)
+- [ ] dui-search-youtube test failure (I285d), cause unknown
+- [ ] stale header comment youtube.c line 5 ("no playlist import"), fix with I285k
+
 ## Now (2026-11-22 session end, handoff thoughts/spot/next-session.md; no agents running) (track queues; the next agent for a free slot is the first open row of its track, never a list from a session summary)
 - [x] MERGED I285f YOUTUBE PLAY FREEZES MAC UI (Johan 2026-11-23 "beach ball"): prepare_slot drains whole live stream on pump thread; download 36 KB/s. Agent a1eea1351fd27561b (sonnet, worktree) moves drain to rd_play + measures Range chunking. Evidence agent-reports/I285f-beachball-sample.txt.
 - [x] I285e YouTube HTTP 403 = stream URL cut at 1023 chars; MERGED dcf0e10f. Johan retest open (after I285f build).
