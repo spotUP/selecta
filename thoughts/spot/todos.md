@@ -9,7 +9,7 @@ Session 2026-10-22 (2). Finish line: RULES.md rule 0 (plans and ledger never sta
 - [x] I285j music-only search + cleaned titles MERGED 2026-11-24 (6e7c31f8, a226cd20); album+duration split to I285j2, description to I285j3 (both open)
 - [~] I285q login via browser cookies: CODE DONE on branch worktree-agent-ae33a6663c182b053 (pref sources.youtube_login, Settings row shared by Mac, text and MUI), MERGED 2026-11-24; Johan Mac check open (Keychain prompt, Premium)
 - [ ] I285l scrub / seek (pipe restart at time, duration from I285j)
-- [ ] I285k playlists: step 1 URL import merged (commit 3716b549, host tests pass, fake yt-dlp only); step 2 playlist hits in search still open
+- [ ] I285k playlists: step 1 URL import merged (commit 3716b549, host tests pass, fake yt-dlp only); step 2 playlist hits in search: Johan decided 2026-11-24 import whole playlist on Add or Enter (Enter also plays track 1), plus one extra InnerTube playlists request per search; needs engine expand hook, brief in thoughts/spot/agent-reports/I285k-step2.md
 - [ ] I285m prefetch next track
 - [ ] I285n save to library as file
 - [ ] I285o chapters, thumbnails, lyrics
