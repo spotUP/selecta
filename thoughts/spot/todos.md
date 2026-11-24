@@ -2798,3 +2798,4 @@ b6f2 | Johan 2026-10-25 (Mac): "the home page looks like it should be scrollable
 - [x] I1503H-a fc14 fc10 sidmon delta coded (vasm syntax OK; unbuilt, unverified): commit ed9aea32, thoughts/spot/agent-reports/I1503H-a.md
 - [ ] I1503H-a soundfx sonicarranger okta coded but vasm blocked on NDK asm includes; puma tfmx tfmx7c thx not coded (reasons in report)
 - [x] I1503H-A2 partial: sidmon/delta/soundfx contracts e477f9a0; shims 38a27a5e; open rows in thoughts/spot/agent-reports/I1503H-a2.md
+- [x] I1503H-A4 DONE (code only, unbuilt, unverified) 2026-11-24: sonicarranger b135f5ca, tfmx+tfmx7c e15c551d, puma f5d0c34b; thx NOT coded (needs asm glue stub, not a HW limit); real RAM sizes not derived; report thoughts/spot/agent-reports/I1503H-a4.md
