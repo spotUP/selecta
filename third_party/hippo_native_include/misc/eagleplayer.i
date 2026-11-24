@@ -1,4 +1,5 @@
 	include	exec/types.i
+	include	misc/deliplayer.i
 ; EaglePlayer EP_PatternInfo layout. The original misc/eagleplayer.i is not in the HippoPlayer tree; field ORDER is
 ; reconstructed from the comment in patternInfo.i (NumPatts..BPM, then Stripes) plus the fields the replayers write
 ; (Voices, Convert, Modulo, Pattlength, Speed). Selecta never reads PatternInfo (only the replayer's own PI_Convert
