@@ -5,6 +5,8 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -29,27 +31,6 @@ typedef struct bbsmufi_state {
     uint32_t rate;
     sel_tag meta[4];
 } bbsmufi_state;
-
-
-static int has(const uint8_t* data, size_t size, const char* needle) {
-    size_t n = strlen(needle);
-    size_t head = size < 4096u ? size : 4096u;
-    size_t i;
-    for (i = 0; i + n <= head; i++) {
-        if (memcmp(data + i, needle, n) == 0) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    (void)name;
-    if (size < BBSMUFI_SMALLEST || !has(data, size, "<track") || !has(data, size, "rowhighliohtingminor=")) {
-        return SEL_PROBE_NO;
-    }
-    return SEL_PROBE_YES;
-}
 
 static void rp_close(void* state) {
     bbsmufi_state* s = (bbsmufi_state*)state;
@@ -152,33 +133,24 @@ static const sel_tag* rp_metadata(void* state) {
 static sel_tag g_hooks[13];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
-
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t k;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "bbmp_smufi");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "smufi");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_PRIORITY, 10);
-    set(&g_hooks[12], SEL_TAG_END, 0);
+    k = bbmp_smufi_static_hooks(g_hooks); /* shared with the Amiga manifest (probe.c) */
+    bbmp_smufi_set_tag(&g_hooks[k++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    bbmp_smufi_set_tag(&g_hooks[k++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    bbmp_smufi_set_tag(&g_hooks[k++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    bbmp_smufi_set_tag(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    bbmp_smufi_set_tag(&g_hooks[k++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    bbmp_smufi_set_tag(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    bbmp_smufi_set_tag(&g_hooks[k], SEL_TAG_END, 0);
 
-    set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
-    set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_smufi");
-    set(&g_desc[2], SEL_PLUGIN_VERSION, 1);
-    set(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
-    set(&g_desc[4], SEL_TAG_END, 0);
+    bbmp_smufi_set_tag(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
+    bbmp_smufi_set_tag(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_smufi");
+    bbmp_smufi_set_tag(&g_desc[2], SEL_PLUGIN_VERSION, 1);
+    bbmp_smufi_set_tag(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
+    bbmp_smufi_set_tag(&g_desc[4], SEL_TAG_END, 0);
     return g_desc;
 }
