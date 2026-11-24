@@ -150,6 +150,7 @@ static const sel_source g_modulespl = {
     g_tags, NULL, parse, NULL, NULL, NULL, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_ZIPPED,
     NULL, NULL, ms_search,
     NULL, /* search_ready (I1037) */
+    NULL, /* expand (I285k) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

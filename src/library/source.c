@@ -3,6 +3,8 @@
 
 #include "archive/archive.h"
 #include "../core/count.h"
+#include "db/db_internal.h"
+#include "sources/sync_host.h"
 
 #include <selecta/plugin.h>
 #include <selecta/registry.h>
@@ -410,6 +412,71 @@ int sel_source_search(const sel_host* host, const char* id, const char* query, s
     }
     SEL_COUNT_ADD(&g_search_runs, 1u); /* I1044: searches run on parallel threads */
     return src->search(host, query, out);
+}
+
+int sel_source_expand(const sel_host* host, const char* id, const char* path, sel_search_sink* out) {
+    const sel_source* src;
+
+    if (id == NULL || path == NULL || out == NULL || out->row == NULL) {
+        return -1;
+    }
+    sel_source_register_builtin();
+    src = sel_source_find(id);
+    return src != NULL && src->expand != NULL ? src->expand(host, path, out) : -1;
+}
+
+/* I285k step 2: the rows of an expanded playlist hit are pinned as they arrive and collected as newline separated keys. */
+enum { EXPAND_KEYS_MAX = 200000, EXPAND_ROWS_MAX = 2000 };
+typedef struct expand_rows {
+    sel_library* lib;
+    const char* source;
+    char* keys;
+    size_t len;
+    uint32_t n;
+} expand_rows;
+
+static int expand_row(void* ctx, const char* path, const char* title, const char* artist, const char* format) {
+    expand_rows* x = (expand_rows*)ctx;
+    int w = snprintf(x->keys + x->len, EXPAND_KEYS_MAX - x->len, "%s:%s\n", x->source, path);
+
+    if (w < 0 || (size_t)w >= EXPAND_KEYS_MAX - x->len || x->n >= EXPAND_ROWS_MAX) {
+        return 0;
+    }
+    x->len += (size_t)w;
+    x->n++;
+    sel_library_pin(x->lib, x->source, path, title, artist, format);
+    return 1;
+}
+
+int sel_library_import_expand(sel_library* lib, const char* source, const char* path, const char* name, uint32_t* out_id) {
+    const sel_host* base = lib != NULL ? lib->host : NULL;
+    sel_sync_ctx ctx;
+    sel_host host;
+    expand_rows x;
+    sel_search_sink sink;
+    int ok = 0;
+
+    if (base == NULL || (x.keys = base->mem_alloc(base, EXPAND_KEYS_MAX, SEL_MEM_FAST)) == NULL) {
+        return 0;
+    }
+    memset(&ctx, 0, sizeof ctx);
+    ctx.scfg.host = base;
+    ctx.scfg.lib = lib;
+    sel_sync_host_bind(&host, base, &ctx);
+    x.lib = lib;
+    x.source = source;
+    x.keys[0] = '\0';
+    x.len = 0;
+    x.n = 0;
+    sink.ctx = &x;
+    sink.row = expand_row;
+    sink.row_ext = NULL;
+    if (sel_source_expand(&host, source, path, &sink) > 0 && x.n > 0u) {
+        ok = sel_library_playlist_add(lib, name, 0u, x.keys, out_id) == SEL_FOLDER_OK;
+    }
+    sel_sync_ctx_release(&ctx);
+    base->mem_free(base, x.keys);
+    return ok;
 }
 
 typedef struct unzip_member {

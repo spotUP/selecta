@@ -232,6 +232,7 @@ typedef struct sel_search_hit { /* one SOURCE_SEARCH hit; tags point into the sa
     char format[SEL_SEARCH_FORMAT_MAX];
     char album[SEL_SEARCH_ARTIST_MAX]; /* I285j2: album and duration (seconds, 0 = unknown) of a hit whose source knows them */
     uint32_t duration;
+    uint8_t playlist; /* I285k step 2: the hit is a list of songs (format "<Source> playlist"); a pick imports it instead of pinning a song */
     sel_tag tags[9];
 } sel_search_hit;
 #define SEARCH_ONE_TIMEOUT_MS 70000u /* I285c: a search of ONE named source holds nothing else open; yt-dlp takes 11-15 s and its own helper alarm is 60 s */
@@ -374,6 +375,8 @@ static sel_wq_op* wq_new4(sel_engine* e, void (*run)(sel_library*, sel_wq_op*), 
 static void wq_submit(sel_engine* e);
 static void wq_sticker_set_run(sel_library* lib, sel_wq_op* op);
 static int playlist_key_play(sel_engine* e, const char* key, const char* why, int start);
+static void playlist_play(sel_engine* e, uint32_t id, const char* why);
+static void folders_reload_posted(sel_engine* e);
 static void wq_cache_drop_run(sel_library* lib, sel_wq_op* op);
 
 /* I285e: googlevideo URLs run 1000-1300 chars; a 1024 buffer cut them and every YouTube song answered HTTP 403. */
@@ -3652,6 +3655,50 @@ static int search_table_busy(const sel_engine* e) {
 #endif
 }
 
+static const sel_search_hit* search_find(sel_engine* e, const char* key, const char** source) {
+    uint32_t i, total = search_total(e);
+
+    if (e->lib == NULL || search_table_busy(e) || key == NULL) return NULL;
+    for (i = 0; i < total; i++) {
+        const sel_search_hit* hit = search_hit_at(e, i, source);
+
+        if (strcmp(hit->key, key) == 0) return hit;
+    }
+    return NULL;
+}
+
+/* I285k step 2: a playlist hit (source expand hook) becomes a Selecta playlist named after it, built on the writer thread (the helper
+ * blocks); `start` plays it from track 1 once it exists. 1 when `key` was a playlist hit (handled, never pinned as a song). */
+static void wq_expand_run(sel_library* lib, sel_wq_op* op) {
+    op->u1 = 0u;
+    op->rc = sel_library_import_expand(lib, op->s[0], op->s[1], op->s[2], &op->u1);
+}
+
+static void wq_expand_done(sel_engine* e, sel_wq_op* op) {
+    if (!op->rc) {
+        sel_engine_report_error(e, "not_found", "PLAYLIST_IMPORT");
+        return;
+    }
+    folders_reload_posted(e);
+    if (op->u2) playlist_play(e, op->u1, "PLAYLIST_IMPORT");
+}
+
+static int expand_hit(sel_engine* e, const char* key, int start) {
+    const char* source = "";
+    const sel_search_hit* hit = search_find(e, key, &source);
+    sel_wq_op* op;
+
+    if (hit == NULL || !hit->playlist) return 0;
+    op = wq_new(e, wq_expand_run, wq_expand_done, source, key + strlen(source) + 1u, hit->title);
+    if (op == NULL) {
+        sel_engine_report_error(e, "library_busy", "PLAYLIST_IMPORT");
+        return 1;
+    }
+    op->u2 = start != 0;
+    wq_submit(e);
+    return 1;
+}
+
 static int search_pin(sel_engine* e, const char* key) {
     uint32_t i, total = search_total(e);
 
@@ -3851,6 +3898,7 @@ static void cmd_OPEN(sel_engine* e, const sel_message* m) {
                    sel_source_is_stream(url_src);
     const char* arg = from_url ? url_key : m->args[0].v.s;
 
+    if (expand_hit(e, arg, 1)) return; /* I285k step 2: a playlist hit imports and starts at track 1 */
     search_pin(e, arg);
     e->q_playing = 0;
     e->open_failed = !begin_song(e, SEL_BEGIN_OPEN, arg, SEL_SUBSONG_DEFAULT, 0);
@@ -4657,6 +4705,7 @@ static void queue_insert(sel_engine* e, uint32_t at, const char* path, const cha
     /* I1389: a playlist row expands to its songs on the worker; the activating callers start the first one, the adders do not.
      * shortcut: the songs are appended at the end, not at `at`; upgrade when a play-next of a HippoPlayer row must keep its place. */
     if (playlist_key_play(e, path, who, strcmp(who, "VIEW_ACTIVATE") == 0 || strcmp(who, "PLAY_QUERY") == 0)) return;
+    if (expand_hit(e, path, strcmp(who, "VIEW_ACTIVATE") == 0 || strcmp(who, "PLAY_QUERY") == 0)) return; /* I285k step 2 */
     sel_history_record(&e->history, &e->queue);
     if (!engine_queue_insert(e, &e->queue, at, path, &id)) {
         sel_history_forget(&e->history);
@@ -7806,6 +7855,7 @@ static void wq_playlist_add_song_done(sel_engine* e, sel_wq_op* op) {
 static void cmd_PLAYLIST_ADD_SONG(sel_engine* e, const sel_message* m) {
     sel_wq_op* op;
     if (!folder_ready(e, "PLAYLIST_ADD_SONG")) return;
+    if (expand_hit(e, m->args[1].v.s, 0)) return; /* I285k step 2: a playlist hit becomes its own playlist */
     op = wq_new(e, wq_playlist_add_song_run, wq_playlist_add_song_done, m->args[1].v.s, NULL, NULL);
     if (op == NULL) {
         sel_engine_report_error(e, "library_busy", "PLAYLIST_ADD_SONG");
@@ -9092,6 +9142,7 @@ static void search_hit_fill(sel_search_hit* h, const char* key_source, const cha
     snprintf(h->format, sizeof h->format, "%s", format);
     snprintf(h->album, sizeof h->album, "%s", album != NULL ? album : "");
     h->duration = duration;
+    h->playlist = strlen(format) > 9u && strcmp(format + strlen(format) - 9u, " playlist") == 0;
 }
 
 #if !defined(SEL_LI_THREAD)
@@ -11779,6 +11830,11 @@ static void cmd_PLAY_CONTEXT(sel_engine* e, const sel_message* m) {
         s.plist[0] = s.plist[r];
         s.plist[r] = t;
         e->context_random_starts++;
+    }
+    if (expand_hit(e, s.plist[0], 1)) { /* I285k step 2: the clicked row is a playlist hit */
+        songs_done(e, verb, 1u);
+        songs_sel_free(&s);
+        return;
     }
     sel_history_record(&e->history, q);
     /* 1. the old context's remaining rows go (entries after the playing one; all from the hint when nothing plays) */

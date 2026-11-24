@@ -2,7 +2,7 @@
  * itself: it runs the user's `yt-dlp` (not bundled, desktop only) for the search list and for the stream URL, and plays that
  * URL through the one stream path (SEL_SOURCE_STREAMS, sel_live). A song key is `youtube:<11 character video id>`.
  * Defaults taken for the plan's open questions: Q-YT-1 Opus/WebM first (the resolve asks bestaudio[ext=webm]), Q-YT-2 songs
- * only per search hit (flat entries); I285k: a pasted playlist URL is imported as rows (step 1; playlist hits in search are step 2), Q-YT-3 pinned rows are normal songs.
+ * only per search hit (flat entries); I285k: a pasted playlist URL is imported as rows (step 1); playlist hits of a search carry the format "YouTube playlist" and expand through yt_expand (step 2), Q-YT-3 pinned rows are normal songs.
  * Missing yt-dlp: a search answers -1 with the line "youtube: yt-dlp not found" on stderr.
  * I285b: every helper spawn is counted and the last outcome kept (stats hook: helper_runs, state ok|missing|failed|idle); the helper
  * runs under a 60 s wall-clock alarm (perl, when installed) on top of yt-dlp's --socket-timeout.
@@ -351,6 +351,19 @@ static const char* json_text(const char* s, char* dst, size_t n) {
     return *s == '"' ? s + 1 : s;
 }
 
+/* I285k step 2: a playlist id (PL..., OLAK5uy_..., 2 to 48 of [A-Za-z0-9_-]) as the playlists search returns it; never a song id. */
+static int pl_ok(const char* s) {
+    size_t i;
+
+    for (i = 0; s[i] != '\0'; i++) {
+        char c = s[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+            return 0;
+        }
+    }
+    return i >= 2u && i <= 48u;
+}
+
 /* I285j: YouTube Music songs search (InnerTube WEB_REMIX). Each musicResponsiveListItemRenderer holds the video id and the
  * flexColumns "text" runs: title, then artist, separator, album, separator, duration (plays may follow). Own scan, no parser
  * library. shortcut: artist is the first run only (a "A & B" credit keeps "A"); the album is the run right after the first
@@ -375,17 +388,18 @@ static uint32_t clock_secs(const char* s) {
     return colons > 0 && digits > 0 ? total * 60u + part : 0u;
 }
 
-static int music_rows(char* body, sel_search_sink* out) {
+static int music_rows(char* body, sel_search_sink* out, int pl) {
     static const char tag[] = "\"musicResponsiveListItemRenderer\"";
+    const char* idtag = pl ? "\"browseId\":\"VL" : "\"videoId\":\""; /* I285k step 2: pl = the playlists answer, hits flagged by format */
     char* p = strstr(body, tag);
     int rows = 0;
 
     while (p != NULL) {
         char* next = strstr(p + sizeof tag - 1u, tag);
-        char* vid = strstr(p, "\"videoId\":\"");
+        char* vid = strstr(p, idtag);
         char* fx = strstr(p, "\"flexColumns\"");
         char* menu = fx != NULL ? strstr(fx, "\"menu\"") : NULL;
-        char id[ID_LEN + 8u], title[160], artist[96], album[96], run[96];
+        char id[64], title[160], artist[96], album[96], run[96];
         int n = 0;
         uint32_t secs = 0;
 
@@ -393,12 +407,21 @@ static int music_rows(char* body, sel_search_sink* out) {
         if (vid != NULL && fx != NULL && (next == NULL || (vid < next && fx < next))) {
             char* t = fx;
 
-            json_text(vid + 11, id, sizeof id);
+            json_text(vid + strlen(idtag), id, sizeof id);
             if (menu == NULL || (next != NULL && menu > next)) {
                 menu = next;
             }
             while ((t = strstr(t, "\"text\":\"")) != NULL && (menu == NULL || t < menu)) {
                 t = (char*)json_text(t + 8, run, sizeof run);
+                if (pl) { /* title, then the first run that is not the "Playlist" label, a separator or the song count */
+                    if (n == 0) {
+                        memcpy(title, run, sizeof title < sizeof run ? sizeof title : sizeof run);
+                    } else if (artist[0] == '\0' && strcmp(run, "Playlist") != 0 && strstr(run, "\xe2\x80\xa2") == NULL && strstr(run, "song") == NULL) {
+                        memcpy(artist, run, sizeof artist);
+                    }
+                    n++;
+                    continue;
+                }
                 if (n == 0) {
                     memcpy(title, run, sizeof title < sizeof run ? sizeof title : sizeof run);
                 } else if (n == 1) {
@@ -413,10 +436,12 @@ static int music_rows(char* body, sel_search_sink* out) {
             clean(title);
             clean(artist);
             clean(album);
-            if (id_ok(id) && title[0] != '\0') {
+            if ((pl ? pl_ok(id) : id_ok(id)) && title[0] != '\0') {
+                const char* fmt = pl ? "YouTube playlist" : "YouTube";
+
                 rows++;
-                if (!(out->row_ext != NULL ? out->row_ext(out->ctx, id, title, artist, "YouTube", album, secs)
-                                           : out->row(out->ctx, id, title, artist, "YouTube"))) {
+                if (!(out->row_ext != NULL ? out->row_ext(out->ctx, id, title, artist, fmt, album, secs)
+                                           : out->row(out->ctx, id, title, artist, fmt))) {
                     return rows;
                 }
             }
@@ -427,9 +452,11 @@ static int music_rows(char* body, sel_search_sink* out) {
 }
 
 /* POSTs the search; returns the rows delivered, -1 when curl or the answer fails. SELECTA_YTMUSIC=0 turns it off (tests). */
-static int music_search(const char* query, sel_search_sink* out) {
+static int music_search(const char* query, sel_search_sink* out, int pl) {
     static const char head[] = "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20250101.01.00\",\"hl\":\"en\"}},"
-                               "\"params\":\"EgWKAQIIAWoMEA4QChADEAQQCRAF\",\"query\":\"";
+                               "\"params\":\"";
+    /* songs filter, then (I285k step 2) the community playlists filter */
+    const char* params = pl ? "EgeKAQQoAEABagwQDhAKEAMQBBAJEAU=" : "EgWKAQIIAWoMEA4QChADEAQQCRAF";
     char body[700], cmd[1400], *buf;
     size_t o = sizeof head - 1u, got = 0, cap = 3u << 20;
     const char* off = getenv("SELECTA_YTMUSIC");
@@ -440,6 +467,7 @@ static int music_search(const char* query, sel_search_sink* out) {
         return -1;
     }
     memcpy(body, head, o);
+    o += (size_t)snprintf(body + o, sizeof body - o, "%s\",\"query\":\"", params);
     for (; *query != '\0' && o + 8u < sizeof body; query++) {
         unsigned char c = (unsigned char)*query;
 
@@ -466,7 +494,7 @@ static int music_search(const char* query, sel_search_sink* out) {
     }
     buf[got] = '\0';
     st = pclose(f);
-    rows = st == 0 ? music_rows(buf, out) : -1;
+    rows = st == 0 ? music_rows(buf, out, pl) : -1;
     free(buf);
     return rows;
 }
@@ -512,8 +540,10 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
     if (query != NULL && out != NULL && playlist_url(query, purl, sizeof purl)) {
         return playlist_rows(host, purl, out);
     }
-    if (query != NULL && out != NULL && (rows = music_search(query, out)) > 0) {
-        return rows;
+    if (query != NULL && out != NULL && (rows = music_search(query, out, 0)) > 0) {
+        int more = music_search(query, out, 1); /* I285k step 2: one more request, the playlists, rows flagged by their format */
+
+        return more > 0 ? rows + more : rows;
     }
     if (query == NULL || out == NULL || snprintf(arg, sizeof arg, "ytsearch" SEARCH_ROWS ":%s", query) >= (int)sizeof arg ||
         (f = helper_open(host, "--dump-single-json --flat-playlist", arg)) == NULL) {
@@ -586,12 +616,21 @@ static int yt_parse(const char* path, char* scratch, size_t n, sel_tag* out) {
     return 1;
 }
 
+/* I285k step 2: the rows of a playlist hit; the id is checked before it reaches the shell. */
+static int yt_expand(const sel_host* host, const char* path, sel_search_sink* out) {
+    char url[96];
+
+    return path != NULL && pl_ok(path) && snprintf(url, sizeof url, "https://www.youtube.com/playlist?list=%s", path) < (int)sizeof url
+               ? playlist_rows(host, url, out)
+               : -1;
+}
+
 static const sel_source g_youtube = {
     "youtube", "YouTube", "https://www.youtube.com/",
     "Search and play YouTube audio through your own yt-dlp (not bundled; install it first).",
     g_tags, NULL, yt_parse, NULL, yt_url, yt_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_SLOW_SEARCH,
     NULL, yt_play_url,
-    yt_search, NULL,
+    yt_search, NULL, yt_expand,
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

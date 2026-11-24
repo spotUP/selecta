@@ -104,6 +104,7 @@ static const sel_source g_sndh = {
     NULL, sel_sndh_parse, NULL, url_of, path_in, NULL, NULL, sndh_sync_host, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_CATALOGUE_SEARCH, NULL, NULL,
     sndh_search, /* search (I1053a: catalogue) */
     NULL, /* search_ready (I1037) */
+    NULL, /* expand (I285k) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

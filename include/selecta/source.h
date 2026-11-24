@@ -88,6 +88,9 @@ typedef struct sel_source {
      * All-sources fan-out leaves a source that answers 0 out (no bucket, no request, no section); a search naming that source still
      * runs and reports its own failure. */
     int (*search_ready)(const sel_host* host);
+    /* I285k step 2: NULL or the rows of a search hit that stands for a list of songs (a YouTube playlist, format "<Source> playlist").
+     * `path` is the hit's key part; rows go to `out` like a search. Returns the rows delivered, -1 on failure. May block: worker only. */
+    int (*expand)(const sel_host* host, const char* path, sel_search_sink* out);
 } sel_source;
 enum {
     SEL_SOURCE_REMOTE = 1u,        /* songs live off the machine: fetched through the cache */

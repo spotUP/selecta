@@ -589,6 +589,10 @@ void sel_library_rating_push(sel_library* lib);
 void sel_library_pin(sel_library* lib, const char* source, const char* path, const char* title, const char* artist,
                      const char* format);
 uint32_t sel_library_pin_rows(sel_library* lib);
+/* I285k step 2: expands a playlist hit (`source:path`, the source's expand hook) into a new Selecta playlist `name`: every row is
+ * pinned as a song and stored in order. 1 and the playlist id in *out_id; 0 when nothing came back or the playlist could not be made.
+ * May block on the helper: worker thread only. */
+int sel_library_import_expand(sel_library* lib, const char* source, const char* path, const char* name, uint32_t* out_id);
 /* I1077b: the library's write generation, one count per committed write transaction (a sqlite commit hook on the read-write
  * connection, so no write path can skip it: autocommit statements, scan/folder/sync BEGIN..COMMIT, pin batches). A SELECT or a
  * ROLLBACK does not move it. For VIEWS (the engine's library_serial); never key a store cache on it (I838). _pin_gen counts the

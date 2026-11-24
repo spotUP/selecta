@@ -118,6 +118,7 @@ static const sel_source g_aminet = {
     "Amiga module archives from the Aminet mods directories; each LHA archive unpacks to a tracker module.", g_tags,
     NULL, parse, NULL, url_of, path_in, NULL, NULL, aminet_sync_host, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_CATALOGUE_SEARCH, NULL, NULL,
     aminet_search, NULL, /* search (I1024g); search_ready NULL: no key needed (I1037) */
+    NULL, /* expand (I285k) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
