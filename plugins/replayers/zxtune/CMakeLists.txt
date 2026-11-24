@@ -30,7 +30,7 @@ set(SEL_ZXTUNE_WORK "${CMAKE_CURRENT_BINARY_DIR}/zxtune")
 set(SEL_ZXTUNE_LIBDIR "${SEL_ZXTUNE_WORK}/lib/${SEL_ZXTUNE_PLATFORM}/release")
 set(SEL_ZXTUNE_STAMP "${CMAKE_CURRENT_BINARY_DIR}/zxtune.stamp")
 set(SEL_ZXTUNE_LIBS
-  analysis async binary binary_compression binary_format core core_plugins_players core_plugins_archives debug
+  analysis binary binary_compression binary_format core core_plugins_players core_plugins_archives debug
   devices_aym devices_aym_dumper devices_beeper devices_dac devices_fm devices_saa formats_archived
   formats_archived_multitrack formats_chiptune formats_packed formats_multitrack io l10n_stub module module_conversion
   module_properties parameters platform platform_version sound strings tools hvl lazyusf2 v2m lhasa lzma)

@@ -5,7 +5,7 @@ include $(dirs.root)/make/default.mak
 
 source_files := stub.cpp
 
-libraries.common = analysis async \
+libraries.common = analysis \
                   binary binary_compression binary_format \
                   core core_plugins_players core_plugins_archives \
                   debug devices_aym devices_aym_dumper devices_beeper devices_dac devices_fm devices_saa \
