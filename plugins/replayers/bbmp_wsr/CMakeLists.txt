@@ -1,6 +1,6 @@
 # bbmp WonderSwan replayer (I710z): .wsr, bbmp's csrc/console/wsr_engine over Mednafen's WonderSwan emulation (foo_input_wsr form,
 # via rePlayer), all in third_party/bbmp_wsr. Four Mednafen files are GPL 2 only, so the module is GPL and sits behind
-# SELECTA_GPL_PLUGINS. Host only: C++17 emulator that forks scan workers; no Amiga module path (exemption in ledger row I710z).
+# SELECTA_GPL_PLUGINS. Amiga: the scan runs in-process (no fork), I1503A.
 enable_language(CXX)
 set(WSR_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_wsr")
 set(WSR_MDFN "${WSR_DIR}/mednafen")
