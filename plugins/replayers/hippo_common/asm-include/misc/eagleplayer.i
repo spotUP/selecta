@@ -39,3 +39,8 @@ UPS_Voice4Len	rs.w	1
 UPS_Voice4Per	rs.w	1
 UPS_Voice4Vol	rs.w	1
 UPS_SizeOF	rs.b	0
+
+; EPR_* init error codes: any non-zero d0 means failure to the adapter, so the exact values do not matter.
+EPR_NotEnoughMem	=	1
+EPR_ModuleTooShort	=	2
+EPR_ErrorInFile		=	3
