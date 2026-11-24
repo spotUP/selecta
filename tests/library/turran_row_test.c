@@ -52,7 +52,7 @@ static void eq(int line, const char* what, int got, int want) {
 
 static int one_row(const char* dir, const char* file) {
     rows r;
-    sel_search_sink sink = {&r, take};
+    sel_search_sink sink = {&r, take, NULL};
 
     memset(&r, 0, sizeof r);
     return sel_turran_row(&sink, dir, file, "t", "a", "");
@@ -60,7 +60,7 @@ static int one_row(const char* dir, const char* file) {
 
 int main(void) {
     rows r;
-    sel_search_sink sink = {&r, take};
+    sel_search_sink sink = {&r, take, NULL};
     FILE* f = fopen(SEL_TURRAN_FIX, "rb");
     sel_tag tags[4];
     char scratch[256];
