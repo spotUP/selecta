@@ -25,7 +25,22 @@ enum {
     HP_ARG_SCOPE,    /* address of the 66-byte scope block (4 x 16 bytes of channel data + trigger byte) */
     HP_ARG_POSITION, /* address of a word, current position */
     HP_ARG_MAXPOS,   /* address of a word, song length in positions */
-    HP_ARG_DMAWAIT   /* address of a 68k routine that waits ~ 12 raster lines for the DMA, preserves d0/d1 */
+    HP_ARG_DMAWAIT,  /* address of a 68k routine that waits ~ 12 raster lines for the DMA, preserves d0/d1 */
+    HP_ARG_BASE,     /* address of the replayer image (the glue's a3/a4/a6 base; the replayers read it only via pc) */
+    HP_ARG_SAMPLES,  /* chip RAM copy of the companion sample file (TFMX smpl.*) */
+    HP_ARG_SONG,     /* subsong number, 0 based */
+    HP_ARG_RATE,     /* TFMX 7V mixing rate word (20 = the replayer's own test value, UNVERIFIED against Hippo's setting) */
+    HP_ARG_BUFFER    /* zeroed chip RAM mixing buffer, HP_BUFFER bytes (TFMX 7V: 4096+1024) */
+};
+enum { HP_BUFFER = 4096 + 1024 };
+/* hp_player.flags */
+enum {
+    HP_F_CHIP = 1,      /* the replayer is assembled for chip RAM (`code_c`, DMA data inside): run a chip RAM copy of the image */
+    HP_F_NOERR = 2,     /* init reports nothing usable (d0 and flags undefined on return, the glue never checks) */
+    HP_F_OKNZ = 4,      /* d0 != 0 is success (TFMX), else d0 == 0 is success */
+    HP_F_SELF = 8,      /* the replayer drives itself from its own CIA/audio interrupt: no vblank server, no play entry */
+    HP_F_CIA = 32,      /* play entry runs from CIA-B timer A at the tick count init returns in d2 (SonicArranger) */
+    HP_F_COMPANION = 16 /* load the sibling `smpl.*` file of an `mdat.*` song into HP_ARG_SAMPLES */
 };
 enum { HP_NO_ENTRY = -1 };
 
@@ -41,6 +56,8 @@ typedef struct hp_player {
     int8_t play_entry;
     int8_t end_entry;
     uint8_t error_is_z;    /* init reports failure with the Z flag clear (bne error) instead of d0 */
+    uint8_t flags;         /* HP_F_* (trailing fields: older tables leave them 0) */
+    uint8_t d[4];          /* HP_ARG_* for d1..d4 */
 } hp_player;
 
 /* Static manifest tags (NAME..MEMORY); returns how many were written. Shared by the manifest unit and the adapter. */
