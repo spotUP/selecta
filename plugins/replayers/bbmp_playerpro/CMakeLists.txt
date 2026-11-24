@@ -1,6 +1,6 @@
 # bbmp PlayerPRO replayer (I710aq): PlayerPRO MAD songs (.mad). The engine is bbmp's csrc/pc/playerpro_engine.c (GPL-3.0-or-later) on PlayerPROCore, PlayerPRO's
 # own driver (public domain, third_party/bbmp_playerpro/core). GPL because of the engine file, so its own loadable module under SELECTA_GPL_PLUGINS.
-# Host only (RULES 4a exemption in ledger row I710aq).
+# Amiga: LoadSeg module (I1503A), long double becomes double there (PP_LDOUBLE in RDriverInt.h).
 set(BBPP_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_playerpro")
 set(BBPP_CORE "${BBPP_DIR}/core")
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
