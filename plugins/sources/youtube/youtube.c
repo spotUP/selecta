@@ -13,8 +13,11 @@
 #include "source/descriptor.h"
 #include "source/json_scan.h"
 
+#include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define ID_LEN 11u
 #define SEARCH_ROWS "25"
@@ -181,6 +184,67 @@ static void clean(char* s) {
     }
 }
 
+/* Removes the first "(...)" or "[...]" group whose text names video-site noise ("Official Video", "HD", "Lyrics"); 1 when one went. */
+static int strip_noise_group(char* s) {
+    static const char* const noise[] = {"official", "video", "audio", "lyric", "hd", "hq", "4k", "visualizer", "remaster"};
+    char* o;
+
+    for (o = s; *o != '\0'; o++) {
+        char close = *o == '(' ? ')' : *o == '[' ? ']' : '\0';
+        char* e = close != '\0' ? strchr(o + 1, close) : NULL;
+        size_t i;
+
+        for (i = 0; e != NULL && i < sizeof noise / sizeof noise[0]; i++) {
+            size_t k, nl = strlen(noise[i]);
+
+            for (k = 1; o + k + nl <= e; k++) {
+                if (strncasecmp(o + k, noise[i], nl) == 0) {
+                    while (e[1] == ' ') {
+                        e++;
+                    }
+                    memmove(o, e + 1, strlen(e + 1) + 1u);
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+static void trim_ends(char* s) {
+    size_t n = strlen(s), a = 0;
+
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '-')) {
+        s[--n] = '\0';
+    }
+    while (s[a] == ' ') {
+        a++;
+    }
+    memmove(s, s + a, n - a + 1u);
+}
+
+/* Fallback (ytsearch) cleanup: noise groups out of the title, "Artist - Title" split when the uploader is only a channel,
+ * " - Topic" dropped from auto-generated channels. shortcut: only the first " - " splits, no "feat." handling. */
+static void tidy_entry(char* title, char* artist) {
+    char* sep;
+    size_t n = strlen(artist);
+
+    while (strip_noise_group(title)) {
+    }
+    trim_ends(title);
+    if (n > 8u && strcmp(artist + n - 8u, " - Topic") == 0) {
+        artist[n - 8u] = '\0';
+    } else if ((sep = strstr(title, " - ")) != NULL && sep != title && sep[3] != '\0') {
+        size_t l = (size_t)(sep - title);
+
+        if (l < 96u) {
+            memcpy(artist, title, l);
+            artist[l] = '\0';
+            memmove(title, sep + 3, strlen(sep + 3) + 1u);
+        }
+    }
+}
+
 /* The answer is {"entries":[{..}, ..], ..}: rows go to the sink; returns the row count. */
 static int read_entries(FILE* f, sel_search_sink* out) {
     char key[24];
@@ -212,8 +276,12 @@ static int read_entries(FILE* f, sel_search_sink* out) {
                 }
                 clean(e.title);
                 clean(e.uploader);
+                if (e.uploader[0] == '\0') {
+                    memcpy(e.uploader, e.channel, sizeof e.uploader);
+                }
+                tidy_entry(e.title, e.uploader);
                 rows++;
-                if (!out->row(out->ctx, e.id, e.title, e.uploader[0] != '\0' ? e.uploader : e.channel, "YouTube")) {
+                if (!out->row(out->ctx, e.id, e.title, e.uploader, "YouTube")) {
                     return rows;
                 }
             }
@@ -228,6 +296,138 @@ static int read_entries(FILE* f, sel_search_sink* out) {
     }
 }
 
+/* JSON string at s (after the opening quote) into dst; decodes \\uXXXX (BMP) to UTF-8. Returns the pointer past the closing quote. */
+static const char* json_text(const char* s, char* dst, size_t n) {
+    size_t o = 0;
+
+    for (; *s != '\0' && *s != '"'; s++) {
+        unsigned cp = (unsigned char)*s;
+
+        if (*s == '\\' && s[1] != '\0') {
+            s++;
+            cp = (unsigned char)*s;
+            if (*s == 'n' || *s == 't') {
+                cp = ' ';
+            } else if (*s == 'u' && isxdigit((unsigned char)s[1]) && isxdigit((unsigned char)s[2]) && isxdigit((unsigned char)s[3]) &&
+                       isxdigit((unsigned char)s[4])) {
+                char h[5] = {s[1], s[2], s[3], s[4], '\0'};
+
+                cp = (unsigned)strtoul(h, NULL, 16);
+                s += 4;
+            }
+        }
+        if (cp < 0x80u ? o + 1u >= n : cp < 0x800u ? o + 2u >= n : o + 3u >= n) {
+            continue;
+        }
+        if (cp < 0x80u) {
+            dst[o++] = (char)cp;
+        } else if (cp < 0x800u) {
+            dst[o++] = (char)(0xC0u | (cp >> 6));
+            dst[o++] = (char)(0x80u | (cp & 0x3Fu));
+        } else {
+            dst[o++] = (char)(0xE0u | (cp >> 12));
+            dst[o++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+            dst[o++] = (char)(0x80u | (cp & 0x3Fu));
+        }
+    }
+    dst[o] = '\0';
+    return *s == '"' ? s + 1 : s;
+}
+
+/* I285j: YouTube Music songs search (InnerTube WEB_REMIX). Each musicResponsiveListItemRenderer holds the video id and the
+ * flexColumns "text" runs: title, then artist, separator, album, separator, duration (plays may follow). Own scan, no parser
+ * library. shortcut: artist is the first run only (a "A & B" credit keeps "A"); album and duration are not passed on because the
+ * search sink has no field for them yet (rows I285j2/I285j3). */
+static int music_rows(char* body, sel_search_sink* out) {
+    static const char tag[] = "\"musicResponsiveListItemRenderer\"";
+    char* p = strstr(body, tag);
+    int rows = 0;
+
+    while (p != NULL) {
+        char* next = strstr(p + sizeof tag - 1u, tag);
+        char* vid = strstr(p, "\"videoId\":\"");
+        char* fx = strstr(p, "\"flexColumns\"");
+        char* menu = fx != NULL ? strstr(fx, "\"menu\"") : NULL;
+        char id[ID_LEN + 8u], title[160], artist[96], run[96];
+        int n = 0;
+
+        title[0] = artist[0] = '\0';
+        if (vid != NULL && fx != NULL && (next == NULL || (vid < next && fx < next))) {
+            char* t = fx;
+
+            json_text(vid + 11, id, sizeof id);
+            if (menu == NULL || (next != NULL && menu > next)) {
+                menu = next;
+            }
+            while ((t = strstr(t, "\"text\":\"")) != NULL && (menu == NULL || t < menu)) {
+                t = (char*)json_text(t + 8, run, sizeof run);
+                if (n == 0) {
+                    memcpy(title, run, sizeof title < sizeof run ? sizeof title : sizeof run);
+                } else if (n == 1) {
+                    memcpy(artist, run, sizeof artist);
+                    break;
+                }
+                n++;
+            }
+            clean(title);
+            clean(artist);
+            if (id_ok(id) && title[0] != '\0') {
+                rows++;
+                if (!out->row(out->ctx, id, title, artist, "YouTube")) {
+                    return rows;
+                }
+            }
+        }
+        p = next;
+    }
+    return rows;
+}
+
+/* POSTs the search; returns the rows delivered, -1 when curl or the answer fails. SELECTA_YTMUSIC=0 turns it off (tests). */
+static int music_search(const char* query, sel_search_sink* out) {
+    static const char head[] = "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20250101.01.00\",\"hl\":\"en\"}},"
+                               "\"params\":\"EgWKAQIIAWoMEA4QChADEAQQCRAF\",\"query\":\"";
+    char body[700], cmd[1400], *buf;
+    size_t o = sizeof head - 1u, got = 0, cap = 3u << 20;
+    const char* off = getenv("SELECTA_YTMUSIC");
+    FILE* f;
+    int rows, st;
+
+    if (off != NULL && off[0] == '0') {
+        return -1;
+    }
+    memcpy(body, head, o);
+    for (; *query != '\0' && o + 8u < sizeof body; query++) {
+        unsigned char c = (unsigned char)*query;
+
+        if (c == '"' || c == '\\') {
+            body[o++] = '\\';
+        }
+        if (c >= 32u) {
+            body[o++] = (char)c;
+        }
+    }
+    memcpy(body + o, "\"}", 3u);
+    snprintf(cmd, sizeof cmd,
+             "curl -s -f --max-time 20 -H 'Content-Type: application/json' -H 'Origin: https://music.youtube.com' --data-binary ");
+    if (!quote_into(cmd, sizeof cmd, body) || strlen(cmd) + 90u > sizeof cmd) {
+        return -1;
+    }
+    strcat(cmd, " 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false' 2>/dev/null");
+    if ((buf = malloc(cap)) == NULL || (f = popen(cmd, "r")) == NULL) {
+        free(buf);
+        return -1;
+    }
+    while (got + 1u < cap && (o = fread(buf + got, 1, cap - 1u - got, f)) > 0) {
+        got += o;
+    }
+    buf[got] = '\0';
+    st = pclose(f);
+    rows = st == 0 ? music_rows(buf, out) : -1;
+    free(buf);
+    return rows;
+}
+
 /* Search: `yt-dlp --dump-single-json --flat-playlist ytsearch25:<query>`. Returns the row count, -1 when the helper fails. */
 static int yt_search(const sel_host* host, const char* query, sel_search_sink* out) {
     char arg[400];
@@ -235,6 +435,9 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
     int rows;
 
     (void)host;
+    if (query != NULL && out != NULL && (rows = music_search(query, out)) > 0) {
+        return rows;
+    }
     if (query == NULL || out == NULL || snprintf(arg, sizeof arg, "ytsearch" SEARCH_ROWS ":%s", query) >= (int)sizeof arg ||
         (f = helper_open("--dump-single-json --flat-playlist", arg)) == NULL) {
         return -1;

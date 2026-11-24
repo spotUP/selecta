@@ -10,9 +10,17 @@ file(MAKE_DIRECTORY "${dir}/bin")
 file(WRITE "${dir}/bin/yt-dlp" "#!/bin/sh
 for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/argv.log\"; done
 case \" $* \" in *\" -o - \"*) exit 1;; esac
-echo '{\"entries\":[{\"id\":\"aaaaaaaaaaa\",\"title\":\"Chip Dream\",\"uploader\":\"up_one\",\"duration\":10},{\"id\":\"UCchannel\",\"title\":\"A channel\"},{\"id\":\"bbbbbbbbbbb\",\"title\":\"Second\",\"uploader\":null,\"channel\":\"ch_two\"}]}'
+echo '{\"entries\":[{\"id\":\"aaaaaaaaaaa\",\"title\":\"Chip Dream\",\"uploader\":\"up_one\",\"duration\":10},{\"id\":\"UCchannel\",\"title\":\"A channel\"},{\"id\":\"bbbbbbbbbbb\",\"title\":\"Second\",\"uploader\":null,\"channel\":\"ch_two\"},{\"id\":\"ggggggggggg\",\"title\":\"Cool Artist - Nice Song (Official Video) [HD]\",\"uploader\":\"Some Channel\"}]}'
 ")
 file(CHMOD "${dir}/bin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+# I285j: the YouTube Music call goes through curl; this fake one fails (fallback to ytsearch) until ${dir}/ytm.json exists, then
+# answers it. Rows: a song with an escaped quote, a song without artist run, a row without flexColumns (skipped).
+file(WRITE "${dir}/bin/curl" "#!/bin/sh
+for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/curl.log\"; done
+[ -f \"${dir}/ytm.json\" ] && exec cat \"${dir}/ytm.json\"
+exit 22
+")
+file(CHMOD "${dir}/bin/curl" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 set(ENV{SELECTA_CACHE_DIR} "${dir}/cache")
 set(ENV{SELECTA_YTDLP_DIRS} "${dir}/none") # hermetic: no real Homebrew yt-dlp
 set(db "${dir}/search.db")
@@ -36,13 +44,36 @@ endif()
 need("sentinel: the search ran" "${raw}" "SOURCESEARCH runs=[1-9]")
 need("row one" "${raw}" "youtube:aaaaaaaaaaa")
 need("row two" "${raw}" "youtube:bbbbbbbbbbb")
-need("done with the filtered count" "${raw}" "search_done[^\n]*2")
+need("done with the filtered count" "${raw}" "search_done[^\n]*3")
+need("fallback title cleaned" "${raw}" "Nice Song")
+if(raw MATCHES "Official Video|\\[HD\\]")
+  message(FATAL_ERROR "I285j: noise left in a fallback title\n${raw}")
+endif()
 if(raw MATCHES "UCchannel")
   message(FATAL_ERROR "I285a: a non-video entry became a row\n${raw}")
 endif()
 need("helper counter and state" "${raw}" "SOURCESTATS youtube known=1 helper_runs=1 state=ok")
 file(READ "${dir}/argv.log" argv)
 need("helper command" "${argv}" "--dump-single-json\n--flat-playlist\nytsearch25:it's chip\n")
+
+# I285j: fallback cleaning (the fake yt-dlp above answered titles "Chip Dream", "Second"; checked via a second answer).
+# YouTube Music answer: the music rows replace ytsearch and yt-dlp is not run (helper_runs=0).
+file(WRITE "${dir}/ytm.json" "{\"contents\":[{\"musicResponsiveListItemRenderer\":{\"overlay\":{\"videoId\":\"mmmmmmmmmmm\"},\"flexColumns\":[{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"runs\":[{\"text\":\"Song \\\"One\\\" \\u00e5\"}]}}},{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"runs\":[{\"text\":\"Artist One\"},{\"text\":\" \\u2022 \"},{\"text\":\"Album One\"},{\"text\":\" \\u2022 \"},{\"text\":\"3:45\"}]}}}],\"menu\":{\"text\":\"Shuffle play\"},\"playlistItemData\":{\"videoId\":\"mmmmmmmmmmm\"}}},{\"musicResponsiveListItemRenderer\":{\"menu\":{}}},{\"musicResponsiveListItemRenderer\":{\"overlay\":{\"videoId\":\"nnnnnnnnnnn\"},\"flexColumns\":[{\"x\":{\"text\":{\"runs\":[{\"text\":\"Song Two\"}]}}},{\"x\":{\"text\":{\"runs\":[{\"text\":\"Artist Two\"}]}}}],\"menu\":{}}}]}")
+file(REMOVE "${dir}/argv.log")
+file(WRITE "${dir}/m.sel" "SOURCE_SEARCH youtube \"x\"\n@search_wait\n@source_search\n@source_stats youtube\n")
+execute_process(COMMAND "${CLI}" script "${dir}/m.sel" --db "${db}"
+  OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+set(raw "${o}${e}")
+need("music row one" "${raw}" "youtube:mmmmmmmmmmm")
+need("music row two" "${raw}" "youtube:nnnnnnnnnnn")
+need("music title decoded" "${raw}" "Song [^\n]*One[^\n]*å")
+need("music artist" "${raw}" "Artist One")
+need("music done count" "${raw}" "search_done[^\n]*2")
+need("no helper run" "${raw}" "helper_runs=0")
+if(EXISTS "${dir}/argv.log")
+  message(FATAL_ERROR "I285j: yt-dlp ran although the music search answered")
+endif()
+file(REMOVE "${dir}/ytm.json")
 
 # I285b: OPEN of a pasted youtube.com / youtu.be link resolves through the helper (-g, the id), counted by STREAMSOURCE; the
 # stream itself (a dead local port) fails after the resolve, which is not what this row checks.
@@ -58,6 +89,7 @@ foreach(link "https://www.youtube.com/watch?v=ccccccccccc&t=5" "https://youtu.be
 endforeach()
 
 set(ENV{PATH} "/usr/bin:/bin")
+set(ENV{SELECTA_YTMUSIC} "0") # no live network call
 file(WRITE "${dir}/m.sel" "SOURCE_SEARCH youtube chip\n@search_wait\n")
 execute_process(COMMAND "${CLI}" script "${dir}/m.sel" --db "${db}"
   OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
