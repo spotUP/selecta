@@ -629,6 +629,8 @@ typedef struct sel_engine_stats {
     uint32_t folder_ops;          /* FOLDER_ADD/MOVE/DEL and PLAYLIST_MOVE run against the library (I178 sentinel) */
     uint32_t import_runs;         /* PLAYLIST_IMPORT files parsed and appended (I652c sentinel) */
     uint32_t import_added;        /* songs the last PLAYLIST_IMPORT appended */
+    uint32_t expand_runs;         /* I285v: playlist search hits turned into a playlist (sentinel) */
+    uint32_t expand_id;           /* I285v: database id of the playlist the last one made */
     uint32_t addf_runs;           /* PLAYLIST_ADD_FOLDER scans finished and appended (I652d sentinel) */
     uint32_t lib_publishes;       /* I1077c sentinel: library_serial publishes made from the store write generation */
     uint32_t lib_models_followed; /* I1077c sentinel: times the engine models were read again after a publish */

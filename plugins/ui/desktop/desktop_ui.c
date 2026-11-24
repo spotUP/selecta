@@ -355,6 +355,7 @@ typedef struct desk {
     int imp_wait;            /* I652c: a playlist dialog is open, its answer arrives as a drop: 1 playlist file, 2 folder (I652d) */
     uint32_t addf_sent, addf_seen; /* I652d sentinels: PLAYLIST_ADD_FOLDER lines sent / engine folder adds the UI has shown */
     uint32_t pl_fail_seen; /* I652e: engine import / add-folder failures the UI has shown */
+    uint32_t expand_seen; /* I285v: engine expand_runs the UI has opened a page for */
     uint32_t imp_sent, imp_seen; /* I652c sentinels: PLAYLIST_IMPORT lines sent / engine import runs the UI has shown */
     uint32_t pls_adds;       /* I652a: PLAYLIST_ADD_SONG lines sent from the empty-playlist search */
     uint32_t pls_find_sig;   /* I652a: signature of the search result last drawn under the empty playlist's field */
@@ -17043,6 +17044,19 @@ static void desk_import_follow(desk* d) {
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;
 }
 
+/* I285v: a playlist search hit became a playlist; open its page so the songs are listed (the name comes from the engine page). */
+static void desk_expand_follow(desk* d) {
+    sel_engine_stats es;
+    sel_engine_stats_get(d->engine, &es);
+    if (es.expand_runs == d->expand_seen) {
+        return;
+    }
+    d->expand_seen = es.expand_runs;
+    desk_page_goto(d, SEL_UIM_PG_COLLECTION);
+    d->side_stale = 1u;
+    pls_open(d, es.expand_id, NULL);
+}
+
 /* Both playlist jobs report through here: a failure toast replaces the count toast of the same run. */
 static void desk_playlist_job_follow(desk* d) {
     sel_engine_stats es;
@@ -17055,6 +17069,7 @@ static void desk_playlist_job_follow(desk* d) {
         return;
     }
     desk_import_follow(d);
+    desk_expand_follow(d);
     desk_addf_follow(d);
 }
 

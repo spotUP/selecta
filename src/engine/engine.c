@@ -502,6 +502,7 @@ struct sel_engine {
     int lists_check;                           /* I1234: the Playlists view opened; the next folders answer decides which PLAYLISTS_ONLY sources sync */
     uint32_t lists_syncs;                      /* I1234: syncs of PLAYLISTS_ONLY sources the Playlists view queued (sentinel) */
     uint32_t import_runs, import_added, import_missing; /* PLAYLIST_IMPORT sentinel and last result (I652c) */
+    uint32_t expand_runs, expand_id;           /* I285v: playlist hits turned into a Selecta playlist: counter and the last playlist's id */
     uint32_t stream_adds;                      /* STREAM_ADD URLs saved (I725a) */
     uint32_t pl_fail_runs, pl_fail_reason;     /* last failed PLAYLIST_IMPORT / PLAYLIST_ADD_FOLDER: counter and SEL_PLFAIL_* (I652e) */
     uint32_t songs_runs, songs_done, songs_stale, songs_skipped; /* SONGS_* sentinel, songs handled by the last verb, stale refusals (I632b) */
@@ -3726,6 +3727,8 @@ static void wq_expand_done(sel_engine* e, sel_wq_op* op) {
         return;
     }
     folders_reload_posted(e);
+    e->expand_id = op->u1; /* I285v: the UIs open the new playlist so its songs are listed */
+    e->expand_runs++;
     if (op->u2) playlist_play(e, op->u1, "PLAYLIST_IMPORT");
 }
 
@@ -13455,6 +13458,8 @@ static void stats_get_live(const sel_engine* e, sel_engine_stats* out) {
     out->sticker_ops = e->sticker_ops;
     out->folder_ops = e->folder_ops;
     out->import_runs = e->import_runs;
+    out->expand_runs = e->expand_runs;
+    out->expand_id = e->expand_id;
     out->import_added = e->import_added;
     out->addf_runs = e->addf_runs;
     out->lib_publishes = e->gen_publishes;
