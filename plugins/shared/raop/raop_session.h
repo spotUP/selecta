@@ -18,6 +18,8 @@ typedef struct raop_stats {
 #define RAOP_PKT_BYTES (12 + RAOP_ALAC_BYTES)
 #define RAOP_RING 64           /* sent packets kept for resend: about 0.5 s */
 #define RAOP_SYNC_FRAMES 44100 /* one sync per second of stream time */
+#define RAOP_META_FIELD 255    /* bytes kept per DMAP string (title, artist, album) */
+#define RAOP_META_MAX (8 + 3 * (8 + RAOP_META_FIELD))
 
 typedef struct raop_session {
     int tcp, udp;
@@ -39,6 +41,7 @@ typedef struct raop_session {
     unsigned local_ctl, local_tim;
     uint32_t last_sync;                      /* RTP timestamp of the last sync packet */
     uint8_t ring[RAOP_RING][RAOP_PKT_BYTES]; /* sent packets, index = seq % RAOP_RING */
+    uint8_t meta[RAOP_META_MAX];             /* DMAP song details body, kept off the 68k stack */
 } raop_session;
 
 /* Connects to host:rtsp_port and runs OPTIONS, ANNOUNCE, SETUP, RECORD. rng seeds key, IV, session id, SSRC and the OAEP
@@ -53,6 +56,13 @@ void raop_session_service(raop_session *s);
 unsigned raop_session_latency_ms(const raop_session *s);
 /* Volume in tenths of a dB, -300 .. 0, or -1440 for mute (integer only, no float on the 020). */
 int raop_session_set_volume(raop_session *s, int tenth_db);
+/* I1390c: receiver "now playing" data, each one SET_PARAMETER with RTP-Info: rtptime of the current stream position.
+ * Song details as an application/x-dmap-tagged mlit (minm title, asar artist, asal album; NULL sends an empty item). */
+int raop_session_set_metadata(raop_session *s, const char *title, const char *artist, const char *album);
+/* Cover art sent from the caller's buffer as image/png when it starts with the PNG signature, else image/jpeg. */
+int raop_session_set_cover(raop_session *s, const uint8_t *image, size_t len);
+/* Progress as "progress: start/current/end" in RTP timestamps (start = song start, end = start + song frames). */
+int raop_session_set_progress(raop_session *s, uint32_t start, uint32_t current, uint32_t end);
 int raop_session_flush(raop_session *s);
 /* TEARDOWN, then closes both sockets. */
 void raop_session_close(raop_session *s);

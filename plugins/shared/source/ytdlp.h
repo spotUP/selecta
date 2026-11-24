@@ -1,0 +1,52 @@
+/* Shared yt-dlp runner of the yt-dlp source plugins (I285p-P1, design 2026-11-24-i285p-ytdlp-sites section 2.2): helper spawn
+ * under a wall-clock alarm, login flag, flat JSON entry reader, playlist import and the play pipe (yt-dlp -> ffmpeg FLAC with a
+ * spool). Extracted from plugins/sources/youtube/youtube.c without behaviour change. Runs only on the desktop (popen, a POSIX shell); on the Amiga popen fails at once (I285i relay).
+ * Static library: each plugin module carries its own copy, so the run counter and state are per source. */
+#ifndef SELECTA_SHARED_YTDLP_H
+#define SELECTA_SHARED_YTDLP_H
+
+#include <selecta/host.h>
+#include <selecta/source.h>
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+/* A GUI started from Finder or a launcher has PATH=/usr/bin:/bin, without the Homebrew dirs where yt-dlp lives (I285c): append them,
+ * after PATH so a system yt-dlp still wins; SELECTA_YTDLP_DIRS replaces the list (tests). Exit 127 when yt-dlp is absent. */
+#define YTDLP_PATH_SETUP \
+    "PATH=\"$PATH:${SELECTA_YTDLP_DIRS-/opt/homebrew/bin:/usr/local/bin}\"; export PATH; command -v yt-dlp >/dev/null 2>&1 || exit 127; "
+
+/* One yt-dlp site (a row of the site table, design section 2.3). */
+typedef struct ytdlp_site {
+    const char* id;     /* source id: prefix of the stderr line and of the spool file name */
+    const char* format; /* format label of a song row ("YouTube") */
+    /* the trust boundary: 1 only for a path whose every byte may sit inside single quotes in a shell string */
+    int (*path_ok)(const char* path);
+    /* yt-dlp's argument for a valid path (YouTube: the bare id; other sites: the page URL); 0 when it does not fit */
+    int (*play_arg)(const char* path, char* out, size_t n);
+    void (*tidy)(char* title, char* artist); /* row title cleanup, or NULL */
+} ytdlp_site;
+
+/* Appends `s` single-quoted to cmd (a quote inside becomes '\''). 0 when it does not fit. */
+int ytdlp_quote(char* cmd, size_t n, const char* s);
+/* Control characters to spaces, in place. */
+void ytdlp_clean(char* s);
+/* `--cookies-from-browser <b> ` for pref sources.youtube_login = safari|chrome|firefox, else "" (I285q). */
+const char* ytdlp_login_flag(const sel_host* host);
+/* Runs `yt-dlp <flags> <arg>` under a 60 s alarm and returns its stdout (close with ytdlp_close). Counts a run. */
+FILE* ytdlp_open(const sel_host* host, const char* flags, const char* arg);
+/* pclose plus state: 1 on success; on failure 0 and one stderr line "<tag>: yt-dlp <what> failed (...)". */
+int ytdlp_close(FILE* f, const char* what, const char* tag);
+/* One background `--simulate` per process to warm yt-dlp's caches (I285z2b); skipped under SELECTA_YTDLP_DIRS. */
+void ytdlp_warm_once(void);
+/* The stats hook pair: helper runs and the last outcome (idle, ok, missing, failed). */
+void ytdlp_stats(uint32_t* runs, const char** state);
+/* Reads {"entries":[..]} and sends the entries whose id passes site->path_ok as rows; returns the row count. */
+int ytdlp_read_entries(FILE* f, sel_search_sink* sink, const ytdlp_site* site);
+/* The `pipe:` command that plays path ("<path>" or "<path>@<seconds>", a seek); 0 when the path is refused or out is short. */
+int ytdlp_play_url(const sel_host* host, const ytdlp_site* site, const char* path, char* out, size_t n);
+/* Playlist import: `yt-dlp --flat-playlist --dump-single-json <url>`; the row count, -1 when the helper fails. */
+int ytdlp_expand(const sel_host* host, const ytdlp_site* site, const char* url, sel_search_sink* sink);
+
+#endif

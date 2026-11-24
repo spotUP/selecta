@@ -574,6 +574,32 @@ static int composer_art(sel_library* lib, const char* key, int id, sel_scrape_st
     return ok;
 }
 
+/* I285o4 (design 3): a YouTube song's cover is its video thumbnail, derived from the id (youtube:<11 character id>); maxresdefault, hqdefault on a miss.
+ * No Demozoo query for these keys. shortcut: stored uncropped (the cover tile letterboxes it), a square centre crop needs a decoder in the library;
+ * a video with neither thumbnail is asked again on the next play. */
+static void yt_thumb(sel_library* lib, const char* key, int id, sel_scrape_stats* st) {
+    static const char* const name[] = {"maxresdefault", "hqdefault"};
+    char base[256], url[SCRAPE_URL_MAX];
+    scrape_buf img;
+    int k, ok = 0;
+
+    if (dz_has(lib, id, "cover", NULL, 0) > 0) return;
+    img.data = malloc(DZ_IMAGE_MAX);
+    if (img.data == NULL) return;
+    img.cap = DZ_IMAGE_MAX;
+    base_url("SELECTA_ART_YT_BASE", "https://i.ytimg.com", base, sizeof base); /* test knob (and the Amiga relay later) */
+    for (k = 0; k < 2 && !ok; k++) {
+        snprintf(url, sizeof url, "%s/vi/%s/%s.jpg", base, key + 8, name[k]);
+        if (scrape_get(url, &img, st) == 1 && img.len < DZ_IMAGE_MAX && is_image(&img)) {
+            dz_put(lib, id, "cover", img.data, img.len);
+            dz_put(lib, id, "dz_key", key, strlen(key));
+            st->scraped++;
+            ok = 1;
+        }
+    }
+    free(img.data);
+}
+
 /* I1465a: `own` is the song's key; everything stored or asked (stills, dz_key, misses, DeepSID, the Demozoo query) uses its meta key `key`. */
 static int dz_step(sel_library* lib, const char* own, sel_scrape_stats* st) {
     char key[1100], base[256], url[SCRAPE_URL_MAX], ke[1500], meta[600], shot[SCRAPE_URL_MAX], stamp[24];
@@ -592,6 +618,10 @@ static int dz_step(sel_library* lib, const char* own, sel_scrape_stats* st) {
     op.cap = sizeof key;
     if (art_request(lib, &op) <= 0) snprintf(key, sizeof key, "%s", own);
     id = sel_art_dz_id(key);
+    if (strncmp(key, "youtube:", 8) == 0 && key[8] != '\0') {
+        yt_thumb(lib, key, id, st);
+        return 1;
+    }
     memset(&op, 0, sizeof op);
     op.op = SEL_ART_FIND;
     op.ref = own;

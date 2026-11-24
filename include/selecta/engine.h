@@ -138,6 +138,13 @@ typedef struct sel_view_state {
                                 queue edit): the SONGS_* verbs refuse a selection made against another version (I632b) */
 } sel_view_state;
 
+/* I285o: one chapter of the open song (a YouTube video's chapters); the title is cut to 63 bytes. */
+#define SEL_CHAPTERS_MAX 64u
+typedef struct sel_chapter {
+    uint32_t start_ms;
+    const char* title;
+} sel_chapter;
+
 typedef struct sel_song_state {
     uint32_t queue_id; /* 0 = opened outside the queue */
     uint32_t subsong, subsong_count;
@@ -152,6 +159,9 @@ typedef struct sel_song_state {
     uint32_t sysfile_state;      /* I710ga4: SEL_SYSF_ST_*; not NONE while the requested song waits for a required system file */
     const char* sysfile_label;   /* the waiting file's declared LABEL (registry-owned), NULL when sysfile_state is NONE */
     const char* sysfile_name;    /* I710ga6: the waiting file's store name (the SYSFILE_INSTALL / SYSFILE_RETRY argument), NULL when sysfile_state is NONE */
+    uint32_t chapter_count;      /* I285o: chapters of the open song, 0: none (at most SEL_CHAPTERS_MAX) */
+    const sel_chapter* chapters; /* start order, valid until next pump; NULL when chapter_count is 0 */
+    int32_t chapter_index;       /* the chapter at position_ms, -1: none */
 } sel_song_state;
 #define SEL_SYSF_ST_NONE 0u     /* no song waits for a system file */
 #define SEL_SYSF_ST_FETCHING 1u /* the file is being downloaded in the background */
@@ -630,6 +640,8 @@ typedef struct sel_engine_stats {
     uint32_t folder_ops;          /* FOLDER_ADD/MOVE/DEL and PLAYLIST_MOVE run against the library (I178 sentinel) */
     uint32_t import_runs;         /* PLAYLIST_IMPORT files parsed and appended (I652c sentinel) */
     uint32_t import_added;        /* songs the last PLAYLIST_IMPORT appended */
+    uint32_t expand_runs;         /* I285v: playlist search hits turned into a playlist (sentinel) */
+    uint32_t expand_id;           /* I285v: database id of the playlist the last one made */
     uint32_t addf_runs;           /* PLAYLIST_ADD_FOLDER scans finished and appended (I652d sentinel) */
     uint32_t lib_publishes;       /* I1077c sentinel: library_serial publishes made from the store write generation */
     uint32_t lib_models_followed; /* I1077c sentinel: times the engine models were read again after a publish */

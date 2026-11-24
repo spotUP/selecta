@@ -165,6 +165,7 @@
     X(LIBRARY_SCAN)                                                                           \
     X(LIBRARY_SYNC)                                                                           \
     X(SOURCE_PIN)                                                                             \
+    X(SOURCE_SAVE)                                                                            \
     X(SYSFILE_INSTALL)                                                                        \
     X(SYSFILE_RETRY)                                                                          \
     X(SUPPORT_GET)                                                                            \
@@ -505,6 +506,7 @@ struct sel_engine {
     int lists_check;                           /* I1234: the Playlists view opened; the next folders answer decides which PLAYLISTS_ONLY sources sync */
     uint32_t lists_syncs;                      /* I1234: syncs of PLAYLISTS_ONLY sources the Playlists view queued (sentinel) */
     uint32_t import_runs, import_added, import_missing; /* PLAYLIST_IMPORT sentinel and last result (I652c) */
+    uint32_t expand_runs, expand_id;           /* I285v: playlist hits turned into a Selecta playlist: counter and the last playlist's id */
     uint32_t stream_adds;                      /* STREAM_ADD URLs saved (I725a) */
     uint32_t pl_fail_runs, pl_fail_reason;     /* last failed PLAYLIST_IMPORT / PLAYLIST_ADD_FOLDER: counter and SEL_PLFAIL_* (I652e) */
     uint32_t songs_runs, songs_done, songs_stale, songs_skipped; /* SONGS_* sentinel, songs handled by the last verb, stale refusals (I632b) */
@@ -750,6 +752,7 @@ struct sel_engine {
     sel_sync_ctx search_ctx;
     uint32_t source_searches;      /* searches started (STAT_SOURCE_SEARCHES) */
     uint32_t source_pins;          /* I406b: hits handed to the library (search_pin) */
+    uint32_t source_saves;         /* I285n: YouTube songs saved into the library as files (SOURCE_SAVE) */
     uint32_t write_gen_seen, pin_gen_seen; /* I1077c: sel_library_write_gen / _pin_gen at the last pump pass */
     uint32_t touch_gen_seen;       /* I1130a: sel_library_touch_gen at the last pump pass */
     int gen_pending, gen_flush, gen_pins_only; /* I1077c: a committed write not yet published; flush = a task ended, publish now; pins_only = every commit since was a pin */
@@ -945,6 +948,7 @@ struct sel_engine {
     sel_library* lib;     /* the database of the front end; NULL: no library */
     uint32_t pf_id;       /* queue entry id whose song is being prefetched (I168); 0 = none */
     uint32_t pf_qver;     /* queue version that request was made under */
+    char pw_key[1024];    /* I285m: queue key whose stream prefetch_sync prewarmed; "" = none */
     uint32_t sm_key;      /* smart download plan made for this queue version, playing entry and prefs generation (I169); 0 = none */
     char* res_text;       /* last query result: keys, each NUL terminated */
     uint32_t res_count;
@@ -3748,6 +3752,8 @@ static void wq_expand_done(sel_engine* e, sel_wq_op* op) {
         return;
     }
     folders_reload_posted(e);
+    e->expand_id = op->u1; /* I285v: the UIs open the new playlist so its songs are listed */
+    e->expand_runs++;
     if (op->u2) playlist_play(e, op->u1, "PLAYLIST_IMPORT");
 }
 
@@ -3975,17 +3981,23 @@ static void support_take(sel_engine* e) {
     __atomic_store_n(&e->sup_state, 0, __ATOMIC_RELEASE);
 }
 
+/* I285b: a pasted youtube.com link becomes youtube:<id> (written to buf); only a streams source's key replaces the URL (a modland
+ * URL still streams as given). Returns buf or ref. OPEN and the queue adders share it. */
+static const char* stream_key_of_url(const char* ref, char* buf, size_t n) {
+    char src[SEL_SOURCE_ID_MAX], path[SEL_DEFERRED_PATH_MAX];
+
+    return sel_song_key_of_url(ref, buf, n) && sel_song_key_split(buf, src, sizeof src, path, sizeof path) && sel_source_is_stream(src) ? buf
+                                                                                                                                  : ref;
+}
+
 static void cmd_OPEN(sel_engine* e, const sel_message* m) {
     if (sel_share_is_link(m->args[0].v.s)) {
         open_share_link(e, m->args[0].v.s);
         return;
     }
     if (playlist_key_play(e, m->args[0].v.s, "OPEN", 1)) return; /* I1389: never hand a .prg playlist to the replayer lookup */
-    char url_key[SEL_DEFERRED_PATH_MAX], url_src[SEL_SOURCE_ID_MAX], url_path[SEL_DEFERRED_PATH_MAX];
-    /* I285b: a pasted youtube.com link becomes youtube:<id>; only a streams source's key replaces the URL (a modland URL still streams as given) */
-    int from_url = sel_song_key_of_url(m->args[0].v.s, url_key, sizeof url_key) && sel_song_key_split(url_key, url_src, sizeof url_src, url_path, sizeof url_path) &&
-                   sel_source_is_stream(url_src);
-    const char* arg = from_url ? url_key : m->args[0].v.s;
+    char url_key[SEL_DEFERRED_PATH_MAX];
+    const char* arg = stream_key_of_url(m->args[0].v.s, url_key, sizeof url_key);
 
     if (expand_hit(e, arg, 1)) return; /* I285k step 2: a playlist hit imports and starts at track 1 */
     search_pin(e, arg);
@@ -4562,6 +4574,39 @@ static void smart_sync(sel_engine* e, int allowed) {
     }
 }
 
+/* I285m: the next queue entry's stream (YouTube: yt-dlp resolve plus first bytes) is opened once, PREWARM_LEAD_MS before the
+ * current song ends (at once when the end is unknown), and its parked helper is stopped when the next entry changes (skip,
+ * queue edit). The lead stays under the 150 s park limit in stream_open.c, so the parked stream is still fresh at the switch.
+ * shortcut: a pause longer than 150 s lets the parked stream age out and it is not reopened (cold start); reopen on resume if that matters. */
+#define PREWARM_LEAD_MS 90000u
+static void pw_sync(sel_engine* e, uint32_t next) {
+    const char* want;
+    uint32_t end;
+    /* e->deferred: an OPEN waits a pump (I906g library read, I1415 Starting) with q_playing already on the new entry, so `next`
+     * is the entry after it; syncing now would stop the parked stream that very OPEN is about to adopt. */
+    if (e->state.play != SEL_PLAYING || e->cur == SEL_SLOT_NONE || e->deferred) {
+        return; /* paused, stopped or opening: leave the parked stream for the OPEN that adopts it */
+    }
+    want = next < e->queue.count ? sel_queue_path(&e->queue, next) : NULL;
+    if (e->pw_key[0] != '\0' && (want == NULL || strcmp(e->pw_key, want) != 0)) {
+        sel_net_read r;
+        memset(&r, 0, sizeof r);
+        net_station(e, e->pw_key, &r, 0u);
+        if (!r.fail && r.station) sel_live_prewarm_cancel(r.path);
+        e->pw_key[0] = '\0';
+    }
+    if (want == NULL || e->pw_key[0] != '\0') {
+        return;
+    }
+    end = e->state.song.duration_ms;
+    if (e->max_song_ms != 0u && (end == 0u || e->max_song_ms < end)) end = e->max_song_ms;
+    if (end != 0u && e->state.song.position_ms + PREWARM_LEAD_MS < end) {
+        return;
+    }
+    stream_prewarm(e, want); /* a non-stream key is a no-op there; pw_key still records it so the call is made once */
+    snprintf(e->pw_key, sizeof e->pw_key, "%s", want);
+}
+
 static void prefetch_sync(sel_engine* e) {
     uint32_t next = SEL_QUEUE_NONE;
     int allowed;
@@ -4581,7 +4626,7 @@ static void prefetch_sync(sel_engine* e) {
     if (e->state.play == SEL_PLAYING && e->cur != SEL_SLOT_NONE && e->q_playing != 0 && e->repeat != 1u) {
         next = queue_next_index(e);
     }
-    if (next < e->queue.count) stream_prewarm(e, sel_queue_path(&e->queue, next));
+    pw_sync(e, next);
     if (next < e->queue.count && sel_cache_is_remote(sel_queue_path(&e->queue, next))) {
         if (e->pf_id != e->queue.entries[next].id || e->pf_qver != e->queue.version) {
             char rules[512];
@@ -4792,6 +4837,8 @@ static int engine_queue_insert(sel_engine* e, sel_queue* q, uint32_t at, const c
 
 static void queue_insert(sel_engine* e, uint32_t at, const char* path, const char* who) {
     uint32_t id;
+    char url_key[SEL_DEFERRED_PATH_MAX];
+    path = stream_key_of_url(path, url_key, sizeof url_key); /* a queued youtu.be link plays as youtube:<id>, as OPEN does */
     /* I1389: a playlist row expands to its songs on the worker; the activating callers start the first one, the adders do not.
      * shortcut: the songs are appended at the end, not at `at`; upgrade when a play-next of a HippoPlayer row must keep its place. */
     if (playlist_key_play(e, path, who, strcmp(who, "VIEW_ACTIVATE") == 0 || strcmp(who, "PLAY_QUERY") == 0)) return;
@@ -6051,6 +6098,20 @@ static void scan_start(sel_engine* e, const char* root) {
     }
 }
 
+/* Starts a scan of root now, or queues it behind the running scan or sync (I506; shared with SOURCE_SAVE, I285n). */
+static void scan_request(sel_engine* e, const char* root) {
+    if (!e->scan_running && !e->sync_running) {
+        scan_start(e, root);
+        return;
+    }
+    if (e->scan_next_n >= SEL_SCAN_QUEUE) {
+        sel_engine_report_error(e, "scan_busy", root);
+        return;
+    }
+    snprintf(e->scan_next[e->scan_next_n], sizeof e->scan_next[0], "%s", root);
+    e->scan_next_n++;
+}
+
 /* LIBRARY_SCAN <dir>: scans the directory tree (and the archives in it) on the library job thread (I158, I158a, I159,
  * I336). The shell loop never waits for it: scan_collect answers with a LIBRARY_RESULT carrying the scanned path and the
  * file count once the task ended. A LIBRARY_SCAN while one runs waits in scan_next and starts when the running one ends,
@@ -6060,16 +6121,118 @@ static void cmd_LIBRARY_SCAN(sel_engine* e, const sel_message* m) {
         sel_engine_report_error(e, "no_library", "LIBRARY_SCAN");
         return;
     }
-    if (!e->scan_running && !e->sync_running) {
-        scan_start(e, m->args[0].v.s);
+    scan_request(e, m->args[0].v.s);
+}
+
+/* I285n: SOURCE_SAVE <key> [dir] saves a YouTube song into the library as a local file. The key resolves through
+ * net_station to the same `pipe:` yt-dlp command playback uses (I285h); the record sink of the live download
+ * (sel_live_open_record, as `selecta-cli record`) writes the bytes to <dir>/<id>.part, the file is renamed after its
+ * magic, and dir is scanned (scan_request) so the song shows as a normal local library row. dir defaults to
+ * $HOME/Music/Selecta. Amiga: no pipe/fork source there (YouTube reaches it through the host relay), so the command
+ * answers save_failed. */
+#if !defined(__amigaos__) && !defined(AMIGA)
+#include <sys/stat.h>
+#include <unistd.h>
+
+/* The file extension the saved bytes need for the scan to pick a replayer. */
+static const char* save_ext(const char* path) {
+    unsigned char h[1084];
+    size_t n = 0;
+    FILE* f = fopen(path, "rb");
+
+    memset(h, 0, sizeof h);
+    if (f != NULL) {
+        n = fread(h, 1, sizeof h, f);
+        fclose(f);
+    }
+    if (n >= 4 && memcmp(h, "fLaC", 4) == 0) return "flac"; /* ffmpeg present: the pipe transcodes to FLAC */
+    if (n >= 8 && memcmp(h + 4, "ftyp", 4) == 0) return "m4a";
+    if (n >= 3 && (memcmp(h, "ID3", 3) == 0 || (h[0] == 0xFFu && (h[1] & 0xE0u) == 0xE0u))) return "mp3";
+    if (n >= 1084 && memcmp(h + 1080, "M.K.", 4) == 0) return "mod";
+    if (n >= 12 && memcmp(h, "FORM", 4) == 0 && memcmp(h + 8, "MODL", 4) == 0) return "mod"; /* ProTracker 3.6 IFF (the test fixture) */
+    /* shortcut: raw yt-dlp output without ffmpeg is webm/opus and Selecta has no Opus decoder, so that row will not play;
+     * upgrade when an Opus replayer lands or when the save pipe forces ffmpeg. */
+    return "webm";
+}
+
+/* Writer thread: drains the pipe into the record file until yt-dlp ends (the loop of apps/selecta-cli/record.c).
+ * shortcut: one long op holds other library writes back for the download time; move it to its own thread if saving a
+ * long mix makes library edits lag. */
+static void wq_save_run(sel_library* lib, sel_wq_op* op) {
+    char part[1024], fin[1024];
+    sel_live* live;
+    int failed;
+    unsigned long bytes;
+
+    (void)lib;
+    op->rc = 0;
+    (void)mkdir(op->s[1], 0755); /* one level: the parent ($HOME/Music) exists on a desktop */
+    snprintf(part, sizeof part, "%s/%s.part", op->s[1], op->s[2]);
+    live = sel_live_open_record(sel_host_default(), op->s[0], NULL, 0, part, 0);
+    if (live == NULL) return;
+    for (;;) {
+        sel_live_discard(live, 65536u); /* no decoder reads the ring: keep the pipe flowing */
+        if (sel_live_finished(live)) break;
+        usleep(2000);
+    }
+    failed = sel_live_failed(live);
+    bytes = sel_live_recorded(live);
+    sel_live_close(live);
+    if (failed || bytes == 0) {
+        remove(part);
         return;
     }
-    if (e->scan_next_n >= SEL_SCAN_QUEUE) {
-        sel_engine_report_error(e, "scan_busy", m->args[0].v.s);
+    snprintf(fin, sizeof fin, "%s/%s.%s", op->s[1], op->s[2], save_ext(part));
+    op->rc = rename(part, fin) == 0;
+}
+
+/* Pump: count the save and scan its folder so the file becomes a library row. */
+static void wq_save_done(sel_engine* e, sel_wq_op* op) {
+    if (!op->rc) {
+        sel_engine_report_error(e, "save_failed", "SOURCE_SAVE");
         return;
     }
-    snprintf(e->scan_next[e->scan_next_n], sizeof e->scan_next[0], "%s", m->args[0].v.s);
-    e->scan_next_n++;
+    e->source_saves++;
+    scan_request(e, op->s[1]);
+}
+#endif
+
+static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
+#if defined(__amigaos__) || defined(AMIGA)
+    (void)m;
+    sel_engine_report_error(e, "save_failed", "SOURCE_SAVE");
+#else
+    const char* key = m->args[0].v.s;
+    char dir[1024], id[64];
+    sel_net_read r;
+    size_t n = 0;
+
+    if (e->lib == NULL || key == NULL || strncmp(key, "youtube:", 8) != 0) {
+        sel_engine_report_error(e, "not_a_stream", "SOURCE_SAVE"); /* a radio station never ends: YouTube songs only */
+        return;
+    }
+    for (key += 8; *key != '\0' && n + 1 < sizeof id; key++) { /* the video id names the file: keep it path-safe */
+        char c = *key;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') id[n++] = c;
+    }
+    id[n] = '\0';
+    memset(&r, 0, sizeof r);
+    net_station(e, m->args[0].v.s, &r, 0u);
+    if (n == 0 || r.fail || !r.station) {
+        sel_engine_report_error(e, "not_a_stream", "SOURCE_SAVE");
+        return;
+    }
+    if (m->argc > 1 && m->args[1].v.s != NULL && m->args[1].v.s[0] != '\0') {
+        snprintf(dir, sizeof dir, "%s", m->args[1].v.s);
+    } else {
+        snprintf(dir, sizeof dir, "%s/Music/Selecta", getenv("HOME") != NULL ? getenv("HOME") : ".");
+    }
+    if (wq_new(e, wq_save_run, wq_save_done, r.path, dir, id) == NULL) {
+        sel_engine_report_error(e, "library_busy", "SOURCE_SAVE");
+        return;
+    }
+    wq_submit(e);
+#endif
 }
 
 /* Starts the oldest queued LIBRARY_SCAN root, if any (I506). */
@@ -7313,11 +7476,14 @@ static uint32_t search_pick_songs(const sel_engine* e, uint32_t* pick) {
 /* I1019b: one "H From <name> (n)" section per source of the current query, after the library groups. The rows are the source's hits
  * as keyed song rows ("S <source:path>\t<title>  <artist>", the key VIEW_ACTIVATE plays and search_pin finds) or one keyless state
  * row: Searching (queued or running), Could not reach <name> (failed), No results (done, no hits). A row that does not fit the text
- * buffer is left out whole. Returns the new text length. */
+ * buffer is left out whole. I285d: each source's hit rows get a fair share of the text still free (free / sources left), so 40 long
+ * hits from early sources can no longer fill the buffer and drop the heading of a later source (YouTube vanished from the fan-out).
+ * The heading keeps the true count. Returns the new text length. */
 static size_t search_reload_sources(const sel_engine* e, char* text, size_t o, size_t cap) {
     uint32_t b, i;
 
     for (b = 0; b < e->search_buckets; b++) {
+        size_t lim = o + (cap - o) / (e->search_buckets - b);
         const char* id = e->search_bucket[b].id;
         const sel_source* src = sel_source_find(id);
         const char* name = src != NULL && src->name != NULL ? src->name : id;
@@ -7345,7 +7511,7 @@ static size_t search_reload_sources(const sel_engine* e, char* text, size_t o, s
             const sel_search_hit* h = &e->search_bucket[b].hit[i];
 
             w = snprintf(text + o, cap - o, "S %s\t%s\x1f%s\n", h->key, h->title, h->artist);
-            if (w < 0 || (size_t)w >= cap - o) {
+            if (w < 0 || (size_t)w >= cap - o || o + (size_t)w > lim) {
                 break;
             }
             o += (size_t)w;
@@ -9580,14 +9746,14 @@ static void* search_job_main(void* arg) {
     /* I1231b: the cache never makes a search wait. The library's call lock is held for a whole library job (I782), e.g. the FTS
      * search of the same query; a busy lock skips the read (the network answer lands as before) or the write. */
     if (j->chit != NULL) {
-        int was = sel_library_nowait(1);
+        int was = sel_library_nowait(2); /* I285x: brief wait, so the fan-out's threads take turns instead of skipping */
         j->cn = search_cache_load(j->e->host, j->e->lib, j->id, j->query, j->chit);
         sel_library_nowait(was);
         __atomic_store_n(&j->cached, 1, __ATOMIC_RELEASE);
     }
     j->rc = sel_source_search(&shost, j->id, j->query, &sink);
     if (j->cache && j->rc >= 0 && j->cancel == 0u) {
-        int was = sel_library_nowait(1);
+        int was = sel_library_nowait(2); /* I285w: brief wait like the read; a skipped write lost the cache entry (flaky cached hit) */
         search_cache_store(j->e->host, j->e->lib, j->id, j->query, j->hit, j->n);
         sel_library_nowait(was);
     }
@@ -13478,6 +13644,8 @@ static void stats_get_live(const sel_engine* e, sel_engine_stats* out) {
     out->sticker_ops = e->sticker_ops;
     out->folder_ops = e->folder_ops;
     out->import_runs = e->import_runs;
+    out->expand_runs = e->expand_runs;
+    out->expand_id = e->expand_id;
     out->import_added = e->import_added;
     out->addf_runs = e->addf_runs;
     out->lib_publishes = e->gen_publishes;

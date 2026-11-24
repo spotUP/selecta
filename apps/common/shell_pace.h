@@ -9,6 +9,14 @@
 #include <stdint.h>
 
 static inline uint32_t sel_shell_wait_ms(int clockless, int have_output, int paced, uint32_t turn_ms) {
+#ifdef __EMSCRIPTEN__
+    /* I694b: requestAnimationFrame paces the page; a UI wait on the browser main thread spins and blocks input and paint */
+    (void)clockless;
+    (void)have_output;
+    (void)paced;
+    (void)turn_ms;
+    return 0u;
+#endif
     return (clockless || !have_output || !paced) ? turn_ms : 0u;
 }
 

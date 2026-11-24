@@ -4685,6 +4685,25 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_video.cmake")
   set_tests_properties(youtube-video PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_video_ok")
+  # I285o4: the thumbnail of a YouTube song is its cover (maxresdefault, hqdefault on 404), no Demozoo request.
+  add_test(NAME youtube-thumb
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/youtube_thumb.cmake")
+  set_tests_properties(youtube-thumb PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "youtube_thumb_ok")
+  add_test(NAME youtube-prefetch
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_prefetch.cmake")
+  set_tests_properties(youtube-prefetch PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 120 PASS_REGULAR_EXPRESSION "youtube_prefetch_ok")
+  # I285n: SOURCE_SAVE writes the song a fake yt-dlp serves into a library folder as a file; a failing helper leaves none.
+  add_test(NAME youtube-save
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_save.cmake")
+  set_tests_properties(youtube-save PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_save_ok")
+  # I285i: the host relay serves the youtube play pipe over HTTP at /yt/<id>.mp3 (fake yt-dlp), 404 on a bad path, 502 on a failing helper.
+  add_test(NAME youtube-relay
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_relay.cmake")
+  set_tests_properties(youtube-relay PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "youtube_relay_ok")
 
   # I1024g: SOURCE_SEARCH aminet over the aminet.net fixture: search page request, the sync's row shape, -1 when unreachable.
   add_test(NAME aminet-search
