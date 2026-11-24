@@ -211,7 +211,7 @@ uint32_t sel_stream_reads(void) {
 }
 
 /* ---- Live streams (I195b, see stream_open.h) ---- */
-static uint32_t g_live_opens, g_audio_bytes, g_audio_done, g_received, g_record_taps, g_recorded, g_record_files;
+static uint32_t g_prewarm_hits, g_live_opens, g_audio_bytes, g_audio_done, g_received, g_record_taps, g_recorded, g_record_files;
 
 #if defined(__amigaos__) || defined(AMIGA)
 /* No download thread on the Amiga until bsdsocket arrives with I199: OPEN keeps reading the whole file. */
@@ -252,6 +252,19 @@ void sel_live_mark_station(sel_live* s) {
 void sel_live_close(sel_live* s) {
     (void)s;
 }
+void sel_live_prewarm(const sel_host* host, const char* url, unsigned now_ms) {
+    (void)host;
+    (void)url;
+    (void)now_ms;
+}
+sel_live* sel_live_take_prewarm(const char* url, const volatile unsigned* gen, unsigned start, unsigned now_ms) {
+    (void)url;
+    (void)gen;
+    (void)start;
+    (void)now_ms;
+    return NULL;
+}
+void sel_live_prewarm_clear(void) {}
 sel_live* sel_live_open_seekable(const sel_host* host, const char* url, const volatile unsigned* gen, unsigned start) {
     (void)host;
     (void)url;
@@ -997,7 +1010,65 @@ void sel_live_close(sel_live* s) {
     }
     s->host->mem_free(s->host, s);
 }
+
+/* I285z2b: one pre-opened pipe stream (YouTube: yt-dlp resolves for 4-19 s before its first byte). The song most likely played next is opened
+ * early with no cancel generation (an unrelated STOP must not kill it); play adopts it when its url matches and the child is still healthy.
+ * A newer prewarm or an age over PREWARM_MAX_MS closes the old one, so at most one helper process is parked. */
+#define PREWARM_MAX_MS 150000u
+static pthread_mutex_t g_pw_lock = PTHREAD_MUTEX_INITIALIZER;
+static sel_live* g_pw;
+static unsigned g_pw_at;
+
+static void pw_drop(void) {
+    sel_live* old = g_pw;
+    g_pw = NULL;
+    sel_live_close(old);
+}
+
+void sel_live_prewarm(const sel_host* host, const char* url, unsigned now_ms) {
+    if (!sel_stream_is_pipe(url)) {
+        return;
+    }
+    pthread_mutex_lock(&g_pw_lock);
+    if (g_pw != NULL && strcmp(g_pw->url, url) == 0 && now_ms - g_pw_at < PREWARM_MAX_MS && ld(&g_pw->failed) == 0u) {
+        pthread_mutex_unlock(&g_pw_lock);
+        return;
+    }
+    pw_drop();
+    g_pw = sel_live_open(host, url, NULL, 0u);
+    g_pw_at = now_ms;
+    pthread_mutex_unlock(&g_pw_lock);
+}
+
+sel_live* sel_live_take_prewarm(const char* url, const volatile unsigned* gen, unsigned start, unsigned now_ms) {
+    sel_live* s = NULL;
+
+    pthread_mutex_lock(&g_pw_lock);
+    if (g_pw != NULL && strcmp(g_pw->url, url) == 0) {
+        if (now_ms - g_pw_at < PREWARM_MAX_MS && ld(&g_pw->failed) == 0u) {
+            s = g_pw;
+            g_pw = NULL;
+            s->gen = gen; /* the reader has not touched it yet: from here STOP and a newer OPEN end its waits */
+            s->gen_start = start;
+            g_prewarm_hits++;
+        } else {
+            pw_drop();
+        }
+    }
+    pthread_mutex_unlock(&g_pw_lock);
+    return s;
+}
+
+void sel_live_prewarm_clear(void) {
+    pthread_mutex_lock(&g_pw_lock);
+    pw_drop();
+    pthread_mutex_unlock(&g_pw_lock);
+}
 #endif
+
+uint32_t sel_stream_prewarm_hits(void) {
+    return g_prewarm_hits;
+}
 
 uint32_t sel_stream_live_opens(void) {
     return g_live_opens;

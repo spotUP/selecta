@@ -34,6 +34,9 @@ void sel_open_progress_text(const sel_open_progress* p, char* out, size_t n) {
     case SEL_OPEN_STARTING:
         snprintf(out, n, "Starting");
         return;
+    case SEL_OPEN_BUFFERING:
+        snprintf(out, n, "Buffering");
+        return;
     case SEL_OPEN_DOWNLOADING:
         break;
     default:
