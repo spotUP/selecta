@@ -10,6 +10,7 @@
 #ifdef __APPLE__
 #include "macos/route_picker.h"
 #endif
+#include "video_av.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,7 @@ struct desk_sdl {
     uint32_t upload_pixels;
     uint32_t presents;
     sel_gui_input_map_state map; /* press state of the pointer buttons */
+    void* video;                 /* I285g-3: the song video decoder (video_av.h), made on first open */
     void* route_picker;          /* I1039: the AVRoutePickerView host, made on first use (macOS, live window only) */
     sel_gui_input queue[DESK_SDL_QUEUE];
     uint32_t q_head, q_count;
@@ -56,6 +58,7 @@ static int make_texture(desk_sdl* b, int32_t w, int32_t h) {
     }
     SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
     SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
+    sel_video_free(b->video);
 #ifdef __APPLE__
     if (b->route_picker != NULL) {
         sel_route_picker_free(b->route_picker);
@@ -811,6 +814,21 @@ int desk_sdl_route_picker(desk_sdl* b, int32_t x, int32_t y, int32_t w, int32_t 
     (void)b; (void)x; (void)y; (void)w; (void)h; (void)show;
     return 0;
 #endif
+}
+
+/* I285g-3: the song video (design doc section 3). url NULL closes; 0 from frame shows the cover. */
+void desk_sdl_video_open(desk_sdl* b, const char* url) {
+    if (b == NULL || (b->video == NULL && url == NULL)) {
+        return;
+    }
+    if (b->video == NULL) {
+        b->video = sel_video_new();
+    }
+    sel_video_open(b->video, url);
+}
+
+int desk_sdl_video_frame(desk_sdl* b, uint32_t target_ms, int playing, uint32_t w, uint32_t h, uint32_t* px) {
+    return b != NULL && !b->headless ? sel_video_frame(b->video, target_ms, playing, w, h, px) : 0;
 }
 
 uint32_t desk_sdl_route_picker_presents(const desk_sdl* b) {

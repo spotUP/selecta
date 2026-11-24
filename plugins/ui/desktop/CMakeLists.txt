@@ -226,9 +226,11 @@ if(SELECTA_UI_DESKTOP)
   set_source_files_properties(backend_sdl.c PROPERTIES COMPILE_DEFINITIONS _DEFAULT_SOURCE) # strtok_r hidden by -std=c99 on musl/glibc (I694a)
   if(APPLE) # I1039: the system AirPlay picker (AVRoutePickerView) in the window
     enable_language(OBJC)
-    target_sources(selecta_ui_desktop PRIVATE macos/route_picker.m)
+    target_sources(selecta_ui_desktop PRIVATE macos/route_picker.m macos/video_av.m) # video_av.m: I285g-3, song video decode
     target_compile_options(selecta_ui_desktop PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
-    target_link_libraries(selecta_ui_desktop PUBLIC "-framework AVKit" "-framework AppKit")
+    target_link_libraries(selecta_ui_desktop PUBLIC "-framework AVKit" "-framework AppKit" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework QuartzCore")
+  else()
+    target_sources(selecta_ui_desktop PRIVATE posix/video_none.c)
   endif()
   target_include_directories(selecta_ui_desktop PRIVATE "${PROJECT_SOURCE_DIR}/include")
   target_link_libraries(selecta_ui_desktop PUBLIC SDL3::SDL3 selecta_gui)
