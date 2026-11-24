@@ -25,7 +25,8 @@ extern "C" {
  * I1503H-C6 (sampleplayer6): B dos.library base, E graphics.library base (both opened by the adapter, flag HN_F_FILE),
  * F path of the song file (src->path, else a T: spool file written from the buffer and deleted at stop), T a name string,
  * K sample format code from the buffer magic (1 IFF 8SVX, 2 AIFF, 3 WAV, 4 mp3), Y allocate-channels stub (moveq #0,d0; rts),
- * Z free-channels stub (rts). Stack string: items pushed so the first lands at the lowest address; a role character is
+ * Z free-channels stub (rts), Q (I1503H-C9 startrekker) address of the companion file loaded beside the song (flag HN_F_COMPANION),
+ * or of a zero buffer of comp_min bytes when none exists. Stack string: items pushed so the first lands at the lowest address; a role character is
  * a long, 'w' followed by a role character is a word (value low 16 bits); at most 24 bytes. */
 typedef struct hn_desc {
     const char* id;          /* plugin id and Players/sel_<id> module name */
@@ -46,8 +47,10 @@ typedef struct hn_desc {
     uint32_t flags;          /* HN_F_ */
     const uint32_t* relocs;  /* offsets of absolute longs in the blob (assembled at base 0), from relocs.py; NULL = position independent */
     const uint32_t* nrelocs; /* entry count of relocs */
+    const char* comp_ext;    /* HN_F_COMPANION: suffix of the companion file beside the song, e.g. ".nt" (I1503H-C9) */
+    uint32_t comp_min;       /* HN_F_COMPANION: smallest companion buffer, zero filled when no file is found */
 } hn_desc;
-enum { HN_F_FILE = 1 }; /* init reads the song itself through a DOS path: open dos/graphics, keep the path (spool T: when absent) */
+enum { HN_F_FILE = 1, HN_F_COMPANION = 2 }; /* init reads the song itself through a DOS path: open dos/graphics, keep the path (spool T: when absent) */
 
 /* The plugin entry the module exports (SEL_PLUGIN_ENTRY) for descriptor d. */
 const sel_tag* hn_entry(const hn_desc* d, uint32_t host_api);

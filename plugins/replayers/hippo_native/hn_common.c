@@ -27,6 +27,7 @@ typedef struct hn_inst {
     uint32_t playing, paused, vb_on;
     void *dos, *gfx;
     const char* fname; /* DOS path handed to init (HN_F_FILE) */
+    uint8_t* comp; /* companion file bytes (HN_F_COMPANION) */
     uint32_t spooled; /* fname is our T: spool file */
     sel_tag meta[1];
 } hn_inst;
@@ -195,6 +196,7 @@ static uint32_t role_value(const hn_inst* s, char c) {
     case 'D': return 0;      /* AHI mode id 0 = AHI_DEFAULT_ID (UNVERIFIED: xmaplay060 d2 stores it as AHIA_AudioID) */
     case 'B': return (uint32_t)(uintptr_t)s->dos;
     case 'E': return (uint32_t)(uintptr_t)s->gfx;
+    case 'Q': return (uint32_t)(uintptr_t)s->comp;
     case 'F': return (uint32_t)(uintptr_t)s->fname;
     case 'T': return (uint32_t)(uintptr_t)s->d->id;
     case 'K': return hn_format(s->module, s->module_size);
@@ -202,6 +204,42 @@ static uint32_t role_value(const hn_inst* s, char c) {
     case 'Z': return HN_FREESTUB;
     default: return (c >= '0' && c <= '9') ? (uint32_t)(c - '0') : 0;
     }
+}
+
+/* Reads the companion beside src->path (path + ext, then path with its extension replaced by ext) into a host buffer of at
+ * least `min` bytes, zero filled past the file; a zero buffer when none opens (remote song, no path). dos Open -30 mode 1005,
+ * Seek -66 (returns the old position, so end then start gives the size), Read -42, Close -36. NULL only when allocation fails. */
+static uint8_t* hn_load_companion(const hn_inst* s, const char* path) {
+    char nm[256];
+    uint8_t* buf;
+    uint32_t fh = 0, size = 0, k;
+    size_t pl = path != NULL ? strlen(path) : 0, el = strlen(s->d->comp_ext), dot;
+    for (k = 0; k < 2 && s->dos != NULL && path != NULL && fh == 0; k++) {
+        dot = pl;
+        if (k == 1) {
+            while (dot > 0 && path[dot - 1] != '.' && path[dot - 1] != '/' && path[dot - 1] != ':') dot--;
+            if (dot == 0 || path[dot - 1] != '.') break;
+            dot--;
+        }
+        if (dot + el + 1 > sizeof nm) continue;
+        memcpy(nm, path, dot);
+        memcpy(nm + dot, s->d->comp_ext, el + 1);
+        fh = hn_lvo(s->dos, -30, 0, (uint32_t)(uintptr_t)nm, 1005, 0, NULL);
+    }
+    if (fh != 0) {
+        hn_lvo(s->dos, -66, 0, fh, 0, 1, NULL);
+        size = hn_lvo(s->dos, -66, 0, fh, 0, (uint32_t)-1, NULL);
+        if (size > (1u << 20)) size = 0;
+    }
+    buf = (uint8_t*)s->host->mem_alloc(s->host, size > s->d->comp_min ? size : s->d->comp_min, SEL_MEM_SAMPLE);
+    if (buf != NULL) {
+        memset(buf, 0, size > s->d->comp_min ? size : s->d->comp_min);
+        if (fh != 0 && hn_lvo(s->dos, -42, 0, fh, (uint32_t)(uintptr_t)buf, size, NULL) != size) {
+            memset(buf, 0, size); /* short read: behave as no companion */
+        }
+    }
+    if (fh != 0) hn_lvo(s->dos, -36, 0, fh, 0, 0, NULL);
+    return buf;
 }
 
 static void stop(hn_inst* s) {
@@ -289,6 +327,15 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
             goto fail;
         }
     }
+    if (d->flags & HN_F_COMPANION) {
+        s->dos = hn_openlib("dos.library"); /* NULL on the host: the zero buffer */
+        s->comp = hn_load_companion(s, src->path);
+        hn_closelib(s->dos);
+        s->dos = NULL;
+        if (s->comp == NULL) {
+            goto fail;
+        }
+    }
     s->meta[0].tag = SEL_TAG_END;
     info->voice_count = d->voices;
     info->subsong_count = 1;
@@ -296,6 +343,7 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
     return s;
 fail:
     file_release(s);
+    if (s->comp != NULL) host->mem_free(host, s->comp);
     host->mem_free(host, s->module);
     host->mem_free(host, s->work);
     host->mem_free(host, s);
@@ -360,6 +408,7 @@ static void h_close(void* state) {
         const sel_host* host = s->host;
         stop(s);
         file_release(s);
+        if (s->comp != NULL) host->mem_free(host, s->comp);
         host->mem_free(host, s->module);
         host->mem_free(host, s->work);
         host->mem_free(host, s);
