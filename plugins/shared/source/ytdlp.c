@@ -3,6 +3,10 @@
 #include "source/ytdlp.h"
 #include "source/json_scan.h"
 
+#include <selecta/catalogue.h>
+#include <selecta/net.h>
+
+#include <ctype.h>
 #include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
@@ -422,4 +426,127 @@ int ytdlp_play_url(const sel_host* host, const ytdlp_site* site, const char* pat
                             "else yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' --no-playlist %s-o - '%s' 2>/dev/null | cat; fi",
                     g_spool, site->id, (unsigned long long)fnv1a64(base), start, ytdlp_login_flag(host), sect, arg,
                     start == 0ul ? " | tee \"$F.part\" && mv \"$F.part\" \"$F\"" : "", ytdlp_login_flag(host), sect, arg) < (int)n;
+}
+
+/* I285p-P8: the host relay client, shared by every yt-dlp source plugin (moved from youtube.c, I285i). The key travels as a query
+ * parameter, not a header: the engine's HTTP stream path opens the play URL and sends no custom headers. */
+const char* ytdlp_relay_url(const sel_host* host) {
+    const char* r = NULL;
+
+    if (host != NULL && host->config_get != NULL) {
+        r = host->config_get(host, "sources.ytdlp_relay", "");
+        if (r == NULL || r[0] == '\0') {
+            r = host->config_get(host, "sources.youtube_relay", ""); /* the pre-P8 key: saved configs keep working */
+        }
+    }
+    return r != NULL && strncmp(r, "http://", 7) == 0 ? r : NULL;
+}
+
+/* Percent-encodes `s` into `out` (unreserved characters kept); 1 when it fits. */
+static int relay_pct(const char* s, char* out, size_t n) {
+    size_t o = 0;
+
+    for (; *s != '\0'; s++) {
+        unsigned char c = (unsigned char)*s;
+
+        if (o + 4 > n) {
+            return 0;
+        }
+        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+            out[o++] = (char)c;
+        } else {
+            o += (size_t)snprintf(out + o, n - o, "%%%02X", c);
+        }
+    }
+    out[o] = '\0';
+    return 1;
+}
+
+/* "<relay>/s/<source>/<what>?key=<key>": the start of every relay URL. 1 when it fits. */
+static int relay_base(const sel_host* host, const char* relay, const char* source, const char* what, char* out, size_t n) {
+    char k[200];
+
+    return relay_pct(host->config_get(host, "sources.youtube_relay_key", ""), k, sizeof k) &&
+           snprintf(out, n, "%s/s/%s/%s?key=%s", relay, source, what, k) < (int)n;
+}
+
+int ytdlp_relay_play_url(const sel_host* host, const char* relay, const char* source, const char* path, char* out, size_t n) {
+    char p[600], what[700];
+    const char* at = path != NULL ? strrchr(path, '@') : NULL;
+    unsigned long start = 0;
+    size_t o, len;
+
+    if (path == NULL || path[0] == '\0' || host == NULL || relay == NULL) {
+        return 0;
+    }
+    if (at != NULL) { /* I285l: "<path>@<seconds>" restarts the download at that time (a seek) */
+        char* end;
+        start = strtoul(at + 1, &end, 10);
+        if (end == at + 1 || *end != '\0' || start > 86400ul) {
+            at = NULL; /* an '@' inside the path itself, not a seek */
+            start = 0;
+        }
+    }
+    len = at != NULL ? (size_t)(at - path) : strlen(path);
+    if (len == 0 || len >= sizeof p) {
+        return 0;
+    }
+    memcpy(p, path, len);
+    p[len] = '\0';
+    if (!relay_pct(p, what, sizeof what - 5u)) {
+        return 0;
+    }
+    strcat(what, ".mp3");
+    if (!relay_base(host, relay, source, what, out, n)) {
+        return 0;
+    }
+    o = strlen(out);
+    return start == 0ul || snprintf(out + o, n - o, "&start=%lu", start) < (int)(n - o);
+}
+
+/* Search = GET <relay>/s/<source>/search?key=<k>&q=<query>; the relay answers one hit per line,
+ * "path TAB title TAB artist TAB format TAB album TAB seconds". The file sits in the source's cache dir. */
+int ytdlp_relay_search(const sel_host* host, const char* source, const char* query, sel_search_sink* out) {
+    const char* relay = ytdlp_relay_url(host);
+    const sel_net* net = host != NULL && host->net != NULL ? host->net(host) : NULL;
+    const sel_catalogue* cat = host != NULL && host->catalogue != NULL ? host->catalogue(host) : NULL;
+    char url[1400], q[800], path[600], line[1200], *fld[6];
+    uint32_t rq = 0;
+    unsigned long got = 0;
+    int rows = 0, i;
+    FILE* f;
+
+    if (relay == NULL || net == NULL || cat == NULL || query == NULL || out == NULL || !relay_pct(query, q, sizeof q) ||
+        !relay_base(host, relay, source, "search", url, sizeof url) || strlen(url) + strlen(q) + 4u > sizeof url ||
+        !cat->cache_dir(host, source, path, sizeof path - 16u)) {
+        return -1;
+    }
+    strcat(url, "&q=");
+    strcat(url, q);
+    strcat(path, "/search.tsv");
+    if (net->get_file_wait(host, url, path, 30000u, &rq, &got) != 200 || (f = fopen(path, "r")) == NULL) { /* yt-dlp takes seconds */
+        return -1;
+    }
+    while (fgets(line, sizeof line, f) != NULL) {
+        char* nl = strchr(line, '\n');
+
+        if (nl == NULL) {
+            continue; /* cut by the buffer: not a whole hit */
+        }
+        *nl = '\0';
+        for (i = 0, fld[0] = line; i < 5 && (fld[i + 1] = strchr(fld[i], '\t')) != NULL; i++) {
+            *fld[i + 1]++ = '\0';
+        }
+        if (i < 5) {
+            continue;
+        }
+        if (!(out->row_ext != NULL ? out->row_ext(out->ctx, fld[0], fld[1], fld[2], fld[3], fld[4], (uint32_t)strtoul(fld[5], NULL, 10))
+                                   : out->row(out->ctx, fld[0], fld[1], fld[2], fld[3]))) {
+            break;
+        }
+        rows++;
+    }
+    fclose(f);
+    remove(path);
+    return rows;
 }

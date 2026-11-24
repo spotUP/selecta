@@ -90,8 +90,7 @@ static const ytdlp_site g_site = {SITE_ID, SITE_NAME, path_ok, play_arg, NULL, u
 
 static int site_search(const sel_host* host, const char* query, sel_search_sink* out) {
 #ifdef __amigaos__
-    (void)host, (void)query, (void)out;
-    return -1;
+    return ytdlp_relay_search(host, SITE_ID, query, out); /* I285p-P8: the Amiga has no yt-dlp; the host relay runs this search */
 #else
     char path[SITE_MAX_PATH + 1u], url[SITE_MAX_PATH + 16u], arg[400];
     const char* prefix = SITE_SEARCH;
@@ -121,20 +120,21 @@ static int site_search(const sel_host* host, const char* query, sel_search_sink*
 #endif
 }
 
-/* Hidden where yt-dlp cannot run (the Amiga, until a relay serves this site). */
+/* Hidden where yt-dlp cannot run (the Amiga without a host relay set, I285p-P8). */
 static int site_ready(const sel_host* host) {
-    (void)host;
 #ifdef __amigaos__
-    return 0;
+    return ytdlp_relay_url(host) != NULL;
 #else
+    (void)host;
     return 1;
 #endif
 }
 
 static int site_play_url(const sel_host* host, const char* path, char* out, size_t n) {
 #ifdef __amigaos__
-    (void)host, (void)path, (void)out, (void)n;
-    return 0;
+    const char* relay = ytdlp_relay_url(host);
+
+    return relay != NULL && ytdlp_relay_play_url(host, relay, SITE_ID, path, out, n); /* the Amiga has no yt-dlp: the host relay runs it */
 #else
     return ytdlp_play_url(host, &g_site, path, out, n);
 #endif

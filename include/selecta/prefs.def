@@ -96,7 +96,9 @@ SEL_PREF(LIBRARY_SMART_TOP,  "library.smart_top",  "3",                         
 SEL_PREF(SOURCES_JAMENDO_CLIENT_ID, "sources.jamendo_client_id", "",                              SEL_PREF_PLAIN)
 /* I285q: browser whose cookies yt-dlp reads for YouTube (none, safari, chrome, firefox); none = no login. Google may flag heavy use. */
 SEL_PREF(SOURCES_YOUTUBE_LOGIN, "sources.youtube_login", "none",                                  SEL_PREF_PLAIN)
-/* I285i: "http://<host>:<port>" of a `selecta-cli ytrelay` on the LAN; YouTube songs then play as MP3 from it (the Amiga's only way). */
+/* I285p-P8: "http://<host>:<port>" of a `selecta-cli ytrelay` on the LAN; YouTube and every other yt-dlp site then play as MP3 from it
+ * (the Amiga's only way). Replaces sources.youtube_relay (I285i), which stays registered and is read when this one is empty. */
+SEL_PREF(SOURCES_YTDLP_RELAY, "sources.ytdlp_relay", "",                                          SEL_PREF_PLAIN)
 SEL_PREF(SOURCES_YOUTUBE_RELAY, "sources.youtube_relay", "",                                      SEL_PREF_PLAIN)
 /* I285i: the shared key the relay checks (its --key); sent as the key query parameter. */
 SEL_PREF(SOURCES_YOUTUBE_RELAY_KEY, "sources.youtube_relay_key", "",                              SEL_PREF_PLAIN)

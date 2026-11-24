@@ -57,4 +57,13 @@ int ytdlp_play_url(const sel_host* host, const ytdlp_site* site, const char* pat
 /* Playlist import: `yt-dlp --flat-playlist --dump-single-json <url>`; the row count, -1 when the helper fails. */
 int ytdlp_expand(const sel_host* host, const ytdlp_site* site, const char* url, sel_search_sink* sink);
 
+/* I285p-P8, host relay client (design 2026-11-24-i285p-ytdlp-sites sections 6, 7). The relay answers
+ * "<relay>/s/<source>/<percent-encoded path>.mp3?key=<k>[&start=N]" and "<relay>/s/<source>/search?key=<k>&q=<query>". */
+/* "http://<host>:<port>" of the relay: pref sources.ytdlp_relay, else the old sources.youtube_relay; NULL when unset. */
+const char* ytdlp_relay_url(const sel_host* host);
+/* The relay play URL of `path` ("<path>" or "<path>@<seconds>") of `source`; 0 when it does not fit. */
+int ytdlp_relay_play_url(const sel_host* host, const char* relay, const char* source, const char* path, char* out, size_t n);
+/* Search through the relay (one TSV line per hit); the row count, -1 on failure. */
+int ytdlp_relay_search(const sel_host* host, const char* source, const char* query, sel_search_sink* out);
+
 #endif

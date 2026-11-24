@@ -159,10 +159,10 @@ static int mx_rows(char* body, sel_search_sink* out) {
 }
 
 static int mx_search_ready(const sel_host* host) {
-    (void)host;
 #ifdef __amigaos__
-    return 0;
+    return ytdlp_relay_url(host) != NULL; /* I285p-P8: the Amiga searches and plays through the host relay; hidden without one */
 #else
+    (void)host;
     return 1;
 #endif
 }
@@ -176,8 +176,8 @@ static int mx_search(const sel_host* host, const char* query, sel_search_sink* o
         return -1;
     }
 #ifdef __amigaos__
-    (void)host;
-    return -1;
+    (void)url, (void)q, (void)pl, (void)rows, (void)body;
+    return ytdlp_relay_search(host, "mixcloud", query, out);
 #else
     if (link_path(query, 1, pl, sizeof pl) && mx_play_arg(pl, url, sizeof url)) {
         return ytdlp_expand(host, &g_site, url, out);
@@ -213,8 +213,9 @@ static int mx_parse(const char* path, char* scratch, size_t n, sel_tag* out) {
 
 static int mx_play_url(const sel_host* host, const char* path, char* out, size_t n) {
 #ifdef __amigaos__
-    (void)host, (void)path, (void)out, (void)n;
-    return 0; /* the Amiga has no yt-dlp to run */
+    const char* relay = ytdlp_relay_url(host);
+
+    return relay != NULL && ytdlp_relay_play_url(host, relay, "mixcloud", path, out, n); /* the Amiga has no yt-dlp: the host relay runs it */
 #else
     return ytdlp_play_url(host, &g_site, path, out, n);
 #endif
