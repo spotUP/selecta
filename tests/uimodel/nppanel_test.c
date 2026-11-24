@@ -120,6 +120,43 @@ int main(void) {
     n = sel_uim_np_lines(&m, &st, l, 2u);
     CHECK(n == 2u);
 
+    /* I285o: the 7 chapters of tests/fixtures/youtube/chapters-info.json (1862 s) */
+    {
+        static const sel_chapter ch[7] = {{0u, "Parc Ranger"}, {314000u, "Andromeda"}, {571000u, "Wrong Move"}, {819000u, "Konami Sound Machine"},
+                                          {1087000u, "Change At Shinjuku"}, {1395000u, "Lament Horizon"}, {1584000u, "Send In The Clones"}};
+        sel_song_state sg;
+        uint16_t mk[16];
+        memset(&sg, 0, sizeof sg);
+        sg.duration_ms = 1862000u;
+        sg.chapter_count = 7u;
+        sg.chapters = ch;
+        sg.chapter_index = 1;
+        n = sel_uim_chapter_marks(&sg, 100u, mk, 16u);
+        CHECK(n == 6u && mk[0] == 16u && mk[1] == 30u && mk[2] == 43u && mk[3] == 58u && mk[4] == 74u && mk[5] == 85u); /* the chapter at 0 is not drawn */
+        n = sel_uim_chapter_marks(&sg, 7u, mk, 16u);
+        CHECK(n == 5u && mk[0] == 1u && mk[1] == 2u && mk[2] == 3u && mk[3] == 4u && mk[4] == 5u); /* 314/1862*7=1, 571->2, 819->3, 1087->4, 1395->5, 1584->5 merged */
+        CHECK(sel_uim_chapter_marks(&sg, 100u, mk, 2u) == 2u);
+        sg.duration_ms = 0u;
+        CHECK(sel_uim_chapter_marks(&sg, 100u, mk, 16u) == 0u);
+        sg.chapter_count = 0u;
+        sg.duration_ms = 1862000u;
+        CHECK(sel_uim_chapter_marks(&sg, 100u, mk, 16u) == 0u);
+
+        memset(&st, 0, sizeof st);
+        st.ctx_name = "";
+        st.song.duration_ms = 1862000u;
+        st.song.chapter_count = 7u;
+        st.song.chapters = ch;
+        st.song.chapter_index = 2;
+        snprintf(m.frame.title, sizeof m.frame.title, "Second Trances");
+        n = sel_uim_np_lines(&m, &st, l, SEL_UIM_NP_LINES_MAX);
+        f = sel_uim_np_find(l, n, SEL_UIM_NP_CHAPTER, 0u);
+        CHECK(f != NULL && strcmp(f->val, "Chapter 3 of 7: Wrong Move") == 0);
+        st.song.chapter_index = -1;
+        n = sel_uim_np_lines(&m, &st, l, SEL_UIM_NP_LINES_MAX);
+        CHECK(sel_uim_np_find(l, n, SEL_UIM_NP_CHAPTER, 0u) == NULL);
+    }
+
     printf(g_fail == 0 ? "uim_nppanel_ok\n" : "uim_nppanel_fail %d\n", g_fail);
     return g_fail != 0;
 }
