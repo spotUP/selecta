@@ -2786,3 +2786,4 @@ b6f2 | Johan 2026-10-25 (Mac): "the home page looks like it should be scrollable
 - [x] abd524c5 I285t seek slider invisible: investigation reported, see row I285t.
 - [x] ad74a562 I1503 PT3 reference build: reported, see row I1503.
 - [x] a0aa0054 notification-only agent, no deliverable beyond its report; nothing open.
+- [ ] JOHAN 2026-11-24 "when these subagents finish we need to restart": after T2c (ae830391) and T2d (a7325a74) report and the tier-1 build result is recorded, write thoughts/spot/next-session.md with hook proof, then tell Johan /clear + go.
