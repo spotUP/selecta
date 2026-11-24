@@ -14,6 +14,7 @@
 #include "source/json_scan.h"
 
 #include <ctype.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +23,7 @@
 #define ID_LEN 11u
 #define SEARCH_ROWS "25"
 #define HELPER_SECONDS "60"
+#define VIDEO_URL_MAX 2048u /* the engine's SEL_STREAM_URL_MAX (I285e): a longer line is truncated */
 /* A GUI started from Finder or a launcher has PATH=/usr/bin:/bin, without the Homebrew dirs where yt-dlp lives (I285c): append them,
  * after PATH so a system yt-dlp still wins; SELECTA_YTDLP_DIRS replaces the list (tests). Exit 127 when yt-dlp is absent. */
 #define YTDLP_PATH_SETUP \
@@ -587,6 +589,63 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
                             "ffmpeg -loglevel error -i pipe:0 -vn -c:a flac -compression_level 0 -f flac pipe:1; else cat; fi", login_flag(host), sect, id) < (int)n;
 }
 
+/* I285g-2: the picture track of a song for the desktop video (the audio is the pipe above). Off unless pref sources.youtube_video = on:
+ * the resolve is a 2-5 s yt-dlp run on the read thread, only worth it once a surface draws the video. `quality` snaps down the ladder
+ * 360/480/720/1080 (below 360 is 360, unknown 0 is 720). avc1 only, because AVFoundation plays H.264 and not VP9/AV1. The answer is
+ * cached for the last song and height (a replay, a second surface, the retry after an expiry within the same minute costs no spawn). */
+static pthread_mutex_t g_vid_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+    char id[ID_LEN + 1];
+    uint32_t height;
+    char url[VIDEO_URL_MAX];
+} g_vid;
+
+static int yt_video_url(const sel_host* host, const char* path, uint32_t quality, char* out, size_t n) {
+    static const uint32_t ladder[] = {360u, 480u, 720u, 1080u};
+    const char* on = host != NULL && host->config_get != NULL ? host->config_get(host, "sources.youtube_video", "off") : NULL;
+    uint32_t h = quality == 0u ? 720u : ladder[0];
+    char flags[96], line[VIDEO_URL_MAX];
+    size_t i, len;
+    int ok = 0;
+    FILE* f;
+
+    if (on == NULL || strcmp(on, "on") != 0 || path == NULL || strlen(path) != ID_LEN || !id_ok(path)) {
+        return 0;
+    }
+    for (i = 0; i < sizeof ladder / sizeof ladder[0]; i++) {
+        h = quality >= ladder[i] ? ladder[i] : h;
+    }
+    pthread_mutex_lock(&g_vid_lock);
+    if (strcmp(g_vid.id, path) == 0 && g_vid.height == h && strlen(g_vid.url) < n) {
+        memcpy(out, g_vid.url, strlen(g_vid.url) + 1u);
+        pthread_mutex_unlock(&g_vid_lock);
+        return 1;
+    }
+    pthread_mutex_unlock(&g_vid_lock);
+    snprintf(flags, sizeof flags, "--no-playlist -g -f 'bestvideo[vcodec^=avc1][height<=%u]' ", (unsigned)h);
+    f = helper_open(host, flags, path);
+    if (f == NULL) {
+        return 0;
+    }
+    /* a line that fills the buffer is a truncated URL (googlevideo answers 403 to it): rejected, as the audio side does */
+    if (fgets(line, sizeof line, f) != NULL && (len = strlen(line)) > 0u && line[len - 1u] == '\n') {
+        line[len - 1u] = '\0';
+        ok = strncmp(line, "http", 4) == 0 && len < n;
+    }
+    while (fgetc(f) != EOF) {
+    }
+    if (!helper_close(f, "video url") || !ok) {
+        return 0;
+    }
+    memcpy(out, line, strlen(line) + 1u);
+    pthread_mutex_lock(&g_vid_lock);
+    memcpy(g_vid.id, path, ID_LEN + 1u);
+    g_vid.height = h;
+    memcpy(g_vid.url, line, strlen(line) + 1u);
+    pthread_mutex_unlock(&g_vid_lock);
+    return 1;
+}
+
 static void yt_stats(uint32_t* runs, const char** state) {
     *runs = __atomic_load_n(&g_runs, __ATOMIC_RELAXED);
     *state = __atomic_load_n(&g_state, __ATOMIC_RELAXED);
@@ -651,7 +710,7 @@ static const sel_source g_youtube = {
     "Search and play YouTube audio through your own yt-dlp (not bundled; install it first).",
     g_tags, NULL, yt_parse, NULL, yt_url, yt_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_SLOW_SEARCH | SEL_SOURCE_PIPE_SEEK,
     NULL, yt_play_url,
-    yt_search, NULL, yt_expand,
+    yt_search, NULL, yt_expand, yt_video_url,
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

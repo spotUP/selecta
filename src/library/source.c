@@ -385,6 +385,21 @@ int sel_source_stream_url(const sel_host* host, const char* key, char* out, size
     return 1;
 }
 
+int sel_source_video_url(const sel_host* host, const char* key, uint32_t quality, char* out, size_t n) {
+    char id[SEL_SOURCE_ID_MAX];
+    const char* colon = key != NULL ? strchr(key, ':') : NULL;
+    size_t len = colon != NULL ? (size_t)(colon - key) : 0;
+    const sel_source* src;
+
+    if (len == 0 || len >= sizeof id || colon[1] == '/' || colon[1] == '\0' || out == NULL || n == 0u) {
+        return 0;
+    }
+    memcpy(id, key, len);
+    id[len] = '\0';
+    src = sel_source_is_stream(id) ? sel_source_find(id) : NULL;
+    return src != NULL && src->video_url != NULL && src->video_url(host, colon + 1, quality, out, n);
+}
+
 static uint32_t g_search_runs;
 
 uint32_t sel_source_search_runs(void) {

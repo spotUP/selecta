@@ -651,6 +651,7 @@ static const sel_source g_archiveorg = {
     SITE_HOME, ao_play_url, ao_search,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* video_url (I285g-2) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

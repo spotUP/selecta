@@ -481,6 +481,7 @@ static const sel_source g_jamendo = {
     SITE_HOME, jm_play_url,
     jm_search, jm_search_ready,
     NULL, /* expand (I285k) */
+    NULL, /* video_url (I285g-2) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

@@ -139,6 +139,7 @@ static const sel_source g_zxart = {
     g_tags, NULL, parse, NULL, url_of, path_in, NULL, NULL, zxart_sync_host, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_CATALOGUE_SEARCH, NULL, NULL,
     zxart_search, NULL, /* search (I1024f); search_ready NULL: no key needed (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* video_url (I285g-2) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

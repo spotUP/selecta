@@ -306,6 +306,7 @@ typedef struct sel_slot {
     sel_file_stream* fstream; /* I184d: local file read in pieces behind song_data's head, closed after rp_close */
     uint32_t stream_noted; /* audio side: the first-audio sentinel ran */
     char* path; /* kept for SUBSONG, which reopens the file in the idle slot */
+    char* video; /* I285g-2: the song's video URL (heap), NULL when none; published as song.video_url */
     uint32_t subsong;
     char dbl_key[SEL_UADE_KEY_CHARS + 1u]; /* I605: UADE content key of the file, for the song length database */
     uint32_t dbl_state;   /* 0 key not read yet, 1 key valid, 2 unreadable (stream, archive member, missing) */
@@ -392,7 +393,9 @@ typedef struct sel_net_read {
     int fail, status;               /* fail: the open failed with `status` */
     int station, seekable, streamed, cancelled; /* streamed: net_stream ran; cancelled: a newer STOP or OPEN ended it */
     uint32_t applied_ms;            /* I285l: the stream was started at this time already (a seek restarted the pipe), 0 = from the start */
+    char video[SEL_STREAM_URL_MAX]; /* I285g-2: the song's video URL from the source's video_url hook, "" when none */
 } sel_net_read;
+#define SEL_VIDEO_QUALITY_DEFAULT 720u /* I285g-2: picture height asked of video_url until the Auto mode row (I285g) picks it */
 
 /* I906g: what a song start reads from the library (best source, per-song config, stored loudness), filled by the rd_play read before the
  * pump starts the song. A start that finds no entry posts the read and waits (play_meta_ready); read_song, song_config_load and
@@ -585,6 +588,7 @@ struct sel_engine {
     SEL_THREAD_FIELDS
     uint32_t error_slot;
     int open_failed; /* 1 right after an OPEN whose song failed: the PLAY that follows it must not start the queue (I695e) */
+    char open_video[SEL_STREAM_URL_MAX]; /* I285g-2: video URL of the song the last read_song resolved, "" when none (prepare_slot copies it to the slot) */
     int open_bank_missing; /* I1127c: read_song found a companion bank on no mirror (prepare_slot copies it to the slot) */
     const char* open_source; /* I1072c: display name of the streams source whose song the last read_song resolved, NULL when none */
     int open_status; /* HTTP status of the last failed URL read in read_song, 0 when none (I195g) */
@@ -1819,6 +1823,10 @@ static void cmd_STATUS(sel_engine* e, const sel_message* m) {
     emit_result(e, line);
     snprintf(line, sizeof line, "path=%s", st->song.path != NULL ? st->song.path : "");
     emit_result(e, line);
+    if (st->song.video_url != NULL) {
+        snprintf(line, sizeof line, "video_url=%.200s", st->song.video_url);
+        emit_result(e, line);
+    }
     snprintf(line, sizeof line, "subsong=%u/%u", (unsigned)st->song.subsong, (unsigned)st->song.subsong_count);
     emit_result(e, line);
     snprintf(line, sizeof line, "position_ms=%u", (unsigned)st->song.position_ms);
@@ -1950,6 +1958,10 @@ static void close_slot(sel_engine* e, sel_slot* sl) {
     if (sl->path != NULL) {
         e->host->mem_free(e->host, sl->path);
         sl->path = NULL;
+    }
+    if (sl->video != NULL) {
+        e->host->mem_free(e->host, sl->video);
+        sl->video = NULL;
     }
     sl->frames_left = 0;
     sl->ended = 0;
@@ -2226,6 +2238,7 @@ static void net_station(sel_engine* e, const char* path, sel_net_read* r, uint32
     sel_host shost;
     int sr;
 
+    r->video[0] = '\0';
     r->seekable = sel_source_key_seekable(path); /* I725f: the source answers HTTP Range (podcast) */
     memset(&sctx, 0, sizeof sctx);
     sctx.scfg.host = &e->pl_host;
@@ -2246,6 +2259,9 @@ static void net_station(sel_engine* e, const char* path, sel_net_read* r, uint32
     } else if (sr > 0) {
         r->source = sel_source_stream_name(path);
         r->station = 1;
+        if (!sel_source_video_url(&shost, path, SEL_VIDEO_QUALITY_DEFAULT, r->video, sizeof r->video)) {
+            r->video[0] = '\0';
+        }
     }
 }
 
@@ -2348,6 +2364,7 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
     e->open_status = 0;
     e->open_applied_ms = 0;
     e->open_source = NULL;
+    e->open_video[0] = '\0';
     e->open_bank_missing = 0;
     file_path[0] = '\0';
     char cached[SEL_BROWSE_PATH_MAX];
@@ -2377,6 +2394,7 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
     if (nr->station) {
         e->open_applied_ms = nr->applied_ms;
         e->open_source = nr->source;
+        memcpy(e->open_video, nr->video, strlen(nr->video) + 1u);
         snprintf(resolved, sizeof resolved, "%s", nr->path);
         path = resolved;
     }
@@ -3279,6 +3297,10 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
     sl->path = e->host->mem_alloc(e->host, strlen(path) + 1u, SEL_MEM_FAST);
     if (sl->path != NULL) {
         memcpy(sl->path, path, strlen(path) + 1u);
+    }
+    sl->video = e->open_video[0] != '\0' ? e->host->mem_alloc(e->host, strlen(e->open_video) + 1u, SEL_MEM_FAST) : NULL;
+    if (sl->video != NULL) {
+        memcpy(sl->video, e->open_video, strlen(e->open_video) + 1u);
     }
     if (sl->path == NULL ||
         !start_subsong(e, sl, subsong == SEL_SUBSONG_DEFAULT ? sl->rp_info.default_subsong : subsong)) {
@@ -12872,6 +12894,7 @@ static void refresh_snapshot(sel_engine* e) {
         }
         song->duration_ms = song_length_ms(e, &e->slot[e->cur]);
         song->path = sl->path;
+        song->video_url = sl->video;
         song->bank_missing = sl->bank_missing;
         if (sl->path != NULL && strncmp(sl->path, e->lyr_for, sizeof e->lyr_for) != 0) {
             snprintf(e->lyr_for, sizeof e->lyr_for, "%s", sl->path);

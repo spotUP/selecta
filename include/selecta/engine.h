@@ -147,6 +147,7 @@ typedef struct sel_song_state {
     sel_rp_position pattern_pos; /* zeros when not reported */
     const sel_tag* meta;         /* SEL_META_* list, valid until next pump */
     const char* path;            /* NULL when no song is open; valid until next pump */
+    const char* video_url;       /* I285g-2: URL of the song's video track (YouTube, pref sources.youtube_video), NULL when none; valid until next pump */
     uint32_t bank_missing;       /* I1127c: 1 when a companion bank of the open remote song was on no mirror; the panels show "Sample bank not found" */
     uint32_t sysfile_state;      /* I710ga4: SEL_SYSF_ST_*; not NONE while the requested song waits for a required system file */
     const char* sysfile_label;   /* the waiting file's declared LABEL (registry-owned), NULL when sysfile_state is NONE */

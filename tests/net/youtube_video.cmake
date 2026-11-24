@@ -1,0 +1,98 @@
+# Row I285g-2: a YouTube song resolves its video URL through `yt-dlp -g` (pref sources.youtube_video) and the engine publishes it as
+# song.video_url (STATUS line video_url=). Fake yt-dlp on PATH, no network:
+#  1. pref on: the helper got -g, the avc1 height<=720 format and the id; STATUS shows video_url=;
+#  2. a second OPEN of the same id spawns no second -g (cache);
+#  3. pref off (the default): no -g run, no video_url;
+#  4. -g failing: no video_url, the audio still plays;
+#  5. a URL line that fills the 2048-byte buffer is rejected.
+# -DCLI=<selecta-cli> -DWORK=<scratch dir> -DSONG=<a .mod>
+set(dir "${WORK}/yt-video")
+file(REMOVE_RECURSE "${dir}")
+file(MAKE_DIRECTORY "${dir}/bin")
+set(ENV{SELECTA_CACHE_DIR} "${dir}/cache")
+set(ENV{SELECTA_YTDLP_DIRS} "${dir}/none")
+set(ENV{SELECTA_YTMUSIC} "0")
+set(realpath "$ENV{PATH}")
+
+function(need what text pattern)
+  if(NOT "${text}" MATCHES "${pattern}")
+    message(FATAL_ERROR "I285g-2 ${what}: no match for '${pattern}'\n${text}")
+  endif()
+endfunction()
+
+# MODE (file) picks what `-g` does: ok | fail | long.
+function(fake mode)
+  file(WRITE "${dir}/mode" "${mode}")
+  file(WRITE "${dir}/bin/yt-dlp" "#!/bin/sh
+for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/argv.log\"; done
+case \" $* \" in
+  *\" -g \"*)
+    case \"$(cat '${dir}/mode')\" in
+      fail) exit 1;;
+      long) i=0; printf 'https://rr1.example/'; while [ $i -lt 2100 ]; do printf 'x'; i=$((i+1)); done; echo; exit 0;;
+      *) echo 'https://rr1.example/videoplayback?id=vid&itag=136'; echo 'https://rr1.example/videoplayback?id=aud&itag=251'; exit 0;;
+    esac;;
+esac
+dd if='${SONG}' 2>/dev/null
+")
+  file(CHMOD "${dir}/bin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+endfunction()
+set(ENV{PATH} "${dir}/bin:${realpath}")
+
+function(run name script)
+  file(REMOVE "${dir}/argv.log")
+  file(WRITE "${dir}/${name}.sel" "${script}")
+  execute_process(COMMAND "${CLI}" script "${dir}/${name}.sel" --db "${dir}/${name}.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+  if(NOT rc EQUAL 0 OR "${o}${e}" MATCHES "open_failed|http_status")
+    message(FATAL_ERROR "I285g-2 ${name}: the script failed rc=${rc}\n${o}${e}")
+  endif()
+  set(out "${o}${e}" PARENT_SCOPE)
+  if(EXISTS "${dir}/argv.log")
+    file(READ "${dir}/argv.log" a)
+  else()
+    set(a "")
+  endif()
+  set(argv "\n${a}" PARENT_SCOPE)
+endfunction()
+
+# 1 + 2: pref on, the same id opened twice
+fake(ok)
+run(on "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\nSTATUS\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\nSTATUS\n@sleep 100\n")
+need("video line" "${out}" "video_url=https://rr1.example/videoplayback\\?id=vid&itag=136")
+if("${out}" MATCHES "id=aud")
+  message(FATAL_ERROR "I285g-2: the audio URL (second -g line) leaked into video_url\n${out}")
+endif()
+need("-g argv" "${argv}" "\n-g\n")
+need("format argv" "${argv}" "bestvideo\\[vcodec\\^=avc1\\]\\[height<=720\\]")
+need("id argv" "${argv}" "vvvvvvvvvvv")
+string(REGEX MATCHALL "\n-g\n" hits "${argv}")
+list(LENGTH hits nhits)
+if(NOT nhits EQUAL 1)
+  message(FATAL_ERROR "I285g-2: expected one -g run for two OPENs of one id (cache), got ${nhits}\n${argv}")
+endif()
+
+# 3: pref off
+fake(ok)
+run(off "OPEN https://youtu.be/ooooooooooo\nPLAY\n@render 4410\nSTATUS\n@sleep 100\n")
+if("${out}" MATCHES "video_url=" OR "${argv}" MATCHES "\n-g\n")
+  message(FATAL_ERROR "I285g-2: pref off still resolved a video\n${out}\n${argv}")
+endif()
+
+# 4: -g fails
+fake(fail)
+run(fail "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/fffffffffff\nPLAY\n@render 4410\nSTATUS\n@sleep 100\n")
+need("failed -g ran" "${argv}" "\n-g\n")
+need("audio plays" "${out}" "state=playing")
+if("${out}" MATCHES "video_url=")
+  message(FATAL_ERROR "I285g-2: a failed -g gave a video_url\n${out}")
+endif()
+
+# 5: over-long line
+fake(long)
+run(long "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/lllllllllll\nPLAY\n@render 4410\nSTATUS\n@sleep 100\n")
+if("${out}" MATCHES "video_url=")
+  message(FATAL_ERROR "I285g-2: a line past the buffer was accepted\n${out}")
+endif()
+
+file(REMOVE_RECURSE "${dir}")
+message(STATUS "youtube_video_ok")
