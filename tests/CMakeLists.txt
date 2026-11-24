@@ -4680,6 +4680,10 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_pipe.cmake")
   set_tests_properties(youtube-pipe PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_pipe_ok")
+  add_test(NAME youtube-prefetch
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_prefetch.cmake")
+  set_tests_properties(youtube-prefetch PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 120 PASS_REGULAR_EXPRESSION "youtube_prefetch_ok")
 
   # I1024g: SOURCE_SEARCH aminet over the aminet.net fixture: search page request, the sync's row shape, -1 when unreachable.
   add_test(NAME aminet-search

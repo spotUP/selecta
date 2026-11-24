@@ -942,6 +942,7 @@ struct sel_engine {
     sel_library* lib;     /* the database of the front end; NULL: no library */
     uint32_t pf_id;       /* queue entry id whose song is being prefetched (I168); 0 = none */
     uint32_t pf_qver;     /* queue version that request was made under */
+    char pw_key[1024];    /* I285m: queue key whose stream prefetch_sync prewarmed; "" = none */
     uint32_t sm_key;      /* smart download plan made for this queue version, playing entry and prefs generation (I169); 0 = none */
     char* res_text;       /* last query result: keys, each NUL terminated */
     uint32_t res_count;
@@ -4543,6 +4544,37 @@ static void smart_sync(sel_engine* e, int allowed) {
     }
 }
 
+/* I285m: the next queue entry's stream (YouTube: yt-dlp resolve plus first bytes) is opened once, PREWARM_LEAD_MS before the
+ * current song ends (at once when the end is unknown), and its parked helper is stopped when the next entry changes (skip,
+ * queue edit). The lead stays under the 150 s park limit in stream_open.c, so the parked stream is still fresh at the switch.
+ * shortcut: a pause longer than 150 s lets the parked stream age out and it is not reopened (cold start); reopen on resume if that matters. */
+#define PREWARM_LEAD_MS 90000u
+static void pw_sync(sel_engine* e, uint32_t next) {
+    const char* want;
+    uint32_t end;
+    if (e->state.play != SEL_PLAYING || e->cur == SEL_SLOT_NONE) {
+        return; /* paused, stopped or opening: leave the parked stream for the OPEN that adopts it */
+    }
+    want = next < e->queue.count ? sel_queue_path(&e->queue, next) : NULL;
+    if (e->pw_key[0] != '\0' && (want == NULL || strcmp(e->pw_key, want) != 0)) {
+        sel_net_read r;
+        memset(&r, 0, sizeof r);
+        net_station(e, e->pw_key, &r, 0u);
+        if (!r.fail && r.station) sel_live_prewarm_cancel(r.path);
+        e->pw_key[0] = '\0';
+    }
+    if (want == NULL || e->pw_key[0] != '\0') {
+        return;
+    }
+    end = e->state.song.duration_ms;
+    if (e->max_song_ms != 0u && (end == 0u || e->max_song_ms < end)) end = e->max_song_ms;
+    if (end != 0u && e->state.song.position_ms + PREWARM_LEAD_MS < end) {
+        return;
+    }
+    stream_prewarm(e, want); /* a non-stream key is a no-op there; pw_key still records it so the call is made once */
+    snprintf(e->pw_key, sizeof e->pw_key, "%s", want);
+}
+
 static void prefetch_sync(sel_engine* e) {
     uint32_t next = SEL_QUEUE_NONE;
     int allowed;
@@ -4562,7 +4594,7 @@ static void prefetch_sync(sel_engine* e) {
     if (e->state.play == SEL_PLAYING && e->cur != SEL_SLOT_NONE && e->q_playing != 0 && e->repeat != 1u) {
         next = queue_next_index(e);
     }
-    if (next < e->queue.count) stream_prewarm(e, sel_queue_path(&e->queue, next));
+    pw_sync(e, next);
     if (next < e->queue.count && sel_cache_is_remote(sel_queue_path(&e->queue, next))) {
         if (e->pf_id != e->queue.entries[next].id || e->pf_qver != e->queue.version) {
             char rules[512];
