@@ -19,6 +19,8 @@
     #include "ppc64v2.c"
   #elif defined(_ARCH_PPC) && !defined(__LITTLE_ENDIAN__)
     #include "ppc.c"
+  #elif defined(__m68k__)
+    #include "m68k.c"
   #elif defined(_WIN32)
     #include "fiber.c"
   #else

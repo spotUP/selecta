@@ -105,7 +105,7 @@ namespace nall {
   constexpr auto platform() -> Platform { return Platform::BSD; }
   constexpr auto api() -> API { return API::Posix; }
   constexpr auto display() -> DisplayServer { return DisplayServer::Xorg; }
-#elif defined(__HAIKU__)
+#elif defined(__HAIKU__) || defined(__amigaos__) /* I1503A: Amiga built as a POSIX-API platform, no display */
   #define PLATFORM_HAIKU
   #define API_POSIX
   #define DISPLAY_UNKNOWN
@@ -193,7 +193,7 @@ namespace nall {
   || (defined( _BYTE_ORDER) && defined( _BIG_ENDIAN) &&  _BYTE_ORDER ==  _BIG_ENDIAN) \
   || (defined(  BYTE_ORDER) && defined(  BIG_ENDIAN) &&   BYTE_ORDER ==   BIG_ENDIAN) \
   || defined(__BIG_ENDIAN__) \
-  || defined(__powerpc__) || defined(_M_PPC)
+  || defined(__powerpc__) || defined(_M_PPC) || defined(__m68k__)
   #define ENDIAN_MSB
   constexpr auto endian() -> Endian { return Endian::MSB; }
 #else

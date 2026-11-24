@@ -31,6 +31,8 @@ inline auto program() -> string {
   string result = (const char*)utf8_t(path);
   result.transform("\\", "/");
   return Path::real(result);
+  #elif defined(__amigaos__)
+  return "";  //libnix has no dladdr; the plugin never needs its own path
   #else
   Dl_info info;
   dladdr((void*)&program, &info);
