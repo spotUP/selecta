@@ -1,16 +1,16 @@
-/* sonicarranger signature probe (self-contained, runs in the core). Magic UNVERIFIED against the Hippo source (written from
- * format knowledge, no build or run in I1503H). Built with SEL_PLUGIN_MANIFEST this file is the registry side. */
+/* sonicarranger signature probe (self-contained, runs in the core). Magic from Check2 in the Hippo source (the raw $4EFA
+ * player-prefixed form is not probed; no build or run in I1503H). Built with SEL_PLUGIN_MANIFEST this file is the registry side. */
 #include "probe.h"
 
 #include <string.h>
 
 int hp_sonicarranger_probe(const uint8_t* data, size_t size, const char* name) {
     (void)name;
-    return (data != NULL && (size > 8 && memcmp(data, "SOARV1.0", 8) == 0)) ? SEL_PROBE_YES : SEL_PROBE_NO;
+    return (data != NULL && (size > 12 && memcmp(data, "SOARV1.0STBL", 12) == 0)) ? SEL_PROBE_YES : SEL_PROBE_NO;
 }
 
 /* UNMEASURED memory: 65536 placeholder, to be replaced by the I1313 allocation-site measurement. */
-const hp_player hp_sonicarranger_player = {"sonicarranger", "sel_sonicarranger", "sa,sa-p,sonic", 65536u, hp_sonicarranger_probe, HP_ARG_NONE, {HP_ARG_MODULE,HP_ARG_VOLUME,HP_ARG_SONGEND,HP_ARG_SCOPE,HP_ARG_POSITION,HP_ARG_MAXPOS}, 0, 4, 8, 1};
+const hp_player hp_sonicarranger_player = {"sonicarranger", "sel_sonicarranger", "sa,sa-p,sonic", 65536u, hp_sonicarranger_probe, HP_ARG_SIZE, {HP_ARG_MODULE, HP_ARG_VOLUME, HP_ARG_SONGEND, HP_ARG_POSITION, 0, 0}, 0, 4, 8, 0, HP_F_CIA, {0, 0, 0, 0}}; /* a0..a3,d0 as init in "Sonic Arranger_v1.asm"; init returns d0=0 ok, d2=CIA timer value, d1=length; it AllocMems its own 826 bytes chip RAM */
 
 #ifdef SEL_PLUGIN_MANIFEST
 static sel_tag g_hooks[9];
