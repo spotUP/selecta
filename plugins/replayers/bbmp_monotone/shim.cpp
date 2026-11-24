@@ -15,7 +15,11 @@ struct Io {
   Info info;
   bool failed = false;
 };
+#ifdef __amigaos__ /* I1503A: no TLS on m68k gcc 6.5; one render thread, so a plain static is the same */
+Io* g_io = nullptr;
+#else
 thread_local Io* g_io = nullptr;
+#endif
 }  // namespace
 
 std::string fromCp437(const std::string& s) {
