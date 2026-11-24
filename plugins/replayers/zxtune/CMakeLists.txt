@@ -39,7 +39,7 @@ set(SEL_ZXTUNE_CROSS_ENV "")
 if(SEL_AMIGA)
   # The libraries must be built with the m68k compilers and the toolchain's flags (68020, libnix, no exceptions).
   set(SEL_ZXTUNE_CROSS_ENV "CROSS_CC=${CMAKE_C_COMPILER}" "CROSS_CXX=${CMAKE_CXX_COMPILER}" "CROSS_AR=${CMAKE_AR}"
-    "CROSS_FLAGS=${CMAKE_CXX_FLAGS_INIT} -std=gnu++20 -funsigned-char -fexceptions -frtti -w")
+    "CROSS_FLAGS=${CMAKE_CXX_FLAGS_INIT} -O2 -DNDEBUG -std=gnu++20 -funsigned-char -fexceptions -frtti -w -include ${PROJECT_SOURCE_DIR}/plugins/shared/sel_amiga_cxx_compat.h")
 endif()
 set(SEL_ZXTUNE_ARCHIVES "")
 foreach(lib ${SEL_ZXTUNE_LIBS})
@@ -61,11 +61,12 @@ add_custom_target(zxtune_libs DEPENDS "${SEL_ZXTUNE_STAMP}")
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
-  sel_add_plugin(zxtune 1 adapter.c song_mend.c shim.cpp probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES
+  sel_add_plugin(zxtune 1 adapter.c song_mend.c shim.cpp probe.c amiga_rt.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES
     "${SEL_ZXTUNE_WORK}" "${SEL_ZXTUNE_WORK}/include" "${SEL_ZXTUNE_WORK}/src")
   add_dependencies(sel_seg_zxtune zxtune_libs)
   # ZXTune and shim.cpp throw and catch: re-enable what the toolchain disables (the later flag wins).
-  target_compile_options(sel_seg_zxtune PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20;-funsigned-char;-fexceptions;-frtti;-w>")
+  target_compile_options(sel_seg_zxtune PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-std=gnu++20;-funsigned-char;-fexceptions;-frtti;-w>"
+    "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${PROJECT_SOURCE_DIR}/plugins/shared/sel_amiga_cxx_compat.h>")
   # The module links with the C driver: libstdc++ is named here, as for bbmp_ptk. zlib is the toolchain's.
   target_link_libraries(sel_seg_zxtune PRIVATE -Wl,--start-group ${SEL_ZXTUNE_ARCHIVES} -Wl,--end-group z stdc++ m)
   return()
