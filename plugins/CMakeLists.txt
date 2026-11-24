@@ -117,8 +117,8 @@ if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/mdxmini)
 endif()
 
-# libkss (I698): MSX music (.kss and driver formats); ships the driver binaries, so it has its own option. Host only.
-if(SELECTA_KSS_DRIVERS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# libkss (I698): MSX music (.kss and driver formats); ships the driver binaries, so it has its own option. Amiga LoadSeg segment (I1503A).
+if(SELECTA_KSS_DRIVERS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/kss)
 endif()
 

@@ -7,6 +7,8 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
 #include "kss/kss.h"
 #include "kssplay.h"
 
@@ -32,49 +34,6 @@ typedef struct kss_state {
     sel_tag meta[8];
     char format[8];
 } kss_state;
-
-static int ext_is(const char* name, const char* ext) {
-    const char* dot;
-    size_t i;
-    if (name == NULL || (dot = strrchr(name, '.')) == NULL) {
-        return 0;
-    }
-    for (i = 0; ext[i] != '\0'; i++) {
-        char c = dot[1 + i];
-        if (c >= 'A' && c <= 'Z') {
-            c = (char)(c + ('a' - 'A'));
-        }
-        if (c != ext[i]) {
-            return 0;
-        }
-    }
-    return dot[1 + i] == '\0';
-}
-
-static int has_driver_ext(const char* name) {
-    return ext_is(name, "mgs") || ext_is(name, "mbm") || ext_is(name, "bgm") || ext_is(name, "opx") ||
-           ext_is(name, "mpk");
-}
-
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    int type;
-    if (size < 4u) {
-        return SEL_PROBE_NO;
-    }
-    /* KSS magic is certain. The driver formats are recognised by heuristics (and .mbm by name only), so those also
-     * need their extension: a stray file must not become a "song". */
-    if (memcmp(data, "KSCC", 4) == 0 || memcmp(data, "KSSX", 4) == 0) {
-        return SEL_PROBE_YES;
-    }
-    if (!has_driver_ext(name)) {
-        return SEL_PROBE_NO;
-    }
-    type = KSS_check_type((uint8_t*)data, (uint32_t)size, name);
-    return (type == MGSDATA || type == MBMDATA || type == MPK106DATA || type == MPK103DATA || type == BGMDATA ||
-            type == OPXDATA)
-               ? SEL_PROBE_YES
-               : SEL_PROBE_NO;
-}
 
 static void release(kss_state* s) {
     if (s->play != NULL) {
@@ -116,7 +75,7 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
     }
     memcpy(s->data, src->data, src->size);
     s->size = src->size;
-    if (src->path != NULL && ext_is(src->path, "mbm")) {
+    if (src->path != NULL && kss_ext_is(src->path, "mbm")) {
         (void)KSS_autoload_mbk(src->path, "", "");
     }
     s->kss = KSS_bin2kss(s->data, (uint32_t)s->size, src->path);
@@ -261,32 +220,25 @@ static unsigned rp_content_companions(const char* name, const uint8_t* data, siz
     return k;
 }
 
-static sel_tag g_hooks[14];
+static sel_tag g_hooks[16];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
+#define set kss_set_tag
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t k;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "libkss");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "kss,mgs,mbm,bgm,opx,mpk");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_PRIORITY, 10); /* above gme (0), which also claims .kss */
-    set(&g_hooks[12], SEL_RP_CONTENT_COMPANIONS, SEL_TAG_FN(rp_content_companions));
-    set(&g_hooks[13], SEL_TAG_END, 0);
+    k = kss_static_hooks(g_hooks);
+    set(&g_hooks[k++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    set(&g_hooks[k++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    set(&g_hooks[k++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    set(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    set(&g_hooks[k++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    set(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    set(&g_hooks[k++], SEL_RP_CONTENT_COMPANIONS, SEL_TAG_FN(rp_content_companions));
+    set(&g_hooks[k], SEL_TAG_END, 0);
 
     set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
     set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "libkss");
