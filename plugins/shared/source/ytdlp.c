@@ -131,6 +131,12 @@ typedef struct entry {
     char title[160];
     char uploader[96];
     char channel[96];
+    char url[300];
+    char webpage_url[300];
+    char artist[96];
+    char album[96];
+    char track[160];
+    uint32_t duration; /* seconds, rounded; 0 = unknown */
 } entry;
 
 static char* field_of(entry* e, const char* key, size_t* n) {
@@ -149,6 +155,26 @@ static char* field_of(entry* e, const char* key, size_t* n) {
     if (strcmp(key, "channel") == 0) {
         *n = sizeof e->channel;
         return e->channel;
+    }
+    if (strcmp(key, "url") == 0) {
+        *n = sizeof e->url;
+        return e->url;
+    }
+    if (strcmp(key, "webpage_url") == 0) {
+        *n = sizeof e->webpage_url;
+        return e->webpage_url;
+    }
+    if (strcmp(key, "artist") == 0) {
+        *n = sizeof e->artist;
+        return e->artist;
+    }
+    if (strcmp(key, "album") == 0) {
+        *n = sizeof e->album;
+        return e->album;
+    }
+    if (strcmp(key, "track") == 0) {
+        *n = sizeof e->track;
+        return e->track;
     }
     return NULL;
 }
@@ -181,6 +207,30 @@ static int read_entry(FILE* f, entry* e) {
             c = sel_json_skip_ws(f);
             if (c == '}') {
                 return 1;
+            }
+        } else if (c >= '0' && c <= '9' && strcmp(key, "duration") == 0) { /* seconds, maybe fractional: 308.313 */
+            uint32_t v = 0;
+            int frac = 0;
+
+            for (; c >= '0' && c <= '9'; c = fgetc(f)) {
+                v = v * 10u + (uint32_t)(c - '0');
+            }
+            if (c == '.') {
+                c = fgetc(f);
+                frac = c >= '5' && c <= '9';
+                while (c >= '0' && c <= '9') {
+                    c = fgetc(f);
+                }
+            }
+            e->duration = v + (uint32_t)frac;
+            if (c != '}' && c != ',') {
+                c = sel_json_skip_ws(f);
+            }
+            if (c == '}') {
+                return 1;
+            }
+            if (c != ',') {
+                return 0;
             }
         } else {
             int end = 0;
@@ -221,11 +271,25 @@ int ytdlp_read_entries(FILE* f, sel_search_sink* out, const ytdlp_site* site) {
                 if (c != '{' || !read_entry(f, &e)) {
                     return rows;
                 }
-                if (!site->path_ok(e.id) || e.title[0] == '\0') {
+                const char* path = e.id;
+                char pbuf[256];
+
+                if (site->ext && e.track[0] != '\0') {
+                    memcpy(e.title, e.track, sizeof e.title);
+                }
+                if (site->entry_path != NULL) {
+                    path = site->entry_path(e.webpage_url[0] != '\0' ? e.webpage_url : e.url, pbuf, sizeof pbuf) ? pbuf : NULL;
+                } else if (!site->path_ok(e.id)) {
+                    path = NULL;
+                }
+                if (path == NULL || e.title[0] == '\0') {
                     continue; /* a channel or playlist entry: songs only (Q-YT-2) */
                 }
                 ytdlp_clean(e.title);
                 ytdlp_clean(e.uploader);
+                if (site->ext && e.artist[0] != '\0') {
+                    memcpy(e.uploader, e.artist, sizeof e.uploader);
+                }
                 if (e.uploader[0] == '\0') {
                     memcpy(e.uploader, e.channel, sizeof e.uploader);
                 }
@@ -233,7 +297,10 @@ int ytdlp_read_entries(FILE* f, sel_search_sink* out, const ytdlp_site* site) {
                     site->tidy(e.title, e.uploader);
                 }
                 rows++;
-                if (!out->row(out->ctx, e.id, e.title, e.uploader, site->format)) {
+                ytdlp_clean(e.album);
+                if (!(site->ext && out->row_ext != NULL
+                          ? out->row_ext(out->ctx, path, e.title, e.uploader, site->format, e.album, e.duration)
+                          : out->row(out->ctx, path, e.title, e.uploader, site->format))) {
                     return rows;
                 }
             }

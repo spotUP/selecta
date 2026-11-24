@@ -26,6 +26,11 @@ typedef struct ytdlp_site {
     /* yt-dlp's argument for a valid path (YouTube: the bare id; other sites: the page URL); 0 when it does not fit */
     int (*play_arg)(const char* path, char* out, size_t n);
     void (*tidy)(char* title, char* artist); /* row title cleanup, or NULL */
+    /* I285p-P2, other sites: NULL (YouTube: the row path is the entry's id) or the row path taken from the entry's webpage_url / url
+     * (soundcloud.com/<user>/<track>); 0 skips the entry. Also the inverse of the site's url(), so a pasted link and a hit agree. */
+    int (*entry_path)(const char* url, char* path, size_t n);
+    /* 1: rows go out through row_ext with album and duration, the title prefers `track`, the artist prefers `artist` (design section 4) */
+    int ext;
 } ytdlp_site;
 
 /* Appends `s` single-quoted to cmd (a quote inside becomes '\''). 0 when it does not fit. */

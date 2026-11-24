@@ -106,7 +106,7 @@ static int id_arg(const char* path, char* out, size_t n) {
     return snprintf(out, n, "%s", path) < (int)n;
 }
 
-static const ytdlp_site g_site = {"youtube", "YouTube", id_ok, id_arg, tidy_entry};
+static const ytdlp_site g_site = {"youtube", "YouTube", id_ok, id_arg, tidy_entry, NULL, 0};
 
 /* JSON string at s (after the opening quote) into dst; decodes \\uXXXX (BMP) to UTF-8. Returns the pointer past the closing quote. */
 static const char* json_text(const char* s, char* dst, size_t n) {
