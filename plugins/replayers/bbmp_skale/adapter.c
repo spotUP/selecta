@@ -3,6 +3,8 @@
  * plus the song's effect buses (skale_fx). The engine renders stereo floats at 48000 Hz, or 44100 Hz with effects, and keeps its
  * state in globals, so a song is opened for its info, closed, and opened again at RP_START where the whole song is rendered and
  * (when the host rate differs) resampled linearly. A song with VST instruments is refused by the engine's open(). */
+#include "probe.h"
+
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
@@ -46,20 +48,6 @@ typedef struct bbskale_state {
     sel_tag meta[5];
 } bbskale_state;
 
-static int ext_is_skm(const char* name) {
-    size_t nl = name != NULL ? strlen(name) : 0u;
-    return nl >= 5u && name[nl - 4u] == '.' && (name[nl - 3u] | 0x20) == 's' && (name[nl - 2u] | 0x20) == 'k' &&
-           (name[nl - 1u] | 0x20) == 'm';
-}
-
-/* The file is a row of chunks (id, tag, length); the first has tag 0xFFFE and holds "ALIM3". */
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    if (!ext_is_skm(name) || size < 17u || data[2] != 0xFEu || data[3] != 0xFFu || data[4] != 9u || data[5] != 0u ||
-        data[6] != 0u || data[7] != 0u || memcmp(data + 8, "ALIM3", 5) != 0) {
-        return SEL_PROBE_NO;
-    }
-    return SEL_PROBE_YES;
-}
 
 static void rp_close(void* state) {
     bbskale_state* s = (bbskale_state*)state;
@@ -258,19 +246,14 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "bbmp_skale");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "skm");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_PRIORITY, 20);
-    set(&g_hooks[12], SEL_TAG_END, 0);
+    size_t n = bbskale_static_hooks(g_hooks); /* probe.c: shared with the Amiga manifest */
+    set(&g_hooks[n++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    set(&g_hooks[n++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    set(&g_hooks[n++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    set(&g_hooks[n++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    set(&g_hooks[n++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    set(&g_hooks[n++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    set(&g_hooks[n], SEL_TAG_END, 0);
 
     set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
     set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_skale");

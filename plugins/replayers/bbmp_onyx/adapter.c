@@ -2,6 +2,8 @@
  * Onyx Music Files (.omf) of the music disk "Jangle". The engine, a clean-room converter, makes a 31-sample module out of the song and
  * Selecta's vendored libopenmpt plays it. The probe checks the 16-byte magic "Onyx Music File" + 0x1A; the engine's own checks (version,
  * tables, patterns, samples) decide at open. The file has no companion. The song is rendered whole at RP_START. */
+#include "probe.h"
+
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
@@ -30,15 +32,6 @@ typedef struct bbonyx_state {
     sel_tag meta[4];
 } bbonyx_state;
 
-static const uint8_t kMagic[16] = {'O', 'n', 'y', 'x', ' ', 'M', 'u', 's', 'i', 'c', ' ', 'F', 'i', 'l', 'e', 0x1A};
-
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    (void)name;
-    if (size < BBONYX_SMALLEST || memcmp(data, kMagic, 16) != 0) {
-        return SEL_PROBE_NO;
-    }
-    return SEL_PROBE_YES;
-}
 
 static void rp_close(void* state) {
     bbonyx_state* s = (bbonyx_state*)state;
@@ -150,19 +143,14 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "bbmp_onyx");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "omf");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_PRIORITY, 10);
-    set(&g_hooks[12], SEL_TAG_END, 0);
+    size_t n = bbonyx_static_hooks(g_hooks); /* probe.c: shared with the Amiga manifest */
+    set(&g_hooks[n++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    set(&g_hooks[n++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    set(&g_hooks[n++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    set(&g_hooks[n++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    set(&g_hooks[n++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    set(&g_hooks[n++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    set(&g_hooks[n], SEL_TAG_END, 0);
 
     set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
     set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_onyx");

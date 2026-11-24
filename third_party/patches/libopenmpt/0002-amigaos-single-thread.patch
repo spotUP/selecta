@@ -1,0 +1,16 @@
+diff --git a/src/mpt/base/detect_quirks.hpp b/src/mpt/base/detect_quirks.hpp
+--- a/src/mpt/base/detect_quirks.hpp
++++ b/src/mpt/base/detect_quirks.hpp
+@@ -81,6 +81,12 @@
+ #endif
+ 
+ #if (MPT_OS_EMSCRIPTEN && !defined(__EMSCRIPTEN_PTHREADS__))
++#undef MPT_PLATFORM_MULTITHREADED
++#define MPT_PLATFORM_MULTITHREADED 0
++#endif
++
++// AmigaOS (libnix, bebbo GCC) has no std::mutex: single-threaded.
++#if defined(__amigaos__)
+ #undef MPT_PLATFORM_MULTITHREADED
+ #define MPT_PLATFORM_MULTITHREADED 0
+ #endif
