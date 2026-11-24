@@ -8,11 +8,13 @@
 #define DIVERSALIS__CPU__ENDIAN__BIG
 #include <cstddef>
 #include <cstdlib>
+#include <cmath>
 #include <mutex>
 // posix_memalign (universalis aligned_alloc) is not in libnix.
 inline int posix_memalign(void** p, std::size_t, std::size_t n) { *p = std::malloc(n); return *p ? 0 : 12; }
 #define DIVERSALIS__OS__POSIX
 namespace std {
+using ::lround;
 // libstdc++ keeps lock_guard, unique_lock and once_flag; only the mutex classes need gthreads.
 // One thread runs everything, so the locks are empty (the helper's host.cpp already says so for the thread pool).
 struct mutex { void lock() {} void unlock() {} bool try_lock() { return true; } };
@@ -23,4 +25,10 @@ struct condition_variable { void notify_one() {} void notify_all() {} template<c
 struct condition_variable_any : condition_variable {};
 enum class cv_status { no_timeout, timeout };
 }
+#include <time.h>
+#ifndef CLOCK_PROCESS_CPUTIME_ID
+#define CLOCK_PROCESS_CPUTIME_ID 2 // clocks.cpp names them; the process clock is reported as unsupported on this OS
+#define CLOCK_THREAD_CPUTIME_ID 3
+#endif
+inline int clock_getcpuclockid(int, clockid_t*) { return 1; } // no per-process CPU clock
 typedef unsigned long cpu_set_t; // universalis sched.hpp names it; the single-thread helper never sets an affinity

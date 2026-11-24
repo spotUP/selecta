@@ -462,8 +462,9 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
 endif()
 
 # bbmp_psycle (I710u): Psycle songs (.psy), GPL Psycle engine + bbmp helper and native plugins run as a child process, behind the
-# GPL-plugin gate. Host only (C++14 engine, dlopen'd plugin libraries, no Amiga build).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# GPL-plugin gate. Host: child process with dlopen'd plugin libraries; Amiga (I1503A): LoadSeg module sel_bbmp_psycle, engine in-process,
+# no native machines yet (quality gap, a per-plugin LoadSeg scheme is a later row).
+if(SELECTA_GPL_PLUGINS AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/bbmp_psycle)
 endif()
 
