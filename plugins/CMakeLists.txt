@@ -354,8 +354,8 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
 endif()
 
 # bbmp_musicline (I710n): Musicline Editor (.ml), bbmp csrc/musicline (LGPL replay routine, GPL Paula mixer), behind the GPL-plugin
-# gate. Host only (C++17 engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# gate. Host module, and the Amiga LoadSeg module sel_bbmp_musicline (I1503A).
+if(SELECTA_GPL_PLUGINS AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/bbmp_musicline)
 endif()
 
