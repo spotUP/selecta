@@ -54,7 +54,7 @@ if [ -n "${CROSS_CXX:-}" ]; then
   # from tools.cxx/tools.cc/tools.ar (CC/CXX are ignored), so those are overridden.
   make -j"${ZXTUNE_JOBS:-2}" platform=linux release=1 system.zlib=1 \
     tools.cc="$CROSS_CC" tools.cxx="$CROSS_CXX" tools.ld="$CROSS_CXX" tools.ar="$CROSS_AR" \
-    cxx_flags="$CROSS_FLAGS -include $PLUGIN/stdint-both.h"
+    cxx_flags="$CROSS_FLAGS -include $PLUGIN/stdint-both.h -include $PLUGIN/amiga_dlfcn.h"
 else
   make -j"${ZXTUNE_JOBS:-2}" platform=$PLATFORM release=1 system.zlib=1 \
     cxx_flags="-D_LIBCPP_ENABLE_CXX20_REMOVED_FEATURES -isystem /opt/homebrew/include -include $PLUGIN/stdint-both.h"

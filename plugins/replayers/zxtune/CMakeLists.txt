@@ -47,7 +47,7 @@ foreach(lib ${SEL_ZXTUNE_LIBS})
 endforeach()
 file(GLOB SEL_ZXTUNE_BUILD_INPUTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/patches/*.patch")
 list(APPEND SEL_ZXTUNE_BUILD_INPUTS "${CMAKE_CURRENT_SOURCE_DIR}/build_zxtune.sh"
-  "${CMAKE_CURRENT_SOURCE_DIR}/trim_players.py" "${CMAKE_CURRENT_SOURCE_DIR}/app.Makefile" "${CMAKE_CURRENT_SOURCE_DIR}/lazyusf2.Makefile")
+  "${CMAKE_CURRENT_SOURCE_DIR}/trim_players.py" "${CMAKE_CURRENT_SOURCE_DIR}/app.Makefile" "${CMAKE_CURRENT_SOURCE_DIR}/lazyusf2.Makefile" "${CMAKE_CURRENT_SOURCE_DIR}/amiga_dlfcn.h")
 add_custom_command(OUTPUT "${SEL_ZXTUNE_STAMP}"
   COMMAND ${CMAKE_COMMAND} -E env ${SEL_ZXTUNE_CROSS_ENV}
     sh "${CMAKE_CURRENT_SOURCE_DIR}/build_zxtune.sh" "${SELECTA_ZXTUNE_SRC}" "${SEL_ZXTUNE_WORK}"
