@@ -62,7 +62,20 @@ extern "C" void clearinstr(int num) {
 static const unsigned char* g_mem;
 static size_t g_memsize;
 
+#ifdef __amigaos__
+// libnix has neither fmemopen nor tmpfile: stage the song in T: (RAM: on a stock boot) and read it back.
+FILE* gt_open_song(void) {
+  if (!g_mem) return NULL;
+  static const char path[] = "T:sel_goattracker.sng";
+  FILE* f = fopen(path, "wb");
+  if (!f) return NULL;
+  const bool ok = fwrite(g_mem, 1, g_memsize, f) == g_memsize;
+  fclose(f);
+  return ok ? fopen(path, "rb") : NULL;
+}
+#else
 FILE* gt_open_song(void) { return g_mem ? fmemopen((void*)g_mem, g_memsize, "rb") : NULL; }
+#endif
 int fread8(FILE* h) { int c = fgetc(h); return c == EOF ? 0 : c; }
 void fwrite8(FILE* h, unsigned char v) { (void)h; (void)v; }
 void songchange(void) {}

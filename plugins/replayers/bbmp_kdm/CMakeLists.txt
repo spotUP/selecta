@@ -9,4 +9,4 @@ if(SEL_AMIGA)
 else()
   sel_add_plugin(bbmp_kdm 1 MODULE adapter.c probe.c "${BBKDM_DIR}/kdm_engine.c" THIRD_PARTY_INCLUDES "${BBKDM_DIR}")
 endif()
-set_source_files_properties("${BBKDM_DIR}/kdm_engine.c" PROPERTIES COMPILE_OPTIONS "-w")
+set_source_files_properties("${BBKDM_DIR}/kdm_engine.c" PROPERTIES COMPILE_OPTIONS "-w;-D_DEFAULT_SOURCE") # _DEFAULT_SOURCE: newlib math.h hides M_PI under -std=c11

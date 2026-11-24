@@ -13,6 +13,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BBDW_DIR}/minb
 file(READ "${BBDW_DIR}/minblep.dat" BBDW_HEX HEX)
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," BBDW_BYTES "${BBDW_HEX}")
 file(WRITE "${BBDW_TABLE_C}" "const char DarkWaveMinBLEP[] __attribute__((aligned(16))) = {${BBDW_BYTES}};\n")
+set_source_files_properties("${BBDW_TABLE_C}" PROPERTIES COMPILE_OPTIONS "-Wno-overflow") # bytes above 0x7f into signed char (m68k), wraps as on x86
 
 file(GLOB BBDW_SOURCES "${BBDW_DIR}/src/*.cpp")
 set(BBDW_ENGINE_SOURCES ${BBDW_SOURCES} "${BBDW_DIR}/studio.cpp" "${BBDW_DIR}/dw_engine.cpp")

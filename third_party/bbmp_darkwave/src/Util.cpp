@@ -23,8 +23,10 @@
 #include "DarkPlug.h"
 #include "Error.h"
 #include <string.h>
+#if defined(__SSE2__) /* SELECTA EDIT: SSE2 only on x86; other CPUs (68k) take the scalar path */
 #include <xmmintrin.h>
 #include <emmintrin.h>
+#endif
 
 void ShowWebPage(char *url)
 {
@@ -73,6 +75,7 @@ void  AddValueToBlock(double *block, double val, int smpls, int cpuFeatures)
   value   = val;
   samples = smpls;
 
+#if defined(__SSE2__)
   if(cpuFeatures & CPU_FEATURE_SSE2)
   {
     __m128d t;
@@ -110,6 +113,7 @@ void  AddValueToBlock(double *block, double val, int smpls, int cpuFeatures)
     }
   }
   else
+#endif
   {
     while(samples >= 8)
     {

@@ -77,6 +77,7 @@ inline int dw_msvc_rand() {
   return (int)((dw_rand_state() >> 16) & 0x7fff);
 }
 inline void dw_msvc_srand(unsigned int seed) { dw_rand_state() = seed; }
+namespace std { using ::dw_msvc_rand; using ::dw_msvc_srand; } // std::rand after the macro (libstdc++ stdlib.h wrapper)
 #define rand dw_msvc_rand
 #define srand dw_msvc_srand
 #undef RAND_MAX
