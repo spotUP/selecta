@@ -70,10 +70,20 @@ need("music title decoded" "${raw}" "Song [^\n]*One[^\n]*å")
 need("music artist" "${raw}" "Artist One")
 need("music done count" "${raw}" "search_done[^\n]*2")
 need("no helper run" "${raw}" "helper_runs=0")
+# I285j2: album and duration (3:45 = 225 s) reach the hit tags; the row without them carries an empty album and 0.
+need("music album" "${raw}" "SRC_ALBUM=\"?Album One")
+need("music duration" "${raw}" "SRC_DURATION=225")
 if(EXISTS "${dir}/argv.log")
   message(FATAL_ERROR "I285j: yt-dlp ran although the music search answered")
 endif()
+# I285j2: the same query again lands the stored hits first (search cache reload), network search behind it: album and duration
+# survive the cache blob too. The curl fake now fails, so the cached rows are what is left.
 file(REMOVE "${dir}/ytm.json")
+execute_process(COMMAND "${CLI}" script "${dir}/m.sel" --db "${db}"
+  OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+set(raw "${o}${e}")
+need("cached album" "${raw}" "SRC_ALBUM=\"?Album One")
+need("cached duration" "${raw}" "SRC_DURATION=225")
 
 # I285b: OPEN of a pasted youtube.com / youtu.be link resolves through the helper (-g, the id), counted by STREAMSOURCE; the
 # stream itself (a dead local port) fails after the resolve, which is not what this row checks.

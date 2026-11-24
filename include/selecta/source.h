@@ -49,6 +49,10 @@ typedef struct sel_source_playlist {
 typedef struct sel_search_sink {
     void* ctx;
     int (*row)(void* ctx, const char* path, const char* title, const char* artist, const char* format);
+    /* I285j2: optional richer row (album, duration in seconds, 0 = unknown); NULL when the host does not take it, so a source
+     * calls it only when set and falls back to `row`. */
+    int (*row_ext)(void* ctx, const char* path, const char* title, const char* artist, const char* format, const char* album,
+                   uint32_t duration);
 } sel_search_sink;
 
 typedef struct sel_source {
