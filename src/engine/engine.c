@@ -3959,17 +3959,23 @@ static void support_take(sel_engine* e) {
     __atomic_store_n(&e->sup_state, 0, __ATOMIC_RELEASE);
 }
 
+/* I285b: a pasted youtube.com link becomes youtube:<id> (written to buf); only a streams source's key replaces the URL (a modland
+ * URL still streams as given). Returns buf or ref. OPEN and the queue adders share it. */
+static const char* stream_key_of_url(const char* ref, char* buf, size_t n) {
+    char src[SEL_SOURCE_ID_MAX], path[SEL_DEFERRED_PATH_MAX];
+
+    return sel_song_key_of_url(ref, buf, n) && sel_song_key_split(buf, src, sizeof src, path, sizeof path) && sel_source_is_stream(src) ? buf
+                                                                                                                                  : ref;
+}
+
 static void cmd_OPEN(sel_engine* e, const sel_message* m) {
     if (sel_share_is_link(m->args[0].v.s)) {
         open_share_link(e, m->args[0].v.s);
         return;
     }
     if (playlist_key_play(e, m->args[0].v.s, "OPEN", 1)) return; /* I1389: never hand a .prg playlist to the replayer lookup */
-    char url_key[SEL_DEFERRED_PATH_MAX], url_src[SEL_SOURCE_ID_MAX], url_path[SEL_DEFERRED_PATH_MAX];
-    /* I285b: a pasted youtube.com link becomes youtube:<id>; only a streams source's key replaces the URL (a modland URL still streams as given) */
-    int from_url = sel_song_key_of_url(m->args[0].v.s, url_key, sizeof url_key) && sel_song_key_split(url_key, url_src, sizeof url_src, url_path, sizeof url_path) &&
-                   sel_source_is_stream(url_src);
-    const char* arg = from_url ? url_key : m->args[0].v.s;
+    char url_key[SEL_DEFERRED_PATH_MAX];
+    const char* arg = stream_key_of_url(m->args[0].v.s, url_key, sizeof url_key);
 
     if (expand_hit(e, arg, 1)) return; /* I285k step 2: a playlist hit imports and starts at track 1 */
     search_pin(e, arg);
@@ -4807,6 +4813,8 @@ static int engine_queue_insert(sel_engine* e, sel_queue* q, uint32_t at, const c
 
 static void queue_insert(sel_engine* e, uint32_t at, const char* path, const char* who) {
     uint32_t id;
+    char url_key[SEL_DEFERRED_PATH_MAX];
+    path = stream_key_of_url(path, url_key, sizeof url_key); /* a queued youtu.be link plays as youtube:<id>, as OPEN does */
     /* I1389: a playlist row expands to its songs on the worker; the activating callers start the first one, the adders do not.
      * shortcut: the songs are appended at the end, not at `at`; upgrade when a play-next of a HippoPlayer row must keep its place. */
     if (playlist_key_play(e, path, who, strcmp(who, "VIEW_ACTIVATE") == 0 || strcmp(who, "PLAY_QUERY") == 0)) return;
@@ -6116,7 +6124,8 @@ static const char* save_ext(const char* path) {
     if (n >= 4 && memcmp(h, "fLaC", 4) == 0) return "flac"; /* ffmpeg present: the pipe transcodes to FLAC */
     if (n >= 8 && memcmp(h + 4, "ftyp", 4) == 0) return "m4a";
     if (n >= 3 && (memcmp(h, "ID3", 3) == 0 || (h[0] == 0xFFu && (h[1] & 0xE0u) == 0xE0u))) return "mp3";
-    if (n >= 1084 && memcmp(h + 1080, "M.K.", 4) == 0) return "mod"; /* the test fixture's fake yt-dlp serves a .mod */
+    if (n >= 1084 && memcmp(h + 1080, "M.K.", 4) == 0) return "mod";
+    if (n >= 12 && memcmp(h, "FORM", 4) == 0 && memcmp(h + 8, "MODL", 4) == 0) return "mod"; /* ProTracker 3.6 IFF (the test fixture) */
     /* shortcut: raw yt-dlp output without ffmpeg is webm/opus and Selecta has no Opus decoder, so that row will not play;
      * upgrade when an Opus replayer lands or when the save pipe forces ffmpeg. */
     return "webm";
