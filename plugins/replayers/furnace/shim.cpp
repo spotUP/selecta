@@ -15,6 +15,12 @@ extern FILE* logOut; /* defined in the engine's log.cpp, no header declares it *
 
 namespace {
 constexpr unsigned CHUNK = 1024u;
+
+/* Round half away from zero: the Amiga libm has no lrintf (the host difference to round-to-even is one LSB at exact halves). */
+inline int16_t to_s16(float v) {
+    float x = v * 32767.0f;
+    return (int16_t)(x < 0.0f ? x - 0.5f : x + 0.5f);
+}
 }
 
 /* The engine reports file errors through this GUI hook (declared in ta-utils.h); headless there is no one to show it to. */
@@ -109,8 +115,8 @@ extern "C" uint32_t furnace_shim_render(furnace_shim* s, int16_t* out, uint32_t 
         for (uint32_t i = 0; i < n; i++) {
             float l = std::max(-1.0f, std::min(1.0f, s->left[i]));
             float r = std::max(-1.0f, std::min(1.0f, s->right[i]));
-            out[2u * (done + i)] = (int16_t)std::lrintf(l * 32767.0f);
-            out[2u * (done + i) + 1u] = (int16_t)std::lrintf(r * 32767.0f);
+            out[2u * (done + i)] = to_s16(l);
+            out[2u * (done + i) + 1u] = to_s16(r);
         }
         done += n;
         if (!s->eng->isPlaying()) {
