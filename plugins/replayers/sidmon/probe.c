@@ -4,13 +4,21 @@
 
 #include <string.h>
 
+/* puu016.s:47822-47829 id_sidmon2 searches the whole module for the string */
+static int has_sig(const uint8_t* d, size_t n) {
+    size_t i;
+    for (i = 0; i + 28 <= n; i++)
+        if (d[i] == 'S' && memcmp(d + i, "SIDMON II - THE MIDI VERSION", 28) == 0) return 1;
+    return 0;
+}
+
 int hp_sidmon_probe(const uint8_t* data, size_t size, const char* name) {
     (void)name;
-    return (data != NULL && (size > 90 && memcmp(data + 58, "SIDMON II - THE MIDI VERSION", 28) == 0)) ? SEL_PROBE_YES : SEL_PROBE_NO;
+    return (data != NULL && (size > 90 && has_sig(data, size))) ? SEL_PROBE_YES : SEL_PROBE_NO;
 }
 
 /* UNMEASURED memory: 65536 placeholder, to be replaced by the I1313 allocation-site measurement. */
-const hp_player hp_sidmon_player = {"sidmon", "sel_sidmon", "sd2,sid2", 65536u, hp_sidmon_probe, HP_ARG_NONE, {HP_ARG_MODULE,HP_ARG_VOLUME,HP_ARG_SONGEND,HP_ARG_SCOPE,HP_ARG_POSITION,HP_ARG_MAXPOS}, 0, 4, 8, 1};
+const hp_player hp_sidmon_player = {"sidmon", "sel_sidmon", "sd2,sid2", 65536u, hp_sidmon_probe, HP_ARG_NONE, {HP_ARG_MODULE,HP_ARG_VOLUME,HP_ARG_DMAWAIT,HP_ARG_SCOPE,HP_ARG_SONGEND,HP_ARG_NONE}, 0, 4, HP_NO_ENTRY, 1};
 
 #ifdef SEL_PLUGIN_MANIFEST
 static sel_tag g_hooks[9];
