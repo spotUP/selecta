@@ -1,14 +1,14 @@
 /* puma (PumaTracker) signature probe (I1503H-a4). Port of id_pumatracker_ from HippoPlayer puu016.s: header fields
  * song length (+$c), pattern count (+$e), sound count (+$10), sample offsets (+$14, +$18) must be non-negative and the
- * word "patt" must occur twice (Hippo searches again from the first match). UNVERIFIED: the exact start offset of the
- * second search (Hippo's search routine was not read); here it starts one byte after the first match. No build or run
+ * word "patt" must occur twice (2048-byte window from offset 0, then from the end of the first match: puu016.s search).
+ * No build or run
  * in I1503H. */
 #include "probe.h"
 
 #include <string.h>
 
 int hp_puma_probe(const uint8_t* data, size_t size, const char* name) {
-    size_t i;
+    size_t i, win;
     (void)name;
     if (data == NULL || size < 0x1c) {
         return SEL_PROBE_NO;
@@ -16,10 +16,13 @@ int hp_puma_probe(const uint8_t* data, size_t size, const char* name) {
     if ((data[0xc] & 0x80) || (data[0xe] & 0x80) || (data[0x10] & 0x80) || (data[0x14] & 0x80) || (data[0x18] & 0x80)) {
         return SEL_PROBE_NO;
     }
-    for (i = 0x1c; i + 4 <= size; i++) {
+    /* Hippo search(): scan from offset 0, match start < min(2048, size); the second search starts at the end of the
+     * first match with its own 2048-byte window (end clamp to the file here, Hippo reads past it). */
+    win = size < 2048 ? size : 2048;
+    for (i = 0; i < win && i + 4 <= size; i++) {
         if (memcmp(data + i, "patt", 4) == 0) {
-            size_t j;
-            for (j = i + 1; j + 4 <= size; j++) {
+            size_t j, end = i + 4 + win;
+            for (j = i + 4; j < end && j + 4 <= size; j++) {
                 if (memcmp(data + j, "patt", 4) == 0) {
                     return SEL_PROBE_YES;
                 }
