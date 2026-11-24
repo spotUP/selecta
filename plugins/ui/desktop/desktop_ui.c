@@ -1379,9 +1379,15 @@ static uint32_t open_bar_q16(const desk* d) {
     return t > 65536u ? 131072u - t : t;
 }
 
-static void draw_bar(desk* d, sel_gui_rect box, uint32_t q16, int32_t* prev) {
+/* knob: a TEXT-token handle (diameter lpx 12) centred at the fill end, clamped to the bar ends, drawn even at fill 0
+ * (I285t); the margin and the dirty span widen to its radius so a partial repaint leaves no trail. */
+static void draw_bar(desk* d, sel_gui_rect box, uint32_t q16, int32_t* prev, int knob) {
     int32_t fill = (int32_t)(((uint64_t)q16 * (uint32_t)box.w) >> 16);
-    int32_t m = lpx(d, 2), lo = 0, hi = box.w;
+    int32_t kd = knob ? lpx(d, 12) : 0, kr = kd / 2;
+    int32_t m = lpx(d, 2), lo = 0, hi = box.w, kx;
+    if (kd > box.h + 2 * m) {
+        m = (kd - box.h + 1) / 2;
+    }
     sel_gui_rect wide = rect_of(box.x, box.y - m, box.w, box.h + 2 * m);
     sel_gui_fill_rect(d->canvas, wide, ARGB(d->theme.token[SEL_GUI_TOKEN_FRAME]));
     sel_gui_round_rect(d->canvas, box, box.h / 2, ARGB(d->theme.token[SEL_GUI_TOKEN_TRACK]));
@@ -1389,9 +1395,14 @@ static void draw_bar(desk* d, sel_gui_rect box, uint32_t q16, int32_t* prev) {
         sel_gui_round_rect(d->canvas, rect_of(box.x, box.y, fill, box.h), box.h / 2,
                            ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]));
     }
+    if (knob) {
+        kx = box.x + (fill < kr ? kr : fill > box.w - kr ? box.w - kr : fill);
+        sel_gui_round_rect(d->canvas, rect_of(kx - kr, box.y + box.h / 2 - kr, kd, kd), kr,
+                           ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]));
+    }
     if (*prev >= 0) {
-        lo = (*prev < fill ? *prev : fill) - box.h;
-        hi = (*prev < fill ? fill : *prev) + box.h;
+        lo = (*prev < fill ? *prev : fill) - (kr > box.h ? kr : box.h);
+        hi = (*prev < fill ? fill : *prev) + (kr > box.h ? kr : box.h);
         lo = lo < 0 ? 0 : lo;
         hi = hi > box.w ? box.w : hi;
     }
@@ -1644,7 +1655,7 @@ static void draw_widget(desk* d, uint32_t bit) {
         if (d->open_shown) { /* I1415: the seek bar is the load bar until the sound starts */
             d->open_bar_draws++;
         }
-        draw_bar(d, seek_bar_rect(d), d->open_shown ? open_bar_q16(d) : f->progress_q16, &d->seek_fill);
+        draw_bar(d, seek_bar_rect(d), d->open_shown ? open_bar_q16(d) : f->progress_q16, &d->seek_fill, 1);
         draw_frame_text(d, rect_of(x0 + tw - lw, y0, lw, lpx(d, 16)), f->length, 12, len_changed);
         snprintf(d->seek_length, sizeof d->seek_length, "%s", f->length);
         d->home_parts |= HP_SEEK;
@@ -1663,7 +1674,7 @@ static void draw_widget(desk* d, uint32_t bit) {
                               ARGB(d->theme.token[d->sm_open && d->sm_step == 5 ? SEL_GUI_TOKEN_ACCENT : SEL_GUI_TOKEN_TEXT_MUTED]));
             sel_gui_dirty_add(d->canvas, br);
         }
-        draw_bar(d, vb, (uint32_t)v * 65536u / 100u, &d->vol_fill);
+        draw_bar(d, vb, (uint32_t)v * 65536u / 100u, &d->vol_fill, 0);
     } else if (bit == SEL_UIM_DIRTY_STATUS) {
         if (footer_one_row(d)) { /* the play or pause button already shows the state */
             return;
