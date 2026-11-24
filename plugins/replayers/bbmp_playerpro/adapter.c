@@ -13,6 +13,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __amigaos__
+#include <fcntl.h>
+#include <stdint.h>
+#endif
 
 #include "engine.h"
 
@@ -63,8 +67,15 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
         char path[1024];
         int fd;
         size_t put = 0;
+#ifdef __amigaos__
+        /* SELECTA EDIT (I1503A): libnix has no mkstemps; per-instance file in T: (eupmini pattern) */
+        (void)dir;
+        snprintf(path, sizeof path, "T:selecta_pp_%08lx.mad", (unsigned long)(uintptr_t)pi);
+        fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+#else
         snprintf(path, sizeof path, "%s/selecta_pp_XXXXXX.mad", dir != NULL && dir[0] != '\0' ? dir : "/tmp");
         fd = mkstemps(path, 4);
+#endif
         if (fd < 0) {
             free(pi);
             return NULL;

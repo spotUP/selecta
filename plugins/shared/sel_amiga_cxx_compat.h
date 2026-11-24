@@ -12,6 +12,20 @@
 #include <mutex>
 #include <memory> /* engines that use std::unique_ptr via a host header's transitive include */
 
+/* long double maths: libnix's math.h hides them on 68k (long double != double); amiga/libm_compat.c defines them */
+extern "C" {
+long double floorl(long double);
+long double frexpl(long double, int*);
+long double ldexpl(long double, int);
+long double sinl(long double);
+long double cosl(long double);
+long double fabsl(long double);
+long double exp2l(long double);
+long double log2l(long double);
+long double truncl(long double);
+long double nearbyintl(long double);
+}
+
 namespace std {
 #ifndef _GLIBCXX_USE_C99_MATH_TR1
 using ::lrint;
@@ -21,6 +35,12 @@ using ::llrint;
 using ::llround;
 using ::nearbyint;
 using ::rint;
+using ::trunc;
+using ::fmin;
+using ::fmax;
+using ::log1p;
+using ::nearbyintl;
+inline float trunc(float x) { return ::truncf(x); }
 inline long lrint(float x) { return ::lrintf(x); }
 inline long lround(float x) { return ::lround(static_cast<double>(x)); }
 inline float rint(float x) { return static_cast<float>(::rint(static_cast<double>(x))); }
@@ -62,6 +82,18 @@ struct once_flag {
 template <class F, class... A> void call_once(once_flag& f, F&& fn, A&&... a) {
   if (!f.done) { f.done = true; fn(static_cast<A&&>(a)...); }
 }
+/* shortcut: a "thread" runs its function to completion in the constructor (libresidfp's parallel table builds);
+ * join is a no-op. Upgrade to CreateNewProc-backed threads if a module needs real concurrency. */
+class thread {
+public:
+  thread() noexcept {}
+  template <class F, class... A> explicit thread(F&& fn, A&&... a) { fn(static_cast<A&&>(a)...); }
+  thread(const thread&) = delete;
+  thread& operator=(const thread&) = delete;
+  bool joinable() const noexcept { return false; }
+  void join() {}
+  void detach() {}
+};
 #endif
 } // namespace std
 

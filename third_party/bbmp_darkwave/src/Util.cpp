@@ -135,13 +135,16 @@ void  AddValueToBlock(double *block, double val, int smpls, int cpuFeatures)
 
 void  MixBlocks(double *buffer1, double *buffer2, int samples, double amount, bool replace, bool multiply, int cpuFeatures)
 {
+#if defined(__SSE2__)
   __m128d m;
   
   if(cpuFeatures & CPU_FEATURE_SSE2)
     m = _mm_load1_pd(&amount);
+#endif
 
   if(replace)
   {
+#if defined(__SSE2__) /* SELECTA EDIT: scalar path on non-x86 (68k) */
     if(cpuFeatures & CPU_FEATURE_SSE2)
     {
       if(SSE_ALIGNED2(buffer1, buffer2))
@@ -189,6 +192,7 @@ void  MixBlocks(double *buffer1, double *buffer2, int samples, double amount, bo
       }
     }
     else
+#endif
     {
       while(samples >= 8)
       {
@@ -210,6 +214,7 @@ void  MixBlocks(double *buffer1, double *buffer2, int samples, double amount, bo
   {
     if(multiply)
     {
+#if defined(__SSE2__) /* SELECTA EDIT: scalar path on non-x86 (68k) */
       if(cpuFeatures & CPU_FEATURE_SSE2)
       {
         __m128d a, b;
@@ -291,6 +296,7 @@ void  MixBlocks(double *buffer1, double *buffer2, int samples, double amount, bo
         }
       }
       else
+#endif
       {
         while(samples >= 8)
         {
@@ -316,6 +322,7 @@ void  MixBlocks(double *buffer1, double *buffer2, int samples, double amount, bo
     else
     {
       // buffer1 += buffer2 * amount
+#if defined(__SSE2__) /* SELECTA EDIT: scalar path on non-x86 (68k) */
       if(cpuFeatures & CPU_FEATURE_SSE2)
       {
         if(SSE_ALIGNED2(buffer1, buffer2))
@@ -363,6 +370,7 @@ void  MixBlocks(double *buffer1, double *buffer2, int samples, double amount, bo
         }
       }
       else
+#endif
       {
         while(samples >= 8)
         {
