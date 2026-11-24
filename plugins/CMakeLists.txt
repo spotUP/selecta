@@ -212,7 +212,7 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
 endif()
 
 # eupmini (I701): FM Towns Euphony (.eup) songs, GPL-2.0 EUPPlayer behind the GPL-plugin gate. Host only.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/eupmini)
 endif()
 
@@ -236,7 +236,7 @@ endif()
 
 # bbmp_playerpro (I710aq): PlayerPRO MAD songs (.mad), bbmp csrc/pc/playerpro_engine (GPL 3 or later glue) on PlayerPROCore (public domain), behind the GPL-plugin gate. Host
 # only (exemption in row I710aq).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_playerpro)
 endif()
 
@@ -260,7 +260,7 @@ endif()
 
 # bbmp_smufi (I710t): Picatune 1 songs (.smufi), bbmp csrc/retro/smufi_engine (clean-room synthesizer tracker replayer, GPL 3 or later), behind the
 # GPL-plugin gate. Host only (C++17 engine, x87/glibc maths, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_smufi)
 endif()
 
@@ -278,7 +278,7 @@ endif()
 
 # goattracker (I710al): GoatTracker 1 and 2 songs (.sng), GoatTracker 2.77 play routine and loader (GPL-2.0) plus reSID (GPL-2.0-or-later) under Selecta's own glue, behind the GPL-plugin
 # gate. Host only (C++ reSID, global engine state, no Amiga module path; exemption in row I710al).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/goattracker)
 endif()
 
@@ -314,7 +314,7 @@ endif()
 
 # bbmp_tss (I710af): T'SoundSystem songs (.tss, .tsd), bbmp csrc/retro/tss_engine (BSD 3-clause, a port of toyoshim's TSS). Permissive, so a core
 # module (no GPL gate). Host only (C++17 engine, no Amiga module path; exemption in row I710af, follow-up I710afa).
-if(NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if((SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_tss)
 endif()
 
@@ -333,13 +333,13 @@ endif()
 
 # bbmp_mgb (I710x): Gameboy Tracker songs (.mgb), bbmp csrc/retro/gbt_engine (clean-room, GPL 3 or later) over the GBSoundSystem driver (MIT) and the
 # existing selecta_gme, behind the GPL-plugin gate. Host only (C++17 engine, GBS image played by libgme; Amiga follow-up I710xa).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_mgb)
 endif()
 
 # bbmp_piece (I710s): Aquaplus P/ECE music driver songs (.pmd), GPL-3.0 bbmp clean-room engine (piece.cpp), behind the GPL-plugin
 # gate. Host only (C++17 engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_piece)
 endif()
 
@@ -351,19 +351,19 @@ endif()
 
 # bbmp_musicline (I710n): Musicline Editor (.ml), bbmp csrc/musicline (LGPL replay routine, GPL Paula mixer), behind the GPL-plugin
 # gate. Host only (C++17 engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_musicline)
 endif()
 
 # bbmp_spu (I710y): PlayStation SPU logs (.spu), bbmp csrc/console/spu_engine over the P.E.Op.S. SPU (GPL 2 or later), behind the GPL-plugin
 # gate. Host only (C++17 engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_spu)
 endif()
 
 # bbmp_jxs (I710i): JayTrax songs (.jxs), bbmp csrc/synth/jxs_engine (clean-room, GPL 3 or later), behind the GPL-plugin gate. Host
 # only (C++17 engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_jxs)
 endif()
 
@@ -375,13 +375,13 @@ endif()
 
 # bbmp_buzzic (I710e): Buzzic 1 and 2 songs (.buz, .buz2), bbmp csrc/synth/buz_engine (clean-room C++ engine, GPL 3 or later), behind
 # the GPL-plugin gate. Host only (C++17 engine, no Amiga module build of the GPL tier). No samples, no companion file.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_buzzic)
 endif()
 
 # bbmp_berotracker (I710b): BeRoTracker songs (.brt), bbmp csrc/berotracker (clean-room, GPL 3 or later), behind the GPL-plugin gate. Host
 # only (C++17 engine with x87 long double arithmetic, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_berotracker)
 endif()
 
@@ -393,7 +393,7 @@ endif()
 
 # bbmp_unitrk (I710m): MikMod UNITRK modules (.uni), libmikmod 3.3.14 (LGPL 2.1 or later) linked statically, behind the GPL-plugin gate like the
 # other LGPL engine (adplug). Plain C99; Amiga status in row I710m.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_unitrk)
 endif()
 
@@ -411,43 +411,43 @@ endif()
 
 # bbmp_wsr (I710z): WonderSwan (.wsr), bbmp csrc/console/wsr_engine over Mednafen WonderSwan (GPL 2 only files), behind the GPL-plugin
 # gate. Host only (C++17 emulator, forked scan workers, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_wsr)
 endif()
 
 # bbmp_maxtrax (I710k): MaxTrax scores (.mxtx), bbmp csrc/amiga/maxtrax_engine over ScummVM's MaxTrax player (GPL 3), behind the
 # GPL-plugin gate. Host only (C++17 engine on ScummVM-shaped headers, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_maxtrax)
 endif()
 
 # bbmp_axs (I710a): AXS songs (.axs), bbmp csrc/axs clean-room engine (GPL 3 or later), behind the GPL-plugin gate. Host only (C++17
 # engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_axs)
 endif()
 
 # bbmp_boyscout (I710c): BoyScout songs (.bsf), bbmp csrc/retro clean-room engine (GPL 3 or later), behind the GPL-plugin gate. Host only
 # (C++17 engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_boyscout)
 endif()
 
 # bbmp_cybertracker (I710g): CyberTracker C64 songs (.ct), bbmp csrc/retro clean-room engine (GPL 3 or later) that runs the user's own
 # CyberTracker 1.01 disk image on a 6502 + reSIDfp, behind the GPL-plugin gate. Host only (C++17 engine, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_cybertracker)
 endif()
 
 # bbmp_ned (I1223c): NerdTracker II songs (.ned), bbmp csrc/retro ned engine (GPL 3 or later) over NT2's replay routine, which is two giftware
 # (non-commercial) system files fetched at use, never shipped. Behind the GPL-plugin gate. Host only (C++17 engine, no Amiga build).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_ned)
 endif()
 
 # bbmp_shroom (I710aa): Mario Paint songs (.sho), bbmp csrc/retro shroom engine (GPL 3 or later) over the user's own Mariopants notes.wav (system
 # file, Nintendo data, never shipped), behind the GPL-plugin gate. Host only (C++17 engine, no Amiga build; follow-up I710aaa).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_shroom)
 endif()
 
@@ -496,7 +496,7 @@ endif()
 
 # sawteeth (I1242e): Sawteeth songs (.st, SWTD binary and SWTT text), Jonas Norberg's original player library (MIT, unchanged) under Selecta's own glue. MIT module, no GPL gate.
 # Host only (C++ engine, no Amiga C++ plugin build yet; float throughout, so a later Amiga build is FPU tier; exemption in row I1242e).
-if(NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if((SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/sawteeth)
 endif()
 
