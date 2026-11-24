@@ -8,6 +8,10 @@ order (OPTIONS ANNOUNCE SETUP RECORD SET_PARAMETER FLUSH TEARDOWN), the RTP head
 the first packet, sequence +1, timestamp +352, one ssrc), the volume parameter, and that the decrypted, unpacked PCM has
 the same md5 as the PCM sent. Prints `raop_stream_ok` on success.
 
+I1390c: three more SET_PARAMETERs are checked: song details (application/x-dmap-tagged mlit with minm/asar/asal), the
+cover (image/png, PNG signature + bytes 0..255) and progress (text/parameters, start/current/end in RTP timestamps =
+first timestamp / last+352 / last+352), each with RTP-Info: rtptime.
+
 I892c3: the fixture also checks the first sync packet on the control port (extension bit, type 0xD4, stream time = first
 RTP timestamp), answers nothing itself on the timing port but sends one timing request and expects the NTP-style reply
 with its send time echoed. With `drop=N` the fixture discards the Nth audio packet on arrival, asks for it on the
@@ -52,7 +56,20 @@ LAuE4Pu13aKiJnfft7hIjbK+5kyb3TysZvoyDnb3HOKvInK7vXbKuU4ISgxB2bB3HcYzQMGsz1qJ
 2gG0N5hvJpzwwhbhXqFKA4zaaSrw622wDniAK5MlIE0tIAKKP4yxNGjoD2QYjhBGuhvkWKY="""
 
 PACKETS, FRAMES = 20, 352
-EXPECT_METHODS = ["OPTIONS", "ANNOUNCE", "SETUP", "RECORD", "SET_PARAMETER", "FLUSH", "TEARDOWN"]
+EXPECT_METHODS = ["OPTIONS", "ANNOUNCE", "SETUP", "RECORD"] + ["SET_PARAMETER"] * 4 + ["FLUSH", "TEARDOWN"]
+EXPECT_COVER = b"\x89PNG\r\n\x1a\n" + bytes(range(256))
+EXPECT_META = {"minm": "That Meme Again", "asar": "Virgill", "asal": "Selecta Test"}
+
+
+def dmap_items(data):
+    """Top-level DMAP items: [(code, payload bytes)]."""
+    out, i = [], 0
+    while i + 8 <= len(data):
+        code, ln = data[i:i + 4].decode("ascii"), struct.unpack(">I", data[i + 4:i + 8])[0]
+        out.append((code, data[i + 8:i + 8 + ln]))
+        i += 8 + ln
+    assert i == len(data), "DMAP length mismatch"
+    return out
 
 
 def der_ints(der):
@@ -126,6 +143,7 @@ def alac_unpack(frame):
 class Receiver:
     def __init__(self):
         self.methods, self.params = [], {}
+        self.set_params = []  # (content type, raw body, RTP-Info) per SET_PARAMETER
         self.key = self.iv = None
         self.packets = {}
         self.order = []
@@ -164,7 +182,9 @@ class Receiver:
             ln = int(hdr.get("content-length", 0))
             while len(buf) < ln:
                 buf += conn.recv(4096)
-            body, buf = buf[:ln].decode(), buf[ln:]
+            raw, buf = buf[:ln], buf[ln:]
+            ctype = hdr.get("content-type", "")
+            body = raw.decode() if ctype.startswith(("text/", "application/sdp")) or not ctype else ""
             self.methods.append(method)
             out = ["RTSP/1.0 200 OK", "CSeq: " + hdr.get("cseq", "0"), "Server: fixture/1"]
             if method == "OPTIONS":
@@ -185,7 +205,9 @@ class Receiver:
                 out.append("Audio-Latency: 11025")
                 self.rtp_info = hdr.get("rtp-info", "")
             elif method == "SET_PARAMETER":
-                self.params.update(l.split(": ", 1) for l in body.splitlines() if ": " in l)
+                self.set_params.append((ctype, raw, hdr.get("rtp-info", "")))
+                if ctype == "text/parameters":
+                    self.params.update(l.split(": ", 1) for l in body.splitlines() if ": " in l)
             if method in ("RECORD", "SET_PARAMETER", "FLUSH", "TEARDOWN") and hdr.get("session") != "1":
                 self.errors.append(method + " without Session: 1")
             conn.sendall(("\r\n".join(out) + "\r\n\r\n").encode())
@@ -259,6 +281,21 @@ def main():
     if rx.params.get("volume") != "-15.000000":
         fail.append("volume %r" % rx.params.get("volume"))
     fail += rx.errors
+    by_type = {c: (b, r) for c, b, r in rx.set_params}
+    meta = by_type.get("application/x-dmap-tagged")
+    try:
+        top = dmap_items(meta[0]) if meta else []
+        items = dict((c, v.decode("utf-8")) for c, v in dmap_items(top[0][1])) if len(top) == 1 and top[0][0] == "mlit" else {}
+    except (AssertionError, UnicodeDecodeError, struct.error) as e:
+        items = {"error": str(e)}
+    if items != EXPECT_META:
+        fail.append("song details %r" % (items,))
+    cover = by_type.get("image/png")
+    if not cover or cover[0] != EXPECT_COVER:
+        fail.append("cover %r" % (cover and len(cover[0]),))
+    for name, got in (("song details", meta), ("cover", cover)):
+        if got and not re.match(r"rtptime=\d+$", got[1]):
+            fail.append("%s RTP-Info %r" % (name, got[1]))
     seqs = sorted(rx.packets, key=lambda s: (s - rx.order[0]) & 0xFFFF) if rx.order else []
     got, ts0, ssrc0 = b"", None, None
     for i, s in enumerate(seqs):
@@ -275,6 +312,9 @@ def main():
         plain = aes_cbc_decrypt(rx.key, rx.iv, pay[:whole]) + pay[whole:]
         got += alac_unpack(plain)
     want, have = hashlib.md5(pcm).hexdigest(), hashlib.md5(got).hexdigest()
+    want_progress = "%d/%d/%d" % (ts0, ts0 + PACKETS * FRAMES, ts0 + PACKETS * FRAMES) if ts0 is not None else None
+    if rx.params.get("progress") != want_progress:
+        fail.append("progress %r want %r" % (rx.params.get("progress"), want_progress))
     if len(seqs) != PACKETS or want != have:
         fail.append("received %d packets, md5 %s want %s" % (len(seqs), have, want))
     m = re.search(r"raop_packets_sent=(\d+)", out)
