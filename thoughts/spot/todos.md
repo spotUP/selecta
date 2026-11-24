@@ -2872,5 +2872,5 @@ b6f2 | Johan 2026-10-25 (Mac): "the home page looks like it should be scrollable
 - [ ] 2026-11-24 MERGE i1503a-t1b (49114c74, merges clean into main per merge-tree) AFTER the t1-wiring fix agent (a0b338ff) reports: both share base commit cc91b003; then host build check (PIC now Amiga-off only) and one rig batch at end.
 
 - [x] DISK 2026-11-24: removed merged clean worktree .claude/worktrees/i285z3 (316M); df 3.0 GB free. agent-a2f7ec84 (1.0G, merged) is locked by pid 26746 (2026-11-22), left for its owner.
-- [ ] I285v-MUI rig check (Amiga, end batch): import a YouTube playlist hit; PASS = MUI window switches to that playlist page with songs listed. Merged to main 2026-11-24 (branch i285v-mui b864639d).
+- [ ] I285v-RIG MUI playlist-page rig check (Amiga, end batch): import a YouTube playlist hit; PASS = MUI window switches to that playlist page with songs listed. Merged to main 2026-11-24 (branch i285v-mui b864639d).
 - [ ] AMIGA16 FORMAT-TRUNCATION: plugins/ui/mui/mui_ui.c lines 2412, 3111, 3500, 3995, 4082 fail -Werror=format-truncation under amiga16 gcc (found by I285v-MUI agent aae4f573); fix before any build moves to amiga16.
