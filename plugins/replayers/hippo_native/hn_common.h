@@ -44,6 +44,8 @@ typedef struct hn_desc {
     uint16_t vol_off;        /* entry called with d0 = 64 right after init (sampleplayer6 vol); 0 = none */
     const char* stack;       /* stack item roles for the init call, see above; NULL = none */
     uint32_t flags;          /* HN_F_ */
+    const uint32_t* relocs;  /* offsets of absolute longs in the blob (assembled at base 0), from relocs.py; NULL = position independent */
+    const uint32_t* nrelocs; /* entry count of relocs */
 } hn_desc;
 enum { HN_F_FILE = 1 }; /* init reads the song itself through a DOS path: open dos/graphics, keep the path (spool T: when absent) */
 

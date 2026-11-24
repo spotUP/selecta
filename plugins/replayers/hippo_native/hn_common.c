@@ -138,6 +138,21 @@ static int hn_spool(void* dos, const char* name, const uint8_t* data, size_t siz
 }
 #endif
 
+/* Adds the load address to every absolute long the blob holds (assembled at base 0; table from relocs.py). Once per module
+ * load: the blob is a static array, so it stays where it is. Byte-wise so odd offsets work on a 68000; CacheClearU (exec -636) after. */
+static int g_relocated;
+static void hn_reloc(const hn_desc* d) {
+    uint32_t i, base = (uint32_t)(uintptr_t)d->code;
+    if (d->relocs == NULL || g_relocated) return;
+    for (i = 0; i < *d->nrelocs; i++) {
+        uint8_t* p = d->code + d->relocs[i];
+        uint32_t v = ((uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]) + base;
+        p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v;
+    }
+    g_relocated = 1;
+    hn_lvo(*(void* volatile*)4, -636, 0, 0, 0, 0, NULL);
+}
+
 #ifdef __m68k__
 /* Role 'X': Hippo's dmawait routine (puu016.s), registers preserved: waits about 12 raster lines for Paula DMA. */
 extern void hn_dmawait(void);
@@ -241,6 +256,7 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
     if (src == NULL) { /* the engine ran d->probe (YES, or UNSURE by file name) before opening */
         return NULL;
     }
+    hn_reloc(d);
     s = (hn_inst*)host->mem_alloc(host, sizeof *s, SEL_MEM_FAST);
     if (s == NULL) {
         return NULL;
