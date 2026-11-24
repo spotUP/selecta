@@ -42,6 +42,8 @@ int sel_source_is_stream(const char* id);
  * sel_source_stream_resolves() (sentinel). */
 int sel_source_stream_url(const sel_host* host, const char* key, char* out, size_t n);
 uint32_t sel_source_stream_resolves(void);
+/* I285l: 1 when the song key belongs to a streams source whose play_url starts at "<path>@<seconds>" (SEL_SOURCE_PIPE_SEEK). */
+int sel_source_key_pipe_seek(const char* key);
 /* I1072c: the display name of the streams source a song key `<id>:<path>` belongs to, NULL when it is not one. */
 const char* sel_source_stream_name(const char* key);
 /* I406 (D-OS-3): runs source `id`'s search (query to sink). Returns the hits delivered, -1 when the source is unknown,

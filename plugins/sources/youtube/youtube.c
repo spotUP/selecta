@@ -527,13 +527,34 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
  * `pipe:` source, yt-dlp's stdout (webm/opus, transcoded to FLAC (lossless, no second lossy step) by ffmpeg when present (not under the SELECTA_YTDLP_DIRS test hook) because Selecta has no Opus decoder; no wall-clock alarm: a long song downloads for minutes). The engine's live stream
  * path reads the pipe and kills the child on STOP, cancel or a new OPEN. */
 static int yt_play_url(const sel_host* host, const char* path, char* out, size_t n) {
-    if (path == NULL || !id_ok(path)) {
+    char id[ID_LEN + 1], sect[48];
+    unsigned long start = 0;
+
+    if (path == NULL || strlen(path) < ID_LEN) {
         return 0;
+    }
+    memcpy(id, path, ID_LEN);
+    id[ID_LEN] = '\0';
+    if (!id_ok(id)) {
+        return 0;
+    }
+    if (path[ID_LEN] == '@') { /* I285l: "<id>@<seconds>" restarts the download at that time (a seek) */
+        char* end;
+        start = strtoul(path + ID_LEN + 1, &end, 10);
+        if (end == path + ID_LEN + 1 || *end != '\0' || start > 86400ul) {
+            return 0;
+        }
+    } else if (path[ID_LEN] != '\0') {
+        return 0;
+    }
+    sect[0] = '\0';
+    if (start > 0ul) {
+        snprintf(sect, sizeof sect, "--download-sections '*%lu-' ", start);
     }
     __atomic_fetch_add(&g_runs, 1u, __ATOMIC_RELAXED);
     return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "set -o pipefail; yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' "
-                            "--no-playlist -o - '%s' 2>/dev/null | if [ -z \"${SELECTA_YTDLP_DIRS+x}\" ] && command -v ffmpeg >/dev/null 2>&1; then "
-                            "ffmpeg -loglevel error -i pipe:0 -vn -c:a flac -compression_level 0 -f flac pipe:1; else cat; fi", login_flag(host), path) < (int)n;
+                            "--no-playlist %s-o - '%s' 2>/dev/null | if [ -z \"${SELECTA_YTDLP_DIRS+x}\" ] && command -v ffmpeg >/dev/null 2>&1; then "
+                            "ffmpeg -loglevel error -i pipe:0 -vn -c:a flac -compression_level 0 -f flac pipe:1; else cat; fi", login_flag(host), sect, id) < (int)n;
 }
 
 static void yt_stats(uint32_t* runs, const char** state) {
@@ -589,7 +610,7 @@ static int yt_parse(const char* path, char* scratch, size_t n, sel_tag* out) {
 static const sel_source g_youtube = {
     "youtube", "YouTube", "https://www.youtube.com/",
     "Search and play YouTube audio through your own yt-dlp (not bundled; install it first).",
-    g_tags, NULL, yt_parse, NULL, yt_url, yt_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_SLOW_SEARCH,
+    g_tags, NULL, yt_parse, NULL, yt_url, yt_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_SLOW_SEARCH | SEL_SOURCE_PIPE_SEEK,
     NULL, yt_play_url,
     yt_search, NULL,
 };

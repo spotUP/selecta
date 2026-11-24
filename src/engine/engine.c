@@ -388,6 +388,7 @@ typedef struct sel_net_read {
     sel_live* live;
     int fail, status;               /* fail: the open failed with `status` */
     int station, seekable, streamed, cancelled; /* streamed: net_stream ran; cancelled: a newer STOP or OPEN ended it */
+    uint32_t applied_ms;            /* I285l: the stream was started at this time already (a seek restarted the pipe), 0 = from the start */
 } sel_net_read;
 
 /* I906g: what a song start reads from the library (best source, per-song config, stored loudness), filled by the rd_play read before the
@@ -623,6 +624,9 @@ struct sel_engine {
     uint32_t deferred;
     uint32_t deferred_subsong;
     uint32_t deferred_seek; /* target ms of a deferred SEL_BEGIN_SEEK */
+    uint32_t open_start_ms, open_applied_ms, pm_start_ms; /* I285l: seek target of the song being read, the part of it a pipe restart already covers, the target of the posted play read */
+    char hit_len_key[SEL_DEFERRED_PATH_MAX];              /* I285l: key and length (ms) of the last search hit opened */
+    uint32_t hit_len_ms;
     uint32_t seek_path;     /* SEL_SEEK_PATH_*: how the last SEEK got there */
     uint32_t seek_skipped;  /* frames the last restart-and-skip ran through */
     uint32_t songs_opened;  /* OPEN-kind song starts that succeeded (not seeks, restarts, subsongs) */
@@ -2112,6 +2116,7 @@ static uint32_t song_length_ms(sel_engine* e, sel_slot* sl) {
     if (ms == 0u) ms = songlen_db_ms(e, sl);
     if (ms == 0u) catalogue_length_read(e, sl); /* I434: every replayer kind, not only the hardware path */
     if (ms == 0u && sl->cat_sub == sl->subsong + 1u) ms = sl->cat_ms;
+    if (ms == 0u && sl->path != NULL && e->hit_len_key[0] != '\0' && strcmp(sl->path, e->hit_len_key) == 0) ms = e->hit_len_ms; /* I285l: the search hit's length (a pipe stream has none of its own) */
     return ms;
 }
 
@@ -2212,7 +2217,7 @@ static uint8_t* read_whole_file(sel_engine* e, const char* path, size_t* size) {
 }
 
 /* I1416a: the network half of read_song, split out so rd_play can run it (play_meta_run) and the pump only takes the answer. */
-static void net_station(sel_engine* e, const char* path, sel_net_read* r) {
+static void net_station(sel_engine* e, const char* path, sel_net_read* r, uint32_t start_ms) {
     /* I725c: a song of a streams source (radio-browser) plays its station URL through the stream path. */
     sel_sync_ctx sctx;
     sel_host shost;
@@ -2223,7 +2228,15 @@ static void net_station(sel_engine* e, const char* path, sel_net_read* r) {
     sctx.scfg.host = &e->pl_host;
     sctx.scfg.lib = e->lib;
     sel_sync_host_bind(&shost, &e->pl_host, &sctx); /* the source's play_url asks the host's net and cache folder */
-    sr = sel_source_stream_url(&shost, path, r->path, sizeof r->path);
+    if (start_ms >= 1000u && sel_source_key_pipe_seek(path)) {
+        /* I285l: a seek in a pipe source restarts the pipe at the target second (whole seconds; the engine skips the rest). */
+        char at[SEL_DEFERRED_PATH_MAX + 16];
+        snprintf(at, sizeof at, "%s@%u", path, (unsigned)(start_ms / 1000u));
+        sr = sel_source_stream_url(&shost, at, r->path, sizeof r->path);
+        r->applied_ms = sr > 0 ? start_ms / 1000u * 1000u : 0u;
+    } else {
+        sr = sel_source_stream_url(&shost, path, r->path, sizeof r->path);
+    }
     if (sr < 0) {
         r->fail = 1;
         r->status = 0;
@@ -2330,6 +2343,7 @@ static void net_stream(sel_engine* e, const char* path, int want_live, unsigned 
 static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_live** live, sel_file_stream** fs,
                           char* file_path) {
     e->open_status = 0;
+    e->open_applied_ms = 0;
     e->open_source = NULL;
     e->open_bank_missing = 0;
     file_path[0] = '\0';
@@ -2351,13 +2365,14 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
     if (pm != NULL && pm->net_done) {
         nr = (sel_net_read*)&pm->net; /* I1416a: rd_play already ran the station and stream steps */
     } else {
-        net_station(e, path, &inl);
+        net_station(e, path, &inl, e->open_start_ms);
     }
     if (nr->fail) {
         e->open_status = nr->status;
         return NULL;
     }
     if (nr->station) {
+        e->open_applied_ms = nr->applied_ms;
         e->open_source = nr->source;
         snprintf(resolved, sizeof resolved, "%s", nr->path);
         path = resolved;
@@ -3111,6 +3126,7 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
     uintptr_t kind;
     char file_path[SEL_BROWSE_PATH_MAX];
 
+    e->open_start_ms = skip_ms;
     data = read_song(e, path, &size, &live, &fs, file_path);
     if (data == NULL) {
         report_open_failed(e, err_detail);
@@ -3273,7 +3289,12 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
     if (skip_ms > 0) {
         /* The target is converted from ms to a frame once, here. */
         uint32_t target = (uint32_t)((uint64_t)skip_ms * e->rate / 1000u);
-        if (sl->rp_seek != NULL && sl->rp_seek(sl->rp_state, skip_ms)) {
+        if (e->open_applied_ms > 0u) {
+            /* I285l: the pipe restarted at open_applied_ms, so the stream's first frame is that time; skip only the remainder. */
+            sl->song_frames = (uint32_t)((uint64_t)e->open_applied_ms * e->rate / 1000u);
+            e->seek_skipped = skip_frames(sl, target);
+            e->seek_path = SEL_SEEK_PATH_SKIP;
+        } else if (sl->rp_seek != NULL && sl->rp_seek(sl->rp_state, skip_ms)) {
             sl->song_frames = target;
             e->seek_skipped = 0;
             e->seek_path = SEL_SEEK_PATH_NATIVE;
@@ -3370,7 +3391,7 @@ static void play_meta_run(sel_engine* e) {
             /* I1416a: a station URL, a .pls/.m3u resolve, the live open and its head, or a whole stream read run here too; STOP, CANCEL_OPEN
              * and a newer OPEN bump open_cancel, which ends these waits. A live stream is cancelled against cancel_gen from `pm_served`. */
             sel_net_set_cancel(&e->open_cancel, e->pm_cancel_start);
-            net_station(e, target, &m->net);
+            net_station(e, target, &m->net, e->pm_start_ms);
             if (!m->net.fail && m->net.station && sel_cache_is_remote(m->net.path) && strlen(m->net.path) < sizeof m->fetch_key) {
                 /* I1416b: a station that resolves to a library key is fetched here, so read_song never fetches on the pump */
                 snprintf(m->fetch_key, sizeof m->fetch_key, "%s", m->net.path);
@@ -3409,10 +3430,11 @@ static void play_meta_run(sel_engine* e) {
 }
 
 /* 1 when the start of `path` may run now. Otherwise posts the read (one at a time) and returns 0: the caller retries on the next pump. */
-static int play_meta_ready(sel_engine* e, const char* path) {
+static int play_meta_ready(sel_engine* e, const char* path, uint32_t start_ms) {
     if (e->lib == NULL || play_meta_find(e, path) != NULL) return 1;
     if (lib_read_idle(&e->rd_play) && strlen(path) < sizeof e->pm_want) {
         snprintf(e->pm_want, sizeof e->pm_want, "%s", path);
+        e->pm_start_ms = start_ms;
         e->pm_cancel_start = e->open_cancel;
         e->pm_served = SEL_ATOMIC_LOAD_ACQ(&e->cancel_served);
         memset(&e->op_watch, 0, sizeof e->op_watch); /* I1415: the read thread is idle, so the counters restart here */
@@ -3514,7 +3536,7 @@ static int begin_song_run(sel_engine* e, uint32_t kind, const char* path, uint32
         e->song_over = 0;
         return 1;
     }
-    if (!play_meta_ready(e, path)) {
+    if (!play_meta_ready(e, path, kind == SEL_BEGIN_SEEK || kind == SEL_BEGIN_OPEN ? seek_to : 0)) {
         size_t n = strlen(path);
         if (n >= SEL_DEFERRED_PATH_MAX) {
             sel_engine_report_error(e, "open_failed", detail);
@@ -3663,6 +3685,10 @@ static int search_pin(sel_engine* e, const char* key) {
         const sel_search_hit* hit = search_hit_at(e, i, &source);
 
         if (strcmp(hit->key, key) == 0) {
+            if (hit->duration > 0u && strlen(key) < sizeof e->hit_len_key) { /* I285l: shortcut: the last hit only, a queue of hits keeps the newest */
+                memcpy(e->hit_len_key, key, strlen(key) + 1u);
+                e->hit_len_ms = hit->duration * 1000u;
+            }
             const char* artist = hit->artist;
             const char* format = hit->format;
             size_t an = strlen(artist) + 1u, fn = strlen(format) + 1u;
@@ -4501,7 +4527,7 @@ static void prepare_next(sel_engine* e) {
     if (e->nx_id == e->queue.entries[next].id && e->nx_qver == e->queue.version) {
         return; /* this attempt failed already */
     }
-    if (!play_meta_ready(e, sel_queue_path(&e->queue, next))) return; /* I906g: asked again on the next pump */
+    if (!play_meta_ready(e, sel_queue_path(&e->queue, next), 0)) return; /* I906g: asked again on the next pump */
     e->nx_id = e->queue.entries[next].id;
     e->nx_qver = e->queue.version;
     if (prepare_slot(e, idx, sel_queue_path(&e->queue, next),
@@ -12767,7 +12793,7 @@ static void refresh_snapshot(sel_engine* e) {
         song->subsong = sl->subsong;
         song->subsong_count = sl->rp_info.subsong_count;
         song->position_ms = (uint32_t)((uint64_t)sl->song_frames * 1000u / e->rate);
-        song->seekable = sl->rp_seekable == NULL || sl->rp_seekable(sl->rp_state) ? 1u : 0u;
+        song->seekable = sl->rp_seekable == NULL || sl->rp_seekable(sl->rp_state) || (sl->path != NULL && sel_source_key_pipe_seek(sl->path)) ? 1u : 0u;
         song->meta = sl->rp_metadata ? sl->rp_metadata(sl->rp_state) : NULL;
         if (sl->stream != NULL && sel_live_title(sl->stream, e->icy_title, sizeof e->icy_title)) {
             /* I196a: an ICY stream's current StreamTitle shadows the decoder's title (first match wins). */
