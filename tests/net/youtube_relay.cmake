@@ -26,9 +26,10 @@ file(CHMOD "${dir}/bin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 
 # The relay runs until killed: start it in the background through sh, its pid in a file.
 execute_process(COMMAND sh -c "'${CLI}' ytrelay --port 0 --key '${key}' > '${dir}/relay.log' 2>&1 & echo $! > '${dir}/relay.pid'")
-execute_process(COMMAND sh -c "i=0; while [ $i -lt 50 ] && ! grep -q ytrelay_port '${dir}/relay.log'; do sleep 0.1; i=$((i+1)); done")
+execute_process(COMMAND sh -c "i=0; while [ $i -lt 300 ] && ! grep -q ytrelay_port '${dir}/relay.log'; do sleep 0.1; i=$((i+1)); done")
 file(READ "${dir}/relay.log" log)
 if(NOT log MATCHES "ytrelay_port=([0-9]+)")
+  execute_process(COMMAND sh -c "kill $(cat '${dir}/relay.pid')") # never leave a relay running
   message(FATAL_ERROR "I285i: the relay did not start\n${log}")
 endif()
 set(port "${CMAKE_MATCH_1}")
