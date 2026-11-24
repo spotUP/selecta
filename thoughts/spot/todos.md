@@ -2788,3 +2788,4 @@ b6f2 | Johan 2026-10-25 (Mac): "the home page looks like it should be scrollable
 - [x] a0aa0054 notification-only agent, no deliverable beyond its report; nothing open.
 - [ ] JOHAN 2026-11-24 "when these subagents finish we need to restart": after T2c (ae830391) and T2d (a7325a74) report and the tier-1 build result is recorded, write thoughts/spot/next-session.md with hook proof, then tell Johan /clear + go.
 - [x] ae830391 I1503A T2c CODED branch i1503a-t2c (on t2b) 5a96a20f: mgb+ned+gme 0e59eb2c, wsr 00c2865e, eupmini 1d61a301, goattracker eb613913, playerpro 514aa0cf; unitrk needs no change; host -fsyntax-only clean; Amiga build NOT run, wsr 256-song scan speed on 68k unmeasured. Report .claude/worktrees/agent-ae830391c16035d4f/thoughts/spot/agent-reports/I1503A-t2c.md
+- [ ] a6c5de5f I1503A T3a zxtune Amiga port STARTED 2026-11-24 sonnet code-only, branch i1503a-t3a off i1503a-t2c, report thoughts/spot/agent-reports/I1503A-t3a.md
