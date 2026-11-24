@@ -44,3 +44,18 @@ UPS_SizeOF	rs.b	0
 EPR_NotEnoughMem	=	1
 EPR_ModuleTooShort	=	2
 EPR_ErrorInFile		=	3
+
+; MI_* ModuleInfo tag ids: only the tag table Sonic Arranger_v1.asm:508-519 hands to the EaglePlayer UI uses them;
+; Selecta never reads that table, so the values are placeholders (unique, TAG_USER style). UNVERIFIED.
+MI_SubSongs		=	$80000001
+MI_LoadSize		=	$80000002
+MI_Calcsize		=	$80000003
+MI_Songsize		=	$80000004
+MI_Length		=	$80000005
+MI_SamplesSize		=	$80000006
+MI_Samples		=	$80000007
+MI_SynthSamples		=	$80000008
+MI_SpecialInfo		=	$80000009
+MI_MaxLength		=	$8000000a
+MI_MaxSamples		=	$8000000b
+MI_MaxSynthSamples	=	$8000000c
