@@ -10,7 +10,6 @@ libraries.common = analysis \
                   core core_plugins_players core_plugins_archives \
                   debug devices_aym devices_aym_dumper devices_beeper devices_dac devices_fm devices_saa \
                   formats_archived formats_archived_multitrack formats_chiptune formats_packed formats_multitrack \
-                  io \
                   l10n_stub \
                   module module_conversion module_properties \
                   parameters platform platform_version \
