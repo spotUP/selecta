@@ -159,6 +159,8 @@ const char* sel_registry_hidden_reason_name(uint32_t reason) {
         return "memory";
     case SEL_REGISTRY_HIDDEN_CHIP:
         return "chip";
+    case SEL_REGISTRY_HIDDEN_NEEDS_AHI:
+        return "needs_ahi";
     default:
         return "?";
     }
@@ -180,6 +182,9 @@ static void hidden_line(char* out, size_t n, const char* id, uint32_t reason, ui
         break;
     case SEL_REGISTRY_HIDDEN_MEMORY:
         snprintf(out, n, "%s off: needs %lu KB of free memory, %lu KB free", id, kb_up(needed), available / 1024ul);
+        break;
+    case SEL_REGISTRY_HIDDEN_NEEDS_AHI:
+        snprintf(out, n, "%s off: needs AHI, not found", id);
         break;
     default:
         snprintf(out, n, "%s off: needs %lu KB of chip memory, %lu KB found", id, kb_up(needed), available / 1024ul);
@@ -258,10 +263,18 @@ static int fits(const sel_tag* d, const sel_tag* machine) {
     uintptr_t fpu_code = hooks ? sel_tag_find(hooks, SEL_RP_NEEDS_FPU, 0) : 0;
     uintptr_t memory = hooks ? sel_tag_find(hooks, SEL_RP_MEMORY, 0) : 0;
     uintptr_t chip = hooks ? sel_tag_find(hooks, SEL_OUT_MEM_CHIP, 0) : 0;
+    uintptr_t ahi = hooks ? sel_tag_find(hooks, SEL_RP_NEEDS_AHI, 0) : 0;
+    const char* audio = machine ? (const char*)sel_tag_find(machine, SEL_MACHINE_AUDIO, 0) : NULL;
     int ok = 1;
 
     if (machine == NULL) {
         return 1;
+    }
+    if (ahi && audio != NULL && strstr(audio, "ahi") == NULL &&
+        (ahi < 68000 || ahi > cpu_number(sel_tag_find(machine, SEL_MACHINE_CPU, 0)))) {
+        g_stats.hidden_needs_ahi++;
+        note_hidden(d, SEL_REGISTRY_HIDDEN_NEEDS_AHI, 1u, 0u);
+        ok = 0;
     }
     if (min_cpu > cpu_number(sel_tag_find(machine, SEL_MACHINE_CPU, 0))) {
         g_stats.hidden_min_cpu++;
