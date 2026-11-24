@@ -1,0 +1,1 @@
+Hippo_PS3M3.s, ps3m.i, Guru.i, amigus_proto.i are from HippoPlayer-68k (code/pl, code/Include), MIT licence (code/LICENSE.md). Copied unmodified. ps3m_shim.s is the project's own entry shim (I1503H-C5).
