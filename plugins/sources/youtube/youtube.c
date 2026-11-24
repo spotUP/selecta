@@ -30,6 +30,19 @@
  * after PATH so a system yt-dlp still wins; SELECTA_YTDLP_DIRS replaces the list (tests). Exit 127 when yt-dlp is absent. */
 #define YTDLP_PATH_SETUP \
     "PATH=\"$PATH:${SELECTA_YTDLP_DIRS-/opt/homebrew/bin:/usr/local/bin}\"; export PATH; command -v yt-dlp >/dev/null 2>&1 || exit 127; "
+#ifdef __amigaos__
+/* I285i: the Amiga plays YouTube only through the relay, so it never starts a yt-dlp or curl child (popen fails at once and libc
+ * needs none), and on its single CPU the stats counters are plain accesses (m68k gcc has no lock-free atomics: no libatomic link). */
+#define popen(cmd, mode) ((void)(cmd), (void)(mode), (FILE*)NULL)
+#define pclose(f) ((void)(f), -1)
+#define YT_ADD(p, v) (*(p) += (v))
+#define YT_STORE(p, v) (*(p) = (v))
+#define YT_LOAD(p) (*(p))
+#else
+#define YT_ADD(p, v) __atomic_fetch_add(p, v, __ATOMIC_RELAXED)
+#define YT_STORE(p, v) __atomic_store_n(p, v, __ATOMIC_RELAXED)
+#define YT_LOAD(p) __atomic_load_n(p, __ATOMIC_RELAXED)
+#endif
 
 static uint32_t g_runs;
 static const char* g_state = "idle"; /* a string literal pointer: ok, missing, failed */
@@ -110,7 +123,7 @@ static FILE* helper_open(const sel_host* host, const char* flags, const char* ar
         return NULL;
     }
     strcat(cmd, " 2>/dev/null");
-    __atomic_fetch_add(&g_runs, 1u, __ATOMIC_RELAXED);
+    YT_ADD(&g_runs, 1u);
     return popen(cmd, "r");
 }
 
@@ -120,11 +133,11 @@ static int helper_close(FILE* f, const char* what) {
     if (st != 0) {
         int missing = st == 127 << 8;
 
-        __atomic_store_n(&g_state, missing ? "missing" : "failed", __ATOMIC_RELAXED);
+        YT_STORE(&g_state, missing ? "missing" : "failed");
         fprintf(stderr, "youtube: yt-dlp %s failed (%s)\n", what, missing ? "yt-dlp not found: install it, e.g. brew install yt-dlp" : "see yt-dlp");
         return 0;
     }
-    __atomic_store_n(&g_state, "ok", __ATOMIC_RELAXED);
+    YT_STORE(&g_state, "ok");
     return 1;
 }
 
@@ -749,7 +762,7 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
     if (start > 0ul) {
         snprintf(sect, sizeof sect, "--download-sections '*%lu-' ", start);
     }
-    __atomic_fetch_add(&g_runs, 1u, __ATOMIC_RELAXED);
+    YT_ADD(&g_runs, 1u);
     spool_dir_init();
     /* I285z3: the FLAC of a whole play is spooled to <dir>/<id>.flac (.part while it arrives, renamed only when the pipeline ends cleanly, so a
      * killed pipe leaves no half file). A seek with the finished spool present is `ffmpeg -ss` on that file: no yt-dlp restart, no 10 s resolve.
@@ -767,8 +780,8 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
 }
 
 static void yt_stats(uint32_t* runs, const char** state) {
-    *runs = __atomic_load_n(&g_runs, __ATOMIC_RELAXED);
-    *state = __atomic_load_n(&g_state, __ATOMIC_RELAXED);
+    *runs = YT_LOAD(&g_runs);
+    *state = YT_LOAD(&g_state);
 }
 
 static int yt_url(const char* path, char* out, size_t n) {
