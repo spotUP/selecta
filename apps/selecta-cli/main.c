@@ -337,6 +337,7 @@ static void print_event(void* ctx, const sel_message* evt) {
  *   @ratings_wait       the DEViLBOX push thread is idle (I173c; @ratings waits too)
  *   @ratings            RATINGS rating_pushes=N rating_batches=N rating_pending=N (T79)
  *   @votes              VOTES vote_posts=N status=ok|rate|bad|missing|down|none count=N yours=N m=<key>; waits for the vote request (I174, T80)
+ *   @chapters           CHAPTERS yt_chapters=N chapter_count=N chapter_index=I title=<current chapter title> (I285o3)
  *   @lyrics             LYRICS lyric_source=none|lrc|message|devilbox lyric_line=N lyric_lines=N lyric_fetches=N text=<current line or plain text>;
  *                       waits for the lyrics request and prints devilbox_missing=lyrics when the endpoint is missing (I193, T93)
  *   @ratings_read <source> <n> [<path>...]  batch-read n ratings from DEViLBOX (named paths first), store the own ones (T79)
@@ -737,6 +738,18 @@ static int cmd_script_file(FILE* f, int argc, char** argv) {
             if (vr.done && strcmp(sel_vote_status_name(vr.status), "missing") == 0) printf("devilbox_missing=hip_vote\n");
             printf("VOTES vote_posts=%u status=%s count=%u yours=%u m=%s\n", (unsigned)es.vote_posts,
                    vr.done ? sel_vote_status_name(vr.status) : "none", vr.count, vr.yours, vr.mkey);
+            continue;
+        }
+        if (strcmp(line, "@chapters") == 0) { /* test hook (I285o3): the playing song's chapters */
+            sel_engine_stats es;
+            const sel_song_state* so;
+
+            sel_engine_pump(e, NULL, NULL); /* asks the source for extras when due */
+            sel_engine_stats_get(e, &es);
+            so = &sel_engine_state(e)->song;
+            printf("CHAPTERS yt_chapters=%u chapter_count=%u chapter_index=%d title=%s\n", (unsigned)es.yt_chapters,
+                   (unsigned)so->chapter_count, (int)so->chapter_index,
+                   so->chapter_index >= 0 && so->chapters != NULL ? so->chapters[so->chapter_index].title : "");
             continue;
         }
         if (strcmp(line, "@lyrics") == 0) { /* test hook: wait for the lyrics request (I193), print the lyrics state */

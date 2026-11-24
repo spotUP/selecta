@@ -478,6 +478,15 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
     return ytdlp_play_url(host, &g_site, path, out, n);
 }
 
+/* I285o3: chapters from the info JSON the local play pipe wrote. With a relay set there is no local file: 0 (the relay's /yt/<id>.json
+ * is row I285o9). */
+static int yt_extras(const sel_host* host, const char* path, sel_song_extras* out) {
+    if (relay_url(host) != NULL) {
+        return 0;
+    }
+    return path != NULL && id_ok(path) ? ytdlp_extras(&g_site, path, out) : 0;
+}
+
 static int yt_url(const char* path, char* out, size_t n) {
     return path != NULL && id_ok(path) && snprintf(out, n, "https://www.youtube.com/watch?v=%s", path) < (int)n;
 }
@@ -537,7 +546,7 @@ static const sel_source g_youtube = {
     "Search and play YouTube audio through your own yt-dlp (not bundled; install it first).",
     g_tags, NULL, yt_parse, NULL, yt_url, yt_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_SLOW_SEARCH | SEL_SOURCE_PIPE_SEEK,
     NULL, yt_play_url,
-    yt_search, yt_search_ready, yt_expand,
+    yt_search, yt_search_ready, yt_expand, yt_extras,
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

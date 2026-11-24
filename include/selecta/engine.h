@@ -712,6 +712,7 @@ typedef struct sel_engine_stats {
     uint32_t sysfile_installed;   /* files that landed (download or SYSFILE_INSTALL) */
     uint32_t sysfile_reopens;     /* waiting songs re-opened after their file landed */
     uint32_t sysfile_state;       /* SEL_SYSF_ST_* of the waiting song */
+    uint32_t yt_chapters;         /* I285o3: chapters the source handed over for the last song that had any (sentinel) */
 } sel_engine_stats;
 void sel_engine_stats_get(const sel_engine* e, sel_engine_stats* out);
 /* Key `i` of the last LIBRARY_SEARCH, PLAY_QUERY or QUEUE_ADD_QUERY result (byte order of the key), NULL past the end. */

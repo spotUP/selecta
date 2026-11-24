@@ -55,6 +55,17 @@ typedef struct sel_search_sink {
                    uint32_t duration);
 } sel_search_sink;
 
+/* I285o3: the chapters a source hands the engine; same caps as SEL_CHAPTERS_MAX in engine.h. */
+#define SEL_EXTRAS_CHAPTERS_MAX 64u
+#define SEL_EXTRAS_TITLE_MAX 64u
+typedef struct sel_song_extras {
+    uint32_t chapter_count;
+    struct {
+        uint32_t start_ms;
+        char title[SEL_EXTRAS_TITLE_MAX];
+    } chapters[SEL_EXTRAS_CHAPTERS_MAX];
+} sel_song_extras;
+
 typedef struct sel_source {
     const char* id; /* "modland", "hvsc", "asma", "aminet", "sndh", "zxart", "keygenmusic", "local", "hippo", "radio" */
     const char* name;
@@ -91,6 +102,9 @@ typedef struct sel_source {
     /* I285k step 2: NULL or the rows of a search hit that stands for a list of songs (a YouTube playlist, format "<Source> playlist").
      * `path` is the hit's key part; rows go to `out` like a search. Returns the rows delivered, -1 on failure. May block: worker only. */
     int (*expand)(const sel_host* host, const char* path, sel_search_sink* out);
+    /* I285o3: NULL or the side data of a playing song (chapters). Returns 1 once `out` is filled, 0 while the data is not there
+     * yet (the play pipe writes it before the first audio byte). The engine asks about once a second for 30 s. Must not block. */
+    int (*extras)(const sel_host* host, const char* path, sel_song_extras* out);
 } sel_source;
 enum {
     SEL_SOURCE_REMOTE = 1u,        /* songs live off the machine: fetched through the cache */

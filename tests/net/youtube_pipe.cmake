@@ -3,6 +3,7 @@
 #     the helper got `-o -` and the video id;
 #  2. a STOP while the fake yt-dlp sits silent kills its child (pid file), and the OPEN returns at once;
 #  3. a failing yt-dlp (exit 1) gives the helper-failed text, not an HTTP status (no 403).
+#  5. (I285o3) the first play writes the info JSON; the engine shows its chapters and CHAPTER_NEXT seeks to chapter 2.
 # -DCLI=<selecta-cli> -DWORK=<scratch dir> -DSONG=<a .mod>
 set(dir "${WORK}/yt-pipe")
 file(REMOVE_RECURSE "${dir}")
@@ -109,6 +110,34 @@ need("failure text" "${o}${e}" "download helper failed")
 if("${o}${e}" MATCHES "403|http_status")
   message(FATAL_ERROR "I285h: a helper failure reads as an HTTP status\n${o}${e}")
 endif()
+
+# 5. I285o3 chapters (design 2026-11-24-i285o section 7): the first play passes --write-info-json -o infojson:<spool>/<name>; the fake
+#    writes the fixture there before the audio (as yt-dlp does, 175-430 ms ahead). The engine reads its 7 chapters (stats
+#    yt_chapters, the state names chapter 1), and CHAPTER_NEXT is a seek to chapter 2 (314 s): no info JSON flags on that run.
+file(MAKE_DIRECTORY "${dir}/bin5")
+file(MAKE_DIRECTORY "${dir}/tmp5")
+file(REMOVE "${dir}/argv.log")
+file(WRITE "${dir}/bin5/yt-dlp" "#!/bin/sh
+for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/argv.log\"; done
+for a in \"$@\"; do case \"$a\" in infojson:*) cp '${CMAKE_CURRENT_LIST_DIR}/../fixtures/youtube/chapters-info.json' \"\${a#infojson:}.info.json\";; esac; done
+printf 'RUN\\n' >> \"${dir}/argv.log\"
+cat '${SONG}'
+")
+file(CHMOD "${dir}/bin5/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+set(ENV{PATH} "${dir}/bin5:${realpath}")
+set(ENV{TMPDIR} "${dir}/tmp5") # the spool (and its info JSON) stays inside the test dir
+file(WRITE "${dir}/ch.sel" "OPEN https://youtu.be/fje24b_ciM0\nPLAY\n@render 4410\n@sleep 300\n@chapters\nCHAPTER_NEXT\n@render 4410\n@sleep 100\n")
+execute_process(COMMAND "${CLI}" script "${dir}/ch.sel" --db "${dir}/ch.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+need("chapters state" "${o}${e}" "CHAPTERS yt_chapters=7 chapter_count=7 chapter_index=0 title=Parc Ranger\n")
+file(READ "${dir}/argv.log" argv)
+need("first play info json" "${argv}" "--write-info-json\n-o\ninfojson:[^\n]*/youtube-[^\n]*\n")
+need("chapter seek argv" "${argv}" "--download-sections\n\\*314-\n")
+string(REGEX MATCHALL "--write-info-json" hits "${argv}")
+list(LENGTH hits nhits)
+if(NOT nhits EQUAL 1)
+  message(FATAL_ERROR "I285o3: expected --write-info-json on the first play only, got ${nhits}\n${argv}\n${o}${e}")
+endif()
+unset(ENV{TMPDIR})
 
 file(REMOVE_RECURSE "${dir}")
 message(STATUS "youtube_pipe_ok")

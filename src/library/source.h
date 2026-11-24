@@ -44,6 +44,9 @@ int sel_source_stream_url(const sel_host* host, const char* key, char* out, size
 uint32_t sel_source_stream_resolves(void);
 /* I285l: 1 when the song key belongs to a streams source whose play_url starts at "<path>@<seconds>" (SEL_SOURCE_PIPE_SEEK). */
 int sel_source_key_pipe_seek(const char* key);
+/* I285o3: the extras (chapters) of song key `<id>:<path>` through its source's extras hook. 1 filled, 0 not there yet or
+ * the source has no hook. */
+int sel_source_extras(const sel_host* host, const char* key, sel_song_extras* out);
 /* I1072c: the display name of the streams source a song key `<id>:<path>` belongs to, NULL when it is not one. */
 const char* sel_source_stream_name(const char* key);
 /* I406 (D-OS-3): runs source `id`'s search (query to sink). Returns the hits delivered, -1 when the source is unknown,
