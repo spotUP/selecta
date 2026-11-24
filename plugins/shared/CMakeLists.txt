@@ -15,6 +15,11 @@ target_include_directories(selecta_plugin_shared PRIVATE "${PROJECT_SOURCE_DIR}/
 add_library(selecta_shared_source STATIC source/json_scan.c source/url_path.c source/latin1.c source/license_name.c source/xml_scan.c source/uhc.c source/uhc_parse.c source/uhc_remix.c)
 target_include_directories(selecta_shared_source PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(selecta_shared_source PRIVATE "${PROJECT_SOURCE_DIR}/include")
+# I285p-P1: the yt-dlp runner of the yt-dlp sites (spawn, login, entry reader, playlist import, play pipe). Built for the Amiga too
+# (I285i relay), where popen/pclose and the atomics are stubbed out (no child, no libatomic).
+add_library(selecta_shared_ytdlp STATIC source/ytdlp.c)
+target_include_directories(selecta_shared_ytdlp PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(selecta_shared_ytdlp PUBLIC selecta_shared_source)
 add_library(selecta_shared_archive STATIC archive/archive.c archive/archive_lzx.c archive/archive_pp20.c)
 target_include_directories(selecta_shared_archive PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(selecta_shared_archive PRIVATE "${PROJECT_SOURCE_DIR}/include")
