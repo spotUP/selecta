@@ -9568,7 +9568,7 @@ static void* search_job_main(void* arg) {
     }
     j->rc = sel_source_search(&shost, j->id, j->query, &sink);
     if (j->cache && j->rc >= 0 && j->cancel == 0u) {
-        int was = sel_library_nowait(1);
+        int was = sel_library_nowait(2); /* I285w: brief wait like the read; a skipped write lost the cache entry (flaky cached hit) */
         search_cache_store(j->e->host, j->e->lib, j->id, j->query, j->hit, j->n);
         sel_library_nowait(was);
     }
