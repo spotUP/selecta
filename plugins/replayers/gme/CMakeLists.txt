@@ -15,8 +15,13 @@ target_compile_options(selecta_gme PRIVATE -Wall -fvisibility=hidden)
 set_target_properties(selecta_gme PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 
 # The adapter (C99, Selecta warning set) sees include/selecta and libgme's public header directory only (T7).
+if(SEL_AMIGA) # I1503A: LoadSeg module Players/sel_gme, registry links manifest.c only
+  sel_add_plugin(gme 1 adapter.c AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${GME_DIR}")
+  target_link_libraries(sel_seg_gme PRIVATE selecta_gme stdc++ m)
+else()
 sel_add_plugin(gme 1 adapter.c THIRD_PARTY_INCLUDES "${GME_DIR}")
 target_link_libraries(sel_plugin_gme PUBLIC selecta_gme)
+endif()
 target_link_libraries(selecta_gme PUBLIC ${CMAKE_CXX_IMPLICIT_LINK_LIBRARIES})
 
 # libgme needs the byte order spelled out (upstream's CMake probes it the same way).

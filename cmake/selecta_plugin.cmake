@@ -98,6 +98,12 @@ function(sel_add_seg seg name kind out_dir)
       cmake_language(EVAL CODE "cmake_language(DEFER CALL target_link_libraries [[${seg}]] PRIVATE sel_seg_thunks)")
     endif()
   endif()
+  # I1503A: C++ engines get the GCC 6.5 <cmath>/C++17 gaps filled; the libm long double gaps link last (DEFER, as the thunks).
+  target_compile_options(${seg} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${PROJECT_SOURCE_DIR}/plugins/shared/amiga/cxx_compat.h>")
+  if(NOT TARGET sel_amiga_libm_compat)
+    add_library(sel_amiga_libm_compat STATIC "${PROJECT_SOURCE_DIR}/plugins/shared/amiga/libm_compat.c")
+  endif()
+  cmake_language(EVAL CODE "cmake_language(DEFER CALL target_link_libraries [[${seg}]] PRIVATE sel_amiga_libm_compat)")
   target_link_options(${seg} PRIVATE -nostartfiles) # seg_crt.c is the startup and sits at offset 0
   set_target_properties(${seg} PROPERTIES OUTPUT_NAME "sel_${name}" RUNTIME_OUTPUT_DIRECTORY "${out_dir}")
 endfunction()
