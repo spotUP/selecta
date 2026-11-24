@@ -46,9 +46,10 @@ endforeach()
 # Selecta playlist of the 3 tracks (named after the hit) and starts it. Music search on for this part, curl answers the hit.
 unset(ENV{SELECTA_YTMUSIC})
 file(WRITE "${dir}/ytm-pl.json" "{\"contents\":[{\"musicResponsiveListItemRenderer\":{\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"VLPLabc_123-x\"}},\"flexColumns\":[{\"a\":{\"text\":{\"runs\":[{\"text\":\"Chip Mix\"}]}}},{\"a\":{\"text\":{\"runs\":[{\"text\":\"Curator\"}]}}}],\"menu\":{}}}]}")
+file(WRITE "${dir}/ytm.json" "{\"contents\":[{\"musicResponsiveListItemRenderer\":{\"overlay\":{\"videoId\":\"mmmmmmmmmmm\"},\"flexColumns\":[{\"a\":{\"text\":{\"runs\":[{\"text\":\"Song One\"}]}}},{\"a\":{\"text\":{\"runs\":[{\"text\":\"Artist One\"}]}}}],\"menu\":{}}}]}")
 file(WRITE "${dir}/bin/curl" "#!/bin/sh
 case \" $* \" in *EgeKAQQ*) exec cat \"${dir}/ytm-pl.json\";; esac
-exit 22
+exec cat \"${dir}/ytm.json\"
 ")
 file(REMOVE "${dir}/argv.log")
 file(WRITE "${dir}/e.sel" "SOURCE_SEARCH youtube chipmix\n@search_wait\nOPEN youtube:PLabc_123-x\n@sleep 1500\n@folder_tree\n@queue\n")
