@@ -18,6 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <dirent.h>
+#include <unistd.h>
 
 #define ID_LEN 11u
 #define SEARCH_ROWS "25"
@@ -553,6 +555,39 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
     return helper_close(f, "search") ? rows : -1;
 }
 
+/* I285z3: the spool directory (see yt_play_url); emptied at exit. */
+static char g_spool[256];
+
+static void spool_clean(void) {
+    DIR* d = opendir(g_spool);
+    struct dirent* de;
+    char p[320];
+
+    if (d == NULL) {
+        return;
+    }
+    while ((de = readdir(d)) != NULL) {
+        if (de->d_name[0] != '.' && snprintf(p, sizeof p, "%s/%s", g_spool, de->d_name) < (int)sizeof p) {
+            unlink(p);
+        }
+    }
+    closedir(d);
+    rmdir(g_spool);
+}
+
+static void spool_dir_init(void) {
+    const char* t = getenv("TMPDIR");
+
+    if (g_spool[0] != '\0') {
+        return;
+    }
+    if (t == NULL || t[0] != '/' || strchr(t, '\'') != NULL || strlen(t) > 200u) {
+        t = "/tmp";
+    }
+    snprintf(g_spool, sizeof g_spool, "%s/selecta-yt-spool-%lu", t, (unsigned long)getuid());
+    atexit(spool_clean);
+}
+
 /* Play (I285h): googlevideo URLs answer 403 to any client but yt-dlp's own, so Selecta does not fetch the URL: the stream is a
  * `pipe:` source, yt-dlp's stdout (webm/opus, transcoded to FLAC (lossless, no second lossy step) by ffmpeg when present (not under the SELECTA_YTDLP_DIRS test hook) because Selecta has no Opus decoder; no wall-clock alarm: a long song downloads for minutes). The engine's live stream
  * path reads the pipe and kills the child on STOP, cancel or a new OPEN. */
@@ -582,9 +617,19 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
         snprintf(sect, sizeof sect, "--download-sections '*%lu-' ", start);
     }
     __atomic_fetch_add(&g_runs, 1u, __ATOMIC_RELAXED);
-    return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "set -o pipefail; yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' "
-                            "--no-playlist %s-o - '%s' 2>/dev/null | if [ -z \"${SELECTA_YTDLP_DIRS+x}\" ] && command -v ffmpeg >/dev/null 2>&1; then "
-                            "ffmpeg -loglevel error -i pipe:0 -vn -c:a flac -compression_level 0 -f flac pipe:1; else cat; fi", login_flag(host), sect, id) < (int)n;
+    spool_dir_init();
+    /* I285z3: the FLAC of a whole play is spooled to <dir>/<id>.flac (.part while it arrives, renamed only when the pipeline ends cleanly, so a
+     * killed pipe leaves no half file). A seek with the finished spool present is `ffmpeg -ss` on that file: no yt-dlp restart, no 10 s resolve.
+     * Without ffmpeg (or under the test hook) nothing is spooled and a seek restarts yt-dlp as before. Other songs' files are removed first. */
+    return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "set -o pipefail; S='%s'; F=\"$S/%s.flac\"; mkdir -p \"$S\"; "
+                            "for f in \"$S\"/*; do [ \"$f\" = \"$F\" ] || rm -f \"$f\"; done; "
+                            "if [ -z \"${SELECTA_YTDLP_DIRS+x}\" ] && command -v ffmpeg >/dev/null 2>&1; then "
+                            "if [ -s \"$F\" ]; then exec ffmpeg -loglevel error -ss %lu -i \"$F\" -c copy -f flac pipe:1; fi; "
+                            "yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' --no-playlist %s-o - '%s' 2>/dev/null | "
+                            "ffmpeg -loglevel error -i pipe:0 -vn -c:a flac -compression_level 0 -f flac pipe:1%s; "
+                            "else yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' --no-playlist %s-o - '%s' 2>/dev/null | cat; fi",
+                    g_spool, id, start, login_flag(host), sect, id,
+                    start == 0ul ? " | tee \"$F.part\" && mv \"$F.part\" \"$F\"" : "", login_flag(host), sect, id) < (int)n;
 }
 
 static void yt_stats(uint32_t* runs, const char** state) {
