@@ -165,6 +165,7 @@
     X(LIBRARY_SCAN)                                                                           \
     X(LIBRARY_SYNC)                                                                           \
     X(SOURCE_PIN)                                                                             \
+    X(SOURCE_SAVE)                                                                            \
     X(SYSFILE_INSTALL)                                                                        \
     X(SYSFILE_RETRY)                                                                          \
     X(SUPPORT_GET)                                                                            \
@@ -747,6 +748,7 @@ struct sel_engine {
     sel_sync_ctx search_ctx;
     uint32_t source_searches;      /* searches started (STAT_SOURCE_SEARCHES) */
     uint32_t source_pins;          /* I406b: hits handed to the library (search_pin) */
+    uint32_t source_saves;         /* I285n: YouTube songs saved into the library as files (SOURCE_SAVE) */
     uint32_t write_gen_seen, pin_gen_seen; /* I1077c: sel_library_write_gen / _pin_gen at the last pump pass */
     uint32_t touch_gen_seen;       /* I1130a: sel_library_touch_gen at the last pump pass */
     int gen_pending, gen_flush, gen_pins_only; /* I1077c: a committed write not yet published; flush = a task ended, publish now; pins_only = every commit since was a pin */
@@ -6064,6 +6066,20 @@ static void scan_start(sel_engine* e, const char* root) {
     }
 }
 
+/* Starts a scan of root now, or queues it behind the running scan or sync (I506; shared with SOURCE_SAVE, I285n). */
+static void scan_request(sel_engine* e, const char* root) {
+    if (!e->scan_running && !e->sync_running) {
+        scan_start(e, root);
+        return;
+    }
+    if (e->scan_next_n >= SEL_SCAN_QUEUE) {
+        sel_engine_report_error(e, "scan_busy", root);
+        return;
+    }
+    snprintf(e->scan_next[e->scan_next_n], sizeof e->scan_next[0], "%s", root);
+    e->scan_next_n++;
+}
+
 /* LIBRARY_SCAN <dir>: scans the directory tree (and the archives in it) on the library job thread (I158, I158a, I159,
  * I336). The shell loop never waits for it: scan_collect answers with a LIBRARY_RESULT carrying the scanned path and the
  * file count once the task ended. A LIBRARY_SCAN while one runs waits in scan_next and starts when the running one ends,
@@ -6073,16 +6089,117 @@ static void cmd_LIBRARY_SCAN(sel_engine* e, const sel_message* m) {
         sel_engine_report_error(e, "no_library", "LIBRARY_SCAN");
         return;
     }
-    if (!e->scan_running && !e->sync_running) {
-        scan_start(e, m->args[0].v.s);
+    scan_request(e, m->args[0].v.s);
+}
+
+/* I285n: SOURCE_SAVE <key> [dir] saves a YouTube song into the library as a local file. The key resolves through
+ * net_station to the same `pipe:` yt-dlp command playback uses (I285h); the record sink of the live download
+ * (sel_live_open_record, as `selecta-cli record`) writes the bytes to <dir>/<id>.part, the file is renamed after its
+ * magic, and dir is scanned (scan_request) so the song shows as a normal local library row. dir defaults to
+ * $HOME/Music/Selecta. Amiga: no pipe/fork source there (YouTube reaches it through the host relay), so the command
+ * answers save_failed. */
+#if !defined(__amigaos__) && !defined(AMIGA)
+#include <sys/stat.h>
+#include <unistd.h>
+
+/* The file extension the saved bytes need for the scan to pick a replayer. */
+static const char* save_ext(const char* path) {
+    unsigned char h[1084];
+    size_t n = 0;
+    FILE* f = fopen(path, "rb");
+
+    memset(h, 0, sizeof h);
+    if (f != NULL) {
+        n = fread(h, 1, sizeof h, f);
+        fclose(f);
+    }
+    if (n >= 4 && memcmp(h, "fLaC", 4) == 0) return "flac"; /* ffmpeg present: the pipe transcodes to FLAC */
+    if (n >= 8 && memcmp(h + 4, "ftyp", 4) == 0) return "m4a";
+    if (n >= 3 && (memcmp(h, "ID3", 3) == 0 || (h[0] == 0xFFu && (h[1] & 0xE0u) == 0xE0u))) return "mp3";
+    if (n >= 1084 && memcmp(h + 1080, "M.K.", 4) == 0) return "mod"; /* the test fixture's fake yt-dlp serves a .mod */
+    /* shortcut: raw yt-dlp output without ffmpeg is webm/opus and Selecta has no Opus decoder, so that row will not play;
+     * upgrade when an Opus replayer lands or when the save pipe forces ffmpeg. */
+    return "webm";
+}
+
+/* Writer thread: drains the pipe into the record file until yt-dlp ends (the loop of apps/selecta-cli/record.c).
+ * shortcut: one long op holds other library writes back for the download time; move it to its own thread if saving a
+ * long mix makes library edits lag. */
+static void wq_save_run(sel_library* lib, sel_wq_op* op) {
+    char part[1024], fin[1024];
+    sel_live* live;
+    int failed;
+    unsigned long bytes;
+
+    (void)lib;
+    op->rc = 0;
+    (void)mkdir(op->s[1], 0755); /* one level: the parent ($HOME/Music) exists on a desktop */
+    snprintf(part, sizeof part, "%s/%s.part", op->s[1], op->s[2]);
+    live = sel_live_open_record(sel_host_default(), op->s[0], NULL, 0, part, 0);
+    if (live == NULL) return;
+    for (;;) {
+        sel_live_discard(live, 65536u); /* no decoder reads the ring: keep the pipe flowing */
+        if (sel_live_finished(live)) break;
+        usleep(2000);
+    }
+    failed = sel_live_failed(live);
+    bytes = sel_live_recorded(live);
+    sel_live_close(live);
+    if (failed || bytes == 0) {
+        remove(part);
         return;
     }
-    if (e->scan_next_n >= SEL_SCAN_QUEUE) {
-        sel_engine_report_error(e, "scan_busy", m->args[0].v.s);
+    snprintf(fin, sizeof fin, "%s/%s.%s", op->s[1], op->s[2], save_ext(part));
+    op->rc = rename(part, fin) == 0;
+}
+
+/* Pump: count the save and scan its folder so the file becomes a library row. */
+static void wq_save_done(sel_engine* e, sel_wq_op* op) {
+    if (!op->rc) {
+        sel_engine_report_error(e, "save_failed", "SOURCE_SAVE");
         return;
     }
-    snprintf(e->scan_next[e->scan_next_n], sizeof e->scan_next[0], "%s", m->args[0].v.s);
-    e->scan_next_n++;
+    e->source_saves++;
+    scan_request(e, op->s[1]);
+}
+#endif
+
+static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
+#if defined(__amigaos__) || defined(AMIGA)
+    (void)m;
+    sel_engine_report_error(e, "save_failed", "SOURCE_SAVE");
+#else
+    const char* key = m->args[0].v.s;
+    char dir[1024], id[64];
+    sel_net_read r;
+    size_t n = 0;
+
+    if (e->lib == NULL || key == NULL || strncmp(key, "youtube:", 8) != 0) {
+        sel_engine_report_error(e, "not_a_stream", "SOURCE_SAVE"); /* a radio station never ends: YouTube songs only */
+        return;
+    }
+    for (key += 8; *key != '\0' && n + 1 < sizeof id; key++) { /* the video id names the file: keep it path-safe */
+        char c = *key;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') id[n++] = c;
+    }
+    id[n] = '\0';
+    memset(&r, 0, sizeof r);
+    net_station(e, m->args[0].v.s, &r, 0u);
+    if (n == 0 || r.fail || !r.station) {
+        sel_engine_report_error(e, "not_a_stream", "SOURCE_SAVE");
+        return;
+    }
+    if (m->argc > 1 && m->args[1].v.s != NULL && m->args[1].v.s[0] != '\0') {
+        snprintf(dir, sizeof dir, "%s", m->args[1].v.s);
+    } else {
+        snprintf(dir, sizeof dir, "%s/Music/Selecta", getenv("HOME") != NULL ? getenv("HOME") : ".");
+    }
+    if (wq_new(e, wq_save_run, wq_save_done, r.path, dir, id) == NULL) {
+        sel_engine_report_error(e, "library_busy", "SOURCE_SAVE");
+        return;
+    }
+    wq_submit(e);
+#endif
 }
 
 /* Starts the oldest queued LIBRARY_SCAN root, if any (I506). */

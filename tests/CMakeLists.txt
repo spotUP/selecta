@@ -4684,6 +4684,11 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_prefetch.cmake")
   set_tests_properties(youtube-prefetch PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 120 PASS_REGULAR_EXPRESSION "youtube_prefetch_ok")
+  # I285n: SOURCE_SAVE writes the song a fake yt-dlp serves into a library folder as a file; a failing helper leaves none.
+  add_test(NAME youtube-save
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_save.cmake")
+  set_tests_properties(youtube-save PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_save_ok")
 
   # I1024g: SOURCE_SEARCH aminet over the aminet.net fixture: search page request, the sync's row shape, -1 when unreachable.
   add_test(NAME aminet-search

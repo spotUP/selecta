@@ -4257,7 +4257,7 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
                 d->uim.dirty |= SEL_UIM_DIRTY_ALL;
                 desk_toast(d, "Removed from playlist");
             } else if (k == 4 && d->sm_ref.online) { /* I406b: Save to Library pins the hit without playing it */
-                desk_send_path(d, "SOURCE_PIN", d->sm_ref.path);
+                desk_send_path(d, strncmp(d->sm_ref.path, "youtube:", 8) == 0 ? "SOURCE_SAVE" : "SOURCE_PIN", d->sm_ref.path); /* I285n: a YouTube song saves as a local file */
                 d->on_saves++;
                 desk_toast(d, "Saved to Library");
             } else if (k == 3) {
