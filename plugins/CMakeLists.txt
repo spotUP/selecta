@@ -389,8 +389,8 @@ if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
 endif()
 
 # bbmp_darkwave (I710h): DarkWave Studio projects (.dwp), bbmp csrc/darkwave over DarkWave Studio 4.1.6's own machines (GPL 3 or later), behind
-# the GPL-plugin gate. Host only (C++14 engine on SSE2 intrinsics, sse2neon on arm64, no Amiga module path).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# the GPL-plugin gate. Amiga: LoadSeg module (I1503A, no SSE intrinsics left).
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_darkwave)
 endif()
 
@@ -455,8 +455,8 @@ if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
 endif()
 
 # bbmp_t0ast (I710ag): T0AST, "The 0ok Amazing Synth Tracker" songs (.t0ast), bbmp csrc/t0ast clean-room engine (GPL 3 or later), behind the GPL-plugin gate.
-# Host only (C++17 engine with x87 long double; no Amiga build, exemption in row I710ag).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# Amiga: LoadSeg module (I1503A, portable double path).
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_t0ast)
 endif()
 
