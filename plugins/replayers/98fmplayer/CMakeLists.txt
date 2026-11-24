@@ -12,7 +12,7 @@ list(APPEND SEL_FMP98_SOURCES ${SEL_FMP98_LEVEL})
 add_library(selecta_98fmplayer STATIC ${SEL_FMP98_SOURCES})
 target_include_directories(selecta_98fmplayer SYSTEM PUBLIC "${FMP98_DIR}" "${FMP98_DIR}/fmdriver" "${FMP98_DIR}/libopna")
 target_compile_options(selecta_98fmplayer PRIVATE -w -fvisibility=hidden)
-set_target_properties(selecta_98fmplayer PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+set_target_properties(selecta_98fmplayer PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ${SEL_PIC})
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)

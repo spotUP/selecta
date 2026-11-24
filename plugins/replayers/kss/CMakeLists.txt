@@ -18,7 +18,7 @@ endforeach()
 add_library(selecta_kss STATIC ${SEL_KSS_SOURCES})
 target_include_directories(selecta_kss SYSTEM PUBLIC "${KSS_DIR}/src" "${KSS_DIR}/modules")
 target_compile_options(selecta_kss PRIVATE -w -fvisibility=hidden)
-set_target_properties(selecta_kss PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+set_target_properties(selecta_kss PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ${SEL_PIC})
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)

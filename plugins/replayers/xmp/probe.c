@@ -1,7 +1,7 @@
 /* xmp probe and static hook facts, shared by the full plugin (adapter.c) and the Amiga manifest unit (I1503A, the arkos pattern).
  * The probe is engine-free: the manifest unit lives in the core, which does not link libxmp, so it cannot call
  * xmp_test_module_from_memory. It repeats the header tests of the libxmp loaders this plugin claims (med2/3/4, liq, mgt, arch,
- * coco; third_party/libxmp/src/loaders/*_load.c *_test) on the first bytes. rp_open still runs the real loader and rejects. */
+ * coco; the *_test functions in third_party/libxmp/src/loaders) on the first bytes. rp_open still runs the real loader and rejects. */
 #include "probe.h"
 
 #include <selecta/plugin.h>

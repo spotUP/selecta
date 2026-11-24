@@ -34,6 +34,7 @@ typedef struct mdx_state {
     char format[8];
 } mdx_state;
 
+static void close_song(mdx_state* s) {
     if (s->is_open) {
         mdx_close(&s->mini);
         s->is_open = 0;

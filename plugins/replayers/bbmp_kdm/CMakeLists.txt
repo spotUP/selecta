@@ -10,3 +10,6 @@ else()
   sel_add_plugin(bbmp_kdm 1 MODULE adapter.c probe.c "${BBKDM_DIR}/kdm_engine.c" THIRD_PARTY_INCLUDES "${BBKDM_DIR}")
 endif()
 set_source_files_properties("${BBKDM_DIR}/kdm_engine.c" PROPERTIES COMPILE_OPTIONS "-w")
+if(SEL_AMIGA) # libnix math.h hides M_PI in strict modes
+  set_source_files_properties("${BBKDM_DIR}/kdm_engine.c" PROPERTIES COMPILE_DEFINITIONS "M_PI=3.14159265358979323846")
+endif()

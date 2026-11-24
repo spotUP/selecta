@@ -15,5 +15,5 @@ target_include_directories(selecta_sc68 PUBLIC
   "${SC68_DIR}/config" "${SC68_DIR}/config/sc68" "${SC68_DIR}/file68" "${SC68_DIR}/libsc68" "${SC68_DIR}/unice68"
   "${SC68_DIR}/libsc68/emu68" "${SC68_DIR}/libsc68/io68" "${SC68_DIR}/file68/src" "${SC68_DIR}/file68/sc68" "${SC68_DIR}/libsc68/sc68")
 target_compile_definitions(selecta_sc68 PRIVATE HAVE_CONFIG_H=1)
-target_compile_options(selecta_sc68 PRIVATE -w -fvisibility=hidden)
-set_target_properties(selecta_sc68 PROPERTIES C_STANDARD 99 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+target_compile_options(selecta_sc68 PRIVATE -w -fvisibility=hidden -Uamiga) # amiga is predefined by m68k-amigaos gcc in gnu mode; sc68.h has a field named amiga
+set_target_properties(selecta_sc68 PROPERTIES C_STANDARD 99 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ${SEL_PIC})

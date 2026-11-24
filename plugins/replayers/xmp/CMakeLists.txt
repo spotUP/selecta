@@ -13,7 +13,7 @@ endforeach()
 add_library(xmp_engine STATIC ${XMP_SOURCES})
 target_include_directories(xmp_engine PUBLIC "${LIBXMP_DIR}/include" PRIVATE "${LIBXMP_DIR}/src")
 target_compile_definitions(xmp_engine PUBLIC LIBXMP_STATIC PRIVATE LIBXMP_NO_DEPACKERS _REENTRANT)
-set_target_properties(xmp_engine PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+set_target_properties(xmp_engine PROPERTIES POSITION_INDEPENDENT_CODE ${SEL_PIC} C_VISIBILITY_PRESET hidden)
 # Upstream code is not clean under the project's -Wall -Wextra -Werror -pedantic; third-party, so warnings are off.
 target_compile_options(xmp_engine PRIVATE -w)
 

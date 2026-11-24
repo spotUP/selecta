@@ -23,7 +23,7 @@ else()
   target_link_libraries(selecta_qsf_core PUBLIC ZLIB::ZLIB)
 endif()
 target_compile_options(selecta_qsf_core PRIVATE -w -fvisibility=hidden -fgnu89-inline)
-set_target_properties(selecta_qsf_core PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+set_target_properties(selecta_qsf_core PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ${SEL_PIC})
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
