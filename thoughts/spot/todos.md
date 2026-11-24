@@ -2810,3 +2810,4 @@ b6f2 | Johan 2026-10-25 (Mac): "the home page looks like it should be scrollable
 - [ ] I1503H-B startrekker BLOCKED, see thoughts/spot/agent-reports/I1503H-b.md
 - [ ] I1503H-B beathoven BLOCKED, see thoughts/spot/agent-reports/I1503H-b.md
 - [x] I1503H-INC batch B include dir: all 11 sources pass vasm syntax check (-ldots -DTEST=0), commit 2d7b36d4, third_party/hippo_native_include; report thoughts/spot/agent-reports/I1503H-inc.md
+- [ ] I1503H-C batch C (branch i1503h-c, worktree MusicPlayer-i1503h-c): aon8 wrapped, commit 42687fdd (vasm -m68020 PASS 26774 bytes, host cc -fsyntax-only adapter+probe PASS; cmake path, rig, RAM 131072 placeholder UNVERIFIED). OPEN: DigiBooster16, xmaplay060, sampleplayer6, Hippelcoso_ahi5 assemble (vasm -Fhunkexe) but need own entry contracts (not the aon4 table); DBM0, PS3M blocked; p61a/pretracker binary only. Report thoughts/spot/agent-reports/I1503H-c.md.
