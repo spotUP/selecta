@@ -10,7 +10,10 @@ add_library(selecta_mdxmini STATIC
   "${MDXMINI_DIR}/pcm8.c" "${MDXMINI_DIR}/pdxfile.c" "${MDXMINI_DIR}/ym2151.c")
 target_include_directories(selecta_mdxmini SYSTEM PUBLIC "${MDXMINI_DIR}")
 target_compile_options(selecta_mdxmini PRIVATE -w -fvisibility=hidden)
-set_target_properties(selecta_mdxmini PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+set_target_properties(selecta_mdxmini PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
+if(NOT SEL_AMIGA) # -fPIC makes m68k gas reject the GOT-relative lea; Amiga links statically into the LoadSeg module
+  set_target_properties(selecta_mdxmini PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
