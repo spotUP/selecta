@@ -103,8 +103,9 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/psgplay)
 endif()
 
-# SID via libsidplayfp (I434): GPL-2, loadable module only, opt-in, host only (Amiga SID is row I434a).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# SID via libsidplayfp (I434): GPL-2, loadable module only, opt-in. Host module, and the Amiga LoadSeg module sel_sid (I1503A) beside the
+# native playsid.library plugin (I434b).
+if(SELECTA_GPL_PLUGINS AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/sid)
 endif()
 

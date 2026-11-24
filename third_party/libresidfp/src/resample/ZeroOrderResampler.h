@@ -55,7 +55,7 @@ public:
         cyclesPerSample(static_cast<int>(clockFrequency / samplingFrequency * 1024.))
     {}
 
-    bool input(int sample) override
+    bool input(int32_t sample) override
     {
         bool ready = false;
 

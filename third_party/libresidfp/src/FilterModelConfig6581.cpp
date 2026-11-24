@@ -27,11 +27,17 @@
 
 #include <algorithm>
 #include <mutex>
+#ifdef SEL_NO_THREADS
+/* Amiga (I1503A): no std::thread on m68k-amigaos-gcc; the table builders run one after the other in the constructor. */
+#  define HAVE_JTHREADS
+namespace { struct sidThreadInline { template <class F> explicit sidThreadInline(F f) { f(); } }; }
+#else
 #include <thread>
+#endif
 #include <cmath>
 #include <cstdint>
 
-#if defined(HAVE_CXX20) && defined(__cpp_lib_jthread)
+#if !defined(SEL_NO_THREADS) && defined(HAVE_CXX20) && defined(__cpp_lib_jthread)
 #  define HAVE_JTHREADS
 #endif
 
@@ -282,14 +288,18 @@ FilterModelConfig6581::FilterModelConfig6581() :
         for (int i = 0; i < (1 << 16); i++)
         {
             const int kVgt_Vx = i + INT16_MIN;
-            const double log_term = std::log1p(std::exp(kVgt_Vx * r_N16_2Ut));
+            const double log_term = ::log1p(std::exp(kVgt_Vx * r_N16_2Ut));
             // Scaled by m*2^15
             vcr_n_Ids_term[i] = n_Is * log_term * log_term;
         }
     };
 
 #ifdef HAVE_JTHREADS
+#ifdef SEL_NO_THREADS
+    using sidThread = sidThreadInline;
+#else
     using sidThread = std::jthread;
+#endif
 #else
     using sidThread = std::thread;
 #endif

@@ -26,9 +26,15 @@
 #include "OpAmp.h"
 
 #include <mutex>
+#ifdef SEL_NO_THREADS
+/* Amiga (I1503A): no std::thread on m68k-amigaos-gcc; the table builders run one after the other in the constructor. */
+#  define HAVE_JTHREADS
+namespace { struct sidThreadInline { template <class F> explicit sidThreadInline(F f) { f(); } }; }
+#else
 #include <thread>
+#endif
 
-#if defined(HAVE_CXX20) && defined(__cpp_lib_jthread)
+#if !defined(SEL_NO_THREADS) && defined(HAVE_CXX20) && defined(__cpp_lib_jthread)
 #  define HAVE_JTHREADS
 #endif
 
@@ -194,7 +200,11 @@ FilterModelConfig8580::FilterModelConfig8580() :
     };
 
 #ifdef HAVE_JTHREADS
+#ifdef SEL_NO_THREADS
+    using sidThread = sidThreadInline;
+#else
     using sidThread = std::jthread;
+#endif
 #else
     using sidThread = std::thread;
 #endif
