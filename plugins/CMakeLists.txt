@@ -93,12 +93,12 @@ if(NOT SEL_AMIGA)
 endif()
 
 # SNDH via sc68 (I427b): GPL-3, loadable module only, opt-in.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/sndh)
 endif()
 
-# PSG play (I707): GPL-2 module over psgplay, a second SNDH backend; sc68 stays the default through SEL_RP_PRIORITY. Host only.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# PSG play (I707): GPL-2 module over psgplay, a second SNDH backend; sc68 stays the default through SEL_RP_PRIORITY. Amiga: LoadSeg module (I1503A).
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/psgplay)
 endif()
 
@@ -504,7 +504,7 @@ if(NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
 endif()
 
 # bbmp_nez (I710w): SGC and Game Boy GBR songs, libnezplug (Unlicense / MIT-0, plain C) plus our own adapter. Core module, no GPL gate.
-# Host only for now; the Amiga build is tried in row I710w.
-if(NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# Amiga: LoadSeg module (I1503A).
+if((SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_nez)
 endif()

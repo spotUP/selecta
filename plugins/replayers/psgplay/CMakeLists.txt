@@ -1,5 +1,5 @@
 # PSG play replayer (I707): Atari ST SNDH through Fredrik Noring's psgplay (third_party/psgplay, GPL-2.0), a second SNDH
-# backend beside sc68 (plugin id sndh). Loadable module under SELECTA_GPL_PLUGINS only; host only (Amiga exemption in row I707).
+# backend beside sc68 (plugin id sndh). Loadable module under SELECTA_GPL_PLUGINS only; Amiga: LoadSeg module (I1503A).
 # The TOS image and Musashi opcode tables are vendored pre-generated (third_party/psgplay/generated), so no m68k-elf-gcc.
 set(PSG_DIR "${PROJECT_SOURCE_DIR}/third_party/psgplay")
 set(SEL_PSG_SOURCES
@@ -22,5 +22,11 @@ target_compile_options(selecta_psgplay PRIVATE -w -fvisibility=hidden)
 set_target_properties(selecta_psgplay PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
-sel_add_plugin(psgplay 1 MODULE adapter.c THIRD_PARTY_INCLUDES "${PSG_DIR}/include" "${PSG_DIR}/lib/toslibc/include")
-target_link_libraries(sel_module_psgplay PRIVATE selecta_psgplay)
+if(SEL_AMIGA)
+  # I1503A: an on-demand LoadSeg module Players/sel_psgplay; the registry links only probe.c as the manifest.
+  sel_add_plugin(psgplay 1 adapter.c probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${PSG_DIR}/include" "${PSG_DIR}/lib/toslibc/include")
+  target_link_libraries(sel_seg_psgplay PRIVATE selecta_psgplay m)
+else()
+  sel_add_plugin(psgplay 1 MODULE adapter.c probe.c THIRD_PARTY_INCLUDES "${PSG_DIR}/include" "${PSG_DIR}/lib/toslibc/include")
+  target_link_libraries(sel_module_psgplay PRIVATE selecta_psgplay)
+endif()

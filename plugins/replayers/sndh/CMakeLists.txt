@@ -3,9 +3,15 @@
 add_subdirectory("${PROJECT_SOURCE_DIR}/third_party/sc68" "${CMAKE_BINARY_DIR}/third_party/sc68")
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
-sel_add_plugin(sndh 1 MODULE adapter.c
-  THIRD_PARTY_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/sc68/libsc68" "${PROJECT_SOURCE_DIR}/third_party/sc68/file68"
-    "${PROJECT_SOURCE_DIR}/third_party/sc68/config")
+set(SEL_SNDH_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/sc68/libsc68" "${PROJECT_SOURCE_DIR}/third_party/sc68/file68"
+  "${PROJECT_SOURCE_DIR}/third_party/sc68/config")
+if(SEL_AMIGA)
+  # I1503A: an on-demand LoadSeg module Players/sel_sndh; the registry links only probe.c as the manifest (the arkos pattern).
+  sel_add_plugin(sndh 1 adapter.c probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES ${SEL_SNDH_INCLUDES})
+  target_link_libraries(sel_seg_sndh PRIVATE selecta_sc68 m)
+  return()
+endif()
+sel_add_plugin(sndh 1 MODULE adapter.c probe.c THIRD_PARTY_INCLUDES ${SEL_SNDH_INCLUDES})
 target_link_libraries(sel_module_sndh PRIVATE selecta_sc68)
 
 # I427d: the separate GPL-3 archive (module + COPYING + sc68 source), never part of the MIT app bundle (D5).
