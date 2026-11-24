@@ -10,7 +10,7 @@ int hp_fc10_probe(const uint8_t* data, size_t size, const char* name) {
 }
 
 /* UNMEASURED memory: 65536 placeholder, to be replaced by the I1313 allocation-site measurement. */
-const hp_player hp_fc10_player = {"fc10", "sel_fc10", "fc10,fc13,fc3,smod", 65536u, hp_fc10_probe, HP_ARG_NONE, {HP_ARG_MODULE, HP_ARG_VOLUME, HP_ARG_SONGEND, HP_ARG_SCOPE, 0, 0}, 0, 4, 8, 0, HP_F_CHIP | HP_F_NOERR, {0, 0, 0, 0}}; /* UNVERIFIED: a0..a3 and chip flag copied from FC14; fc10.s has no code_c section */
+const hp_player hp_fc10_player = {"fc10", "sel_fc10", "fc10,fc13,fc3,smod", 4884u, hp_fc10_probe, HP_ARG_NONE, {HP_ARG_MODULE, HP_ARG_VOLUME, HP_ARG_SONGEND, HP_ARG_SCOPE, 0, 0}, 0, 4, 8, 0, HP_F_CHIP | HP_F_NOERR, {0, 0, 0, 0}}; /* UNVERIFIED: a0..a3 and chip flag copied from FC14; fc10.s has no code_c section */
 
 #ifdef SEL_PLUGIN_MANIFEST
 static sel_tag g_hooks[9];

@@ -10,7 +10,7 @@ int hp_sonicarranger_probe(const uint8_t* data, size_t size, const char* name) {
 }
 
 /* UNMEASURED memory: 65536 placeholder, to be replaced by the I1313 allocation-site measurement. */
-const hp_player hp_sonicarranger_player = {"sonicarranger", "sel_sonicarranger", "sa,sa-p,sonic", 65536u, hp_sonicarranger_probe, HP_ARG_SIZE, {HP_ARG_MODULE, HP_ARG_VOLUME, HP_ARG_SONGEND, HP_ARG_POSITION, 0, 0}, 0, 4, 8, 0, HP_F_CIA, {0, 0, 0, 0}}; /* a0..a3,d0 as init in "Sonic Arranger_v1.asm"; init returns d0=0 ok, d2=CIA timer value, d1=length; it AllocMems its own 826 bytes chip RAM */
+const hp_player hp_sonicarranger_player = {"sonicarranger", "sel_sonicarranger", "sa,sa-p,sonic", 7890u, hp_sonicarranger_probe, HP_ARG_SIZE, {HP_ARG_MODULE, HP_ARG_VOLUME, HP_ARG_SONGEND, HP_ARG_POSITION, 0, 0}, 0, 4, 8, 0, HP_F_CIA, {0, 0, 0, 0}}; /* a0..a3,d0 as init in "Sonic Arranger_v1.asm"; init returns d0=0 ok, d2=CIA timer value, d1=length; it AllocMems its own 826 bytes chip RAM */
 
 #ifdef SEL_PLUGIN_MANIFEST
 static sel_tag g_hooks[9];

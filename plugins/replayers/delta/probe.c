@@ -10,7 +10,7 @@ int hp_delta_probe(const uint8_t* data, size_t size, const char* name) {
 }
 
 /* UNMEASURED memory: 65536 placeholder, to be replaced by the I1313 allocation-site measurement. */
-const hp_player hp_delta_player = {"delta", "sel_delta", "dm,dm1,delta", 65536u, hp_delta_probe, HP_ARG_NONE, {HP_ARG_MODULE,HP_ARG_VOLUME,HP_ARG_DMAWAIT,HP_ARG_SONGEND,HP_ARG_SCOPE,HP_ARG_NONE}, 0, 4, HP_NO_ENTRY, 1};
+const hp_player hp_delta_player = {"delta", "sel_delta", "dm,dm1,delta", 2482u, hp_delta_probe, HP_ARG_NONE, {HP_ARG_MODULE,HP_ARG_VOLUME,HP_ARG_DMAWAIT,HP_ARG_SONGEND,HP_ARG_SCOPE,HP_ARG_NONE}, 0, 4, HP_NO_ENTRY, 1};
 
 #ifdef SEL_PLUGIN_MANIFEST
 static sel_tag g_hooks[9];

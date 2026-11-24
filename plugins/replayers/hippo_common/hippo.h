@@ -49,7 +49,7 @@ typedef struct hp_player {
     const char* id;        /* plugin id and extension-free name, e.g. "fc14" */
     const char* module;    /* LoadSeg module name, e.g. "sel_fc14" */
     const char* extensions;
-    uint32_t memory;       /* SEL_RP_MEMORY declared peak (UNMEASURED until a rig run, see the report) */
+    uint32_t memory;       /* SEL_RP_MEMORY: assembled image size (vasm -Fbin, includes ds.b buffers) + AllocMem constants found in the source (I1503H-A5); excludes module data and stack, rig peak still UNMEASURED */
     int (*probe)(const uint8_t* data, size_t size, const char* name);
     uint8_t d0;            /* HP_ARG_* for d0, a0..a5 */
     uint8_t a[6];

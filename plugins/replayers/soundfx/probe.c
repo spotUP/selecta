@@ -10,7 +10,7 @@ int hp_soundfx_probe(const uint8_t* data, size_t size, const char* name) {
 }
 
 /* UNMEASURED memory: 65536 placeholder, to be replaced by the I1313 allocation-site measurement. */
-const hp_player hp_soundfx_player = {"soundfx", "sel_soundfx", "sfx,sfx13", 65536u, hp_soundfx_probe, HP_ARG_NONE, {HP_ARG_MODULE,HP_ARG_VOLUME,HP_ARG_DMAWAIT,HP_ARG_POSITION,HP_ARG_MAXPOS,HP_ARG_SCOPE}, 0, 4, HP_NO_ENTRY, 1};
+const hp_player hp_soundfx_player = {"soundfx", "sel_soundfx", "sfx,sfx13", 1882u, hp_soundfx_probe, HP_ARG_NONE, {HP_ARG_MODULE,HP_ARG_VOLUME,HP_ARG_DMAWAIT,HP_ARG_POSITION,HP_ARG_MAXPOS,HP_ARG_SCOPE}, 0, 4, HP_NO_ENTRY, 1};
 
 #ifdef SEL_PLUGIN_MANIFEST
 static sel_tag g_hooks[9];

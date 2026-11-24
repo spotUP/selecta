@@ -30,10 +30,10 @@ int hp_puma_probe(const uint8_t* data, size_t size, const char* name) {
     return SEL_PROBE_NO;
 }
 
-/* GUESS memory 16384: Puma_Replay.S header says modules cannot exceed 8 KB; sample data is played from the module, so
+/* Memory 5046 = assembled image size (I1503H-A5, vasm -Fbin); was a 16384 guess. Original note: Puma_Replay.S header says modules cannot exceed 8 KB; sample data is played from the module, so
  * HP_F_CHIP. Init a0=module (Mt_init), play Mt_Music at +4, end Mt_end at +8 (jump table at start). Mt_init has no
  * error return: HP_F_NOERR. The replayer is VBlank-driven (called per tick by the adapter, not CIA): UNVERIFIED. */
-const hp_player hp_puma_player = {"puma", "sel_puma", "puma,pt", 16384u, hp_puma_probe, HP_ARG_NONE, {HP_ARG_MODULE, 0, 0, 0, 0, 0}, 0, 4, 8, 0, HP_F_CHIP | HP_F_NOERR, {0, 0, 0, 0}};
+const hp_player hp_puma_player = {"puma", "sel_puma", "puma,pt", 5046u, hp_puma_probe, HP_ARG_NONE, {HP_ARG_MODULE, 0, 0, 0, 0, 0}, 0, 4, 8, 0, HP_F_CHIP | HP_F_NOERR, {0, 0, 0, 0}};
 #ifdef SEL_PLUGIN_MANIFEST
 static sel_tag g_hooks[9];
 static sel_tag g_desc[6];

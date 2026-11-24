@@ -10,7 +10,7 @@ int hp_okta_probe(const uint8_t* data, size_t size, const char* name) {
 }
 
 /* UNMEASURED memory: 65536 placeholder, to be replaced by the I1313 allocation-site measurement. */
-const hp_player hp_okta_player = {"okta", "sel_okta", "okta,okt", 65536u, hp_okta_probe, HP_ARG_NONE, {HP_ARG_MODULE, HP_ARG_SONGEND, HP_ARG_SCOPE, HP_ARG_BASE, 0, 0}, 0, 4, 8, 0, 0, {0, 0, 0, 0}}; /* a0..a3 from okta.s init; init returns d0=-1 on failure (UNVERIFIED against real modules) */
+const hp_player hp_okta_player = {"okta", "sel_okta", "okta,okt", 11762u, hp_okta_probe, HP_ARG_NONE, {HP_ARG_MODULE, HP_ARG_SONGEND, HP_ARG_SCOPE, HP_ARG_BASE, 0, 0}, 0, 4, 8, 0, 0, {0, 0, 0, 0}}; /* a0..a3 from okta.s init; init returns d0=-1 on failure (UNVERIFIED against real modules) */
 
 #ifdef SEL_PLUGIN_MANIFEST
 static sel_tag g_hooks[9];

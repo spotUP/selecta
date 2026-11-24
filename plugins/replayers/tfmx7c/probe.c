@@ -9,7 +9,7 @@ int hp_tfmx7c_probe(const uint8_t* data, size_t size, const char* name) {
 }
 
 /* UNMEASURED memory: 65536 placeholder, to be replaced by the I1313 allocation-site measurement. */
-const hp_player hp_tfmx7c_player = {"tfmx7c", "sel_tfmx7c", "mdat,tfmx7,tfx", 65536u, hp_tfmx7c_probe, HP_ARG_MODULE, {HP_ARG_SONGEND, HP_ARG_SCOPE, 0, 0, 0, 0}, 0, HP_NO_ENTRY, 4, 0, HP_F_NOERR | HP_F_COMPANION | HP_F_SELF, {HP_ARG_SAMPLES, HP_ARG_RATE, HP_ARG_SONG, HP_ARG_BUFFER}}; /* d0..d4,a0,a1 from init in tfmx7c.s; no status return; self-driven through SetIntVector, mixes into the d4 buffer (HP_F_SELF allocates it); rate 20 = the replayer test value, UNVERIFIED against Hippo's setting */
+const hp_player hp_tfmx7c_player = {"tfmx7c", "sel_tfmx7c", "mdat,tfmx7,tfx", 34564u, hp_tfmx7c_probe, HP_ARG_MODULE, {HP_ARG_SONGEND, HP_ARG_SCOPE, 0, 0, 0, 0}, 0, HP_NO_ENTRY, 4, 0, HP_F_NOERR | HP_F_COMPANION | HP_F_SELF, {HP_ARG_SAMPLES, HP_ARG_RATE, HP_ARG_SONG, HP_ARG_BUFFER}}; /* d0..d4,a0,a1 from init in tfmx7c.s; no status return; self-driven through SetIntVector, mixes into the d4 buffer (HP_F_SELF allocates it); rate 20 = the replayer test value, UNVERIFIED against Hippo's setting */
 
 #ifdef SEL_PLUGIN_MANIFEST
 static sel_tag g_hooks[9];

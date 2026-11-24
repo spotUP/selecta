@@ -9,7 +9,7 @@ int hp_tfmx_probe(const uint8_t* data, size_t size, const char* name) {
 }
 
 /* UNMEASURED memory: 65536 placeholder, to be replaced by the I1313 allocation-site measurement. */
-const hp_player hp_tfmx_player = {"tfmx", "sel_tfmx", "mdat,tfmx,tfx", 65536u, hp_tfmx_probe, HP_ARG_SONG, {HP_ARG_MODULE, HP_ARG_SAMPLES, HP_ARG_SONGEND, HP_ARG_SCOPE, 0, 0}, 0, HP_NO_ENTRY, 4, 0, HP_F_OKNZ | HP_F_COMPANION, {0, 0, 0, 0}}; /* a0..a3,d0 from tfmx_init in tfmx.asm: init returns d0 != 0 on success; the replayer drives itself from its own ciab.resource and audio interrupts (no play entry); end = jump 1. The TFHD single-file form is NOT probed (Hippo converts it elsewhere): UNVERIFIED */
+const hp_player hp_tfmx_player = {"tfmx", "sel_tfmx", "mdat,tfmx,tfx", 8756u, hp_tfmx_probe, HP_ARG_SONG, {HP_ARG_MODULE, HP_ARG_SAMPLES, HP_ARG_SONGEND, HP_ARG_SCOPE, 0, 0}, 0, HP_NO_ENTRY, 4, 0, HP_F_OKNZ | HP_F_COMPANION, {0, 0, 0, 0}}; /* a0..a3,d0 from tfmx_init in tfmx.asm: init returns d0 != 0 on success; the replayer drives itself from its own ciab.resource and audio interrupts (no play entry); end = jump 1. The TFHD single-file form is NOT probed (Hippo converts it elsewhere): UNVERIFIED */
 
 #ifdef SEL_PLUGIN_MANIFEST
 static sel_tag g_hooks[9];
