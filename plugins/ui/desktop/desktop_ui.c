@@ -226,6 +226,7 @@ typedef struct desk {
     int32_t hover_tile;     /* 1-based tile under the pointer, 0 = none */
     int live;               /* sdl on a real display without --input: the window stays until it is closed */
     int repaint;            /* the next present paints the whole canvas (first frame, resize) */
+    int32_t seek_drag;      /* seek bar fraction (q16) under a held pointer, -1 when no drag; the knob follows it, the seek is sent on release */
     int32_t seek_fill;      /* pixel width of the seek bar fill last drawn; -1 = not drawn since the last full repaint */
     int32_t vol_fill;       /* the same for the volume bar */
     char seek_length[16];   /* the length text last drawn, so a clock tick marks it dirty only when it changed */
@@ -1655,7 +1656,7 @@ static void draw_widget(desk* d, uint32_t bit) {
         if (d->open_shown) { /* I1415: the seek bar is the load bar until the sound starts */
             d->open_bar_draws++;
         }
-        draw_bar(d, seek_bar_rect(d), d->open_shown ? open_bar_q16(d) : f->progress_q16, &d->seek_fill, 1);
+        draw_bar(d, seek_bar_rect(d), d->open_shown ? open_bar_q16(d) : d->seek_drag >= 0 ? (uint32_t)d->seek_drag : f->progress_q16, &d->seek_fill, 1);
         draw_frame_text(d, rect_of(x0 + tw - lw, y0, lw, lpx(d, 16)), f->length, 12, len_changed);
         snprintf(d->seek_length, sizeof d->seek_length, "%s", f->length);
         d->home_parts |= HP_SEEK;
@@ -16001,8 +16002,24 @@ static int songs_play_row(desk* d, int32_t row) {
  * Returns 1 when the event was on a bar, 0 otherwise (the caller keeps routing it). */
 static int footer_bar_pointer(desk* d, const sel_gui_input* ev) {
     sel_gui_rect bars[2] = {vol_bar_rect(d), seek_bar_rect(d)};
+    int held = ev->kind == SEL_GUI_IN_MOVE && ev->code == 1u;
     int32_t x = ev->kind == SEL_GUI_IN_DRAG ? ev->x2 : ev->x;
     char line[32];
+    if (held) { /* the knob follows a held pointer that was pressed on the seek bar; the SEEK goes out on release */
+        sel_gui_rect b = bars[1];
+        int32_t band = lpx(d, 16);
+        if (b.w > 0 && sel_engine_state(d->engine)->song.duration_ms > 0u &&
+            in_rect(rect_of(b.x, b.y + b.h / 2 - band / 2, b.w, band), ev->x2, ev->y2)) {
+            int64_t at = x < b.x ? 0 : x > b.x + b.w ? b.w : x - b.x;
+            d->seek_drag = (int32_t)(at * 65536 / b.w);
+            d->uim.dirty |= SEL_UIM_DIRTY_PROGRESS;
+            return 1;
+        }
+        return 0;
+    }
+    if (ev->kind == SEL_GUI_IN_DRAG || ev->kind == SEL_GUI_IN_CLICK) {
+        d->seek_drag = -1;
+    }
     if (!(ev->kind == SEL_GUI_IN_CLICK && ev->button == 0u) && ev->kind != SEL_GUI_IN_DRAG) {
         return 0;
     }
@@ -18257,6 +18274,7 @@ static void* desk_open(const sel_ui_open_args* a) {
         return NULL;
     }
     memset(d, 0, sizeof *d);
+    d->seek_drag = -1;
     d->set_focus = -1; /* I799a */
     sel_uim_selset_init(&d->sel);
     d->side_stale = 1u; /* I608: the first sidebar draw reads the saved playlists */

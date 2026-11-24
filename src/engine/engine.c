@@ -3628,7 +3628,14 @@ static void wq_cache_drop_run(sel_library* lib, sel_wq_op* op) {
 static void wq_pin_run(sel_library* lib, sel_wq_op* op) {
     const char* artist = (const char*)op->res;
 
-    sel_library_pin(lib, op->s[0], op->s[1], op->s[2], artist, artist + strlen(artist) + 1u);
+    const char* format = artist + strlen(artist) + 1u;
+    const char* ms = format + strlen(format) + 1u; /* the hit's length in ms, "0" = unknown */
+    char key[SEL_DEFERRED_PATH_MAX];
+
+    sel_library_pin(lib, op->s[0], op->s[1], op->s[2], artist, format);
+    if (strcmp(ms, "0") != 0 && snprintf(key, sizeof key, "%s:%s", op->s[0], op->s[1]) < (int)sizeof key) { /* I285y: the length outlives the search table, so a replay from the library can scrub */
+        sel_library_sticker_set(lib, key, "lengths_ms", ms);
+    }
 }
 
 static void wq_pin_done(sel_engine* e, sel_wq_op* op) {
@@ -3738,8 +3745,13 @@ static int search_pin(sel_engine* e, const char* key) {
             }
             const char* artist = hit->artist;
             const char* format = hit->format;
-            size_t an = strlen(artist) + 1u, fn = strlen(format) + 1u;
-            char* res = (char*)e->host->mem_alloc(e->host, an + fn, SEL_MEM_FAST);
+            char ms[16];
+            size_t an = strlen(artist) + 1u, fn = strlen(format) + 1u, mn;
+            char* res;
+
+            snprintf(ms, sizeof ms, "%u", (unsigned)(hit->duration * 1000u));
+            mn = strlen(ms) + 1u;
+            res = (char*)e->host->mem_alloc(e->host, an + fn + mn, SEL_MEM_FAST);
             sel_wq_op* op = res != NULL ? wq_new(e, wq_pin_run, wq_pin_done, source, key + strlen(source) + 1u, hit->title) : NULL;
 
             if (op == NULL) {
@@ -3748,6 +3760,7 @@ static int search_pin(sel_engine* e, const char* key) {
             } else {
                 memcpy(res, artist, an);
                 memcpy(res + an, format, fn);
+                memcpy(res + an + fn, ms, mn);
                 op->res = res;
                 wq_submit(e);
             }
