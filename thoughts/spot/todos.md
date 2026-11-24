@@ -2809,3 +2809,4 @@ b6f2 | Johan 2026-10-25 (Mac): "the home page looks like it should be scrollable
 - [ ] I1503H-B futureplayer BLOCKED, see thoughts/spot/agent-reports/I1503H-b.md
 - [ ] I1503H-B startrekker BLOCKED, see thoughts/spot/agent-reports/I1503H-b.md
 - [ ] I1503H-B beathoven BLOCKED, see thoughts/spot/agent-reports/I1503H-b.md
+- [x] I1503H-INC batch B include dir: all 11 sources pass vasm syntax check (-ldots -DTEST=0), commit 2d7b36d4, third_party/hippo_native_include; report thoughts/spot/agent-reports/I1503H-inc.md
