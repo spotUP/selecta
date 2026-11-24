@@ -14,3 +14,13 @@ long double exp2l(long double x) { return pow(2.0, (double)x); } /* libnix has n
 long double log2l(long double x) { return log((double)x) / _M_LN2; }
 long double truncl(long double x) { return trunc((double)x); }
 long double nearbyintl(long double x) { return nearbyint((double)x); }
+long double sqrtl(long double x) { return sqrt((double)x); }
+/* berotracker's std::exp(std::complex<long double>); GCC's __real__/__imag__ since libnix ships no <complex.h> */
+long double _Complex cexpl(long double _Complex z) {
+    double m = exp((double)__real__ z), a = (double)__imag__ z;
+    long double _Complex r;
+    __real__ r = m * cos(a);
+    __imag__ r = m * sin(a);
+    return r;
+}
+double exp2(double x) { return pow(2.0, x); } /* libnix has no exp2 (t0ast calls ::exp2) */
