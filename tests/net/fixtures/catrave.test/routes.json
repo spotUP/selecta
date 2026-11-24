@@ -1,0 +1,8 @@
+{
+ "/selector-data.min.json": {
+  "file": "selector-data.min.json"
+ },
+ "/bad/selector-data.min.json": {
+  "file": "bad.json"
+ }
+}

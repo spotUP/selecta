@@ -349,7 +349,25 @@ int sel_source_stream_url(const sel_host* host, const char* key, char* out, size
         return 0;
     }
     g_stream_resolves++;
-    return sel_source_find(id)->play_url(host, colon + 1, out, n) ? 1 : -1;
+    if (!sel_source_find(id)->play_url(host, colon + 1, out, n)) {
+        return -1;
+    }
+    /* A source that only indexes another one's media (Cat Rave -> YouTube) answers "<other id>:<path>": resolve it once more. */
+    {
+        char first[SEL_SOURCE_ID_MAX], again[1024];
+        const char* c2 = strchr(out, ':');
+        size_t l2 = c2 != NULL ? (size_t)(c2 - out) : 0;
+
+        if (l2 > 0 && l2 < sizeof first && c2[1] != '/' && c2[1] != '\0') {
+            memcpy(first, out, l2);
+            first[l2] = '\0';
+            if (strcmp(first, id) != 0 && sel_source_is_stream(first) &&
+                sel_source_find(first)->play_url(host, c2 + 1, again, sizeof again) && strlen(again) < n) {
+                strcpy(out, again);
+            }
+        }
+    }
+    return 1;
 }
 
 static uint32_t g_search_runs;
