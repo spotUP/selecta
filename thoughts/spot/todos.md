@@ -2840,3 +2840,6 @@ b6f2 | Johan 2026-10-25 (Mac): "the home page looks like it should be scrollable
 - [x] I285v text UI twin MERGED 2026-11-24: ff main, commit 6b7abb02 (plugins/ui/text/text_ui.c tui_expand_follow); syntax-only, not built; branch+worktree removed. Report thoughts/spot/agent-reports/mac-ui-I285v-text.md. Agent aa8a16f7 stopped, report recorded.
 - [x] I1486/I1486c/I1472 agent aa8a16f7 report thoughts/spot/agent-reports/mac-ui-I1486.md: fixes already on main (6a4bf044, 84721dce); Johan Mac check open (Sync Sources empty-library toast, account username field focus).
 - [ ] I285z3 ESCALATED 2026-11-24 (Johan "use better agents"): next slow-start/seek agent runs on opus.
+- [x] 2026-11-24 I285w MERGED into main 2b74204c (src/engine/engine.c search_job_main cache write nowait(2), from 40899f98). Open: Mac host build + ~10 runs of youtube_search to confirm the flake is gone.
+- [x] 2026-11-24 RULE: 2 active agents is advice, not a cap (Johan); memory max-two-agents.md, MEMORY.md line, both subagent-roles SKILL.md edited; both CLAUDE.md already carried it; env cap 6 stays.
+- [ ] 2026-11-24 I1503A fix agents running (opus): a0b338ff (t1 + t2a), a3dc262b (t1b), abb5968b (t2b/t2c/t2d). Results: agent-reports/I1503A-fix-t1-t2a.md, I1503A-fix-t1b.md, I1503A-fix-t2bcd.md. Agent acd2b578 (ZXTune configure) and a53df369 (SunVox 4bde394a) finished, reports recorded.
