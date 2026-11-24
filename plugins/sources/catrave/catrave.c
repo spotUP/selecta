@@ -73,7 +73,7 @@ static int read_long(FILE* f, int c, long* out, int* end) {
     for (; c >= '0' && c <= '9'; c = fgetc(f)) {
         v = v * 10 + (c - '0');
         any = 1;
-        if (v > 100000000000L) {
+        if (v > 100000000L) { /* long is 32 bit on the Amiga: v * 10 must not overflow */
             return 0;
         }
     }
