@@ -44,7 +44,7 @@ Session 2026-10-22 (2). Finish line: RULES.md rule 0 (plans and ledger never sta
 
 ## Now (2026-11-22 session end, handoff thoughts/spot/next-session.md; no agents running) (track queues; the next agent for a free slot is the first open row of its track, never a list from a session summary)
 - [x] I1520-WT-REAPER no stale worktrees (Johan 2026-11-24 "you are hogging disk space"): hook ~/.claude/hooks/worktree_reaper.py registered in both settings.json (4 events each), rule in both CLAUDE.md section 4, skill worktree-hygiene, guard_agent_brief.py removal clause, memory no-stale-worktrees.md. Removed 6 trees, disk 4.9 to 6.7 GB free.
-- [ ] I1520-STALE resolve 7 STALE unmerged worktrees (i1463c, i694b, 4 wip/backup-2026-11-17, i1223c-hang): Johan decision.
+- [x] I1520-STALE Johan 2026-11-24 chose: remove all 7 trees, keep branches (i1223c dirty file saved 56ed381c); removal run started, verify with git worktree list next session. i1463c branch delete blocked by guard hook, pending destructive-op protocol.
 - [x] MERGED I285f YOUTUBE PLAY FREEZES MAC UI (Johan 2026-11-23 "beach ball"): prepare_slot drains whole live stream on pump thread; download 36 KB/s. Agent a1eea1351fd27561b (sonnet, worktree) moves drain to rd_play + measures Range chunking. Evidence agent-reports/I285f-beachball-sample.txt.
 - [x] I285e YouTube HTTP 403 = stream URL cut at 1023 chars; MERGED dcf0e10f. Johan retest open (after I285f build).
 - [x] I285d `music` no hits: fan-out 12 s cap cut YouTube (14 s); MERGED d3faddc6 (SEL_SOURCE_SLOW_SEARCH). Johan retest open.
