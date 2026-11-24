@@ -483,7 +483,7 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
 }
 
 #ifndef __amigaos__
-/* I285g-2: the picture track of a song for the desktop video (the audio is the pipe above). Off unless pref sources.youtube_video = on:
+/* I285g-2: the picture track of a song for the desktop video (the audio is the pipe above). On unless pref sources.youtube_video = off (default on, I285g-4):
  * the resolve is a 2-5 s yt-dlp run on the read thread, only worth it once a surface draws the video. `quality` snaps down the ladder
  * 360/480/720/1080 (below 360 is 360, unknown 0 is 720). avc1 only, because AVFoundation plays H.264 and not VP9/AV1. The answer is
  * cached for the last song and height (a replay, a second surface, the retry after an expiry within the same minute costs no spawn). */
@@ -496,7 +496,7 @@ static struct {
 
 static int yt_video_url(const sel_host* host, const char* path, uint32_t quality, char* out, size_t n) {
     static const uint32_t ladder[] = {360u, 480u, 720u, 1080u};
-    const char* on = host != NULL && host->config_get != NULL ? host->config_get(host, "sources.youtube_video", "off") : NULL;
+    const char* on = host != NULL && host->config_get != NULL ? host->config_get(host, "sources.youtube_video", "on") : NULL;
     uint32_t h = quality == 0u ? 720u : ladder[0];
     char flags[96], line[VIDEO_URL_MAX];
     size_t i, len;

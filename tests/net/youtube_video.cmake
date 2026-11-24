@@ -2,7 +2,7 @@
 # song.video_url (STATUS line video_url=). Fake yt-dlp on PATH, no network:
 #  1. pref on: the helper got -g, the avc1 height<=720 format and the id; STATUS shows video_url=;
 #  2. a second OPEN of the same id spawns no second -g (cache);
-#  3. pref off (the default): no -g run, no video_url;
+#  3. pref off (set explicitly; the default is on since I285g-4): no -g run, no video_url;
 #  4. -g failing: no video_url, the audio still plays;
 #  5. a URL line that fills the 2048-byte buffer is rejected.
 # -DCLI=<selecta-cli> -DWORK=<scratch dir> -DSONG=<a .mod>
@@ -73,7 +73,7 @@ endif()
 
 # 3: pref off
 fake(ok)
-run(off "OPEN https://youtu.be/ooooooooooo\nPLAY\n@render 4410\nSTATUS\n@sleep 100\n")
+run(off "PREF_SET sources.youtube_video off\nOPEN https://youtu.be/ooooooooooo\nPLAY\n@render 4410\nSTATUS\n@sleep 100\n")
 if("${out}" MATCHES "video_url=" OR "${argv}" MATCHES "\n-g\n")
   message(FATAL_ERROR "I285g-2: pref off still resolved a video\n${out}\n${argv}")
 endif()
