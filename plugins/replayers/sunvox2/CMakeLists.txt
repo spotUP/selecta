@@ -13,9 +13,14 @@ list(APPEND SV2_SOURCES
   "${SV2_DIR}/lib_sundog/main/main.cpp" "${SV2_DIR}/lib_sundog/memory/memory.cpp"
   "${SV2_DIR}/lib_sundog/misc/misc.cpp" "${SV2_DIR}/lib_sundog/sound/sound.cpp"
   "${SV2_DIR}/lib_sundog/thread/thread.cpp" "${SV2_DIR}/lib_sundog/time/time.cpp")
+# Tremor (integer Ogg Vorbis decoder, BSD, the copy SunVox ships in lib_vorbis/tremor) for the Vorbis Player module; the
+# file list is TREMOR_SRC of upstream vorbis_makefile.inc. Big-endian m68k: <sys/types.h> sets BYTE_ORDER=BIG_ENDIAN.
+foreach(f bitwise codebook dsp floor0 floor1 floor_lookup framing info mapping0 mdct misc res012 vorbisfile)
+  list(APPEND SV2_SOURCES "${SV2_DIR}/lib_vorbis/tremor/${f}.c")
+endforeach()
 add_library(sunvox2_engine STATIC ${SV2_SOURCES})
 target_include_directories(sunvox2_engine PRIVATE "${SV2_DIR}/lib_sundog" "${SV2_DIR}/lib_sunvox" "${SV2_DIR}/lib_dsp"
-  "${SV2_DIR}/sunvox_lib/headers")
+  "${SV2_DIR}/sunvox_lib/headers" "${SV2_DIR}/lib_vorbis/tremor")
 target_compile_definitions(sunvox2_engine PRIVATE NOMAIN NOGUI NDEBUG MIN_SAMPLE_RATE=22050 SUNVOX_LIB NOVIDEO NOVCAP
   NOLIST NOFILEUTILS NOIMAGEFORMATS NOMIDI NOSOUND NOFLAC NOOGG NOMP3 COLOR16BITS PS_STYPE_FLOAT32 STYPE=PS_STYPE_FLOAT32)
 # -fpermissive: the engine mixes uint and uint32_t pointers (both 32 bit here); no -fPIC on the Amiga (static link).
