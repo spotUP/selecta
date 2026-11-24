@@ -167,6 +167,7 @@ if(SEL_AMIGA)
   add_subdirectory(replayers/digibooster16)  # I1503H-C2
   add_subdirectory(replayers/dbm0)  # I1503H-C5
   add_subdirectory(replayers/ps3m)  # I1503H-C7
+  add_subdirectory(replayers/futureplayer)  # I1503H-C10
   add_subdirectory(replayers/hippelcoso)  # I1503H-C2
   add_subdirectory(replayers/sampleplayer6)  # I1503H-C6
 endif()
