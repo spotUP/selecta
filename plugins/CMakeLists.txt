@@ -153,7 +153,7 @@ endif()
 # nuade (priority 10). Not coded here: thx, puma (see I1503H-a4 report).
 if(SEL_AMIGA)
   include(replayers/hippo_common/hippo.cmake)
-  foreach(hp fc14 fc10 soundfx sidmon sonicarranger delta okta tfmx tfmx7c)
+  foreach(hp fc14 fc10 soundfx sidmon sonicarranger delta okta tfmx tfmx7c puma)
     add_subdirectory(replayers/${hp})
   endforeach()
 endif()
