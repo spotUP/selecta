@@ -631,9 +631,10 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
     spool_dir_init();
     /* I285z3: the FLAC of a whole play is spooled to <dir>/<id>.flac (.part while it arrives, renamed only when the pipeline ends cleanly, so a
      * killed pipe leaves no half file). A seek with the finished spool present is `ffmpeg -ss` on that file: no yt-dlp restart, no 10 s resolve.
-     * Without ffmpeg (or under the test hook) nothing is spooled and a seek restarts yt-dlp as before. Other songs' files are removed first. */
+     * Without ffmpeg (or under the test hook) nothing is spooled and a seek restarts yt-dlp as before. Other songs' files are removed first,
+     * except the 3 newest (I285m: a prewarm of the next song runs this while the current song still spools, so the current one must survive). */
     return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "set -o pipefail; S='%s'; F=\"$S/%s.flac\"; mkdir -p \"$S\"; "
-                            "for f in \"$S\"/*; do [ \"$f\" = \"$F\" ] || rm -f \"$f\"; done; "
+                            "ls -t \"$S\" | tail -n +4 | while IFS= read -r f; do case \"$S/$f\" in \"$F\"*) ;; *) rm -f \"$S/$f\";; esac; done; "
                             "if [ -z \"${SELECTA_YTDLP_DIRS+x}\" ] && command -v ffmpeg >/dev/null 2>&1; then "
                             "if [ -s \"$F\" ]; then exec ffmpeg -loglevel error -ss %lu -i \"$F\" -c copy -f flac pipe:1; fi; "
                             "yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' --no-playlist %s-o - '%s' 2>/dev/null | "
