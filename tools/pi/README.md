@@ -1,0 +1,18 @@
+# selecta-pi
+
+Optional Raspberry Pi helper for Selecta. Selecta works fully without it.
+
+Install on Raspberry Pi OS / Debian 12:
+
+    sudo sh install.sh                       # asks yes/no per feature
+    sudo sh install.sh --features decode,covers
+
+Features: decode, catalogue, covers, sources, record, scrobble. The script installs python3, ffmpeg and
+yt-dlp, copies the daemon to /opt/selecta-pi, writes /etc/selecta-pi.conf (name, key, features) and enables
+the `selecta-pi` systemd unit. Rerun to update; an existing config and key are kept unless `--features` is given.
+The key is printed at the end; enter it in Selecta settings.
+
+Ports: HTTP 8731 (`--port`), UDP discovery 8732. `GET /health` is open; all other routes need `?key=<key>`
+(or header `X-Selecta-Key`). LAN only. Feature routes are not implemented yet (plan 2026-11-25-pi-offload).
+
+Test: `cd tools/pi && nice -n 19 python3 -m unittest test_selecta_pi.py`
