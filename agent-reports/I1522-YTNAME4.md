@@ -55,4 +55,4 @@ outside the path the three earlier fixes and their test covered (the Queue page 
 
 ## Ledger line
 
-[CODED 2026-11-25 branch worktree-agent-a41336276ed776016 <sha>, report agent-reports/I1522-YTNAME4.md; syntax checks rc=0 (host + sdl flags), extended dui-queue-ytname fails on the old host binary at the new np_page_next assertion; not built, needs combined build + Johan Mac check]
+[CODED 2026-11-25 branch worktree-agent-a41336276ed776016 9c57a998, report agent-reports/I1522-YTNAME4.md; syntax checks rc=0 (host + sdl flags), extended dui-queue-ytname fails on the old host binary at the new np_page_next assertion; not built, needs combined build + Johan Mac check]
