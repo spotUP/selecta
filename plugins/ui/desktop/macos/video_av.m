@@ -27,7 +27,7 @@
 @implementation SelVideo
 - (void)dropLocked {
     [self.player pause];
-    [self.player replaceCurrentItemWithItem:nil];
+    [self.player replaceCurrentItemWithPlayerItem:nil];
     self.player = nil;
     self.output = nil;
     self.out_w = self.out_h = 0;
