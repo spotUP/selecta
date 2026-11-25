@@ -88,7 +88,7 @@ sleep 30
 ")
 file(CHMOD "${dir}/bin2/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 set(ENV{PATH} "${dir}/bin2:${realpath}")
-file(WRITE "${dir}/b.sel" "@stop_after 3000\n@timed OPEN https://youtu.be/bbbbbbbbbbb\n@sleep 3500\n")
+file(WRITE "${dir}/b.sel" "PREF_SET sources.youtube_video off\n@stop_after 3000\n@timed OPEN https://youtu.be/bbbbbbbbbbb\n@sleep 3500\n")
 execute_process(COMMAND "${CLI}" script "${dir}/b.sel" --db "${dir}/b.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 20)
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "I285h: the STOP did not end the silent helper in time rc=${rc}\n${o}${e}")
