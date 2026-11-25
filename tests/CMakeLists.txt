@@ -4097,6 +4097,18 @@ if(NOT SEL_AMIGA)
   target_link_libraries(meta_key_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-meta-key COMMAND meta_key_test)
   set_tests_properties(library-meta-key PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "meta_key_ok")
+  # I285n2b: SEL_LIB_REQ_MERGE_ORIGIN fixtures (the sel_meta_key ORIGIN route joins in I285n2e).
+  add_executable(meta_origin_test library/meta_origin_test.c)
+  target_include_directories(meta_origin_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(meta_origin_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-meta-origin COMMAND meta_origin_test)
+  set_tests_properties(library-meta-origin PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "meta_origin_ok")
+  # I285n2b: SEL_LIB_REQ_MERGE_ORIGIN fixtures (the sel_meta_key ORIGIN route joins in I285n2e).
+  add_executable(meta_origin_test library/meta_origin_test.c)
+  target_include_directories(meta_origin_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(meta_origin_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-meta-origin COMMAND meta_origin_test)
+  set_tests_properties(library-meta-origin PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "meta_origin_ok")
   # I1488c: backfill of the cover_photo marker over covers scraped before it existed.
   add_executable(cover_photo_backfill_test library/cover_photo_backfill_test.c)
   target_include_directories(cover_photo_backfill_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
