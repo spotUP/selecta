@@ -40,3 +40,11 @@ Synthetic (I177): ws.audioscrobbler.com/2.0/ answers every request with the last
 Synthetic (I710ga3): mirror.sysfile.test/sysfiles/good.bin and bad.bin are made-up text files standing in for a system file and for wrong bytes; csdb.test hosts nothing (every path is a 404). The sysfile fetch test computes the sha256 of good.bin itself.
 
 Synthetic (I1465d): md5.modland.test/allmods_md5.zip holds allmods_md5.txt, a copy of tests/m3/modland_listing (md5 and path per line).
+
+## uhc.megaburken.net/routes.json, uhc.megaburken.net/turran/filelist.zip (row I1521b)
+
+- routes.json maps the bulk-sync queries (`searchtype=ampsearch|modulessearch&searchwords=` with no limit) to the existing
+  search excerpts ampsearch_jogeir.json and modulessearch_chip.json.
+- turran/filelist.zip: hand-made, one member filelist.txt of 4 lines in the `date|size|path|md5` form of the real
+  https://uhc.megaburken.net/turran/lastfiles.zip (fetched 2026-11-25, 4090 bytes). Line 1 is a real lastfiles line; the
+  three Collection/music lines are made up (the real filelist.zip was not downloaded, 22 MB). md5 values are placeholders.

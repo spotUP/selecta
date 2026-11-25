@@ -3997,6 +3997,15 @@ if(NOT SEL_AMIGA)
     TIMEOUT 60 PASS_REGULAR_EXPRESSION "asma_net_ok")
 endif()
 
+# Row I1521b: UHC bulk sync of amp, modulespl and turran over the uhc.megaburken.net fixtures.
+if(NOT SEL_AMIGA)
+  add_test(NAME source-uhc-sync
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DFIXDIR=${SEL_NET_DIR}/fixtures"
+      -P "${SEL_NET_DIR}/uhc_sync.cmake")
+  set_tests_properties(source-uhc-sync PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 60 PASS_REGULAR_EXPRESSION "uhc_sync_ok")
+endif()
+
 # M3 Phase 4 (I164): T74 publish part. PLAYLIST_PUBLISH through selecta-cli script against the fixture.
 if(NOT SEL_AMIGA)
   add_test(NAME hippo-publish
