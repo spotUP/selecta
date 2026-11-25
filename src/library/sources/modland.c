@@ -104,8 +104,8 @@ static int has_tool_folder(const char* fmt, size_t len) {
     return 0;
 }
 
-/* pub/modules/<format>/<artist>/<file> (or <format>/<tool>/<artist>/<file> for TOOL_FORMATS): copies format, artist and the file name (without extension)
- * into scratch. */
+/* pub/modules/<format>/<artist>/[<album>/]<file> (or <format>/<tool>/<artist>/... for TOOL_FORMATS): copies format, artist, the file name
+ * (without extension) and the album folder when present into scratch. */
 static int parse(const char* path, char* scratch, size_t n, sel_tag* out) {
     const char* fmt;
     const char* slash;
@@ -116,6 +116,8 @@ static int parse(const char* path, char* scratch, size_t n, sel_tag* out) {
     char* f;
     char* a;
     char* nm;
+    char* al = NULL;
+    const char* album_end;
 
     if (path == NULL || strncmp(path, MODULES, sizeof MODULES - 1u) != 0) {
         return 0;
@@ -178,14 +180,28 @@ static int parse(const char* path, char* scratch, size_t n, sel_tag* out) {
     }
     memcpy(nm, file, len);
     nm[len] = '\0';
+    used += len + 1u;
+    /* I1521a: <artist>/<album>/<file>: the folder below the artist is the album (game, coop- dir); HVSC has its own rule */
+    album_end = strchr(slash + 1, '/');
+    if (album_end != NULL && strncmp(fmt, "HVSC/", 5) != 0) {
+        len = (size_t)(album_end - (slash + 1));
+        if (used + len + 1u > n) {
+            return 0;
+        }
+        al = scratch + used;
+        memcpy(al, slash + 1, len);
+        al[len] = '\0';
+    }
     out[0].tag = SEL_SRC_FORMAT;
     out[0].value = (uintptr_t)f;
     out[1].tag = SEL_SRC_ARTIST;
     out[1].value = (uintptr_t)a;
     out[2].tag = SEL_SRC_NAME;
     out[2].value = (uintptr_t)nm;
-    out[3].tag = SEL_TAG_END;
-    out[3].value = 0;
+    out[3].tag = al != NULL ? SEL_SRC_ALBUM : SEL_TAG_END;
+    out[3].value = (uintptr_t)al;
+    out[4].tag = SEL_TAG_END;
+    out[4].value = 0;
     return 1;
 }
 
