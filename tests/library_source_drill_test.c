@@ -1,6 +1,6 @@
 /* I790: the source page drill (design doc 2026-10-22-architecture-design.md section 9b) on a 600k-song modland catalogue.
  * Drives sel_library_source_drill (the one entry the source page reads) for every level. Asserts: each level returns at most its
- * window (rows emitted, the sentinel), the first level is the format list (not songs), and every level query stays under 200 ms.
+ * window (rows emitted, the sentinel), the first level is the format list (not songs), and every level query stays under 200 ms warm.
  * Sizes stay empty while songs.size is NULL (I801).
  * I1521a (design 2026-11-25-i1521-source-browse.md sections 3-5): the year, group, album, letter and chip levels, the facet
  * counts, an all-sources ("*a,b") level and sel_library_drill_random (the "play random from here" picks). */
@@ -50,16 +50,22 @@ static double now_ms(void) {
 
 /* Runs one level, asserts window and time; returns the rows emitted. */
 static int level(sel_library* lib, const char* name, uint32_t lv, const char* a, const char* b, uint32_t skip) {
-    double t0, ms;
+    double t0, ms, cold;
     int n;
     char what[128];
 
+    /* The budget is warm (design 2026-11-25-i1521-source-browse.md section 6: first page under 100 ms warm): a cold first read is
+     * page-cache I/O (rb-browse4: formats 1359 ms cold, 91 ms warm; CLI on the same 600k rows 2.5 s real, 0.06 s user), so the
+     * first call loads the pages and only the second is timed. A bad plan (a sort of every song) stays slow warm. */
+    t0 = now_ms();
+    sel_library_source_drill(lib, src, lv, a, b, skip, WINDOW, sink, NULL);
+    cold = now_ms() - t0;
     seen = 0;
     first[0] = '\0';
     t0 = now_ms();
     n = sel_library_source_drill(lib, src, lv, a, b, skip, WINDOW, sink, NULL);
     ms = now_ms() - t0;
-    printf("level %-16s rows=%d  %.1f ms\n", name, n, ms);
+    printf("level %-16s rows=%d  %.1f ms (cold %.1f)\n", name, n, ms, cold);
     snprintf(what, sizeof what, "%s: rows within the window (%d <= %d)", name, n, WINDOW);
     check(n >= 0 && n <= WINDOW && (uint32_t)n == seen, what);
     snprintf(what, sizeof what, "%s: under %.0f ms (%.1f)", name, MAX_MS, ms);
