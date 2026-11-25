@@ -8543,6 +8543,7 @@ static void tv_bar(desk* d, sel_gui_rect bar, uint32_t pos, uint32_t dur, uint32
         sel_gui_rect f = bar;
         f.w = (int32_t)(((uint64_t)bar.w * (pos < dur ? pos : dur)) / dur);
         if (f.w > 0) {
+            f.w = f.w < bar.h ? bar.h : f.w; /* a few seconds in still shows a round dot, not a sub-pixel sliver */
             sel_gui_round_rect(d->canvas, f, bar.h / 2, fill);
         }
     }
@@ -8670,35 +8671,92 @@ static void tv_facts(desk* d, const sel_state* st) {
     d->si_kind = kind;
 }
 
-/* I1522 LOOK2 (design section 8): the backdrop is the playing cover blurred. The cover (or its generated art) is drawn
- * once at 64 px, averaged down to 8x8, stretched over the frame with bilinear smoothing (fill width, centre crop) and
- * pulled toward the background by the scene's scrim, as the mockup's blur plus brightness filter does. It is rebuilt
- * only when the song, its art, the scene or the canvas size changes; every other frame is one blit. */
+/* Integer square root of v (floor). */
+static uint32_t tv_isqrt(uint64_t v) {
+    uint64_t r = 0u, b = (uint64_t)1u << 62;
+    while (b > v) {
+        b >>= 2;
+    }
+    while (b != 0u) {
+        if (v >= r + b) {
+            v -= r + b;
+            r = (r >> 1) + b;
+        } else {
+            r >>= 1;
+        }
+        b >>= 2;
+    }
+    return (uint32_t)r;
+}
+
+/* The mockup's .bd layer in frame px: a vertical wash (tint 10% over BACKGROUND at the top, BACKGROUND at 62%, FRAME
+ * at the foot) under two tint glows, 46% at 12%/18% (ellipse 1200x900) and 22% at the bottom right (1100x800), each
+ * fading out at 70% of its ellipse; br is the scene's brightness filter, Q16. */
+static void tv_wash(uint32_t* px, int32_t W, int32_t H, uint32_t bg, uint32_t frame, uint32_t tint, int32_t br) {
+    const int32_t stop = 1080 * 62 / 100;
+    uint32_t top = desk_mix(bg, tint, 6554);
+    int32_t x, y;
+    for (y = 0; y < H; y++) {
+        int32_t fy = (int32_t)(((int64_t)(2 * y + 1) * 1080) / (2 * H));
+        uint32_t base = fy < stop ? desk_mix(top, bg, (int32_t)(((int64_t)fy << 16) / stop)) : desk_mix(bg, frame, (int32_t)(((int64_t)(fy - stop) << 16) / (1080 - stop)));
+        int64_t v1 = ((int64_t)(fy - 194) << 16) / 900, v2 = ((int64_t)(fy - 1080) << 16) / 800;
+        for (x = 0; x < W; x++) {
+            int32_t fx = (int32_t)(((int64_t)(2 * x + 1) * 1920) / (2 * W));
+            int64_t u1 = ((int64_t)(fx - 230) << 16) / 1200, u2 = ((int64_t)(fx - 1843) << 16) / 1100;
+            uint32_t r1 = tv_isqrt((uint64_t)(u1 * u1 + v1 * v1)), r2 = tv_isqrt((uint64_t)(u2 * u2 + v2 * v2)), c = base;
+            if (r2 < 45875u) { /* 45875 = 0.7 in Q16 */
+                c = desk_mix(c, tint, (int32_t)(14418u * (45875u - r2) / 45875u));
+            }
+            if (r1 < 45875u) {
+                c = desk_mix(c, tint, (int32_t)(30147u * (45875u - r1) / 45875u));
+            }
+            px[(size_t)y * (size_t)W + (size_t)x] = desk_mix(0xFF000000u, c, br);
+        }
+    }
+}
+
+/* I1522 LOOK4 (design section 5.1, mockup .bd): every scene but Ambient sits on BACKGROUND washed with a tint, the
+ * cover's dominant colour (art_dominant) or else the platform tint of the song (the music tint with nothing playing),
+ * never plain black. Ambient (section 5.6) keeps the cover blurred: drawn once at 64 px, averaged to 8x8, stretched
+ * with bilinear smoothing (fill width, centre crop) and pulled toward the background. Rebuilt only when the song, its
+ * art, the scene or the canvas size changes; every other frame is one blit. */
 static void tv_backdrop(desk* d, int scene) {
-    static const int32_t scrim[SEL_TV_SCENES] = {51118, 57672, 49807, 49807, 49807, 34078}; /* share of background, Q16 */
+    static const int32_t bright[SEL_TV_SCENES] = {65536, 22938, 39322, 39322, 39322, 36045}; /* mockup brightness filter, Q16 */
     const sel_state* st = sel_engine_state(d->engine);
     sel_gui_canvas* c = d->canvas;
     sel_gui_rect all = rect_of(0, 0, c->w, c->h);
-    uint32_t bg = ARGB(d->theme.token[SEL_GUI_TOKEN_BACKGROUND]), key = 2166136261u, g[64];
+    uint32_t bg = ARGB(d->theme.token[SEL_GUI_TOKEN_BACKGROUND]), key = 2166136261u, g[64], tint = 0u;
     const char* p;
     int32_t x, y, W = c->w, H = c->h, cx, cy;
-    if (st->song.path == NULL || W <= 0 || H <= 0) {
-        sel_gui_fill_rect(c, all, bg);
+    int blur = scene == SEL_TV_AMBIENT && st->song.path != NULL;
+    if (W <= 0 || H <= 0) {
         return;
     }
-    for (p = st->song.path; *p != '\0'; p++) {
+    if (st->song.path == NULL || d->art == NULL || !art_dominant(d->art, st->song.path, &tint)) {
+        tint = ARGB(sel_gui_cover_tone(d->theme.token, st->song.path != NULL ? sel_platform_of_name(st->song.path) : SEL_PLATFORM_FAMILY_MUSIC, 0u));
+    }
+    for (p = st->song.path != NULL ? st->song.path : ""; *p != '\0'; p++) {
         key = (key ^ (uint8_t)*p) * 16777619u;
     }
     key = (key ^ (uint32_t)scene) * 16777619u;
-    key ^= d->art != NULL && art_tile(d->art, st->song.path) != NULL ? 0x80000000u : 0u; /* the real cover landed */
+    key = (key ^ tint) * 16777619u;
+    key ^= blur && d->art != NULL && art_tile(d->art, st->song.path) != NULL ? 0x80000000u : 0u; /* the real cover landed */
     if (d->tv_bd == NULL || d->tv_bd_key != key || d->tv_bd_w != W || d->tv_bd_h != H) {
         uint32_t* px = d->tv_bd_w == W && d->tv_bd_h == H ? d->tv_bd : realloc(d->tv_bd, (size_t)W * (size_t)H * 4u);
         int32_t off;
         if (px == NULL) {
-            sel_gui_fill_rect(c, all, bg);
+            sel_gui_fill_rect(c, all, desk_mix(bg, tint, 6554));
             return;
         }
         d->tv_bd = px;
+        d->tv_bd_w = W;
+        d->tv_bd_h = H;
+        if (!blur) {
+            tv_wash(px, W, H, bg, ARGB(d->theme.token[SEL_GUI_TOKEN_FRAME]), tint, bright[scene]);
+            d->tv_bd_key = key;
+            sel_gui_blit_image_round(c, all, d->tv_bd, W, H, W, 0);
+            return;
+        }
         tv_cover(d, rect_of(0, 0, 64, 64), st->song.path, d->uim.frame.title, 0, &d->tv_bd_slot);
         for (cy = 0; cy < 8; cy++) {
             for (cx = 0; cx < 8; cx++) {
@@ -8711,7 +8769,7 @@ static void tv_backdrop(desk* d, int scene) {
                         sum[2] += v & 0xFFu;
                     }
                 }
-                g[cy * 8 + cx] = desk_mix(0xFF000000u | (sum[0] / 64u) << 16 | (sum[1] / 64u) << 8 | (sum[2] / 64u), bg, scrim[scene]);
+                g[cy * 8 + cx] = desk_mix(0xFF000000u, 0xFF000000u | (sum[0] / 64u) << 16 | (sum[1] / 64u) << 8 | (sum[2] / 64u), bright[scene]);
             }
         }
         off = (8 << 16) / 2 - (int32_t)(((int64_t)H << 18) / W); /* grid rows above the centred crop, Q16 */
@@ -8848,7 +8906,7 @@ static void tv_visualizer(desk* d, const sel_tv_layout* L) {
     }
     sel_gui_gradient(d->canvas, tv_r(L, 0, 760, 1920, 320), 1, bg & 0x00FFFFFFu, (bg & 0x00FFFFFFu) | 0xE6000000u); /* mockup scrim: clear to 90% background */
     tv_cover(d, tv_r(L, 96, 852, 136, 136), st->song.path, f->title, sel_tv_px(L, 8), &d->pc_page);
-    tv_text(d, L, tv_r(L, 264, 852, 1100, 64), f->title, 1, 56, text, 0);
+    tv_text(d, L, tv_r(L, 264, 852, 1100, 64), f->title, 1, 56, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), 0);
     tv_text(d, L, tv_r(L, 264, 916, 1100, 44), f->artist, 0, 34, text, 0);
     tv_text(d, L, tv_r(L, 264, 960, 1100, 32), f->format, 0, 26, muted, 0);
     if (d->viz_sel < d->viz_n && d->viz_name[d->viz_sel] != NULL) {
@@ -8857,9 +8915,34 @@ static void tv_visualizer(desk* d, const sel_tv_layout* L) {
     tv_hairline(d, L, 1016);
 }
 
-/* Section 5.3 Queue: the playing song in a side panel (cover 480, label, title 44, by-line 30, bar), "Up Next" 64 with
- * a count, then rows of 100 px: number, cover 72, title 36, format 28. The first upcoming row carries the selection
- * look (raised fill, accent bar on the left). */
+/* The catalogued artist of `ref` into out (the first of the cached META strings); 0 when none or still pending. */
+static int tv_artist_of(desk* d, const char* ref, char* out, size_t cap) {
+    char m[SEL_COMPOSER_MAX + 224];
+    if (sel_engine_song_text(d->engine, SEL_SONG_TEXT_META, ref, m, sizeof m) != 1 || m[0] == '\0') {
+        return 0;
+    }
+    snprintf(out, cap, "%s", m);
+    return 1;
+}
+
+/* A queue row badge right-aligned at `right` (mockup .badge: 24 px semibold, padding 4/12, small radius); returns its left edge. */
+static int32_t tv_badge(desk* d, const sel_tv_layout* L, int32_t right, int32_t y, const char* s, uint32_t fill, uint32_t col) {
+    const sel_gui_atlas* at = tv_font(d, L, 1, 24);
+    int32_t w;
+    if (at == NULL || s == NULL || s[0] == '\0') {
+        return right + 16;
+    }
+    w = (int32_t)(((int64_t)sel_gui_text_width(at, s, strlen(s)) << 16) / L->s_q16) + 24;
+    sel_gui_round_rect(d->canvas, tv_r(L, right - w, y, w, 40), sel_tv_token(L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_SMALL]), fill);
+    tv_text(d, L, tv_r(L, right - w + 12, y, w - 24, 40), s, 1, 24, col, 0);
+    return right - w;
+}
+
+/* Section 5.3 Queue: the playing song in a side panel (cover 480, label, title 44 on one line, by-line 30, bar), "Up Next"
+ * 64 with a count, then rows of 100 px: number, cover 72, title 36, by-line 28 (the catalogued artist, else the format)
+ * and the extension and platform badges on the right. The first upcoming row carries the selection look (raised fill,
+ * accent bar on the left). shortcut: no duration column or "M minutes" total, the queue has no per-entry length; add
+ * them when sel_queue_entry or the song text cache carries one. */
 static void tv_queue(desk* d, const sel_tv_layout* L) {
     const sel_uim_frame* f = &d->uim.frame;
     const sel_state* st = sel_engine_state(d->engine);
@@ -8867,14 +8950,15 @@ static void tv_queue(desk* d, const sel_tv_layout* L) {
     uint32_t hi = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]);
     uint32_t p = tv_playing(st), first = p < st->queue_count ? p + 1u : 0u, n = st->queue_count - first, r;
     int32_t rad = sel_tv_token(L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]);
-    char buf[160], fmt[64];
-    tv_topbar(d, L, SEL_TV_QUEUE, SEL_GUI_ICON_LIST, 0);
+    uint32_t raised = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]), hover = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_HOVER]);
+    char buf[160], fmt[64], ext[16];
+    tv_topbar(d, L, SEL_TV_QUEUE, SEL_GUI_ICON_LIST_MUSIC, 0);
     if (st->song.path != NULL) {
         tv_cover(d, tv_r(L, 96, 156, 480, 480), st->song.path, f->title, rad, &d->pc_page);
-        tv_text(d, L, tv_r(L, 96, 660, 480, 32), "Now Playing", 0, 26, muted, 0);
-        tv_text2(d, L, tv_r(L, 96, 696, 480, 104), 52, f->title, 1, 44, hi);
-        tv_text(d, L, tv_r(L, 96, 804, 480, 40), f->artist, 0, 30, muted, 0);
-        tv_bar(d, tv_r(L, 96, 868, 480, 8), st->song.position_ms, st->song.duration_ms, ARGB(d->theme.token[SEL_GUI_TOKEN_TRACK]), hi);
+        tv_text(d, L, tv_r(L, 96, 664, 480, 32), "Now Playing", 0, 26, muted, 0);
+        tv_text(d, L, tv_r(L, 96, 702, 480, 52), f->title, 1, 44, hi, 0);
+        tv_text(d, L, tv_r(L, 96, 758, 480, 40), f->artist[0] != '\0' ? f->artist : f->format, 0, 30, muted, 0);
+        tv_bar(d, tv_r(L, 96, 826, 480, 8), st->song.position_ms, st->song.duration_ms, ARGB(d->theme.token[SEL_GUI_TOKEN_TRACK]), hi);
     }
     tv_text(d, L, tv_r(L, 656, 140, 1168, 72), "Up Next", 1, 64, text, 0);
     snprintf(buf, sizeof buf, n == 1u ? "%u song" : "%u songs", (unsigned)n);
@@ -8883,17 +8967,28 @@ static void tv_queue(desk* d, const sel_tv_layout* L) {
         uint32_t i = first + r;
         int32_t y = SEL_TV_QUEUE_TOP + (int32_t)r * SEL_TV_QUEUE_ROW;
         const char* path = st->queue_text + st->queue[i].path_offset;
+        const char* e = sel_platform_path_ext(path);
+        int32_t bx;
+        size_t k;
         if (r == 0u) {
-            sel_gui_round_rect(d->canvas, tv_r(L, 636, y, 1208, SEL_TV_QUEUE_ROW - 4), rad, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]));
+            sel_gui_round_rect(d->canvas, tv_r(L, 636, y, 1208, SEL_TV_QUEUE_ROW - 4), rad, raised);
             sel_gui_fill_rect(d->canvas, tv_r(L, 636, y + 14, 6, SEL_TV_QUEUE_ROW - 32), ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]));
         }
         snprintf(buf, sizeof buf, "%u", (unsigned)(r + 1u));
         tv_text(d, L, tv_r(L, 656, y, 48, SEL_TV_QUEUE_ROW - 4), buf, 0, 28, muted, 1);
         queue_title_show(d, st, i, buf, sizeof buf);
         tv_cover(d, tv_r(L, 728, y + 12, 72, 72), path, buf, sel_tv_px(L, 8), &d->tv_pc[r % (DESK_TV_COVERS - 1)]);
-        tv_text(d, L, tv_r(L, 824, y + 10, 1000, 44), buf, 1, 36, hi, 0);
-        queue_format(st, i, fmt, sizeof fmt);
-        tv_text(d, L, tv_r(L, 824, y + 54, 1000, 36), fmt, 0, 28, muted, 0);
+        for (k = 0; e != NULL && e[k] != '\0' && k + 1u < sizeof ext; k++) {
+            ext[k] = e[k] >= 'a' && e[k] <= 'z' ? (char)(e[k] - 32) : e[k];
+        }
+        ext[k] = '\0';
+        bx = tv_badge(d, L, 1804, y + 28, sel_platform_label(sel_platform_of_name(path)), r == 0u ? hover : raised, hi);
+        bx = tv_badge(d, L, bx - 12, y + 28, ext, r == 0u ? hover : raised, hi);
+        tv_text(d, L, tv_r(L, 824, y + 10, bx - 848, 44), buf, 1, 36, hi, 0);
+        if (!tv_artist_of(d, path, fmt, sizeof fmt)) {
+            queue_format(st, i, fmt, sizeof fmt);
+        }
+        tv_text(d, L, tv_r(L, 824, y + 54, bx - 848, 36), fmt, 0, 28, muted, 0);
     }
 }
 
@@ -8989,11 +9084,19 @@ static void tv_ambient(desk* d, const sel_tv_layout* L) {
     tv_clock(buf, sizeof buf, "%A %d %B");
     tv_text(d, L, tv_r(L, 96 + dx, 204 + dy, 1728, 40), buf, 0, 30, muted, 1);
     if (st->song.path != NULL) {
-        tv_cover(d, tv_r(L, 96 - dx, 668 - dy, 300, 300), st->song.path, f->title, rad, &d->pc_page);
-        tv_text(d, L, tv_r(L, 436 - dx, 668 - dy, 1388, 36), "Now Playing", 0, 28, muted, 0);
-        tv_text(d, L, tv_r(L, 436 - dx, 708 - dy, 1388, 96), f->title, 1, 88, text, 0);
-        tv_text(d, L, tv_r(L, 436 - dx, 808 - dy, 1388, 56), f->artist, 0, 44, text, 0);
-        tv_text(d, L, tv_r(L, 436 - dx, 872 - dy, 1388, 40), f->format, 0, 28, muted, 0);
+        sel_gui_rect cv = tv_r(L, 96 - dx, 668 - dy, 300, 300), ic = tv_r(L, 436 - dx, 672 - dy, 28, 28);
+        const char* plat = sel_platform_label(sel_platform_of_name(st->song.path));
+        char meta[160];
+        if (d->shadow_ready) { /* mockup: 0 24px 64px black at 50% */
+            sel_gui_shadow_draw_round(d->canvas, &d->shadow, cv, rad, sel_tv_px(L, 24));
+        }
+        tv_cover(d, cv, st->song.path, f->title, rad, &d->pc_page);
+        sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_MUSIC, ic, ic.h, muted);
+        tv_text(d, L, tv_r(L, 476 - dx, 668 - dy, 1348, 36), "Now Playing", 0, 28, muted, 0);
+        tv_text(d, L, tv_r(L, 436 - dx, 712 - dy, 1388, 96), f->title, 1, 88, hi, 0);
+        tv_text(d, L, tv_r(L, 436 - dx, 812 - dy, 1388, 56), f->artist, 0, 44, text, 0);
+        snprintf(meta, sizeof meta, f->format[0] != '\0' ? "%s \xC2\xB7 %s" : "%.0s%s", f->format, plat);
+        tv_text(d, L, tv_r(L, 436 - dx, 876 - dy, 1388, 40), meta, 0, 28, muted, 0);
     }
     tv_hairline(d, L, 1012);
 }
