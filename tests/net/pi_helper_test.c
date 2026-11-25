@@ -61,6 +61,24 @@ int main(void) {
     CHECK(sel_pi_available("10.0.0.9", 8731u, fake_probe) == 0 && g_probes == 4);
     CHECK(strlen(sel_pi_down_line()) > 0u);
 
+    {
+        char u[200];
+        CHECK(sel_pi_url(u, sizeof u, "10.0.0.9", 0, "/fetch", "ab12", "url", "https://x.org/a b?c=1"));
+        CHECK(strcmp(u, "http://10.0.0.9:8731/fetch?key=ab12&url=https%3A%2F%2Fx.org%2Fa%20b%3Fc%3D1") == 0);
+        CHECK(sel_pi_url(u, sizeof u, "10.0.0.9", 9000u, "/record/stop", "k", NULL, NULL) &&
+              strcmp(u, "http://10.0.0.9:9000/record/stop?key=k") == 0);
+        CHECK(!sel_pi_url(u, 20, "10.0.0.9", 0, "/fetch", "ab12", "url", "https://x.org/")); /* does not fit */
+        CHECK(!sel_pi_url(u, sizeof u, "", 0, "/fetch", "k", NULL, NULL) && !sel_pi_url(u, sizeof u, "a", 0, "fetch", "k", NULL, NULL));
+    }
+
+    sel_pi_health_reset();
+    g_probe_ok = 1;
+    CHECK(sel_pi_route_decode(1, 0, "10.0.0.7", 0, fake_probe) == 1);
+    CHECK(sel_pi_route_decode(1, 1, "10.0.0.7", 0, fake_probe) == 0); /* a native player always wins */
+    CHECK(sel_pi_route_decode(0, 0, "10.0.0.7", 0, fake_probe) == 0); /* Pi decode off: the no-Pi path */
+    g_probe_ok = 0;
+    CHECK(sel_pi_route_decode(1, 0, "10.0.0.6", 0, fake_probe) == 0); /* Pi down */
+
     if (g_fail == 0) {
         printf("pi_helper_test: ok\n");
     }

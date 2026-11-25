@@ -43,4 +43,13 @@ void sel_pi_health_reset(void);
 /* The one status line a caller shows when the helper is set but down. */
 const char* sel_pi_down_line(void);
 
+/* "http://addr:port<route>?key=<key>&<arg>=<value>" with value percent-encoded (arg NULL: no second parameter), for
+ * the daemon routes in tools/pi/pi_routes.py (/pcm?name=, /fetch?url=, /cover?url=). Port 0 means 8731. 1 when it fits. */
+int sel_pi_url(char* out, size_t n, const char* addr, unsigned port, const char* route, const char* key, const char* arg,
+               const char* value);
+/* Plan A5 route rule: 1 when a song goes to the Pi decode stream, that is Pi decode is on in Settings, no native player
+ * can take the song on this CPU tier (native_ok 0), and the helper at addr:port is healthy. A native player always
+ * wins (Johan: only formats the Amiga struggles with). Engine caller waits on the A4 PCM stream player (I1530d). */
+int sel_pi_route_decode(int pi_decode_on, int native_ok, const char* addr, unsigned port, sel_pi_probe_fn probe);
+
 #endif

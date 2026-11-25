@@ -633,7 +633,33 @@ const char* ytdlp_relay_url(const sel_host* host) {
             r = host->config_get(host, "sources.youtube_relay", ""); /* the pre-P8 key: saved configs keep working */
         }
     }
-    return r != NULL && strncmp(r, "http://", 7) == 0 ? r : NULL;
+    if (r != NULL && strncmp(r, "http://", 7) == 0) {
+        return r;
+    }
+    /* I1530e plan C1: no relay of its own, but the Raspberry Pi helper runs one (selecta-ytrelay unit, port 8285,
+     * key pi.key). Only when Settings turn Pi sources on; off keeps the no-relay path (shortcut: no /health check
+     * here, a Pi that is down fails the stream like a down Mac relay; the plugin has no reach to sel_pi_available). */
+    if (host != NULL && host->config_get != NULL) {
+        static char pi_relay[96];
+        const char* on = host->config_get(host, "pi.sources", "off");
+        const char* addr = host->config_get(host, "pi.address", "");
+
+        if (on != NULL && strcmp(on, "on") == 0 && addr != NULL && addr[0] != '\0' && strchr(addr, '/') == NULL &&
+            snprintf(pi_relay, sizeof pi_relay, "http://%s:8285", addr) < (int)sizeof pi_relay) {
+            return pi_relay;
+        }
+    }
+    return NULL;
+}
+
+/* The relay key: sources.youtube_relay_key, or pi.key when the relay is the Pi helper's (I1530e). */
+static const char* relay_key(const sel_host* host, const char* relay) {
+    const char* k = host->config_get(host, "sources.youtube_relay_key", "");
+    const char* own = host->config_get(host, "sources.ytdlp_relay", "");
+    const char* old = host->config_get(host, "sources.youtube_relay", "");
+    int is_pi = (own == NULL || strcmp(own, relay) != 0) && (old == NULL || strcmp(old, relay) != 0);
+
+    return is_pi ? host->config_get(host, "pi.key", "") : k;
 }
 
 /* Percent-encodes `s` into `out` (unreserved characters kept); 1 when it fits. */
@@ -660,7 +686,7 @@ static int relay_pct(const char* s, char* out, size_t n) {
 static int relay_base(const sel_host* host, const char* relay, const char* source, const char* what, char* out, size_t n) {
     char k[200];
 
-    return relay_pct(host->config_get(host, "sources.youtube_relay_key", ""), k, sizeof k) &&
+    return relay_pct(relay_key(host, relay), k, sizeof k) &&
            snprintf(out, n, "%s/s/%s/%s?key=%s", relay, source, what, k) < (int)n;
 }
 

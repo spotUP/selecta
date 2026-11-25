@@ -171,3 +171,41 @@ void sel_pi_health_reset(void) {
 const char* sel_pi_down_line(void) {
     return "Raspberry Pi helper not reachable, playing without it";
 }
+
+static int pi_pct(const char* s, char* out, size_t n) {
+    size_t o = 0;
+
+    for (; *s != '\0'; s++) {
+        unsigned char ch = (unsigned char)*s;
+
+        if (o + 4 > n) {
+            return 0;
+        }
+        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' ||
+            ch == '.' || ch == '~') {
+            out[o++] = (char)ch;
+        } else {
+            o += (size_t)snprintf(out + o, n - o, "%%%02X", ch);
+        }
+    }
+    out[o] = '\0';
+    return 1;
+}
+
+int sel_pi_url(char* out, size_t n, const char* addr, unsigned port, const char* route, const char* key, const char* arg,
+               const char* value) {
+    char k[128], v[1024];
+    int w;
+
+    if (out == NULL || n == 0 || addr == NULL || addr[0] == '\0' || route == NULL || route[0] != '/' ||
+        !pi_pct(key != NULL ? key : "", k, sizeof k) || (arg != NULL && !pi_pct(value != NULL ? value : "", v, sizeof v))) {
+        return 0;
+    }
+    w = arg != NULL ? snprintf(out, n, "http://%s:%u%s?key=%s&%s=%s", addr, port ? port : SEL_PI_HTTP_PORT, route, k, arg, v)
+                    : snprintf(out, n, "http://%s:%u%s?key=%s", addr, port ? port : SEL_PI_HTTP_PORT, route, k);
+    return w > 0 && (size_t)w < n;
+}
+
+int sel_pi_route_decode(int pi_decode_on, int native_ok, const char* addr, unsigned port, sel_pi_probe_fn probe) {
+    return pi_decode_on && !native_ok && sel_pi_available(addr, port, probe);
+}
