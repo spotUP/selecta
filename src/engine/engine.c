@@ -8728,6 +8728,8 @@ static void drill_all_key(char* out, size_t cap) {
     }
 }
 
+static void drill_query_find(sel_engine* e, const char* source, uint32_t level, const char* a, uint32_t skip, const char* find, coll_build* b);
+
 /* I1521a: one value level and its songs level (kind "years"/"year", "groups"/"group", ...). part[2] = value, part[3] = artist (two-step
  * levels only). Returns 1 when `kind` is one of them. */
 static int drill_facet(sel_engine* e, const char* source, const char* kind, char* const* part, uint32_t skip, const char* find, coll_build* b) {
