@@ -258,6 +258,7 @@ int main(void) {
     CHECK(g_avf.creates == 1u && g_avf.live == 1u && co->av != NULL);
     CHECK(g_fake.stops == before + 1u);
     CHECK(latency(out) == CA_AV_AHEAD_MS);
+    CHECK(CA_AV_AHEAD_MS >= 2000u); /* I1390a: AirPlay 2 buffers seconds; a shorter queue underruns on the Apple TV */
     CHECK(g_avf.enqueues >= 1u && g_avf.starts == 1u && g_avf.last_start == 0);
     CHECK(hook(stats_fn(out), SEL_OUT_STAT_AV_BUFFERS) == g_avf.enqueues);
 

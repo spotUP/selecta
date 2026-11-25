@@ -76,8 +76,11 @@ struct ca_out {
     int av_quit;        /* under av_lock: the worker exits */
 };
 
-/* Queue ahead of the synchronizer clock: enough to ride out the pump's scheduling, small enough that a seek is heard soon. */
-#define CA_AV_AHEAD_MS 200u
+/* Queue ahead of the synchronizer clock. AirPlay 2 sends buffered audio and the receiver plays seconds behind the sender,
+ * so the renderer needs that much queued: at 200 ms it ran dry on every network hiccup, each dry spell was heard as a
+ * gap and re-anchored the clock (I1390a, Johan on the Apple TV: "audio in bad quality"). A seek or song change still
+ * flushes the queue, so this does not delay them. */
+#define CA_AV_AHEAD_MS 2000u
 #define CA_AV_CHUNK 1024u
 
 static const ca_backend* g_be;

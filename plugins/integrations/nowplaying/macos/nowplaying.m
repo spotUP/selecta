@@ -26,32 +26,76 @@ typedef struct np_state {
     __strong id album;      /* I1390a: album title and cover of the song at `art_path`, looked up when the track changes, not per tick */
     __strong id artwork;
     char art_path[1024];
+    int art_tries;           /* cover retries for this track, see retry_artwork */
+    CFAbsoluteTime art_next; /* earliest time of the next retry */
 } np_state;
 
-/* I1390a: the album and cover are fetched once per track; an elapsed-time tick reuses them. */
-static void refresh_art(np_state* s, const sel_state* snap) {
-    char album[256];
+/* I1390a: the cover as artwork, or nil. The bounds are the bitmap's pixel size (NSImage.size is in points and shrinks
+ * with the file's DPI), and the handler hands back an image drawn at the size the receiver asks for. */
+static id load_artwork(np_state* s, const char* path) {
     uint8_t* data = NULL;
     uint32_t len = 0;
+    if (s->ih.cover == NULL || !s->ih.cover(s->ih.ctx, path, &data, &len)) {
+        return nil;
+    }
+    NSImage* img = [[NSImage alloc] initWithData:[NSData dataWithBytesNoCopy:data length:len freeWhenDone:YES]];
+    NSImageRep* rep = img.representations.firstObject;
+    if (img == nil || rep == nil || rep.pixelsWide <= 0 || rep.pixelsHigh <= 0) {
+        return nil;
+    }
+    CGSize px = CGSizeMake((CGFloat)rep.pixelsWide, (CGFloat)rep.pixelsHigh);
+    img.size = px;
+    return [[MPMediaItemArtwork alloc] initWithBoundsSize:px
+                                           requestHandler:^NSImage*(CGSize size) {
+                                             if (size.width <= 0 || size.height <= 0 || CGSizeEqualToSize(size, px)) {
+                                               return img;
+                                             }
+                                             return [NSImage imageWithSize:size
+                                                                   flipped:NO
+                                                            drawingHandler:^BOOL(NSRect r) {
+                                                              [img drawInRect:r];
+                                                              return YES;
+                                                            }];
+                                           }];
+}
+
+/* I1390a: the album and cover are fetched once per track; an elapsed-time tick reuses them. A song whose cover is not in
+ * the library yet (the desktop fetches covers after the song starts) is retried from np_poll, see retry_artwork. */
+static void refresh_art(np_state* s, const sel_state* snap) {
+    char album[256];
     if (strcmp(s->art_path, snap->song.path) == 0) {
         return;
     }
     snprintf(s->art_path, sizeof s->art_path, "%s", snap->song.path);
     s->album = nil;
     s->artwork = nil;
+    s->art_tries = 0;
+    s->art_next = CFAbsoluteTimeGetCurrent() + 1.0;
     if (s->ih.album != NULL && s->ih.album(s->ih.ctx, snap->song.path, album, sizeof album) && album[0] != '\0') {
         s->album = [NSString stringWithUTF8String:album];
     }
-    if (s->ih.cover != NULL && s->ih.cover(s->ih.ctx, snap->song.path, &data, &len)) {
-        NSImage* img = [[NSImage alloc] initWithData:[NSData dataWithBytesNoCopy:data length:len freeWhenDone:YES]];
-        if (img != nil) {
-            s->artwork = [[MPMediaItemArtwork alloc] initWithBoundsSize:img.size
-                                                         requestHandler:^NSImage*(CGSize size) {
-                                                           (void)size;
-                                                           return img;
-                                                         }];
-        }
+    s->artwork = load_artwork(s, snap->song.path);
+}
+
+/* I1390a: a cover that lands in the library after the track started reaches the Now Playing info (and so the AirPlay
+ * receiver) without waiting for the next state event. Once a second for the first 30 seconds of the track. */
+static void retry_artwork(np_state* s) {
+    MPNowPlayingInfoCenter* center;
+    NSMutableDictionary* info;
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (s->art_path[0] == '\0' || s->artwork != nil || s->art_tries >= 30 || now < s->art_next) {
+        return;
     }
+    s->art_tries++;
+    s->art_next = now + 1.0;
+    s->artwork = load_artwork(s, s->art_path);
+    center = [MPNowPlayingInfoCenter defaultCenter];
+    if (s->artwork == nil || center.nowPlayingInfo == nil) {
+        return;
+    }
+    info = [center.nowPlayingInfo mutableCopy];
+    info[MPMediaItemPropertyArtwork] = s->artwork;
+    center.nowPlayingInfo = info;
 }
 
 static void publish(np_state* s, const sel_state* snap) {
@@ -143,7 +187,7 @@ static void np_on_event(void* state, const sel_message* evt, const sel_state* sn
 }
 
 static void np_poll(void* state) {
-    (void)state;
+    retry_artwork(state);
     CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, true);
 }
 
