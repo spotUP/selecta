@@ -482,17 +482,22 @@ static const char* drill_sql(uint32_t level) {
                " AND artist>=CASE WHEN ?2='#' THEN '[' ELSE lower(?2) END AND artist<CASE WHEN ?2='#' THEN 'a' ELSE char(unicode(lower(?2))+1) END GROUP BY artist"
                " UNION ALL SELECT artist,COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND ?2='#' AND artist>='{' GROUP BY artist)"
                " ORDER BY 1 LIMIT ?5 OFFSET ?4";
+    /* I1521a-CHIPDRILL: chips are the stickers "chip.<Name>" (value = clock Hz) of local scans; the label is the name minus "chip.".
+     * shortcut: no stickers(name) index, so these walk the stickers of the source's songs; add one if a big local library is slow. */
     case SEL_DRILL_CHIPS:
-        return "SELECT chip,COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND chip<>'' GROUP BY chip ORDER BY 2 DESC LIMIT ?5 OFFSET ?4";
+        return "SELECT substr(k.name,6),COUNT(*),SUM(s.size),'','' FROM stickers k JOIN songs s ON s.key=k.key"
+               " WHERE s.source=?1 AND k.name GLOB 'chip.?*' GROUP BY k.name ORDER BY 2 DESC, 1 LIMIT ?5 OFFSET ?4";
     case SEL_DRILL_CHIP_ARTISTS:
-        return "SELECT IFNULL(artist,''),COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND chip<>'' AND chip=?2 GROUP BY artist ORDER BY artist LIMIT ?5 OFFSET ?4";
+        return "SELECT IFNULL(s.artist,''),COUNT(*),SUM(s.size),'','' FROM stickers k JOIN songs s ON s.key=k.key"
+               " WHERE s.source=?1 AND k.name='chip.'||?2 GROUP BY s.artist ORDER BY s.artist LIMIT ?5 OFFSET ?4";
     case SEL_DRILL_CHIP_SONGS:
-        return DRILL_SONG " WHERE s.source=?1 AND s.chip<>'' AND s.chip=?2 AND s.artist IS NULLIF(?3,'') ORDER BY s.name COLLATE NOCASE, s.id LIMIT ?5 OFFSET ?4";
+        return DRILL_SONG " JOIN stickers k ON k.key=s.key WHERE s.source=?1 AND k.name='chip.'||?2 AND s.artist IS NULLIF(?3,'')"
+                          " ORDER BY s.name COLLATE NOCASE, s.id LIMIT ?5 OFFSET ?4";
     case SEL_DRILL_FACETS: /* one distinct scan of each partial index; an empty index costs one seek */
         return "SELECT 'years',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND year>0 GROUP BY year)),NULL,'',''"
                " UNION ALL SELECT 'groups',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND publisher<>'' GROUP BY publisher)),NULL,'',''"
                " UNION ALL SELECT 'albums',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND album<>'' GROUP BY album)),NULL,'',''"
-               " UNION ALL SELECT 'chips',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND chip<>'' GROUP BY chip)),NULL,'',''";
+               " UNION ALL SELECT 'chips',(SELECT COUNT(*) FROM (SELECT 1 FROM stickers k JOIN songs s ON s.key=k.key WHERE s.source=?1 AND k.name GLOB 'chip.?*' GROUP BY k.name)),NULL,'',''";
     default: return NULL;
     }
 }
@@ -665,7 +670,7 @@ static const char* drill_scope_where(const char* facet) {
     if (strcmp(facet, "year") == 0) return "source=?1 AND year>0 AND year=CAST(?2 AS INTEGER) AND (?3='' OR artist=?3)";
     if (strcmp(facet, "group") == 0) return "source=?1 AND publisher<>'' AND publisher=?2";
     if (strcmp(facet, "album") == 0) return "source=?1 AND album<>'' AND album=?2";
-    if (strcmp(facet, "chip") == 0) return "source=?1 AND chip<>'' AND chip=?2 AND (?3='' OR artist=?3)";
+    if (strcmp(facet, "chip") == 0) return "source=?1 AND key IN (SELECT key FROM stickers WHERE name='chip.'||?2) AND (?3='' OR artist=?3)";
     return NULL;
 }
 
