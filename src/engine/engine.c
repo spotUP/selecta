@@ -2332,8 +2332,14 @@ static void* video_job(void* arg) {
 static void video_stop(sel_engine* e) {
 #if defined(SEL_LI_THREAD)
     if (e->vid_live) {
+        /* only a lookup still in its call is cancelled: the source keeps a cancel nobody consumes for its next lookup, so one sent after
+         * the job answered (vid_done stored, not yet taken) made the next OPEN's lookup give up, cache hit included.
+         * shortcut: a job returning between this load and the cancel still leaves one; close it with a cancel token in the source API if seen. */
+        int running = SEL_ATOMIC_LOAD_ACQ(&e->vid_done) != SEL_ATOMIC_LOAD_ACQ(&e->vid_gen);
         SEL_ATOMIC_INC_REL(&e->vid_gen); /* a late answer of this job no longer matches */
-        sel_source_video_cancel(&e->pl_host, e->vid_key);
+        if (running) {
+            sel_source_video_cancel(&e->pl_host, e->vid_key);
+        }
         (void)pthread_join(e->vid_thread, NULL);
         e->vid_live = 0;
     }
