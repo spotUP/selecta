@@ -1308,6 +1308,11 @@ if(NOT SEL_AMIGA)
   set_tests_properties(engine-hw-song-seeks-natively PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "hw_prepare: ok")
   add_test(NAME engine-hw-song-not-cut-by-silence COMMAND hw_prepare_test silence)
   set_tests_properties(engine-hw-song-not-cut-by-silence PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "hw_prepare: ok")
+  # I1390d: the engine hands TV screen frames to an output's SEL_OUT_VIDEO_FRAME hook and drops the TV delay meanwhile.
+  add_executable(tv_stream_hook_test engine/tv_stream_hook_test.c)
+  target_link_libraries(tv_stream_hook_test PRIVATE selecta_core)
+  add_test(NAME engine-tv-stream-hook COMMAND tv_stream_hook_test)
+  set_tests_properties(engine-tv-stream-hook PROPERTIES TIMEOUT 60 LABELS m3 PASS_REGULAR_EXPRESSION "tv_stream_hook_ok")
   # I532: a mixer-routed song on a voice-only output (Paula) swaps to a PCM sink (ahi, else paula14).
   add_executable(pcm_route_test engine/pcm_route_test.c)
   target_link_libraries(pcm_route_test PRIVATE selecta_core)

@@ -517,6 +517,12 @@ void sel_engine_set_output(sel_engine* e, const sel_tag* out_hooks);
 /* The shell calls this after every successful open of that output (also a reopen on another device): the engine asks
  * SEL_OUT_LATENCY_QUERY for the real latency and delays the scope / visual frames by it (I1042). */
 void sel_engine_output_opened(sel_engine* e, void* out);
+/* I1390d: hands one TV screen frame (BGRA, `stride` bytes per row) to the output's SEL_OUT_VIDEO_FRAME hook. Returns 1
+ * when a live video stream took it. While frames go to a stream the TV frames are not delayed (the stream stamps them
+ * at its audio frontier). NULL bgra ends that: the delay comes back and the hook is not called. Any thread. */
+int sel_engine_tv_frame(sel_engine* e, const void* bgra, uint32_t w, uint32_t h, uint32_t stride);
+/* I1390d: the output's live video stream URL (SEL_OUT_STREAM_URL); 1 when live, else 0 and out = "". */
+int sel_engine_tv_stream_url(sel_engine* e, char* out, size_t cap);
 /* An output that plays voices itself (SEL_OUT_VOICE_BACKEND) hands its backend here before the song starts;
  * the replayer's voice calls then reach it instead of the mixer. NULL restores the mixer. */
 void sel_engine_set_voice_sink(sel_engine* e, const sel_voices* sink);
