@@ -67,11 +67,14 @@ endif()
 if(APPLE)
   # I1039: coreaudio_av.m is the AVSampleBufferAudioRenderer path that follows the app's AirPlay route pick (ARC).
   enable_language(OBJC)
-  sel_add_plugin(coreaudio 2 outputs/coreaudio/macos/coreaudio.c outputs/coreaudio/macos/coreaudio_av.m)
+  # I1390d: tv_stream.m is the AirPlay video stream (live fMP4 HLS of the PCM plus the TV screen, served on the LAN).
+  sel_add_plugin(coreaudio 2 outputs/coreaudio/macos/coreaudio.c outputs/coreaudio/macos/coreaudio_av.m
+    outputs/coreaudio/macos/tv_stream.m)
   target_compile_options(sel_plugin_coreaudio PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
   target_compile_options(sel_sdkcheck_coreaudio PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
-  target_link_libraries(sel_plugin_coreaudio PUBLIC "-framework AudioToolbox" "-framework CoreAudio"
-    "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation")
+  target_link_libraries(sel_plugin_coreaudio PUBLIC selecta_shared_cast selecta_shared_hls
+    "-framework AudioToolbox" "-framework CoreAudio" "-framework AVFoundation" "-framework CoreMedia"
+    "-framework CoreVideo" "-framework UniformTypeIdentifiers" "-framework Foundation")
 endif()
 
 add_subdirectory(replayers/nuade)

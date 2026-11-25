@@ -228,11 +228,13 @@ endif()
 if(APPLE)
   enable_language(OBJC)
   add_executable(coreaudio_device_test coreaudio_device_test.c
-    "${PROJECT_SOURCE_DIR}/plugins/outputs/coreaudio/macos/coreaudio_av.m")
-  target_include_directories(coreaudio_device_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    "${PROJECT_SOURCE_DIR}/plugins/outputs/coreaudio/macos/coreaudio_av.m"
+    "${PROJECT_SOURCE_DIR}/plugins/outputs/coreaudio/macos/tv_stream.m")
+  target_include_directories(coreaudio_device_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/shared")
   target_compile_options(coreaudio_device_test PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
-  target_link_libraries(coreaudio_device_test PRIVATE "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation"
-    "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation")
+  target_link_libraries(coreaudio_device_test PRIVATE selecta_shared_cast selecta_shared_hls selecta_library
+    "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation"
+    "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework UniformTypeIdentifiers" "-framework Foundation")
   add_test(NAME coreaudio-device COMMAND coreaudio_device_test)
   set_tests_properties(coreaudio-device PROPERTIES PASS_REGULAR_EXPRESSION "coreaudio_device_ok")
   # I1039 reachability: headless selecta with the AirPlay route entry picked plays through the AVSampleBufferAudioRenderer
