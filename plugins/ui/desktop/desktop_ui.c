@@ -168,7 +168,9 @@ enum { SIDE_CHIPS = 6 }; /* I610, I678b: the kind chips of the Your Library side
 /* I678h3: the artist, album and album id of one collection page song, read from the db row once per reload (sel_engine_song_meta). */
 typedef struct pls_meta_row {
     char artist[96], album[96];
+    char group[96];    /* I1521a-DRILLCOL: songs.publisher, for the Group column; "" when unknown */
     uint32_t album_id; /* the albums row of the song's album; 0 when the album is not in the table */
+    uint32_t year;     /* I1521a-DRILLCOL: for the Year column; 0 when unknown */
 } pls_meta_row;
 
 #define SEARCH_SCOPE_LIBRARY "@library" /* I1019f: the scope of the Library source chip (the library alone, no From sections) */
@@ -5761,13 +5763,17 @@ static void pls_briefs_follow(desk* d) {
                 const char* art = r + strlen(r) + 1u;
                 const char* alb = art + strlen(art) + 1u;
                 const char* aid = alb + strlen(alb) + 1u;
+                const char* yr = aid + strlen(aid) + 1u;
+                const char* grp = yr + strlen(yr) + 1u;
                 if (r[0] != '\0') {
                     sel_uim_tidy_title(r, d->pls_title[i], sizeof d->pls_title[i]);
                 }
                 snprintf(d->pls_meta[i].artist, sizeof d->pls_meta[i].artist, "%s", art); /* I678h3: the links route on these, never on UI name matching */
                 snprintf(d->pls_meta[i].album, sizeof d->pls_meta[i].album, "%s", alb);
                 d->pls_meta[i].album_id = (uint32_t)strtoul(aid, NULL, 10);
-                r = aid + strlen(aid) + 1u;
+                d->pls_meta[i].year = (uint32_t)strtoul(yr, NULL, 10);
+                snprintf(d->pls_meta[i].group, sizeof d->pls_meta[i].group, "%s", grp);
+                r = grp + strlen(grp) + 1u;
             }
             d->pls_briefed = 1u;
             d->pls_cols_ok = 0u;

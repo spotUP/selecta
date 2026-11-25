@@ -48,6 +48,22 @@ static double clock_ms(clockid_t id) {
     return (double)t.tv_sec * 1000.0 + (double)t.tv_nsec / 1e6;
 }
 
+/* I1521a-DRILLCOL: field `field` (4 year, 5 group) of the song_briefs answer for drill song key `key`; "" when the read fails. */
+static const char* brief_field(sel_library* lib, const char* key, int field, char* out, size_t cap) {
+    char keys[160];
+    size_t n = strlen(key);
+    uint32_t done = 0;
+    const char* p = out;
+    int i;
+
+    if (n + 2u > sizeof keys) return "";
+    memcpy(keys, key, n + 1u);
+    keys[n + 1u] = '\0';
+    if (!sel_library_song_briefs(lib, keys, out, cap, &done) || done != 1u) return "";
+    for (i = 0; i < field; i++) p += strlen(p) + 1u;
+    return p;
+}
+
 /* Runs one level, asserts window and time; returns the rows emitted. */
 static int level(sel_library* lib, const char* name, uint32_t lv, const char* a, const char* b, uint32_t skip) {
     double t0, c0, ms, cpu, cold;
@@ -84,6 +100,7 @@ int main(int argc, char** argv) {
     char sql[900];
     int lo, n;
     char artist[64];
+    char briefs[1024];
 
     snprintf(path, sizeof path, "%s/library_source_drill.db", argc > 1 ? argv[1] : ".");
     remove(path);
@@ -126,10 +143,12 @@ int main(int argc, char** argv) {
     snprintf(artist, sizeof artist, "%s", first);
     n = level(lib, "year songs", SEL_DRILL_YEAR_SONGS, "1990", artist, 0);
     check(n > 0, "year songs: the year's artist has songs");
+    check(strcmp(brief_field(lib, first, 4, briefs, sizeof briefs), "1990") == 0, "year songs: the drill song row's briefs carry its year");
     n = level(lib, "groups", SEL_DRILL_GROUPS, "", "", 0);
     check(n == WINDOW && strcmp(first, "Group 0") == 0, "groups: windowed, empty publisher hidden");
     n = level(lib, "group songs", SEL_DRILL_GROUP_SONGS, "Group 5", "", 0);
     check(n == WINDOW, "group songs");
+    check(strcmp(brief_field(lib, first, 5, briefs, sizeof briefs), "Group 5") == 0, "group songs: the drill song row's briefs carry its group");
     n = level(lib, "albums", SEL_DRILL_ALBUMS, "", "", 0);
     check(n == WINDOW && strcmp(first, "Album 0") == 0, "albums: windowed, empty album hidden");
     n = level(lib, "album songs", SEL_DRILL_ALBUM_SONGS, "Album 13", "", 0);

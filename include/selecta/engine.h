@@ -798,7 +798,8 @@ int sel_engine_song_group(sel_engine* e, const char* ref, char* out, size_t cap)
 /* I678h3: the artist, album, album id (decimal) and first composer canon of the song at `ref` into out as four NUL terminated strings (empty when absent); 1 when catalogued. A track row links to those pages with them. */
 int sel_engine_song_meta(sel_engine* e, const char* ref, char* out, size_t cap);
 /* I782: title, artist, album and album id of many songs in ONE library request. keys = song keys, each NUL terminated, then "\0"; out gets,
- * per key, "title\0artist\0album\0album id\0" (empty strings when absent); *done = songs written. 0 when the library is busy (see
+ * per key, "title\0artist\0album\0album id\0year\0group\0" (empty strings when absent; year "" when unknown, group = the publisher,
+ * I1521a-DRILLCOL: a drill or collection song row's Year and Group columns); *done = songs written. 0 when the library is busy (see
  * sel_engine_lib_nowait) or the request failed: the caller keeps what it has and asks again. */
 int sel_engine_song_briefs(sel_engine* e, const char* keys, char* out, size_t cap, uint32_t* done);
 /* I948a: song_briefs as a posted read, one in flight at a time (the items-slot pattern). Post copies the keys (NUL separated rows,
