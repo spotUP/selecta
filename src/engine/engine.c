@@ -13275,7 +13275,7 @@ static void refresh_snapshot(sel_engine* e) {
         song->duration_ms = song_length_ms(e, &e->slot[e->cur]);
         song->path = sl->path;
         if (sl->video == NULL) {
-            video_take(e, sl);
+            video_take(e, &e->slot[e->cur]); /* sl is the const view of this slot */
         }
         song->video_url = sl->video;
         song->bank_missing = sl->bank_missing;
