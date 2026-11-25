@@ -26,4 +26,4 @@ Searched: `origin_owned` (scan.c, static, writer side), `meta_origin` (user.c), 
 
 ## Ledger line
 
-[CODED 2026-11-25 branch worktree-agent-a2755073cd271c3da 1586eeed, report agent-reports/I285n2d2-open-local.md; SEL_BEST_SOURCE falls back to the origin sticker (duplicates.c op_best_origin), so OPEN of a linked online key reads the saved file via the existing read_song twin redirect on the rd_play thread; cc -fsyntax-only duplicates.c rc=0; not built, needs combined build ctest youtube-open-local youtube-repin-local similar]
+[CODED 2026-11-25 branch worktree-agent-a2755073cd271c3da 1586eeed, report agent-reports/I285n2d2-open-local.md; SEL_BEST_SOURCE falls back to the origin sticker (duplicates.c op_best_origin), so OPEN of a linked online key reads the saved file via the existing read_song twin redirect on the rd_play thread; cc -fsyntax-only duplicates.c rc=0; not built, needs combined build ctest youtube-open-local youtube-repin-local similar-duplicates]
