@@ -89,7 +89,7 @@ Session 2026-10-22 (2). Finish line: RULES.md rule 0 (plans and ledger never sta
 
 ## Now (2026-11-22 session end, handoff thoughts/spot/next-session.md; no agents running) (track queues; the next agent for a free slot is the first open row of its track, never a list from a session summary)
 - [ ] Optional Raspberry Pi helper for Amiga Selecta (I1530) (Johan 2026-11-25: "revisit all amiga issues with rpi offload in mind"; "only formats the amiga struggles with should be decoded on the rpi and it should be optional"). Plan thoughts/shared/plans/2026-11-25-pi-offload.md (decisions section 0, answers section 7), inventory thoughts/shared/research/2026-11-25-pi-offload-inventory.md (agent a4fbb486). Native ports continue (RULES 4a); Pi is never required.
-  - [ ] I1530a Measure player CPU + RAM per tier (020, 060) and Amiga TCP receive speed (plan A1 + A2); output thoughts/shared/research/2026-11-25-amiga-player-cost.md. Johan picked this first.
+  - [ ] I1530a STARTED 2026-11-25 opus agent ae2037c9. Measure player CPU + RAM per tier (020, 060) and Amiga TCP receive speed (plan A1 + A2); output thoughts/shared/research/2026-11-25-amiga-player-cost.md. Johan picked this first.
   - [ ] I1530b TLS proxy repo spotUP/amiga-tls-proxy: package WebOne (tier 1 rewrite) then WRP (tier 2 render) for the Pi, one install script (plan section 3).
   - [ ] I1530c Selecta Pi base: settings group, UDP Find, health + fallback, selecta-pi daemon, install script (plan section 1).
   - [ ] I1530d Pi decode stream: selecta-cli on aarch64, /pcm route, Amiga PCM player plugin, route rule from I1530a table (plan section 2).
