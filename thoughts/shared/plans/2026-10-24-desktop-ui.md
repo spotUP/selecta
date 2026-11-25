@@ -725,7 +725,7 @@ Problem: the desktop UI draws at a whole-number scale (`d->scale` 1-3). An 800x6
 - Pref `ui.desktop.zoom`, read with `config_get` at open: `fit`, `75`, `100`, `125`, `150`.
 - Default: `fit` on the rtg and aga backends, `100` on sdl and mem.
 - Option `--zoom fit|75|100|125|150` overrides the pref.
-- Keys Ctrl+Plus / Ctrl+Minus / Ctrl+0 (Cmd on the Mac) step through 75, 100, 125, 150 and back to the default. The change lasts for the session. Persisting it needs a host pref write path, which does not exist yet (ledger row I459).
+- Keys Ctrl+Plus / Ctrl+Minus (Cmd on the Mac) step through 75, 100, 125, 150. There is no reset key: Ctrl+0 is TV Mode (I1522 T20d; Johan 2026-11-25 "No reset key"). The change lasts for the session. Persisting it needs a host pref write path, which does not exist yet (ledger row I459).
 
 ### 10.3 Fit rule
 - Reference logical size 1024x640.
