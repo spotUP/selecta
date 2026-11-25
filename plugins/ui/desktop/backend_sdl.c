@@ -46,6 +46,8 @@ struct desk_sdl {
     uint32_t lat_n;
     uint32_t cost_us[DESK_SDL_LAT_MAX];     /* wheel notch cost (route, draw and present), microseconds */
     uint32_t cost_n;
+    desk_sdl* tv;              /* I1390b3: the TV screen window, a second desk_sdl with its own renderer; NULL when closed */
+    uint32_t tv_events;        /* DESK_SDL_TV_* seen by desk_sdl_poll since desk_sdl_tv_events last read them */
 };
 
 static int make_texture(desk_sdl* b, int32_t w, int32_t h) {
@@ -256,10 +258,7 @@ desk_sdl* desk_sdl_open(int32_t w, int32_t h) {
     return b;
 }
 
-void desk_sdl_close(desk_sdl* b) {
-    if (b == NULL) {
-        return;
-    }
+static void sdl_destroy(desk_sdl* b) { /* the window, renderer and texture only: SDL itself stays up */
     if (b->texture != NULL) {
         SDL_DestroyTexture(b->texture);
     }
@@ -270,7 +269,96 @@ void desk_sdl_close(desk_sdl* b) {
         SDL_DestroyWindow(b->window);
     }
     SDL_free(b);
+}
+
+void desk_sdl_close(desk_sdl* b) {
+    if (b == NULL) {
+        return;
+    }
+    desk_sdl_tv_close(b);
+    sdl_destroy(b);
     SDL_Quit();
+}
+
+uint32_t desk_sdl_tv_display(desk_sdl* b) {
+    int i, n = 0;
+    uint32_t found = 0u;
+    SDL_DisplayID home = b != NULL && b->window != NULL ? SDL_GetDisplayForWindow(b->window) : 0u;
+    SDL_DisplayID* ids = SDL_GetDisplays(&n);
+    if (ids == NULL) {
+        return 0u;
+    }
+    /* shortcut: any display other than the main window's is taken as the AirPlay display; the name is not checked
+     * (macOS names an AirPlay display after the receiver). Upgrade to a display chooser when a Mac has more screens. */
+    for (i = 0; i < n && found == 0u; i++) {
+        if (ids[i] != home) {
+            found = (uint32_t)ids[i];
+        }
+    }
+    SDL_free(ids);
+    return found;
+}
+
+int desk_sdl_tv_open(desk_sdl* b, uint32_t display, int32_t w, int32_t h) {
+    desk_sdl* t;
+    SDL_PropertiesID p;
+    if (b == NULL || display == 0u) {
+        return 0;
+    }
+    if (b->tv != NULL) {
+        return 1;
+    }
+    t = (desk_sdl*)SDL_calloc(1, sizeof *t);
+    if (t == NULL) {
+        return 0;
+    }
+    t->scale = 1;
+    t->headless = b->headless;
+    p = SDL_CreateProperties();
+    SDL_SetStringProperty(p, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Selecta TV Screen");
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_UNDEFINED_DISPLAY(display));
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_UNDEFINED_DISPLAY(display));
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, w);
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, h);
+    SDL_SetBooleanProperty(p, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true);
+    SDL_SetBooleanProperty(p, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, !b->headless); /* desktop full screen on the TV display */
+    t->window = SDL_CreateWindowWithProperties(p);
+    SDL_DestroyProperties(p);
+    if (t->window != NULL) {
+        t->renderer = SDL_CreateRenderer(t->window, t->headless ? "software" : NULL);
+    }
+    if (t->renderer == NULL || !make_texture(t, w, h)) { /* the texture is the canvas size; the renderer stretches it to the TV */
+        fprintf(stderr, "selecta: TV screen window failed: %s\n", SDL_GetError());
+        sdl_destroy(t);
+        return 0;
+    }
+    b->tv = t;
+    return 1;
+}
+
+void desk_sdl_tv_close(desk_sdl* b) {
+    if (b != NULL && b->tv != NULL) {
+        sdl_destroy(b->tv);
+        b->tv = NULL;
+    }
+}
+
+int desk_sdl_tv_is_open(const desk_sdl* b) {
+    return b != NULL && b->tv != NULL;
+}
+
+void desk_sdl_tv_present(desk_sdl* b, const sel_gui_canvas* c) {
+    if (b != NULL && b->tv != NULL) {
+        desk_sdl_present(b->tv, c);
+    }
+}
+
+uint32_t desk_sdl_tv_events(desk_sdl* b) {
+    uint32_t e = b != NULL ? b->tv_events : 0u;
+    if (b != NULL) {
+        b->tv_events = 0u;
+    }
+    return e;
 }
 
 int desk_sdl_headless(const desk_sdl* b) {
@@ -619,6 +707,13 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
     }
     got = timeout_ms > 0u ? SDL_WaitEventTimeout(&ev, (int32_t)timeout_ms) : SDL_PollEvent(&ev);
     while (got) {
+        if (b->tv != NULL && SDL_GetWindowFromEvent(&ev) == b->tv->window) { /* I1390b3: TV window events never reach the main UI */
+            if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                b->tv_events |= DESK_SDL_TV_CLOSE;
+            }
+            got = SDL_PollEvent(&ev);
+            continue;
+        }
         if (b->pending_ns == 0u && (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_WHEEL || ev.type == SDL_EVENT_KEY_DOWN)) {
             b->pending_ns = ev.common.timestamp;
         }
@@ -687,6 +782,13 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
             /* fall through */
         case SDL_EVENT_TEXT_INPUT:
             if (queue_key(b, &ev) && result == DESK_SDL_NONE) {
+                result = DESK_SDL_ACTIVITY;
+            }
+            break;
+        case SDL_EVENT_DISPLAY_ADDED: /* I1390b3: an AirPlay display came or went; the TV screen opens or closes */
+        case SDL_EVENT_DISPLAY_REMOVED:
+            b->tv_events |= DESK_SDL_TV_DISPLAYS;
+            if (result == DESK_SDL_NONE) {
                 result = DESK_SDL_ACTIVITY;
             }
             break;

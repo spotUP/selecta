@@ -785,6 +785,12 @@ typedef struct desk {
     uint32_t viz_close_paints;   /* close buttons painted (sentinel) */
     uint32_t viz_song_ms;        /* song position at the newest frame drawn */
     int viz_page;                /* --view viz: the main region shows the Visualizer page */
+    int tv_page;                 /* --view tv (I1390b1): the fixed 16:9 TV page over the whole canvas */
+    uint32_t tv_draws;           /* TV page frames drawn */
+    uint32_t tv_parts;           /* parts drawn on the last TV frame: cover, title, bar, viz, pattern */
+    sel_gui_canvas* tv_canvas;   /* I1390b3: the TV screen window's canvas, drawn by draw_tvpage; NULL when closed */
+    uint32_t tv_last_ms, tv_order, tv_row; /* last TV frame time; last pattern window asked for the TV */
+    int tv_tried, tv_asked;      /* tried to open since the last display change; a TV pattern window was asked for */
     sel_gui_rect np_viz;         /* the strip Now Playing gave the visualizer, w 0 = none */
     sel_gui_rect viz_pane[DESK_VIZ_MAX];    /* the panes of the Visualizer page */
     sel_gui_rect viz_btn[2][DESK_VIZ_MAX];  /* the visualizer switch buttons: [0] under the Now Playing strip, [1] on the Visualizer page; w 0 = not drawn */
@@ -8277,8 +8283,184 @@ static uint32_t tr_sample_count(desk* d) {
     return sel_engine_sample_get(d->engine, 1u, &s) ? s.count : 0u;
 }
 
+/* I1390b1 (design 2026-11-25-i1390b-tv-screen.md 1.3, 4): the fixed 16:9 TV page over the whole canvas, for the second window of
+ * I1390b3. Layout in thirds of the canvas height from the tokens: cover left, title/artist/format and progress right, the visualizer
+ * band below, the pattern rows below that when the song has pattern data. Reuses cover_draw, viz_draw_area and the tracker row
+ * cells; no new renderer. */
+/* I1390b5 ("Follow the sound"): the pattern position of the visual frame on screen, delayed like the scopes so the
+ * highlighted row is the one the speakers play; tv picks the TV screen's frame. Falls back to the live position when the
+ * frame carries none. */
+static sel_rp_position shown_pos(const desk* d, int tv) {
+    const sel_state* st = sel_engine_state(d->engine);
+    const sel_viz_frame* f = tv ? st->tv_viz : st->viz;
+    sel_rp_position p = st->song.pattern_pos;
+    if (f != NULL && f->pos_valid) {
+        p.order = f->pos_order;
+        p.row = f->pos_row;
+        p.pattern = f->pos_pattern;
+    }
+    return p;
+}
+
+static void draw_tvpage(desk* d) {
+    const sel_uim_frame* f = &d->uim.frame;
+    const sel_state* st = sel_engine_state(d->engine);
+    const sel_pattern_view* v = st->pattern;
+    const sel_rp_position tp = shown_pos(d, 1); /* I1390b5: the TV frame's own delayed position */
+    int32_t W = d->canvas->w, H = d->canvas->h, m = H / 18, side = H * 5 / 12, x, y, bw;
+    uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    uint32_t acc = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]), surf = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]);
+    int32_t rad = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]);
+    uint32_t pos = st->song.position_ms, dur = st->song.duration_ms, c, r, rows, cols;
+    sel_gui_rect all = rect_of(0, 0, W, H), ar = rect_of(m, m, side, side), bar, vz, pt;
+    char buf[48];
+    d->tv_parts = 0u;
+    sel_gui_clip_push(d->canvas, all);
+    sel_gui_fill_rect(d->canvas, all, ARGB(d->theme.token[SEL_GUI_TOKEN_BACKGROUND]));
+    if (cover_draw(d, ar, st->song.path, rad)) {
+        d->pc_page = 0;
+    } else {
+        song_platform_cover(d, ar, st->song.path, f->title, &d->pc_page);
+    }
+    d->tv_parts++;
+    x = ar.x + ar.w + m;
+    y = ar.y;
+    bw = W - x - m;
+    if (st->song.path != NULL) {
+        draw_text(d, rect_of(x, y, bw, H / 12), f->title, 1, 32, text);
+        draw_text(d, rect_of(x, y + H / 11, bw, H / 18), f->artist, 0, 16, muted);
+        draw_text(d, rect_of(x, y + H / 7, bw, H / 22), f->format, 0, 13, muted);
+    } else {
+        draw_text(d, rect_of(x, y, bw, H / 12), "Nothing is playing", 1, 22, muted);
+    }
+    d->tv_parts++;
+    bar = rect_of(x, ar.y + ar.h - H / 12, bw, H / 90 > 4 ? H / 90 : 4);
+    sel_gui_round_rect(d->canvas, bar, bar.h / 2, surf);
+    if (dur > 0u) {
+        sel_gui_rect fill = bar;
+        fill.w = (int32_t)(((uint64_t)bar.w * (pos < dur ? pos : dur)) / dur);
+        sel_gui_round_rect(d->canvas, fill, bar.h / 2, acc);
+        snprintf(buf, sizeof buf, "%u:%02u / %u:%02u", (unsigned)(pos / 60000u), (unsigned)(pos / 1000u % 60u), (unsigned)(dur / 60000u), (unsigned)(dur / 1000u % 60u));
+        draw_text(d, rect_of(x, bar.y + bar.h + H / 90, bw, H / 24), buf, 0, 13, muted);
+    }
+    d->tv_parts++;
+    vz = rect_of(m, ar.y + ar.h + m, W - 2 * m, H / 5);
+    viz_draw_area(d, vz, d->viz_sel);
+    d->tv_parts++;
+    pt = rect_of(m, vz.y + vz.h + m, W - 2 * m, H - (vz.y + vz.h + m) - m);
+    if (v != NULL && v->valid && pt.h > 0) { /* the playing row is the highlighted middle row, as on the Tracker page */
+        int32_t rh = lpx(d, 22), cw = lpx(d, 190);
+        rows = (uint32_t)(pt.h / rh) | 1u;
+        cols = v->channels < (uint32_t)((pt.w - lpx(d, 40)) / cw) ? v->channels : (uint32_t)((pt.w - lpx(d, 40)) / cw);
+        for (r = 0; r < rows && (int32_t)(r + 1u) * rh <= pt.h; r++) {
+            int64_t srow = (int64_t)tp.row + (int64_t)r - (int64_t)(rows / 2u);
+            uint32_t row = (uint32_t)srow;
+            sel_gui_rect rr = rect_of(pt.x, pt.y + (int32_t)r * rh, pt.w, rh);
+            int at = r == rows / 2u;
+            if (at) {
+                sel_gui_round_rect(d->canvas, rr, rad, acc);
+            }
+            if (srow < 0 || row >= v->info.rows || v->order != tp.order || row < v->row_lo || row >= v->row_lo + v->row_n) {
+                continue;
+            }
+            snprintf(buf, sizeof buf, "%02X", (unsigned)row);
+            draw_text(d, rect_of(rr.x, rr.y, lpx(d, 36), rr.h), buf, 0, 13, at ? ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]) : muted);
+            for (c = 0; c < cols; c++) {
+                char note[4], ins[4], vol[4], fx[8], cell[24];
+                sel_uim_cell_fields(&v->cell[row - v->row_lo][c], note, ins, vol, fx);
+                snprintf(cell, sizeof cell, "%s %s %s %s", note, ins, vol, fx);
+                draw_text(d, rect_of(rr.x + lpx(d, 40) + (int32_t)c * cw, rr.y, cw, rr.h), cell, 0, 13, at ? ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]) : text);
+            }
+        }
+        d->tv_parts++;
+    }
+    sel_gui_clip_pop(d->canvas);
+    sel_gui_dirty_add(d->canvas, all);
+    d->tv_draws++;
+    d->frame_parts++;
+}
+
+#ifdef SELECTA_DESKTOP_SDL
+static int desk_make_canvas(desk* d, const char* size, int32_t def_w, int32_t def_h);
+
+static void tv_close(desk* d) {
+    desk_sdl_tv_close(d->sdl);
+    if (d->tv_canvas != NULL) {
+        d->host->mem_free(d->host, d->tv_canvas->pixels);
+        d->host->mem_free(d->host, d->tv_canvas);
+        d->tv_canvas = NULL;
+    }
+}
+
+/* I1390b3 (design 2026-11-25-i1390b-tv-screen.md sections 3 and 4): the TV screen. With Settings > TV Screen on, a
+ * borderless full-screen window opens by itself on a display other than the main window's (the Apple TV as an AirPlay
+ * display) and shows the TV page at TV Resolution, redrawn at most TV Frame Rate times a second. Closing that window
+ * keeps it closed until the displays change or the setting is switched off and on. */
+static void tv_tick(desk* d) {
+    uint32_t ev = desk_sdl_tv_events(d->sdl), now, fps;
+    sel_rp_position tp;
+    sel_gui_canvas* main_cv;
+    if ((ev & DESK_SDL_TV_CLOSE) != 0u) {
+        tv_close(d);
+    }
+    if (strcmp(desk_pref(d, "tv.screen", "on"), "on") != 0) {
+        tv_close(d);
+        d->tv_tried = 0;
+        return;
+    }
+    if ((ev & DESK_SDL_TV_DISPLAYS) != 0u) {
+        if (d->tv_canvas != NULL && desk_sdl_tv_display(d->sdl) == 0u) { /* the AirPlay display went away */
+            tv_close(d);
+        }
+        d->tv_tried = 0;
+    }
+    if (d->tv_canvas == NULL && !d->tv_tried) {
+        uint32_t disp = desk_sdl_tv_display(d->sdl);
+        d->tv_tried = 1;
+        main_cv = d->canvas;
+        d->canvas = NULL;
+        if (disp != 0u && desk_make_canvas(d, desk_pref(d, "tv.resolution", "1920x1080"), 1920, 1080)) {
+            d->tv_canvas = d->canvas;
+            if (!desk_sdl_tv_open(d->sdl, disp, d->tv_canvas->w, d->tv_canvas->h)) {
+                d->canvas = main_cv;
+                tv_close(d);
+            }
+        }
+        d->canvas = main_cv;
+        d->tv_last_ms = 0u;
+        d->tv_asked = 0;
+    }
+    if (d->tv_canvas == NULL) {
+        return;
+    }
+    tp = shown_pos(d, 1);
+    if (!d->tr_page && (!d->tv_asked || d->tv_order != tp.order || d->tv_row != tp.row)) { /* the Tracker page asks when it shows */
+        uint32_t n = 33u, lo = tp.row > n / 2u ? tp.row - n / 2u : 0u; /* enough rows for the TV pattern area at 4K */
+        if (sel_engine_pattern_request(d->engine, tp.order, lo, n) != 0u) {
+            d->tv_asked = 1;
+            d->tv_order = tp.order;
+            d->tv_row = tp.row;
+        }
+    }
+    fps = (uint32_t)strtoul(desk_pref(d, "tv.fps", "30"), NULL, 10);
+    fps = fps < 1u ? 1u : fps > 60u ? 60u : fps;
+    now = desk_prof_clock(d);
+    if (d->tv_last_ms != 0u && now - d->tv_last_ms < 1000u / fps) {
+        return;
+    }
+    d->tv_last_ms = now != 0u ? now : 1u;
+    main_cv = d->canvas;
+    d->canvas = d->tv_canvas;
+    draw_tvpage(d);
+    d->canvas = main_cv;
+    desk_sdl_tv_present(d->sdl, d->tv_canvas);
+    (void)sel_gui_present(d->tv_canvas);
+}
+#endif
+
 static void draw_trackerpage(desk* d) {
     const sel_state* st = sel_engine_state(d->engine);
+    const sel_rp_position sp = shown_pos(d, 0); /* I1390b5: the row the speakers play now, not the one just rendered */
     const sel_pattern_view* v = st->pattern;
     sel_gui_rect mn = draw_panel(d, "main");
     int32_t mg = lpx(d, HOME_MARGIN), rad = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]);
@@ -8301,8 +8483,8 @@ static void draw_trackerpage(desk* d) {
             draw_text(d, rect_of(mn.x + mg, mn.y + lpx(d, page_y(d, TR_HEAD_Y)), mn.w - 2 * mg, lpx(d, TR_ROW_H)), "No pattern data", 0, 13, muted);
         } else {
             uint32_t cols = v->channels < tr_cols_fit(d, mn) ? v->channels : tr_cols_fit(d, mn);
-            snprintf(buf, sizeof buf, "Order %u of %u, Pattern %u, Row %u of %u", (unsigned)(st->song.pattern_pos.order + 1u),
-                     (unsigned)v->info.orders, (unsigned)st->song.pattern_pos.pattern, (unsigned)(st->song.pattern_pos.row + 1u),
+            snprintf(buf, sizeof buf, "Order %u of %u, Pattern %u, Row %u of %u", (unsigned)(sp.order + 1u),
+                     (unsigned)v->info.orders, (unsigned)sp.pattern, (unsigned)(sp.row + 1u),
                      (unsigned)v->info.rows);
             draw_text(d, rect_of(mn.x + mg, mn.y + lpx(d, page_y(d, TR_HEAD_Y)), mn.w - 2 * mg, lpx(d, TR_ROW_H)), buf, 0, 13, muted);
             for (c = 0; c < cols; c++) {
@@ -8313,7 +8495,7 @@ static void draw_trackerpage(desk* d) {
             /* The playing row holds the middle slot and the pattern scrolls past it; slots before row 0 or past the last
              * row stay blank, and rows the answered window does not hold (yet) are skipped (I283). */
             for (r = 0; r < fit; r++) {
-                int64_t srow = (int64_t)st->song.pattern_pos.row + (int64_t)r - (int64_t)(fit / 2u);
+                int64_t srow = (int64_t)sp.row + (int64_t)r - (int64_t)(fit / 2u);
                 uint32_t row = (uint32_t)srow;
                 sel_gui_rect rr = tr_row_rect(d, mn, r);
                 int at = r == fit / 2u;
@@ -8321,7 +8503,7 @@ static void draw_trackerpage(desk* d) {
                     sel_gui_round_rect(d->canvas, rr, rad, acc);
                     d->tr_bar = r;
                 }
-                if (srow < 0 || row >= v->info.rows || v->order != st->song.pattern_pos.order || row < v->row_lo ||
+                if (srow < 0 || row >= v->info.rows || v->order != sp.order || row < v->row_lo ||
                     row >= v->row_lo + v->row_n) {
                     continue;
                 }
@@ -8361,7 +8543,7 @@ static void draw_trackerpage(desk* d) {
         }
     }
     if (d->tr_tab == 0u && v != NULL && v->valid) {
-        uint32_t pos = (uint32_t)st->song.pattern_pos.order << 16 | st->song.pattern_pos.row;
+        uint32_t pos = (uint32_t)sp.order << 16 | sp.row;
         if (d->tr_draws > 0u && pos != d->tr_pos) {
             d->tr_moves++;
         }
@@ -8377,7 +8559,7 @@ static void draw_trackerpage(desk* d) {
 static void tr_tick(desk* d) {
     const sel_state* st = sel_engine_state(d->engine);
     sel_gui_rect mn = region_rect(d, "main");
-    uint32_t n = tr_rows_fit(d, mn), row = st->song.pattern_pos.row, order = st->song.pattern_pos.order, sig;
+    uint32_t n = tr_rows_fit(d, mn), row = shown_pos(d, 0).row, order = shown_pos(d, 0).order, sig;
     if (n > 0u && (!d->tr_asked || d->tr_order != order || d->tr_row != row || d->tr_qid != st->song.queue_id)) {
         uint32_t lo = row > n / 2u ? row - n / 2u : 0u;
         if (sel_engine_pattern_request(d->engine, order, lo, n) != 0) {
@@ -11622,6 +11804,10 @@ static void draw_home_content(desk* d) {
         draw_songinfo(d);
         return;
     }
+    if (d->tv_page) {
+        draw_tvpage(d);
+        return;
+    }
     if (d->tr_page) {
         draw_trackerpage(d);
         return;
@@ -12023,6 +12209,7 @@ static void desk_page_flags(desk* d, desk_page pg) {
     d->si_y_q16 = 0; /* I298: the info list starts at the top on every entry */
     d->viz_page = pg == SEL_UIM_PG_VIZ;
     d->tr_page = pg == SEL_UIM_PG_TRACKER;
+    d->tv_page = pg == SEL_UIM_PG_TV;
     d->tr_asked = 0u;
     d->np_page = pg == SEL_UIM_PG_NOWPLAYING;
     d->search_on = 0;
@@ -18018,6 +18205,7 @@ static void desk_close(void* state) {
             desk_atlas_free(d->atlas[i / DESK_SIZES][i % DESK_SIZES]);
         }
 #ifdef SELECTA_DESKTOP_SDL
+        tv_close(d);
         desk_sdl_close(d->sdl);
 #endif
         if (d->canvas != NULL) {
@@ -18799,6 +18987,11 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
     if (d->tr_page) {
         tr_tick(d);
     }
+#ifdef SELECTA_DESKTOP_SDL
+    if (d->sdl != NULL) {
+        tv_tick(d);
+    }
+#endif
     if (d->si_page) { /* the metadata and panel rows arrive after the song opens: redraw when they change */
         d->si_acc = 2166136261u;
         si_walk_from_top(d, sel_engine_state(d->engine), si_hash_row);
@@ -18945,6 +19138,11 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
         if (viz_visible(d) != 0 && wait_ms > 20u) { /* a visualizer on screen: one frame per engine block */
             wait_ms = 20u;
         }
+#ifdef SELECTA_DESKTOP_SDL
+        if (d->tv_canvas != NULL && wait_ms > 16u) { /* I1390b3: the TV screen redraws at its own frame rate, capped in tv_tick */
+            wait_ms = 16u;
+        }
+#endif
         if (d->side_inflight && wait_ms > 20u) { /* I825: the sidebar list read runs in the library worker and nothing wakes this poll when it ends; waiting for the next second boundary left the old list on screen until an event came */
             wait_ms = 20u;
         }

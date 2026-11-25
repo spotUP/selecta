@@ -106,7 +106,7 @@ static int id_arg(const char* path, char* out, size_t n) {
     return snprintf(out, n, "%s", path) < (int)n;
 }
 
-static const ytdlp_site g_site = {"youtube", "YouTube", id_ok, id_arg, tidy_entry};
+static const ytdlp_site g_site = {"youtube", "YouTube", id_ok, id_arg, tidy_entry, NULL, 0, NULL};
 
 /* JSON string at s (after the opening quote) into dst; decodes \\uXXXX (BMP) to UTF-8. Returns the pointer past the closing quote. */
 static const char* json_text(const char* s, char* dst, size_t n) {
@@ -313,96 +313,10 @@ static int playlist_url(const char* q, char* url, size_t n) {
     return len > 0 && snprintf(url, n, "https://www.youtube.com/playlist?list=%.*s", (int)len, p) < (int)n;
 }
 
-/* I285i: the host relay (`selecta-cli ytrelay`, design 2026-11-23-i285g-youtube-video section 12): its "http://<host>:<port>" from
- * sources.youtube_relay, NULL when unset. Every request carries sources.youtube_relay_key as the `key` query parameter (a query
- * parameter, not a header: the engine's HTTP stream path opens the play URL and sends no custom headers). */
-static const char* relay_url(const sel_host* host) {
-    const char* r = host != NULL && host->config_get != NULL ? host->config_get(host, "sources.youtube_relay", "") : NULL;
-
-    return r != NULL && strncmp(r, "http://", 7) == 0 ? r : NULL;
-}
-
-/* Percent-encodes `s` into `out` (unreserved characters kept); 1 when it fits. */
-static int pct(const char* s, char* out, size_t n) {
-    size_t o = 0;
-
-    for (; *s != '\0'; s++) {
-        unsigned char c = (unsigned char)*s;
-
-        if (o + 4 > n) {
-            return 0;
-        }
-        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
-            out[o++] = (char)c;
-        } else {
-            o += (size_t)snprintf(out + o, n - o, "%%%02X", c);
-        }
-    }
-    out[o] = '\0';
-    return 1;
-}
-
-/* "<relay>/yt/<what>?key=<key>": the start of every relay URL. 1 when it fits. */
-static int relay_base(const sel_host* host, const char* relay, const char* what, char* out, size_t n) {
-    char k[200];
-
-    return pct(host->config_get(host, "sources.youtube_relay_key", ""), k, sizeof k) &&
-           snprintf(out, n, "%s/yt/%s?key=%s", relay, what, k) < (int)n;
-}
-
-#ifdef __amigaos__
-/* I285i: search on the Amiga = GET <relay>/yt/search?key=<k>&q=<query>; the relay answers one hit per line,
- * "path TAB title TAB artist TAB format TAB album TAB seconds". The file sits in the source's cache dir. Returns the rows, -1 on failure. */
-static int relay_search(const sel_host* host, const char* query, sel_search_sink* out) {
-    const char* relay = relay_url(host);
-    const sel_net* net = host != NULL && host->net != NULL ? host->net(host) : NULL;
-    const sel_catalogue* cat = host != NULL && host->catalogue != NULL ? host->catalogue(host) : NULL;
-    char url[1400], q[800], path[600], line[1200], *fld[6];
-    uint32_t rq = 0;
-    unsigned long got = 0;
-    int rows = 0, i;
-    FILE* f;
-
-    if (relay == NULL || net == NULL || cat == NULL || query == NULL || out == NULL || !pct(query, q, sizeof q) ||
-        !relay_base(host, relay, "search", url, sizeof url) || strlen(url) + strlen(q) + 4u > sizeof url ||
-        !cat->cache_dir(host, "youtube", path, sizeof path - 16u)) {
-        return -1;
-    }
-    strcat(url, "&q=");
-    strcat(url, q);
-    strcat(path, "/search.tsv");
-    if (net->get_file_wait(host, url, path, 30000u, &rq, &got) != 200 || (f = fopen(path, "r")) == NULL) { /* yt-dlp takes seconds */
-        return -1;
-    }
-    while (fgets(line, sizeof line, f) != NULL) {
-        char* nl = strchr(line, '\n');
-
-        if (nl == NULL) {
-            continue; /* cut by the buffer: not a whole hit */
-        }
-        *nl = '\0';
-        for (i = 0, fld[0] = line; i < 5 && (fld[i + 1] = strchr(fld[i], '\t')) != NULL; i++) {
-            *fld[i + 1]++ = '\0';
-        }
-        if (i < 5) {
-            continue;
-        }
-        if (!(out->row_ext != NULL ? out->row_ext(out->ctx, fld[0], fld[1], fld[2], fld[3], fld[4], (uint32_t)strtoul(fld[5], NULL, 10))
-                                   : out->row(out->ctx, fld[0], fld[1], fld[2], fld[3]))) {
-            break;
-        }
-        rows++;
-    }
-    fclose(f);
-    remove(path);
-    return rows;
-}
-#endif
-
 /* I285i: on the Amiga YouTube exists only through a relay; with none set the source stays out of searches (Johan: hide, not fail on play). */
 static int yt_search_ready(const sel_host* host) {
 #ifdef __amigaos__
-    return relay_url(host) != NULL;
+    return ytdlp_relay_url(host) != NULL;
 #else
     (void)host;
     return 1;
@@ -418,7 +332,7 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
 
 #ifdef __amigaos__
     (void)arg, (void)f, (void)purl, (void)rows;
-    return relay_search(host, query, out); /* I285i: the Amiga has no yt-dlp; the host relay runs this same search */
+    return ytdlp_relay_search(host, "youtube", query, out); /* I285i: the Amiga has no yt-dlp; the host relay runs this same search */
 #endif
     ytdlp_warm_once();
     if (query != NULL && out != NULL && playlist_url(query, purl, sizeof purl)) {
@@ -439,38 +353,22 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
 
 /* Play: the shared yt-dlp -> ffmpeg FLAC pipe with its spool and "<id>@<seconds>" seek (ytdlp_play_url, I285h/I285l/I285z3). */
 static int yt_play_url(const sel_host* host, const char* path, char* out, size_t n) {
-    /* I285i: with sources.youtube_relay = "http://<host>:<port>" the song plays as plain MP3 over HTTP from the host relay
+    /* I285i: with sources.ytdlp_relay ="http://<host>:<port>" the song plays as plain MP3 over HTTP from the host relay
      * (`selecta-cli ytrelay`, which runs this same pipe), so the Amiga, which has no yt-dlp, plays YouTube with its HTTP + MP3 path. */
-    const char* relay = relay_url(host);
+    const char* relay = ytdlp_relay_url(host);
 
     if (relay != NULL) {
-        char id[ID_LEN + 1], what[24];
-        unsigned long start = 0;
-        size_t o;
+        char id[ID_LEN + 1];
 
         if (path == NULL || strlen(path) < ID_LEN) {
             return 0;
         }
         memcpy(id, path, ID_LEN);
         id[ID_LEN] = '\0';
-        if (!id_ok(id)) {
+        if (!id_ok(id) || (path[ID_LEN] != '\0' && path[ID_LEN] != '@')) {
             return 0;
         }
-        if (path[ID_LEN] == '@') { /* I285l: "<id>@<seconds>" restarts the download at that time (a seek) */
-            char* end;
-            start = strtoul(path + ID_LEN + 1, &end, 10);
-            if (end == path + ID_LEN + 1 || *end != '\0' || start > 86400ul) {
-                return 0;
-            }
-        } else if (path[ID_LEN] != '\0') {
-            return 0;
-        }
-        snprintf(what, sizeof what, "%s.mp3", id);
-        if (!relay_base(host, relay, what, out, n)) {
-            return 0;
-        }
-        o = strlen(out);
-        return start == 0ul || snprintf(out + o, n - o, "&start=%lu", start) < (int)(n - o);
+        return ytdlp_relay_play_url(host, relay, "youtube", path, out, n);
     }
 #ifdef __amigaos__
     return 0; /* no relay set: the Amiga has no yt-dlp to run */

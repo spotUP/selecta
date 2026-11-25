@@ -1077,6 +1077,7 @@ int main(int argc, char** argv)
 #endif
     if (strcmp(int_id, "none") != 0) {
         isess = sel_int_session_open(e, int_id, sink, ctx);
+        sel_int_session_set_art(isess, library != NULL ? &art_src : NULL);
         if (isess == NULL) {
             STARTUP_FAIL("integration '%s' is not available", int_id);
         }

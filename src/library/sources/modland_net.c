@@ -15,8 +15,9 @@
 #define URL_BYTES 1100u
 #define ZIP_NAME "allmods.zip"
 #define MEMBER_NAME "allmods.txt"
-/* The same listing with an md5 per line (I1465d): preferred, because allmods.txt carries no md5. */
-#define MD5_ZIP_NAME "allmods_md5.zip"
+/* The same listing with an md5 per line (I1465d): preferred, because allmods.txt carries no md5. Modland serves it
+ * under /pub/documents/ only; the root path 404s (I1521a-MD5). */
+#define MD5_ZIP_PATH "/pub/documents/allmods_md5.zip"
 #define MD5_MEMBER_NAME "allmods_md5.txt"
 #define CHANGELOG_DIR "/pub/changelogs/"
 #define MAX_LISTING_BYTES ((size_t)512u * 1024u * 1024u)
@@ -109,7 +110,7 @@ int sel_modland_net_sync(const sel_local_scan_config* cfg, const char* base, int
         return 0;
     }
     remove_stale_changelogs(cfg->host, dir);
-    snprintf(url, sizeof url, "%s/" MD5_ZIP_NAME, root);
+    snprintf(url, sizeof url, "%s" MD5_ZIP_PATH, root);
     if (sel_sync_net_get_file(url, zip, &net->http_requests, &got) == 200) {
         member = MD5_MEMBER_NAME;
     } else {
