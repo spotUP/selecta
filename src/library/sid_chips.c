@@ -23,3 +23,8 @@ unsigned sel_sid_chips(const uint8_t* d, size_t n, const char* out[2]) {
     }
     return 0;
 }
+
+/* Flags bits 2-3: 1 PAL, 2 NTSC, 3 both, 0 unknown. Only a pure NTSC tune reports the NTSC clock. */
+uint32_t sel_sid_clock(const uint8_t* d, size_t n) {
+    return n >= 0x78 && ((d[0x77] >> 2) & 3u) == 2 ? 1022727u : 985248u;
+}

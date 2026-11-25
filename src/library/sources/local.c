@@ -7,6 +7,7 @@
 
 #include "../composer.h"
 #include "../vgm_chips.h"
+#include "../sid_chips.h"
 #include "../source.h"
 #include "archive/archive.h"
 #include "dir.h"
@@ -39,6 +40,9 @@ typedef struct scan_row_text {
     char format[TEXT_FORMAT];
 } scan_row_text;
 
+/* I1521a-HVSCCHIP: VGM chip slots, then MOS 6581 and MOS 8580 for PSID/RSID rows. */
+#define CHIP_SLOTS (SEL_VGM_CHIP_N + 2u)
+
 typedef struct scan_state {
     const sel_local_scan_config* cfg;
     sel_local_scan_stats* stats;
@@ -47,7 +51,7 @@ typedef struct scan_state {
     uint32_t stack_n;
     scan_row_text* text;
     sel_scan_row* rows;
-    uint32_t (*chips)[SEL_VGM_CHIP_N]; /* I1521a-VGMCHIP: per queued row the VGM chip clocks, all 0 for any other file */
+    uint32_t (*chips)[CHIP_SLOTS]; /* I1521a-VGMCHIP: per queued row the VGM chip clocks (then the two SID models), all 0 for any other file */
     uint32_t row_n;
     uint8_t* cover_work; /* I437: unsynchronisation scratch for the ID3 cover reader, allocated on first need */
     size_t cover_work_cap;
@@ -80,17 +84,18 @@ static void annotate_chips(scan_state* s) {
     uint32_t i, j;
 
     for (i = 0; i < s->row_n; i++) {
-        sel_sticker st[SEL_VGM_CHIP_N];
-        char name[SEL_VGM_CHIP_N][24];
-        char value[SEL_VGM_CHIP_N][12];
+        sel_sticker st[CHIP_SLOTS];
+        char name[CHIP_SLOTS][24];
+        char value[CHIP_SLOTS][12];
         sel_annotation a;
         sel_annotate_batch b;
         sel_message reply;
 
         memset(&a, 0, sizeof a);
-        for (j = 0; j < SEL_VGM_CHIP_N; j++) {
+        for (j = 0; j < CHIP_SLOTS; j++) {
             if (s->chips[i][j] != 0) {
-                snprintf(name[a.sticker_n], sizeof name[0], "chip.%s", sel_vgm_chip_name(j));
+                snprintf(name[a.sticker_n], sizeof name[0], "chip.%s",
+                         j < SEL_VGM_CHIP_N ? sel_vgm_chip_name(j) : j == SEL_VGM_CHIP_N ? "MOS 6581" : "MOS 8580");
                 snprintf(value[a.sticker_n], sizeof value[0], "%lu", (unsigned long)s->chips[i][j]);
                 st[a.sticker_n].name = name[a.sticker_n];
                 st[a.sticker_n].value = value[a.sticker_n];
@@ -107,6 +112,16 @@ static void annotate_chips(scan_state* s) {
         b.count = 1;
         memset(&reply, 0, sizeof reply);
         sel_library_request(s->cfg->lib, SEL_LIB_REQ_ANNOTATE, &b, &reply);
+    }
+}
+
+/* I1521a-HVSCCHIP: a PSID/RSID row gets its SID model(s) in the two slots after the VGM chips, value = the header's clock. */
+static void scan_sid_chips(const uint8_t* data, size_t size, uint32_t* slots) {
+    const char* m[2];
+    unsigned k, n = sel_sid_chips(data, size, m);
+
+    for (k = 0; k < n; k++) {
+        slots[SEL_VGM_CHIP_N + (strcmp(m[k], "MOS 6581") == 0 ? 0u : 1u)] = sel_sid_clock(data, size);
     }
 }
 
@@ -323,7 +338,9 @@ static int scan_blob_ex(scan_state* s, const uint8_t* data, size_t size, const s
     }
 queue_row:
     scan_cover(s, data, size, t);
+    memset(s->chips[s->row_n], 0, sizeof s->chips[0]);
     sel_vgm_chips(data, size, s->chips[s->row_n]);
+    scan_sid_chips(data, size, s->chips[s->row_n]);
     r->source = "local";
     r->path = t->path;
     r->name = t->name;
