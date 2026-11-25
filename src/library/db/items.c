@@ -452,8 +452,97 @@ static const char* drill_sql(uint32_t level) {
         return "SELECT '',COUNT(*),NULL,'','' FROM (SELECT 1 FROM songs WHERE source=?1 AND artist<>'' GROUP BY artist)";
     case SEL_DRILL_NEW:
         return "SELECT day,n,NULL,'','' FROM source_new WHERE source=?1 ORDER BY day DESC LIMIT ?5 OFFSET ?4";
+    /* I1521a: every query repeats its partial index's WHERE (year>0, publisher<>'', album<>'', chip<>'') so the planner can use it */
+    case SEL_DRILL_YEARS:
+        return "SELECT year,COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND year>0 GROUP BY year ORDER BY year DESC LIMIT ?5 OFFSET ?4";
+    case SEL_DRILL_YEAR_ARTISTS:
+        return "SELECT IFNULL(artist,''),COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND year>0 AND year=CAST(?2 AS INTEGER)"
+               " GROUP BY artist ORDER BY artist LIMIT ?5 OFFSET ?4";
+    case SEL_DRILL_YEAR_SONGS:
+        return DRILL_SONG " WHERE s.source=?1 AND s.year>0 AND s.year=CAST(?2 AS INTEGER) AND s.artist IS NULLIF(?3,'')"
+                          " ORDER BY s.name COLLATE NOCASE, s.id LIMIT ?5 OFFSET ?4";
+    case SEL_DRILL_GROUPS:
+        return "SELECT publisher,COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND publisher<>'' GROUP BY publisher ORDER BY publisher LIMIT ?5 OFFSET ?4";
+    case SEL_DRILL_GROUP_SONGS:
+        return DRILL_SONG " WHERE s.source=?1 AND s.publisher<>'' AND s.publisher=?2 ORDER BY s.artist, s.name COLLATE NOCASE, s.id LIMIT ?5 OFFSET ?4";
+    case SEL_DRILL_ALBUMS:
+        return "SELECT album,COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND album<>'' GROUP BY album ORDER BY album LIMIT ?5 OFFSET ?4";
+    case SEL_DRILL_ALBUM_SONGS:
+        return DRILL_SONG " WHERE s.source=?1 AND s.album<>'' AND s.album=?2 ORDER BY s.artist, s.name COLLATE NOCASE, s.id LIMIT ?5 OFFSET ?4";
+    case SEL_DRILL_LETTERS: /* songs per letter by index range counts (54 range seeks); a GROUP BY over every artist took 0.5 s on 516k */
+        return "WITH RECURSIVE l(c) AS (SELECT 65 UNION ALL SELECT c+1 FROM l WHERE c<90),"
+               " n(name,songs) AS (SELECT '#',(SELECT COUNT(*) FROM songs WHERE source=?1 AND artist<>'' AND (artist<'A' OR (artist>='[' AND artist<'a') OR artist>='{'))"
+               " UNION ALL SELECT char(c),(SELECT COUNT(*) FROM songs WHERE source=?1 AND artist>=char(c) AND artist<char(c+1))"
+               "+(SELECT COUNT(*) FROM songs WHERE source=?1 AND artist>=char(c+32) AND artist<char(c+33)) FROM l)"
+               " SELECT name,songs,NULL,'','' FROM n WHERE songs>0 LIMIT ?5 OFFSET ?4";
+    case SEL_DRILL_LETTER_ARTISTS: /* two (or for "#" three) index ranges; upper case sorts before lower case, so the union is in artist order */
+        return "SELECT * FROM (SELECT artist,COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND artist<>''"
+               " AND artist>=CASE WHEN ?2='#' THEN '' ELSE upper(?2) END AND artist<CASE WHEN ?2='#' THEN 'A' ELSE char(unicode(upper(?2))+1) END GROUP BY artist"
+               " UNION ALL SELECT artist,COUNT(*),SUM(size),'','' FROM songs WHERE source=?1"
+               " AND artist>=CASE WHEN ?2='#' THEN '[' ELSE lower(?2) END AND artist<CASE WHEN ?2='#' THEN 'a' ELSE char(unicode(lower(?2))+1) END GROUP BY artist"
+               " UNION ALL SELECT artist,COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND ?2='#' AND artist>='{' GROUP BY artist)"
+               " ORDER BY 1 LIMIT ?5 OFFSET ?4";
+    case SEL_DRILL_CHIPS:
+        return "SELECT chip,COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND chip<>'' GROUP BY chip ORDER BY 2 DESC LIMIT ?5 OFFSET ?4";
+    case SEL_DRILL_CHIP_ARTISTS:
+        return "SELECT IFNULL(artist,''),COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND chip<>'' AND chip=?2 GROUP BY artist ORDER BY artist LIMIT ?5 OFFSET ?4";
+    case SEL_DRILL_CHIP_SONGS:
+        return DRILL_SONG " WHERE s.source=?1 AND s.chip<>'' AND s.chip=?2 AND s.artist IS NULLIF(?3,'') ORDER BY s.name COLLATE NOCASE, s.id LIMIT ?5 OFFSET ?4";
+    case SEL_DRILL_FACETS: /* one distinct scan of each partial index; an empty index costs one seek */
+        return "SELECT 'years',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND year>0 GROUP BY year)),NULL,'',''"
+               " UNION ALL SELECT 'groups',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND publisher<>'' GROUP BY publisher)),NULL,'',''"
+               " UNION ALL SELECT 'albums',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND album<>'' GROUP BY album)),NULL,'',''"
+               " UNION ALL SELECT 'chips',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND chip<>'' GROUP BY chip)),NULL,'',''";
     default: return NULL;
     }
+}
+
+static int drill_song_level(uint32_t level) {
+    return level == SEL_DRILL_FORMAT_SONGS || level == SEL_DRILL_ARTIST_SONGS || level == SEL_DRILL_YEAR_SONGS ||
+           level == SEL_DRILL_GROUP_SONGS || level == SEL_DRILL_ALBUM_SONGS || level == SEL_DRILL_CHIP_SONGS;
+}
+
+/* I1521a: source "*a,b,c" (All sources) = the level over every listed source. Rewrites each `source=?1` of the level's SQL to
+ * `source IN ('a','b','c')` (each name %Q-quoted). Returns a sqlite3_malloc string or NULL (out of memory, empty list). */
+static char* drill_all_sources(const char* sql, const char* list) {
+    char* in = sqlite3_mprintf("source IN (");
+    char* out;
+    const char* p = list;
+    const char* hit;
+    int first = 1;
+
+    while (in != NULL && *p != '\0') {
+        const char* comma = strchr(p, ',');
+        int n = comma != NULL ? (int)(comma - p) : (int)strlen(p);
+        char* next = n > 0 ? sqlite3_mprintf("%s%s%.*Q", in, first ? "" : ",", n, p) : in;
+
+        if (next != in) {
+            sqlite3_free(in);
+            first = 0;
+        }
+        in = next;
+        p += n + (comma != NULL);
+    }
+    if (in == NULL || first) {
+        sqlite3_free(in);
+        return NULL;
+    }
+    out = sqlite3_mprintf("");
+    while (out != NULL && (hit = strstr(sql, "source=?1")) != NULL) {
+        char* next = sqlite3_mprintf("%s%.*s%s)", out, (int)(hit - sql), sql, in);
+
+        sqlite3_free(out);
+        out = next;
+        sql = hit + 9;
+    }
+    if (out != NULL) {
+        char* next = sqlite3_mprintf("%s%s", out, sql);
+
+        sqlite3_free(out);
+        out = next;
+    }
+    sqlite3_free(in);
+    return out;
 }
 
 /* key = source US level US a US b (US = 0x1f). Streams the window rows; *id = rows emitted (the sentinel the tests assert). */
@@ -477,7 +566,15 @@ static int drill_op(sel_library* lib, const sel_genre_op* op, int* found, int64_
     sql = drill_sql(level);
     *found = 1;
     if (sql == NULL) return SQLITE_OK;
-    rc = sqlite3_prepare_v2(lib->db, sql, -1, &st, NULL);
+    if (part[0][0] == '*') {
+        char* all = drill_all_sources(sql, part[0] + 1);
+
+        if (all == NULL) return SQLITE_OK; /* no source listed: an empty level */
+        rc = sqlite3_prepare_v2(lib->db, all, -1, &st, NULL);
+        sqlite3_free(all);
+    } else {
+        rc = sqlite3_prepare_v2(lib->db, sql, -1, &st, NULL);
+    }
     if (rc != SQLITE_OK) return rc;
     sqlite3_bind_text(st, 1, part[0], -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(st, 2, part[2] != NULL ? part[2] : "", -1, SQLITE_TRANSIENT);
@@ -489,7 +586,7 @@ static int drill_op(sel_library* lib, const sel_genre_op* op, int* found, int64_
         const char* f[8];
 
         num(count, sizeof count, st, 1);
-        if (level == SEL_DRILL_FORMAT_SONGS || level == SEL_DRILL_ARTIST_SONGS) {
+        if (drill_song_level(level)) {
             f[0] = text(st, 0); f[1] = text(st, 1); f[2] = text(st, 2); f[3] = text(st, 3); f[4] = count; /* count column is 0 here */
         } else {
             if (sqlite3_column_type(st, 2) == SQLITE_NULL) size[0] = '\0'; else num(size, sizeof size, st, 2);
@@ -504,6 +601,75 @@ static int drill_op(sel_library* lib, const sel_genre_op* op, int* found, int64_
     if (rc != SQLITE_DONE) return rc;
     *id = total;
     return SQLITE_OK;
+}
+
+/* I1521a: the song filter of one browse node for the scope radio. `facet` names the drill kind ("" = the whole source); ?2 = value,
+ * ?3 = artist ("" = any). Each filter repeats its index's WHERE so the count and the OFFSET pick walk one index range. NULL: unknown facet. */
+static const char* drill_scope_where(const char* facet) {
+    if (facet[0] == '\0') return "source=?1";
+    if (strcmp(facet, "format") == 0) return "source=?1 AND format IS NULLIF(?2,'') AND (?3='' OR artist=?3)";
+    if (strcmp(facet, "artist") == 0) return "source=?1 AND artist IS NULLIF(?2,'')";
+    if (strcmp(facet, "year") == 0) return "source=?1 AND year>0 AND year=CAST(?2 AS INTEGER) AND (?3='' OR artist=?3)";
+    if (strcmp(facet, "group") == 0) return "source=?1 AND publisher<>'' AND publisher=?2";
+    if (strcmp(facet, "album") == 0) return "source=?1 AND album<>'' AND album=?2";
+    if (strcmp(facet, "chip") == 0) return "source=?1 AND chip<>'' AND chip=?2 AND (?3='' OR artist=?3)";
+    return NULL;
+}
+
+static sqlite3_stmt* drill_scope_prepare(sel_library* lib, const char* head, const char* where, const char* tail, const char* source,
+                                         const char* value, const char* artist) {
+    char* sql = sqlite3_mprintf("%s WHERE %s%s", head, where, tail);
+    char* all = sql != NULL && source[0] == '*' ? drill_all_sources(sql, source + 1) : NULL;
+    sqlite3_stmt* st = NULL;
+
+    if (sql != NULL && (source[0] != '*' || all != NULL)) (void)sqlite3_prepare_v2(lib->db, all != NULL ? all : sql, -1, &st, NULL);
+    sqlite3_free(sql);
+    sqlite3_free(all);
+    if (st != NULL) {
+        sqlite3_bind_text(st, 1, source, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(st, 2, value != NULL ? value : "", -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(st, 3, artist != NULL ? artist : "", -1, SQLITE_TRANSIENT);
+    }
+    return st;
+}
+
+int sel_library_drill_random(sel_library* lib, const char* source, const char* facet, const char* value, const char* artist, uint32_t seed,
+                             uint32_t want, char* out, size_t cap) {
+    const char* where;
+    sqlite3_stmt* st;
+    int64_t n = 0;
+    uint32_t got = 0, i;
+    size_t used = 0;
+
+    if (cap == 0u) return -1;
+    out[0] = '\0';
+    if (lib == NULL || lib->db == NULL || source == NULL || facet == NULL || (where = drill_scope_where(facet)) == NULL) return -1;
+    st = drill_scope_prepare(lib, "SELECT COUNT(*) FROM songs", where, "", source, value, artist);
+    if (st == NULL) return source[0] == '*' ? 0 : -1;
+    if (sqlite3_step(st) == SQLITE_ROW) n = sqlite3_column_int64(st, 0);
+    sqlite3_finalize(st);
+    if (n <= 0) return 0;
+    if ((sqlite3_int64)want > n) want = (uint32_t)n; /* a small scope is not padded with repeats */
+    st = drill_scope_prepare(lib, "SELECT key FROM songs", where, " LIMIT 1 OFFSET ?4", source, value, artist);
+    if (st == NULL) return -1;
+    for (i = 0; i < want; i++) {
+        size_t len;
+        const unsigned char* k;
+        seed = seed * 1103515245u + 12345u;
+        sqlite3_bind_int64(st, 4, (sqlite3_int64)((seed >> 1) % (uint64_t)n));
+        if (sqlite3_step(st) == SQLITE_ROW && (k = sqlite3_column_text(st, 0)) != NULL) {
+            len = strlen((const char*)k);
+            if (len > 0u && used + len + 2u <= cap) {
+                memcpy(out + used, k, len + 1u);
+                used += len + 1u;
+                got++;
+            }
+        }
+        sqlite3_reset(st);
+    }
+    out[used] = '\0';
+    sqlite3_finalize(st);
+    return (int)got;
 }
 
 int sel_library_collection_op(sel_library* lib, const sel_genre_op* op, int* found, int64_t* id) {

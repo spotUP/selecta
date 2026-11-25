@@ -175,7 +175,7 @@
     X(FLAG)                                                                                   \
     X(NOTE)                                                                                   \
     X(RATE) X(VOTE) X(ANALYSE) X(CUE_SET) X(CUE_GOTO) X(SHARE) X(RADIO) X(STICKER_SET) X(STICKER_GET) X(STICKER_DEL) X(STICKER_LIST) \
-    X(FOLDER_ADD) X(FOLDER_MOVE) X(FOLDER_DEL) X(PLAYLIST_MOVE) X(PLAYLIST_CREATE) X(STREAM_ADD) X(PLAYLIST_ADD_SONG) X(PLAYLIST_IMPORT) X(PLAYLIST_ADD_FOLDER) X(PLAYLIST_REMOVE_SONG) X(PLAYLIST_PLAY) X(PLAYLIST_RENAME) X(PLAYLIST_DEL) X(LIBRARY_TOUCH) X(COLLECTION_OPEN) X(LIBRARY_REMOVE) X(LIBRARY_CLEAR) \
+    X(FOLDER_ADD) X(FOLDER_MOVE) X(FOLDER_DEL) X(PLAYLIST_MOVE) X(PLAYLIST_CREATE) X(STREAM_ADD) X(PLAYLIST_ADD_SONG) X(PLAYLIST_IMPORT) X(PLAYLIST_ADD_FOLDER) X(PLAYLIST_REMOVE_SONG) X(PLAYLIST_PLAY) X(DRILL_RADIO) X(PLAYLIST_RENAME) X(PLAYLIST_DEL) X(LIBRARY_TOUCH) X(COLLECTION_OPEN) X(LIBRARY_REMOVE) X(LIBRARY_CLEAR) \
     X(SONGS_RANGES) X(SONGS_PLAY) X(SONGS_PLAY_NEXT) X(SONGS_QUEUE_ADD) X(PLAY_CONTEXT) X(SONGS_PLAYLIST_ADD) X(SONGS_REMOVE) \
     X(STATS_SHOW) X(STATS_HIDE) X(COMPOSERS_SHOW) X(FORMATS_SHOW) X(COMPOSERS_HIDE) X(COMPOSERS_VIEW) X(COLLECTION_VIEW) X(COLLECTION_TAG) \
     X(KEEP)                                                                                   \
@@ -8534,6 +8534,19 @@ static void drill_num_row(void* ctx, const char* const* f) {
     *(unsigned long*)ctx = strtoul(f[1], NULL, 10);
 }
 
+/* I1521a: the root's SEL_DRILL_FACETS rows (years, groups, albums, chips) with their distinct value counts. */
+static const char* const drill_facet_names[4] = {"years", "groups", "albums", "chips"};
+typedef struct drill_facets {
+    unsigned long n[4];
+} drill_facets;
+
+static void drill_facet_row(void* ctx, const char* const* f) {
+    uint32_t i;
+    for (i = 0; i < 4u; i++) {
+        if (strcmp(f[0], drill_facet_names[i]) == 0) ((drill_facets*)ctx)->n[i] = strtoul(f[1], NULL, 10);
+    }
+}
+
 /* Case-insensitive substring test for the drill find filter (same rule as the desktop find field). */
 static int drill_name_has(const char* name, const char* q) {
     size_t n = strlen(q), m = strlen(name), i, j;
@@ -8699,6 +8712,58 @@ static void drill_find_row(void* ctx, const char* const* f) {
     d->taken++;
 }
 
+/* I1521a: the source "*" (All sources) as the library reads it: "*" then every synced catalogue source (the grouped-search set), comma
+ * separated. A source that does not fit in `cap` is left out. */
+static void drill_all_key(char* out, size_t cap) {
+    size_t n = 1u;
+    uint32_t i;
+    snprintf(out, cap, "*");
+    for (i = 0; i < sel_source_count(); i++) {
+        const sel_source* src = sel_source_get(i);
+        size_t len;
+        if (src == NULL || (src->flags & SEL_SOURCE_CATALOGUE_SEARCH) == 0u) continue;
+        len = strlen(src->id);
+        if (n + len + 2u > cap) break;
+        n += (size_t)snprintf(out + n, cap - n, "%s%s", n > 1u ? "," : "", src->id);
+    }
+}
+
+/* I1521a: one value level and its songs level (kind "years"/"year", "groups"/"group", ...). part[2] = value, part[3] = artist (two-step
+ * levels only). Returns 1 when `kind` is one of them. */
+static int drill_facet(sel_engine* e, const char* source, const char* kind, char* const* part, uint32_t skip, const char* find, coll_build* b) {
+    static const struct {
+        const char* list;
+        const char* one;
+        uint32_t values, artists, songs; /* artists 0: the value's songs follow directly */
+    } fx[] = {
+        {"years", "year", SEL_DRILL_YEARS, SEL_DRILL_YEAR_ARTISTS, SEL_DRILL_YEAR_SONGS},
+        {"groups", "group", SEL_DRILL_GROUPS, 0u, SEL_DRILL_GROUP_SONGS},
+        {"albums", "album", SEL_DRILL_ALBUMS, 0u, SEL_DRILL_ALBUM_SONGS},
+        {"letters", "letter", SEL_DRILL_LETTERS, SEL_DRILL_LETTER_ARTISTS, SEL_DRILL_ARTIST_SONGS},
+        {"chips", "chip", SEL_DRILL_CHIPS, SEL_DRILL_CHIP_ARTISTS, SEL_DRILL_CHIP_SONGS},
+    };
+    uint32_t i;
+    for (i = 0; i < sizeof fx / sizeof fx[0]; i++) {
+        if (strcmp(kind, fx[i].list) == 0) {
+            drill_query_find(e, source, fx[i].values, "", skip, find, b);
+            return 1;
+        }
+        if (strcmp(kind, fx[i].one) != 0 || part[2] == NULL) continue;
+        if (fx[i].artists != 0u && part[3] == NULL) {
+            drill_query_find(e, source, fx[i].artists, part[2], skip, find, b);
+        } else {
+            e->coll_target->drill = (uint32_t)SEL_DRILL_PAGE_SONGS;
+            if (fx[i].songs == SEL_DRILL_ARTIST_SONGS) { /* a letter's artist: the artist's songs */
+                drill_query(e, source, fx[i].songs, part[3], "", skip, coll_song_row, b);
+            } else {
+                drill_query(e, source, fx[i].songs, part[2], part[3] != NULL ? part[3] : "", skip, coll_song_row, b);
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+
 static void drill_query_find(sel_engine* e, const char* source, uint32_t level, const char* a, uint32_t skip, const char* find, coll_build* b) {
     drill_find d;
     uint32_t raw = 0u;
@@ -8729,6 +8794,7 @@ static void drill_build(sel_engine* e, const char* key, coll_build* b) {
     const char* source;
     const char* kind;
     const char* find = "";
+    char all[1024];
 
     snprintf(buf, sizeof buf, "%s", key);
     c = strchr(buf, 0x1e);
@@ -8753,7 +8819,12 @@ static void drill_build(sel_engine* e, const char* key, coll_build* b) {
         drill_deepsid(e, pg, kind, part[2], b);
         return;
     }
-    if (strcmp(kind, "formats") == 0) {
+    if (strcmp(source, "*") == 0) { /* I1521a: All sources; pg->key stays "*" */
+        drill_all_key(all, sizeof all);
+        source = all;
+    }
+    if (drill_facet(e, source, kind, part, skip, find, b)) {
+    } else if (strcmp(kind, "formats") == 0) {
         drill_formats d;
         drill_formats_sorted(e, source, &d);
         uint32_t seen = 0u;
@@ -8811,7 +8882,79 @@ static void drill_build(sel_engine* e, const char* key, coll_build* b) {
         drill_query(e, source, SEL_DRILL_ARTIST_COUNT, "", "", 0u, drill_num_row, &artists);
         drill_put_group(b, "artists", artists);
         drill_put_group(b, "new", days);
+        { /* I1521a: Years, Groups, Albums, Chips only when the source has such values; Letters whenever it has artists */
+            drill_facets fc;
+            memset(&fc, 0, sizeof fc);
+            drill_query(e, source, SEL_DRILL_FACETS, "", "", 0u, drill_facet_row, &fc);
+            for (i = 0; i < 4u; i++) {
+                if (fc.n[i] > 0ul) drill_put_group(b, drill_facet_names[i], fc.n[i]);
+            }
+            if (artists > 0ul) drill_put_group(b, "letters", artists);
+        }
     }
+}
+
+/* DRILL_RADIO <drill key> (I1521a, design 2026-11-25-i1521-source-browse.md section 5.5): "Play random from here". Queues
+ * DRILL_RADIO_SONGS random songs of the browse node (source US kind [US value [US artist]]) and starts the first. The picks run on the
+ * writer thread (one COUNT, then one OFFSET pick per song on the node's index); the queue insert follows on the pump. */
+#define DRILL_RADIO_SONGS 25u
+
+static void wq_drill_radio_run(sel_library* lib, sel_wq_op* op) {
+    char buf[sizeof ((sel_collection_page*)0)->key];
+    char* part[4] = {NULL, NULL, NULL, NULL};
+    char* c;
+    const char* kind;
+    int np = 1;
+
+    snprintf(buf, sizeof buf, "%s", op->s[1]);
+    part[0] = buf;
+    for (c = buf; np < 4 && (c = strchr(c, 0x1f)) != NULL; np++) {
+        *c++ = '\0';
+        part[np] = c;
+    }
+    kind = part[1] != NULL ? part[1] : "";
+    if (strcmp(kind, "formats") == 0 || strcmp(kind, "artists") == 0 || strcmp(kind, "letters") == 0) kind = ""; /* a list node: the whole source */
+    else if (strcmp(kind, "letter") == 0) kind = part[3] != NULL ? "artist" : ""; /* shortcut: a letter alone plays the whole source */
+    if (strcmp(kind, "artist") == 0 && part[3] != NULL) part[2] = part[3];
+    op->rc = sel_library_drill_random(lib, op->s[2][0] != '\0' ? op->s[2] : part[0], kind, part[2], part[3], op->u1, DRILL_RADIO_SONGS,
+                                      (char*)op->res, PLAYLIST_KEYS_CAP) > 0;
+}
+
+static void wq_drill_radio_done(sel_engine* e, sel_wq_op* op) {
+    uint32_t before = e->queue.count;
+    const char* k;
+
+    if (op->rc) {
+        for (k = (const char*)op->res; *k != '\0'; k += strlen(k) + 1u) queue_insert(e, e->queue.count, k, op->s[0]);
+    }
+    if (e->queue.count > before) queue_start(e, before);
+    else sel_engine_report_error(e, "not_found", op->s[0]);
+}
+
+static void cmd_DRILL_RADIO(sel_engine* e, const sel_message* m) {
+    const char* key = m->args[0].v.s;
+    char all[1024] = "";
+    sel_wq_op* op;
+
+    if (e->lib == NULL) {
+        sel_engine_report_error(e, "no_library", "DRILL_RADIO");
+        return;
+    }
+    if (key[0] == '*' && (key[1] == '\0' || key[1] == 0x1f)) drill_all_key(all, sizeof all);
+    e->radio_rng = sel_xorshift32(e->radio_rng != 0u ? e->radio_rng : 0x9e3779b9u);
+    op = wq_new(e, wq_drill_radio_run, wq_drill_radio_done, "DRILL_RADIO", key, all);
+    if (op == NULL) {
+        sel_engine_report_error(e, "library_busy", "DRILL_RADIO");
+        return;
+    }
+    op->res = e->host->mem_alloc(e->host, PLAYLIST_KEYS_CAP, SEL_MEM_FAST);
+    if (op->res == NULL) {
+        e->host->mem_free(e->host, op->buf); /* not submitted: the slot is reused by the next wq_new */
+        sel_engine_report_error(e, "library_busy", "DRILL_RADIO");
+        return;
+    }
+    op->u1 = e->radio_rng;
+    wq_submit(e);
 }
 
 /* I994d1: builds pg's order from the rows (e->rdc_blk) and sort fields (e->rdc_titles) under the engine's collection view. The records

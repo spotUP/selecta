@@ -1,7 +1,9 @@
 /* I790: the source page drill (design doc 2026-10-22-architecture-design.md section 9b) on a 600k-song modland catalogue.
  * Drives sel_library_source_drill (the one entry the source page reads) for every level. Asserts: each level returns at most its
  * window (rows emitted, the sentinel), the first level is the format list (not songs), and every level query stays under 200 ms.
- * Sizes stay empty while songs.size is NULL (I801). */
+ * Sizes stay empty while songs.size is NULL (I801).
+ * I1521a (design 2026-11-25-i1521-source-browse.md sections 3-5): the year, group, album, letter and chip levels, the facet
+ * counts, an all-sources ("*a,b") level and sel_library_drill_random (the "play random from here" picks). */
 #include "db.h"
 #include "db_internal.h"
 #include <selecta/host.h>
@@ -22,6 +24,7 @@ static int fails;
 static uint32_t seen;
 static char first[128];
 static char first_size[32];
+static const char* src = "modland";
 
 static void check(int ok, const char* what) {
     if (!ok) {
@@ -54,7 +57,7 @@ static int level(sel_library* lib, const char* name, uint32_t lv, const char* a,
     seen = 0;
     first[0] = '\0';
     t0 = now_ms();
-    n = sel_library_source_drill(lib, "modland", lv, a, b, skip, WINDOW, sink, NULL);
+    n = sel_library_source_drill(lib, src, lv, a, b, skip, WINDOW, sink, NULL);
     ms = now_ms() - t0;
     printf("level %-16s rows=%d  %.1f ms\n", name, n, ms);
     snprintf(what, sizeof what, "%s: rows within the window (%d <= %d)", name, n, WINDOW);
@@ -81,9 +84,11 @@ int main(int argc, char** argv) {
     for (lo = 1; lo <= ROWS; lo += BATCH) {
         snprintf(sql, sizeof sql,
                  "WITH RECURSIVE n(i) AS (SELECT %d UNION ALL SELECT i + 1 FROM n WHERE i < %d)"
-                 " INSERT INTO songs(key, source, path, name, artist, album, format, added)"
+                  INSERT INTO songs(key, source, path, name, artist, album, year, publisher, chip, format, added)"
                  " SELECT 'modland:' || i, 'modland', '/m/' || i, 'Song ' || i, 'Artist ' || (i * 7919 %% 30011),"
-                 " '', CASE i %% 7 WHEN 0 THEN 'Protracker' WHEN 1 THEN 'Fasttracker 2' WHEN 2 THEN 'Impulsetracker'"
+                 " CASE WHEN i %% 13 = 0 THEN 'Album ' || (i %% 400) ELSE '' END, CASE WHEN i %% 3 = 0 THEN 1985 + (i / 3) %% 30 ELSE 0 END,"
+                 " CASE WHEN i %% 5 = 0 THEN 'Group ' || (i %% 500) ELSE '' END,"
+                 " CASE WHEN i %% 11 = 0 THEN 'SID' WHEN i %% 11 = 1 THEN 'AY' ELSE '' END, CASE i %% 7 WHEN 0 THEN 'Protracker' WHEN 1 THEN 'Fasttracker 2' WHEN 2 THEN 'Impulsetracker'"
                  " ELSE 'format' || (i %% 60) END, 1 FROM n;",
                  lo, lo + BATCH - 1);
         check(sqlite3_exec(lib->db, sql, NULL, NULL, NULL) == SQLITE_OK, "fill");
@@ -102,6 +107,63 @@ int main(int argc, char** argv) {
     level(lib, "artist songs", SEL_DRILL_ARTIST_SONGS, "Artist 1", "", 0);
     n = level(lib, "new", SEL_DRILL_NEW, "", "", 0);
     check(n == 1 && strcmp(first, "20000") == 0, "New reads source_new");
+
+    n = level(lib, "facets", SEL_DRILL_FACETS, "", "", 0);
+    check(n == 4 && strcmp(first, "years") == 0, "facets: years, groups, albums, chips");
+    n = level(lib, "years", SEL_DRILL_YEARS, "", "", 0);
+    check(n == 30 && strcmp(first, "2014") == 0, "years: 30 distinct years, newest first, 0 hidden");
+    level(lib, "year artists", SEL_DRILL_YEAR_ARTISTS, "1990", "", 0);
+    snprintf(artist, sizeof artist, "%s", first);
+    n = level(lib, "year songs", SEL_DRILL_YEAR_SONGS, "1990", artist, 0);
+    check(n > 0, "year songs: the year's artist has songs");
+    n = level(lib, "groups", SEL_DRILL_GROUPS, "", "", 0);
+    check(n == WINDOW && strcmp(first, "Group 0") == 0, "groups: windowed, empty publisher hidden");
+    n = level(lib, "group songs", SEL_DRILL_GROUP_SONGS, "Group 5", "", 0);
+    check(n == WINDOW, "group songs");
+    n = level(lib, "albums", SEL_DRILL_ALBUMS, "", "", 0);
+    check(n == WINDOW && strcmp(first, "Album 0") == 0, "albums: windowed, empty album hidden");
+    n = level(lib, "album songs", SEL_DRILL_ALBUM_SONGS, "Album 13", "", 0);
+    check(n == WINDOW, "album songs");
+    n = level(lib, "letters", SEL_DRILL_LETTERS, "", "", 0);
+    check(n >= 1 && n <= 27, "letters: at most # plus A-Z");
+    n = level(lib, "letter artists", SEL_DRILL_LETTER_ARTISTS, "A", "", 0);
+    check(n == WINDOW && strncmp(first, "Artist ", 7) == 0, "letter A lists the Artist names");
+    n = level(lib, "chips", SEL_DRILL_CHIPS, "", "", 0);
+    check(n == 2, "chips: AY and SID");
+    level(lib, "chip artists", SEL_DRILL_CHIP_ARTISTS, "SID", "", 0);
+    snprintf(artist, sizeof artist, "%s", first);
+    n = level(lib, "chip songs", SEL_DRILL_CHIP_SONGS, "SID", artist, 0);
+    check(n > 0, "chip songs: the chip's artist has songs");
+
+    sqlite3_exec(lib->db, "INSERT INTO songs(key, source, path, name, artist, album, format, added)"
+                          " VALUES('hvsc:1', 'hvsc', '/h/1', 'Sid 1', 'Hubbard', '', 'SID', 1);", NULL, NULL, NULL);
+    src = "*modland,hvsc";
+    n = level(lib, "all formats", SEL_DRILL_FORMATS, "", "", 0);
+    src = "modland";
+    check(n == level(lib, "formats again", SEL_DRILL_FORMATS, "", "", 0) + 1, "all sources: hvsc adds its SID format");
+
+    {
+        char keys[4096];
+        const char* k;
+        int got = sel_library_drill_random(lib, "modland", "year", "1990", "", 7u, 20u, keys, sizeof keys);
+        int in = 0;
+
+        check(got == 20, "random: 20 picks from the 1990 scope");
+        for (k = keys; got > 0 && *k != '\0'; k += strlen(k) + 1u) {
+            sqlite3_stmt* st = NULL;
+            sqlite3_prepare_v2(lib->db, "SELECT year FROM songs WHERE key=?1", -1, &st, NULL);
+            sqlite3_bind_text(st, 1, k, -1, SQLITE_STATIC);
+            in += sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == 1990;
+            sqlite3_finalize(st);
+        }
+        check(in == 20, "random: every pick is a 1990 song");
+        check(sel_library_drill_random(lib, "modland", "group", "No Such Group", "", 7u, 20u, keys, sizeof keys) == 0,
+              "random: empty scope gives 0");
+        check(sel_library_drill_random(lib, "*modland,hvsc", "artist", "Hubbard", "", 7u, 20u, keys, sizeof keys) == 1 &&
+                  strcmp(keys, "hvsc:1") == 0,
+              "random: all sources reach hvsc, one song scope gives one pick");
+        check(sel_library_drill_random(lib, "modland", "bogus", "", "", 7u, 20u, keys, sizeof keys) == -1, "random: unknown facet is an error");
+    }
     sel_library_close(lib);
     remove(path);
     if (fails == 0) puts("library_source_drill_ok");

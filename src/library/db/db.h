@@ -276,6 +276,8 @@ typedef struct sel_scan_row {
     int64_t size;
     int32_t duration_ms; /* 0 = unknown */
     int32_t year;        /* 0 = unknown */
+    const char* publisher; /* I1521a: group or publisher, NULL or "" = keep the stored value */
+    const char* chip;      /* I1521a: sound chip (SID 6581/8580, VGM chips), NULL or "" = keep the stored value */
 } sel_scan_row;
 
 typedef struct sel_scan_batch {
@@ -342,7 +344,7 @@ enum {
 };
 
 /* Schema version this build writes (PRAGMA user_version after migration). */
-#define SEL_LIB_SCHEMA_VERSION 27
+#define SEL_LIB_SCHEMA_VERSION 28
 /* I625a8e: file name of the prebuilt empty database (tools/library_template_bake.c). sel_library_open copies it, from the directory
  * of the database path, when that database does not exist, instead of running the 65 DDL statements of SCHEMA_FINAL. */
 #define SEL_LIBTEMPLATE_NAME "library-template.db"
@@ -801,6 +803,12 @@ int sel_library_collection(sel_library* lib, uint32_t kind, const char* key, uin
  * arguments). Returns the rows emitted, -1 on error. Never reads a whole source. */
 int sel_library_source_drill(sel_library* lib, const char* source, uint32_t level, const char* a, const char* b, uint32_t skip,
                              uint32_t limit, sel_collection_row_fn fn, void* ctx);
+
+/* I1521a: scope radio. Up to `want` random song keys of one browse node, written to `out` as "key\0key\0...\0". `facet` is the drill kind
+ * ("" whole source, "format", "artist", "year", "group", "album", "chip"), `value` its value, `artist` narrows format/year/chip ("" any).
+ * `source` may be "*a,b" (All sources). One COUNT, then one OFFSET pick per song on the node's index. Returns the keys written, -1 on error. */
+int sel_library_drill_random(sel_library* lib, const char* source, const char* facet, const char* value, const char* artist, uint32_t seed,
+                             uint32_t want, char* out, size_t cap);
 
 /* Every song format of the catalogue with its song count (I615c), most songs first: calls `fn(ctx, format, songs)` each. Returns the
  * number of formats, or -1 without a library. */
