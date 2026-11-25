@@ -157,11 +157,13 @@ int main(int argc, char** argv) {
     check(n >= 1 && n <= 27, "letters: at most # plus A-Z");
     n = level(lib, "letter artists", SEL_DRILL_LETTER_ARTISTS, "A", "", 0);
     check(n == WINDOW && strncmp(first, "Artist ", 7) == 0, "letter A lists the Artist names");
+    sqlite3_exec(lib->db, "INSERT INTO stickers(key, name, value) SELECT key, CASE WHEN chip='SID' THEN 'chip.MOS 6581' ELSE 'chip.AY-3-8910' END, '985248'"
+                          " FROM songs WHERE source='modland' AND chip<>'';", NULL, NULL, NULL);
     n = level(lib, "chips", SEL_DRILL_CHIPS, "", "", 0);
-    check(n == 2, "chips: AY and SID");
-    level(lib, "chip artists", SEL_DRILL_CHIP_ARTISTS, "SID", "", 0);
+    check(n == 2 && strcmp(first, "MOS 6581") == 0, "chips: groups the chip.<Name> stickers, label without the prefix, biggest first");
+    level(lib, "chip artists", SEL_DRILL_CHIP_ARTISTS, "MOS 6581", "", 0);
     snprintf(artist, sizeof artist, "%s", first);
-    n = level(lib, "chip songs", SEL_DRILL_CHIP_SONGS, "SID", artist, 0);
+    n = level(lib, "chip songs", SEL_DRILL_CHIP_SONGS, "MOS 6581", artist, 0);
     check(n > 0, "chip songs: the chip's artist has songs");
 
     sqlite3_exec(lib->db, "INSERT INTO songs(key, source, path, name, artist, album, format, added)"
