@@ -554,6 +554,8 @@ struct sel_engine {
     sel_tag ex_tags[3];                       /* I285-finish-2: the source extras' title + artist under the decoder's metadata */
     sel_tag state_meta[SEL_META_UTF8_TAGS];    /* I444: song.meta with Latin-1 text converted */
     char state_text[SEL_META_UTF8_TEXT];
+    sel_tag cat_tags[2];                       /* I1522-YTNAME4: the catalogue title over a decoder that reports none */
+    char cat_title[256];
     char icy_title[256];
     char lyr_for[512];                         /* path the lyrics were chosen for; a seek reopens the song, not its lyrics */
     unsigned lyr_seen;                         /* library lyrics sequence already looked at */
@@ -13602,6 +13604,20 @@ static void refresh_snapshot(sel_engine* e) {
                 e->ex_tags[n].tag = m != NULL ? SEL_TAG_MORE : SEL_TAG_END;
                 e->ex_tags[n].value = (uintptr_t)m;
                 song->meta = e->ex_tags;
+            }
+        }
+        if (sl->path != NULL && sl->path[0] != '/') {
+            /* I1522-YTNAME4: a catalogue key (dlna:, youtube:) whose stream carries no title tag shows the catalogue title, the name its
+             * queue row shows (sel_engine_queue_name), not the last part of the key. Cached read, never waits (RULES 1a). */
+            const char* dt = song->meta != NULL ? (const char*)sel_tag_find(song->meta, SEL_META_TITLE, 0) : NULL;
+
+            if ((dt == NULL || dt[0] == '\0') && sel_engine_song_text(e, SEL_SONG_TEXT_TITLE, sl->path, e->cat_title, sizeof e->cat_title) == 1 &&
+                e->cat_title[0] != '\0') {
+                e->cat_tags[0].tag = SEL_META_TITLE;
+                e->cat_tags[0].value = (uintptr_t)e->cat_title;
+                e->cat_tags[1].tag = song->meta != NULL ? SEL_TAG_MORE : SEL_TAG_END;
+                e->cat_tags[1].value = (uintptr_t)song->meta;
+                song->meta = e->cat_tags;
             }
         }
         if (song->meta != NULL) {

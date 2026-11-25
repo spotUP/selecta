@@ -28,3 +28,10 @@ endif()
 if(NOT "${q}" MATCHES "qname 0 Chip Dream\n")
   message(FATAL_ERROR "the queued youtube row must show its library title, not youtube:<id>:\n${q}")
 endif()
+# I1522-YTNAME4: the Now Playing page's own "Next in Queue" list drew the last part of the path (youtube:<id>, 184718.mp3)
+# while the side panel beside it showed the title. With a song playing, the next row must show the same library title.
+dui_run(n --db "${db}" --ui desktop --backend mem --view nowplaying --canvas 1280x800 --clock fixed --stats
+  --exec "QUEUE_ADD ${HERE}/../m3/lyrics/ambient.mod" --exec "QUEUE_ADD youtube:aaaaaaaaaaa" --exec "PLAY" --input "${WORK}/in.txt")
+if(NOT "${n}" MATCHES "np_page_next \\[Chip Dream\\]\n")
+  message(FATAL_ERROR "the Now Playing page's next queue row must show the library title, not the path's last part:\n${n}")
+endif()
