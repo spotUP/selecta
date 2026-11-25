@@ -43,6 +43,7 @@
 #include "shuffle.h"
 #include "local.h"
 #include "song_key.h"
+#include "sid_chips.h"
 #include "songlen.h"
 #include "export/export.h"
 #include "sources/hippo_net.h"
@@ -307,6 +308,8 @@ typedef struct sel_slot {
     uint32_t rendered_frames; /* frames the RENDER replayer produced this subsong */
     sel_rp_info rp_info;
     uint8_t* song_data;
+    const char* sid_chip[2]; /* I1521a-HVSCONLINE: SID models from the file's PSID/RSID header (static names), sid_chip_n of them */
+    uint32_t sid_chip_n, sid_clock;
     sel_live* stream; /* I195b: live download behind song_data's head, closed after rp_close */
     sel_file_stream* fstream; /* I184d: local file read in pieces behind song_data's head, closed after rp_close */
     uint32_t stream_noted; /* audio side: the first-audio sentinel ran */
@@ -2943,6 +2946,27 @@ static void wq_meta_fill_done(sel_engine* e, sel_wq_op* op) {
     }
 }
 
+static void wq_chip_fill_run(sel_library* lib, sel_wq_op* op) {
+    op->rc = sel_library_chip_fill(lib, op->s[0], op->s[1], op->s[2], op->u1);
+}
+
+/* I1521a-HVSCONLINE: an online HVSC song is never scanned as a file, so it has no chip.* stickers until it plays; the play fetched its
+ * bytes anyway, so the header's SID models go in then (the Chip browse level reads them). Queued like the history row: neither the
+ * audio nor the UI thread waits, and the library rewrites nothing that already holds the value. */
+static void chip_fill_writeback(sel_engine* e, const sel_slot* sl) {
+    char key[SEL_DEFERRED_PATH_MAX + 8];
+    sel_wq_op* op;
+
+    if (e->lib == NULL || sl->path == NULL || sl->sid_chip_n == 0) return;
+    song_key(sl->path, key, sizeof key);
+    if (strncmp(key, "hvsc:", 5) != 0) return; /* a local or saved file got its stickers from the scan */
+    op = wq_new4(e, wq_chip_fill_run, NULL, key, sl->sid_chip[0], sl->sid_chip_n > 1 ? sl->sid_chip[1] : "", NULL);
+    if (op != NULL) {
+        op->u1 = sl->sid_clock;
+        wq_submit(e);
+    }
+}
+
 /* I1314a: a scan that described a song by its signature (SEL_RP_SCAN_META) left title, author and length empty; once the song is open its
  * player's metadata fills them. Queued like the history row; the library writes only the fields of the row that are still empty, and
  * the commit moves library_serial, so every view re-reads. */
@@ -2957,6 +2981,7 @@ static void meta_fill_writeback(sel_engine* e, sel_slot* sl) {
     char key[SEL_DEFERRED_PATH_MAX + 8];
     sel_wq_op* op;
 
+    chip_fill_writeback(e, sl);
     if (e->lib == NULL || sl->path == NULL) return;
     meta = slot_meta(sl);
     if (meta == NULL) return;
@@ -3410,6 +3435,8 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
     sl->rp_hooks = hooks;
     sel_plugin_hold(hooks, 1);
     sl->song_data = data; /* the replayer reads it until close */
+    sl->sid_chip_n = data != NULL ? sel_sid_chips(data, size, sl->sid_chip) : 0u;
+    sl->sid_clock = data != NULL ? sel_sid_clock(data, size) : 0u;
     sl->stream = live;
     sl->fstream = fs;
     sl->stream_noted = 0;

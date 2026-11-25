@@ -1,5 +1,9 @@
-/* I1521a-HVSCCHIP: SID model from synthetic PSID/RSID headers. */
+/* I1521a-HVSCCHIP: SID model from synthetic PSID/RSID headers. I1521a-HVSCONLINE: sel_library_chip_fill, the play-time chip.* write of
+ * an online HVSC song (engine chip_fill_writeback), writes once and leaves a sticker that holds the value alone. */
 #include "sid_chips.h"
+#include "db/db.h"
+#include <selecta/host.h>
+#include <selecta/machine.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -42,6 +46,22 @@ int main(void) {
         check(sel_sid_clock(h, sizeof h) == 985248u, "pal clock");
         h[0x77] = 0x0C;
         check(sel_sid_clock(h, sizeof h) == 985248u, "both clock is pal");
+    }
+    {
+        sel_library* lib = sel_library_open(sel_host_default(), sel_machine_fake("a060"), 0, ":memory:");
+        const char* key = "hvsc:MUSICIANS/H/Hubbard_Rob/Commando.sid";
+        char v[16];
+
+        check(lib != NULL, "open");
+        if (lib != NULL) {
+            check(sel_library_chip_fill(lib, key, "MOS 6581", "", 985248u) == 2, "fill writes");
+            check(sel_library_sticker_get(lib, key, "chip.MOS 6581", v, sizeof v) && strcmp(v, "985248") == 0, "sticker value");
+            check(!sel_library_sticker_get(lib, key, "chip.", v, sizeof v), "empty second chip skipped");
+            check(sel_library_chip_fill(lib, key, "MOS 6581", NULL, 985248u) == 1, "second play writes nothing");
+            check(sel_library_chip_fill(lib, key, "MOS 6581", "MOS 8580", 985248u) == 2, "new chip writes");
+            check(sel_library_sticker_get(lib, key, "chip.MOS 8580", v, sizeof v) && strcmp(v, "985248") == 0, "second sticker");
+            sel_library_close(lib);
+        }
     }
     if (fails == 0) {
         printf("library_sid_chips_ok\n");
