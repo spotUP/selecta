@@ -154,6 +154,28 @@ int main(void) {
     v = sel_engine_state(e)->view;
     CHECK(row_of(e, "From ") == UINT32_MAX); /* no query, no sections */
 
+    /* I1481: empty library (before any hit is played and pinned) and no source with hits: one "Nothing synced yet" section with the Add Folder and Sync Sources action rows; Enter on them plays nothing. */
+    atomic_store(&g_none, 1);
+    CHECK(send_line(e, "SOURCE_SEARCH * \"xyz\""));
+    drain(e);
+    v = sel_engine_state(e)->view;
+    {
+        uint32_t h_n = row_of(e, "Nothing synced yet");
+        char line[64];
+
+        before = sel_engine_state(e)->queue_count;
+        CHECK(h_n != UINT32_MAX && h_n + 3u < v->row_n);
+        CHECK(v->rows[h_n + 1u].key == NULL && strcmp(v->rows[h_n + 2u].text, "Add Folder") == 0 && strcmp(v->rows[h_n + 2u].key, "action:add_folder") == 0);
+        CHECK(strcmp(v->rows[h_n + 3u].text, "Sync Sources") == 0 && strcmp(v->rows[h_n + 3u].key, "action:sync_sources") == 0);
+        snprintf(line, sizeof line, "VIEW_CURSOR %u", (unsigned)(h_n + 2u));
+        CHECK(send_line(e, line));
+        sel_engine_pump(e, sink, NULL);
+        CHECK(send_line(e, "VIEW_ACTIVATE"));
+        sel_engine_pump(e, sink, NULL);
+        CHECK(sel_engine_state(e)->queue_count == before);
+    }
+    atomic_store(&g_none, 0);
+
     /* A query whose first source blocks: its section shows Searching while the others have not started. */
     CHECK(send_line(e, "SOURCE_SEARCH * \"slow\""));
     sel_engine_pump(e, sink, NULL);
@@ -212,26 +234,11 @@ int main(void) {
         CHECK(st->queue_playing == st->queue[before].id); /* the key was started, not only queued */
     }
 
-    /* I1481: empty library and no source with hits: one "Nothing synced yet" section with the Add Folder and Sync Sources action rows; Enter on them plays nothing. */
+    /* I1481: the hit played above was pinned into the library, so it holds a song: a no-hit search no longer says nothing is synced. */
     atomic_store(&g_none, 1);
     CHECK(send_line(e, "SOURCE_SEARCH * \"xyz\""));
     drain(e);
-    v = sel_engine_state(e)->view;
-    {
-        uint32_t h_n = row_of(e, "Nothing synced yet");
-        char line[64];
-
-        before = sel_engine_state(e)->queue_count;
-        CHECK(h_n != UINT32_MAX && h_n + 3u < v->row_n);
-        CHECK(v->rows[h_n + 1u].key == NULL && strcmp(v->rows[h_n + 2u].text, "Add Folder") == 0 && strcmp(v->rows[h_n + 2u].key, "action:add_folder") == 0);
-        CHECK(strcmp(v->rows[h_n + 3u].text, "Sync Sources") == 0 && strcmp(v->rows[h_n + 3u].key, "action:sync_sources") == 0);
-        snprintf(line, sizeof line, "VIEW_CURSOR %u", (unsigned)(h_n + 2u));
-        CHECK(send_line(e, line));
-        sel_engine_pump(e, sink, NULL);
-        CHECK(send_line(e, "VIEW_ACTIVATE"));
-        sel_engine_pump(e, sink, NULL);
-        CHECK(sel_engine_state(e)->queue_count == before);
-    }
+    CHECK(sel_engine_state(e)->library_songs == 1u && row_of(e, "Nothing synced yet") == UINT32_MAX);
     atomic_store(&g_none, 0);
 
     sel_engine_destroy(e);
