@@ -58,7 +58,7 @@ typedef struct sel_source {
     const char* about;
     const sel_tag* tags; /* SEL_SRC_HAS_LISTS, SEL_SRC_HOSTED_BY, SEL_SRC_HAS_MD5, SEL_SRC_TRANSPORTS */
     int (*listing)(void* st, sel_listing_sink* out, sel_progress* p);
-    /* Format / artist / name from a path: fills out[0..3] (SRC_FORMAT, SRC_ARTIST, SRC_NAME, END); the
+    /* Format / artist / name from a path: fills out[0..4] (SRC_FORMAT, SRC_ARTIST, SRC_NAME, optional SRC_ALBUM, END); the
      * strings are copied into `scratch` (n bytes). 0 when the path has no such structure. */
     int (*parse)(const char* path, char* scratch, size_t n, sel_tag* out);
     const sel_transport* (*transport)(void* st);

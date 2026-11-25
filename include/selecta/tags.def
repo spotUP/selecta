@@ -502,6 +502,8 @@ SEL_TAG(SRC, SNOOZED,          0x701a, INT)
 SEL_TAG(SRC, SEARCHABLE,       0x701b, INT)
 /* SOURCES rows (I814): 1 when the source has a sync hook (LIBRARY_SYNC can name it); a search-only source (Modules.pl) is never due and gets no Sync button. */
 SEL_TAG(SRC, SYNCABLE,         0x701c, INT)
+/* I1521a: album from a source path parse (Modland <artist>/<album>/<file>); absent = none */
+SEL_TAG(SRC, ALBUM,            0x701d, STR)
 
 /* META STR values come from the song file. The host stores and draws UTF-8: a value that is valid UTF-8 is kept,
  * anything else is read as ISO-8859-1 (Amiga module text) and converted where it enters the host (I444,
