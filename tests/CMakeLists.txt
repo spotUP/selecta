@@ -4690,6 +4690,11 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_pipe.cmake")
   set_tests_properties(youtube-pipe PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_pipe_ok")
+  # I285g-2: the video URL through `yt-dlp -g` (pref sources.youtube_video) lands in song.video_url; cache, pref off, failure, long line.
+  add_test(NAME youtube-video
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_video.cmake")
+  set_tests_properties(youtube-video PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_video_ok")
   # I285p-P2: SoundCloud and Vimeo over the shared yt-dlp runner (fake yt-dlp): scsearch rows with track/artist/album/duration,
   # pasted set and showcase links import as lists, a pasted Vimeo video is one row, hostile entries are no rows.
   add_test(NAME ytdlp-sites

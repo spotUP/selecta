@@ -31,5 +31,5 @@ endfunction()
 choice_run(pref "wait 100\n" viz_levels)
 choice_run(click "wait 100\nviz 3\nwait 100\n" viz_sidregs)
 choice_run(key "wait 100\nkey ctrl+8\nwait 100\n" viz_sidregs)
-# 4. I1386: the Cover Art entry is listed (plugins 6) and a stored pick selects it; the pick draws the cover path of the host.
+# 4. I1386: the Cover Art entry is listed (plugins 7 with Video, I285g-4) and a stored pick selects it; the pick draws the cover path of the host.
 choice_run(cover "wait 100\n" viz_cover viz_cover)

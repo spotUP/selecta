@@ -77,6 +77,10 @@ enum { SEARCH_DEBOUNCE_MS = 250, SEARCH_ROW_H = 32, SEARCH_FACETS = 4, SEARCH_CH
 #define desk_backend_open(w, h, idx) desk_rtg_open((w), (h), (idx))
 #elif defined(SELECTA_DESKTOP_SDL)
 #include "backend_sdl.h"
+#include "video_sync.h"
+#if !defined(SELECTA_DESKTOP_RTG) && !defined(SELECTA_DESKTOP_AGA) /* AGA/RTG host builds also define SDL */
+#define DESK_VIDEO 1 /* I285g-4: the plain SDL backend has a video shim (AVFoundation on Mac, a stub elsewhere) */
+#endif
 #define DESK_BACKEND_NAME "sdl"
 #define desk_backend_depth(b) ((void)(b), 32)
 #define DESK_BACKEND_INDEX8 0
@@ -167,7 +171,7 @@ typedef struct pls_meta_row {
 #define SEARCH_SCOPE_LIBRARY "@library" /* I1019f: the scope of the Library source chip (the library alone, no From sections) */
 struct desk;
 static int desk_scope_online(const struct desk* d);
-#define DESK_VIZ_MAX 6u /* I434j3: the visualizer plugins the desktop lists: scope, levels, spectrum, SID PatternScope; I1052: Krakatoa (Mac); I1386: + host-drawn Cover Art */
+#define DESK_VIZ_MAX 7u /* I434j3: the visualizer plugins the desktop lists: scope, levels, spectrum, SID PatternScope; I1052: Krakatoa (Mac); I1386: + host-drawn Cover Art */
 #define DESK_DEV_MAX 16u /* I1039: output devices the picker lists */
 #define DESK_COVER_CACHE 12 /* I845: distinct covers on one screen (queue, shelves, grid) */
 
@@ -220,6 +224,11 @@ typedef struct desk {
     char zoom_str[8];       /* the zoom setting for the stats line: fit, 75, 100, 125 or 150 */
 #ifdef SELECTA_DESKTOP_SDL
     desk_sdl* sdl;          /* --backend sdl: the window the canvas is presented in (DUI-P2-7) */
+#ifdef DESK_VIDEO
+    uint32_t* video_px;     /* I285g-4: the latest video frame, BGRA, grown like viz_px */
+    uint32_t video_cap;     /* pixels video_px holds */
+    sel_video_sync video_sync; /* I285g-4: audio clock to video target, seek detection */
+#endif
 #endif
     sel_gui_timeline tl;    /* the animation timeline (DUI-P3-5): at most 16 tweens, Q16 values, ms */
     uint32_t now_ms;        /* the UI clock: virtual in the mem backend (--input `wait N`), SDL ticks when live */
@@ -2191,6 +2200,57 @@ static void cover_spinner(desk* d, sel_gui_rect ar) {
     draw_search_spinner(d, ar.x + ar.w / 2, ar.y + ar.h / 2, (ar.w < ar.h ? ar.w : ar.h) / 8);
     d->cover_spins++;
 }
+
+#ifdef DESK_VIDEO
+/* I285g-4: the song's video frame (song.video_url, set only when sources.youtube_video is on), 16:9 letterboxed in ar on
+ * the surface colour, at the audio clock minus the output latency. 0 when there is no url or no frame yet: the caller
+ * draws the cover instead. Opening the same url again is a no-op in the shim, NULL closes it. */
+static int video_draw(desk* d, sel_gui_rect ar, int32_t radius) {
+    const sel_state* st = sel_engine_state(d->engine);
+    sel_engine_stats es;
+    uint32_t target = 0, w, h, need;
+    if (d->sdl == NULL || ar.w < 16 || ar.h < 16) {
+        return 0;
+    }
+    desk_sdl_video_open(d->sdl, st->song.video_url);
+    if (st->song.video_url == NULL) {
+        return 0;
+    }
+    sel_engine_stats_get(d->engine, &es);
+    (void)sel_video_sync_step(&d->video_sync, st->song.position_ms, es.out_latency_ms, st->play == SEL_PLAYING,
+                              d->now_ms, &target);
+    w = (uint32_t)ar.w;
+    h = w * 9u / 16u;
+    if (h > (uint32_t)ar.h) {
+        h = (uint32_t)ar.h;
+        w = h * 16u / 9u;
+    }
+    need = w * h;
+    if (need > d->video_cap) {
+        if (d->video_px != NULL) {
+            d->host->mem_free(d->host, d->video_px);
+        }
+        d->video_px = (uint32_t*)d->host->mem_alloc(d->host, need * 4u, SEL_MEM_FAST);
+        d->video_cap = d->video_px != NULL ? need : 0u;
+        if (d->video_px == NULL) {
+            return 0;
+        }
+    }
+    if (!desk_sdl_video_frame(d->sdl, target, st->play == SEL_PLAYING, w, h, d->video_px)) {
+        return 0;
+    }
+    sel_gui_fill_rect(d->canvas, ar, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]));
+    sel_gui_set_region(d->canvas, SEL_GUI_RGN_TILE);
+    sel_gui_blit_image_round(d->canvas,
+                             rect_of(ar.x + (ar.w - (int32_t)w) / 2, ar.y + (ar.h - (int32_t)h) / 2, (int32_t)w, (int32_t)h),
+                             d->video_px, (int32_t)w, (int32_t)h, (int32_t)w, radius);
+    sel_gui_set_region(d->canvas, SEL_GUI_RGN_UI);
+    sel_gui_dirty_add(d->canvas, ar);
+    return 1;
+}
+#else
+#define video_draw(d, ar, radius) 0
+#endif
 
 static int cover_draw(desk* d, sel_gui_rect ar, const char* key, int32_t radius) {
     const uint32_t* art;
@@ -7799,10 +7859,10 @@ static int viz_host_position(void* user, uint32_t* order) {
 }
 
 static void viz_load(desk* d) {
-    static const char* const ids[VIZ_MAX - 1u] = {"viz_scope", "viz_levels", "viz_spectrum", "viz_sidregs", "viz_krakatoa"};
+    static const char* const ids[] = {"viz_scope", "viz_levels", "viz_spectrum", "viz_sidregs", "viz_krakatoa"}; /* I285g-4: sized by its entries, not VIZ_MAX: host-drawn slots (Cover Art, Video) left NULL ids that crashed the lookup */
     uint32_t i;
     d->viz_n = 0u;
-    for (i = 0; d->find_plugin != NULL && i < VIZ_MAX - 1u; i++) {
+    for (i = 0; d->find_plugin != NULL && i < sizeof ids / sizeof ids[0]; i++) {
         const sel_tag* desc = d->find_plugin(SEL_PLUGIN_KIND_VIZ, ids[i]);
         const sel_tag* hooks = desc != NULL ? sel_plugin_resolve((const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0)) : NULL; /* I1193b-M1 */
         uintptr_t fn = hooks != NULL ? sel_tag_find(hooks, SEL_VIZ_FRAME, 0) : 0;
@@ -7832,6 +7892,17 @@ static void viz_load(desk* d) {
         d->viz_key[d->viz_n] = NULL;
         d->viz_indexed[d->viz_n] = NULL;
         d->viz_n++;
+#ifdef DESK_VIDEO
+        if (d->viz_n < DESK_VIZ_MAX) { /* I285g-4: the song's video, host drawn like Cover Art; the cover when there is none */
+            d->viz_fn[d->viz_n] = NULL;
+            d->viz_id[d->viz_n] = "viz_video";
+            d->viz_name[d->viz_n] = "Video";
+            d->viz_stats[d->viz_n] = NULL;
+            d->viz_key[d->viz_n] = NULL;
+            d->viz_indexed[d->viz_n] = NULL;
+            d->viz_n++;
+        }
+#endif
     }
 }
 
@@ -7938,6 +8009,10 @@ static void viz_draw_area(desk* d, sel_gui_rect r, uint32_t idx) {
         sel_gui_rect ar = rect_of(r.x + (r.w - e) / 2, r.y + (r.h - e) / 2, e, e);
         const char* path = st->song.path;
         sel_gui_fill_rect(d->canvas, r, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]));
+        if (strcmp(d->viz_id[idx], "viz_video") == 0 && video_draw(d, r, 0)) { /* I285g-4: the whole area, 16:9 */
+            sel_gui_dirty_add(d->canvas, r);
+            return;
+        }
         if (!cover_draw(d, ar, path, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]))) {
             song_platform_cover(d, ar, path, d->uim.frame.title, &d->pc_bar);
         }
@@ -14000,7 +14075,7 @@ static void draw_nowplaying(desk* d) {
     d->np_art = ar;
     d->np_panel = pn;
     d->cover_square = 1;
-    if (cover_draw(d, ar, st->song.path, 0)) { /* I692: the full-bleed cover; np_art_average below reads the pixels it drew */
+    if (video_draw(d, ar, 0) || cover_draw(d, ar, st->song.path, 0)) { /* I692: the full-bleed cover (I285g-4: or the video frame); np_art_average below reads the pixels it drew */
         d->cover_np++;
         d->pc_np = 0;
     } else {
@@ -14289,7 +14364,10 @@ static void draw_nowplaypage(desk* d) {
     sel_gui_clip_push(d->canvas, mn);
     draw_text(d, rect_of(mn.x + mg, mn.y + lpx(d, 12), mn.w - 2 * mg - lpx(d, 80), lpx(d, page_title_h(d))), "Now Playing", 1, 32, text);
     ar = rect_of(mn.x + mg, mn.y + lpx(d, page_y(d, 64)), side, side);
-    if (cover_draw(d, ar, st->song.path, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]))) { /* I692 */
+    if (video_draw(d, ar, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]))) { /* I285g-4: no scrim over video */
+        d->cover_np++;
+        d->pc_page = 0;
+    } else if (cover_draw(d, ar, st->song.path, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]))) { /* I692 */
         d->cover_np++;
         d->pc_page = 0;
         cover_overlay_text(d, ar, st->song.path, f->artist, f->title); /* I1488 */
@@ -18212,6 +18290,11 @@ static void desk_close(void* state) {
             if (d->viz_px != NULL) {
                 d->host->mem_free(d->host, d->viz_px);
             }
+#ifdef DESK_VIDEO
+            if (d->video_px != NULL) {
+                d->host->mem_free(d->host, d->video_px);
+            }
+#endif
             if (d->viz_cv != NULL) {
                 d->host->mem_free(d->host, d->viz_cv);
             }

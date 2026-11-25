@@ -270,7 +270,7 @@ static const sel_source g_bandcamp = {
     "Search and play Bandcamp tracks and albums through your own yt-dlp (not bundled; install it first).",
     g_tags, NULL, bc_parse, NULL, bc_url, bc_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_SLOW_SEARCH | SEL_SOURCE_PIPE_SEEK,
     NULL, bc_play_url,
-    bc_search, bc_search_ready, bc_expand,
+    bc_search, bc_search_ready, bc_expand, NULL, NULL,
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

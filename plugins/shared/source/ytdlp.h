@@ -54,6 +54,8 @@ void ytdlp_stats(uint32_t* runs, const char** state);
 int ytdlp_read_entries(FILE* f, sel_search_sink* sink, const ytdlp_site* site);
 /* The `pipe:` command that plays path ("<path>" or "<path>@<seconds>", a seek); 0 when the path is refused or out is short. */
 int ytdlp_play_url(const sel_host* host, const ytdlp_site* site, const char* path, char* out, size_t n);
+/* I285o3: the chapters of the info JSON the play pipe wrote for `path`; 1 read, 0 not there yet. */
+int ytdlp_extras(const ytdlp_site* site, const char* path, sel_song_extras* out);
 /* Playlist import: `yt-dlp --flat-playlist --dump-single-json <url>`; the row count, -1 when the helper fails. */
 int ytdlp_expand(const sel_host* host, const ytdlp_site* site, const char* url, sel_search_sink* sink);
 

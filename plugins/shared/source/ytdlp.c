@@ -382,6 +382,7 @@ static uint64_t fnv1a64(const char* s) {
 int ytdlp_play_url(const sel_host* host, const ytdlp_site* site, const char* path, char* out, size_t n) {
     char base[256], arg[512], sect[48];
     const char* at;
+    const char* info;
     size_t len;
     unsigned long start = 0;
 
@@ -410,22 +411,182 @@ int ytdlp_play_url(const sel_host* host, const ytdlp_site* site, const char* pat
     if (start > 0ul) {
         snprintf(sect, sizeof sect, "--download-sections '*%lu-' ", start);
     }
+    /* I285o3: a first play also writes yt-dlp's info JSON next to the spool (ytdlp_extras reads its chapters); a seek reuses it */
+    info = start == 0ul ? "--write-info-json -o \"infojson:$H\" " : "";
     YT_ADD(&g_runs, 1u);
     spool_dir_init();
     /* I285z3: the FLAC of a whole play is spooled to <dir>/<site>-<hash>.flac (.part while it arrives, renamed only when the pipeline ends
      * cleanly, so a killed pipe leaves no half file). A seek with the finished spool present is `ffmpeg -ss` on that file: no yt-dlp restart,
      * no 10 s resolve. Without ffmpeg (or under the test hook) nothing is spooled and a seek restarts yt-dlp as before. Other songs' files are
-     * removed first, except the 3 newest (I285m: a prewarm of the next song runs this while the current song still spools, so the current one
-     * must survive). */
-    return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "set -o pipefail; S='%s'; F=\"$S/%s-%016llx.flac\"; mkdir -p \"$S\"; "
-                            "ls -t \"$S\" | tail -n +4 | while IFS= read -r f; do case \"$S/$f\" in \"$F\"*) ;; *) rm -f \"$S/$f\";; esac; done; "
+     * removed first, except the 6 newest (I285m: a prewarm of the next song runs this while the current song still spools, so the current one
+     * must survive; I285o3: a song has two files, <name>.flac and <name>.info.json, and every "$H".* file of this song is kept). */
+    return snprintf(out, n, "pipe:" YTDLP_PATH_SETUP "set -o pipefail; S='%s'; H=\"$S/%s-%016llx\"; F=\"$H.flac\"; mkdir -p \"$S\"; "
+                            "ls -t \"$S\" | tail -n +7 | while IFS= read -r f; do case \"$S/$f\" in \"$H\".*) ;; *) rm -f \"$S/$f\";; esac; done; "
                             "if [ -z \"${SELECTA_YTDLP_DIRS+x}\" ] && command -v ffmpeg >/dev/null 2>&1; then "
                             "if [ -s \"$F\" ]; then exec ffmpeg -loglevel error -ss %lu -i \"$F\" -c copy -f flac pipe:1; fi; "
-                            "yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' --no-playlist %s-o - '%s' 2>/dev/null | "
+                            "yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' --no-playlist %s%s-o - '%s' 2>/dev/null | "
                             "ffmpeg -loglevel error -i pipe:0 -vn -c:a flac -compression_level 0 -f flac pipe:1%s; "
-                            "else yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' --no-playlist %s-o - '%s' 2>/dev/null | cat; fi",
-                    g_spool, site->id, (unsigned long long)fnv1a64(base), start, ytdlp_login_flag(host), sect, arg,
-                    start == 0ul ? " | tee \"$F.part\" && mv \"$F.part\" \"$F\"" : "", ytdlp_login_flag(host), sect, arg) < (int)n;
+                            "else yt-dlp --no-warnings --socket-timeout 15 %s-f 'bestaudio[ext=webm]/bestaudio' --no-playlist %s%s-o - '%s' 2>/dev/null | cat; fi",
+                    g_spool, site->id, (unsigned long long)fnv1a64(base), start, ytdlp_login_flag(host), sect, info, arg,
+                    start == 0ul ? " | tee \"$F.part\" && mv \"$F.part\" \"$F\"" : "", ytdlp_login_flag(host), sect, info, arg) < (int)n;
+}
+
+/* I285o3: a JSON number at `c` as milliseconds (integer part and up to 3 decimals, no floating point for 68k). Returns the first
+ * byte after the number with white space skipped. */
+static int read_ms(FILE* f, int c, uint32_t* ms) {
+    uint32_t v = 0, frac = 0, scale = 1000u;
+
+    for (; c >= '0' && c <= '9'; c = getc(f)) {
+        if (v < 4000000u) {
+            v = v * 10u + (uint32_t)(c - '0');
+        }
+    }
+    if (c == '.') {
+        for (c = getc(f); c >= '0' && c <= '9'; c = getc(f)) {
+            if (scale > 1u) {
+                scale /= 10u;
+                frac += (uint32_t)(c - '0') * scale;
+            }
+        }
+    }
+    *ms = v * 1000u + frac;
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+        c = sel_json_skip_ws(f);
+    }
+    return c;
+}
+
+/* Cuts a UTF-8 sequence the 64-byte title cap split in half. */
+static void utf8_trim(char* s) {
+    size_t n = strlen(s), i = n, need;
+
+    while (i > 0 && ((unsigned char)s[i - 1] & 0xC0u) == 0x80u) {
+        i--;
+    }
+    if (i == 0 || ((unsigned char)s[i - 1] & 0x80u) == 0) {
+        return;
+    }
+    need = ((unsigned char)s[i - 1] & 0xE0u) == 0xC0u ? 2 : ((unsigned char)s[i - 1] & 0xF0u) == 0xE0u ? 3 : 4;
+    if (n - (i - 1) < need) {
+        s[i - 1] = '\0';
+    }
+}
+
+/* One chapter object {"start_time": 314.0, "title": "..", ..}, its '{' consumed. */
+static int read_chapter(FILE* f, uint32_t* ms, char* title, size_t tn) {
+    char key[24];
+    int c, end;
+
+    for (;;) {
+        c = sel_json_skip_ws(f);
+        if (c == '}') {
+            return 1;
+        }
+        if (c == ',') {
+            continue;
+        }
+        if (c != '"' || !sel_json_read_string(f, key, sizeof key) || sel_json_skip_ws(f) != ':') {
+            return 0;
+        }
+        c = sel_json_skip_ws(f);
+        if (c == '"') {
+            if (!sel_json_read_string(f, strcmp(key, "title") == 0 ? title : NULL, strcmp(key, "title") == 0 ? tn : 0)) {
+                return 0;
+            }
+            continue;
+        }
+        if (strcmp(key, "start_time") == 0 && c >= '0' && c <= '9') {
+            end = read_ms(f, c, ms);
+        } else if (c == EOF || !sel_json_skip_value(f, c, &end)) {
+            return 0;
+        }
+        if (end == '}') {
+            return 1;
+        }
+        if (end != ',') {
+            return 0;
+        }
+    }
+}
+
+/* I285o3: the "chapters" array of the info JSON the play pipe wrote for `path` (<spool>/<site>-<hash>.info.json). 1 read (no
+ * chapters is a read with chapter_count 0), 0 while the file is missing or not complete. */
+int ytdlp_extras(const ytdlp_site* site, const char* path, sel_song_extras* out) {
+    char base[256], p[400], key[24];
+    const char* at;
+    size_t len;
+    FILE* f;
+    int c, end, ok = 0;
+
+    if (path == NULL || out == NULL) {
+        return 0;
+    }
+    at = strchr(path, '@');
+    len = at != NULL ? (size_t)(at - path) : strlen(path);
+    if (len >= sizeof base) {
+        return 0;
+    }
+    memcpy(base, path, len);
+    base[len] = '\0';
+    spool_dir_init();
+    if (snprintf(p, sizeof p, "%s/%s-%016llx.info.json", g_spool, site->id, (unsigned long long)fnv1a64(base)) >= (int)sizeof p ||
+        (f = fopen(p, "rb")) == NULL) {
+        return 0;
+    }
+    out->chapter_count = 0;
+    if (sel_json_skip_ws(f) == '{') {
+        for (;;) {
+            c = sel_json_skip_ws(f);
+            if (c == ',') {
+                continue;
+            }
+            if (c == '}') {
+                ok = 1;
+                break;
+            }
+            if (c != '"' || !sel_json_read_string(f, key, sizeof key) || sel_json_skip_ws(f) != ':') {
+                break;
+            }
+            c = sel_json_skip_ws(f);
+            if (strcmp(key, "chapters") != 0 || c != '[') {
+                if (c == EOF || !sel_json_skip_value(f, c, &end)) {
+                    break;
+                }
+                if (end == '}') {
+                    ok = 1;
+                    break;
+                }
+                continue;
+            }
+            for (;;) { /* the chapters array; the rest of the file is not needed */
+                uint32_t ms = 0;
+                char title[SEL_EXTRAS_TITLE_MAX];
+
+                c = sel_json_skip_ws(f);
+                if (c == ',') {
+                    continue;
+                }
+                if (c == ']') {
+                    ok = 1;
+                    break;
+                }
+                title[0] = '\0';
+                if (c != '{' || !read_chapter(f, &ms, title, sizeof title)) {
+                    out->chapter_count = 0;
+                    break;
+                }
+                if (out->chapter_count < SEL_EXTRAS_CHAPTERS_MAX) {
+                    utf8_trim(title);
+                    out->chapters[out->chapter_count].start_ms = ms;
+                    memcpy(out->chapters[out->chapter_count].title, title, sizeof title);
+                    out->chapter_count++;
+                }
+            }
+            break;
+        }
+    }
+    fclose(f);
+    return ok;
 }
 
 /* I285p-P8: the host relay client, shared by every yt-dlp source plugin (moved from youtube.c, I285i). The key travels as a query

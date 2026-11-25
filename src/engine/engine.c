@@ -135,6 +135,8 @@
     X(NEXT)                                                                                   \
     X(PREV)                                                                                   \
     X(SEEK)                                                                                   \
+    X(CHAPTER_NEXT)                                                                           \
+    X(CHAPTER_PREV)                                                                           \
     X(QUEUE_ADD)                                                                              \
     X(QUEUE_REMOVE)                                                                           \
     X(QUEUE_CLEAR)                                                                            \
@@ -307,6 +309,7 @@ typedef struct sel_slot {
     sel_file_stream* fstream; /* I184d: local file read in pieces behind song_data's head, closed after rp_close */
     uint32_t stream_noted; /* audio side: the first-audio sentinel ran */
     char* path; /* kept for SUBSONG, which reopens the file in the idle slot */
+    char* video; /* I285g-2: the song's video URL (heap), NULL when none; published as song.video_url */
     uint32_t subsong;
     char dbl_key[SEL_UADE_KEY_CHARS + 1u]; /* I605: UADE content key of the file, for the song length database */
     uint32_t dbl_state;   /* 0 key not read yet, 1 key valid, 2 unreadable (stream, archive member, missing) */
@@ -393,7 +396,9 @@ typedef struct sel_net_read {
     int fail, status;               /* fail: the open failed with `status` */
     int station, seekable, streamed, cancelled; /* streamed: net_stream ran; cancelled: a newer STOP or OPEN ended it */
     uint32_t applied_ms;            /* I285l: the stream was started at this time already (a seek restarted the pipe), 0 = from the start */
+    char video[SEL_STREAM_URL_MAX]; /* I285g-2: the song's video URL from the source's video_url hook, "" when none */
 } sel_net_read;
+#define SEL_VIDEO_QUALITY_DEFAULT 720u /* I285g-2: picture height asked of video_url until the Auto mode row (I285g) picks it */
 
 /* I906g: what a song start reads from the library (best source, per-song config, stored loudness), filled by the rd_play read before the
  * pump starts the song. A start that finds no entry posts the read and waits (play_meta_ready); read_song, song_config_load and
@@ -551,6 +556,13 @@ struct sel_engine {
     char lyr_for[512];                         /* path the lyrics were chosen for; a seek reopens the song, not its lyrics */
     unsigned lyr_seen;                         /* library lyrics sequence already looked at */
     uint32_t lyr_fetches;                      /* DEViLBOX lyrics requests queued (sentinel: stays 0 for lrc / message) */
+    sel_song_extras chap_ex;                   /* I285o3: the source's chapters of chap_for (titles live here) */
+    sel_chapter chap[SEL_CHAPTERS_MAX];        /* song.chapters, pointing into chap_ex */
+    uint32_t chap_count;
+    char chap_for[512];                        /* path the chapters were asked for; a seek keeps them */
+    uint64_t chap_next_ms;                     /* next extras ask (monotonic ms); 0 = done */
+    uint64_t chap_until_ms;                    /* the asking stops here (30 s after the song opened) */
+    uint32_t yt_chapters;                      /* stats: chapters of the last song that had any (sentinel) */
     char radio_seed[SEL_DEFERRED_PATH_MAX]; /* RADIO seed song (queue path or library key), "" radio off (I186) */
     char radio_last[SEL_DEFERRED_PATH_MAX]; /* last song the radio appended, left out of the next draw */
     uint32_t radio_rng;                     /* radio draw state, stepped once per appended song */
@@ -587,6 +599,7 @@ struct sel_engine {
     SEL_THREAD_FIELDS
     uint32_t error_slot;
     int open_failed; /* 1 right after an OPEN whose song failed: the PLAY that follows it must not start the queue (I695e) */
+    char open_video[SEL_STREAM_URL_MAX]; /* I285g-2: video URL of the song the last read_song resolved, "" when none (prepare_slot copies it to the slot) */
     int open_bank_missing; /* I1127c: read_song found a companion bank on no mirror (prepare_slot copies it to the slot) */
     const char* open_source; /* I1072c: display name of the streams source whose song the last read_song resolved, NULL when none */
     int open_status; /* HTTP status of the last failed URL read in read_song, 0 when none (I195g) */
@@ -1825,6 +1838,10 @@ static void cmd_STATUS(sel_engine* e, const sel_message* m) {
     emit_result(e, line);
     snprintf(line, sizeof line, "path=%s", st->song.path != NULL ? st->song.path : "");
     emit_result(e, line);
+    if (st->song.video_url != NULL) {
+        snprintf(line, sizeof line, "video_url=%.200s", st->song.video_url);
+        emit_result(e, line);
+    }
     snprintf(line, sizeof line, "subsong=%u/%u", (unsigned)st->song.subsong, (unsigned)st->song.subsong_count);
     emit_result(e, line);
     snprintf(line, sizeof line, "position_ms=%u", (unsigned)st->song.position_ms);
@@ -1967,6 +1984,10 @@ static void close_slot(sel_engine* e, sel_slot* sl) {
     if (sl->path != NULL) {
         e->host->mem_free(e->host, sl->path);
         sl->path = NULL;
+    }
+    if (sl->video != NULL) {
+        e->host->mem_free(e->host, sl->video);
+        sl->video = NULL;
     }
     sl->frames_left = 0;
     sl->ended = 0;
@@ -2243,6 +2264,7 @@ static void net_station(sel_engine* e, const char* path, sel_net_read* r, uint32
     sel_host shost;
     int sr;
 
+    r->video[0] = '\0';
     r->seekable = sel_source_key_seekable(path); /* I725f: the source answers HTTP Range (podcast) */
     memset(&sctx, 0, sizeof sctx);
     sctx.scfg.host = &e->pl_host;
@@ -2263,6 +2285,9 @@ static void net_station(sel_engine* e, const char* path, sel_net_read* r, uint32
     } else if (sr > 0) {
         r->source = sel_source_stream_name(path);
         r->station = 1;
+        if (!sel_source_video_url(&shost, path, SEL_VIDEO_QUALITY_DEFAULT, r->video, sizeof r->video)) {
+            r->video[0] = '\0';
+        }
     }
 }
 
@@ -2369,6 +2394,7 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
     e->open_status = 0;
     e->open_applied_ms = 0;
     e->open_source = NULL;
+    e->open_video[0] = '\0';
     e->open_bank_missing = 0;
     file_path[0] = '\0';
     char cached[SEL_BROWSE_PATH_MAX];
@@ -2398,6 +2424,7 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
     if (nr->station) {
         e->open_applied_ms = nr->applied_ms;
         e->open_source = nr->source;
+        memcpy(e->open_video, nr->video, strlen(nr->video) + 1u);
         snprintf(resolved, sizeof resolved, "%s", nr->path);
         path = resolved;
     }
@@ -3301,6 +3328,10 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
     if (sl->path != NULL) {
         memcpy(sl->path, path, strlen(path) + 1u);
     }
+    sl->video = e->open_video[0] != '\0' ? e->host->mem_alloc(e->host, strlen(e->open_video) + 1u, SEL_MEM_FAST) : NULL;
+    if (sl->video != NULL) {
+        memcpy(sl->video, e->open_video, strlen(e->open_video) + 1u);
+    }
     if (sl->path == NULL ||
         !start_subsong(e, sl, subsong == SEL_SUBSONG_DEFAULT ? sl->rp_info.default_subsong : subsong)) {
         close_slot(e, sl);
@@ -4049,6 +4080,47 @@ static void cmd_SEEK(sel_engine* e, const sel_message* m) {
         ms = 4000000;
     }
     reopen_current(e, SEL_BEGIN_SEEK, SEL_SUBSONG_DEFAULT, (uint32_t)ms, "SEEK");
+}
+
+/* I285o3 (design 2026-11-24-i285o section 2): chapter moves are plain seeks to a chapter start. NEXT goes to the first chapter
+ * after the position; PREV to the current chapter's start when more than 3 s in, else to the chapter before it. */
+static void chapter_seek(sel_engine* e, int next, const char* who) {
+    const sel_slot* cur = e->cur == SEL_SLOT_NONE ? NULL : &e->slot[e->cur];
+    uint32_t now, i, at = 0;
+
+    if (cur == NULL || cur->rp_state == NULL) {
+        sel_engine_report_error(e, "no_song", who);
+        return;
+    }
+    if (e->chap_count == 0) {
+        sel_engine_report_error(e, "no_chapters", who);
+        return;
+    }
+    now = (uint32_t)((uint64_t)cur->song_frames * 1000u / e->rate);
+    for (i = 0; i + 1u < e->chap_count && e->chap[i + 1u].start_ms <= now; i++) {
+    }
+    if (e->chap[i].start_ms > now) { /* before the first chapter */
+        at = next ? e->chap[i].start_ms : 0u;
+    } else if (next) {
+        if (i + 1u >= e->chap_count) {
+            sel_engine_report_error(e, "range", who);
+            return;
+        }
+        at = e->chap[i + 1u].start_ms;
+    } else {
+        at = now - e->chap[i].start_ms > 3000u || i == 0 ? e->chap[i].start_ms : e->chap[i - 1u].start_ms;
+    }
+    reopen_current(e, SEL_BEGIN_SEEK, SEL_SUBSONG_DEFAULT, at, who);
+}
+
+static void cmd_CHAPTER_NEXT(sel_engine* e, const sel_message* m) {
+    (void)m;
+    chapter_seek(e, 1, "CHAPTER_NEXT");
+}
+
+static void cmd_CHAPTER_PREV(sel_engine* e, const sel_message* m) {
+    (void)m;
+    chapter_seek(e, 0, "CHAPTER_PREV");
 }
 
 /* ---- queue ----------------------------------------------------------- */
@@ -12963,6 +13035,41 @@ static void lyrics_open(sel_engine* e, const sel_slot* sl, const sel_tag* meta) 
 }
 
 /* Takes a finished DEViLBOX answer for the open song, once per answer. */
+/* I285o3 (design section 5): asks the playing song's source for its extras about once a second until they arrive or 30 s pass.
+ * The youtube hook only opens a small spool file, so this runs on the pump. */
+static void chapters_poll(sel_engine* e) {
+    sel_sync_ctx sctx;
+    sel_host shost;
+    uint64_t now;
+    uint32_t i;
+
+    if (e->chap_next_ms == 0) {
+        return;
+    }
+    now = search_now_ms();
+    if (now < e->chap_next_ms) {
+        return;
+    }
+    e->chap_next_ms = now + 1000u < e->chap_until_ms ? now + 1000u : 0;
+    memset(&sctx, 0, sizeof sctx);
+    sctx.scfg.host = &e->pl_host;
+    sctx.scfg.lib = e->lib;
+    sel_sync_host_bind(&shost, &e->pl_host, &sctx);
+    memset(&e->chap_ex, 0, sizeof e->chap_ex);
+    if (sel_source_extras(&shost, e->chap_for, &e->chap_ex) != 1) {
+        return;
+    }
+    e->chap_next_ms = 0;
+    e->chap_count = e->chap_ex.chapter_count < SEL_CHAPTERS_MAX ? e->chap_ex.chapter_count : SEL_CHAPTERS_MAX;
+    for (i = 0; i < e->chap_count; i++) {
+        e->chap[i].start_ms = e->chap_ex.chapters[i].start_ms;
+        e->chap[i].title = e->chap_ex.chapters[i].title;
+    }
+    if (e->chap_count > 0) {
+        e->yt_chapters = e->chap_count;
+    }
+}
+
 static void lyrics_poll(sel_engine* e, const sel_slot* sl) {
     unsigned seq = sel_library_lyrics_seq(e->lib);
     static sel_lyrics_result r;
@@ -13067,7 +13174,11 @@ static void refresh_snapshot(sel_engine* e) {
         e->lyr.count = 0;
         e->lyr_source = SEL_LYRIC_NONE;
         e->lyr_plain[0] = '\0';
+        e->chap_for[0] = '\0';
+        e->chap_count = 0;
+        e->chap_next_ms = 0;
     }
+    song->chapter_index = -1;
     song->sysfile_state = e->sf_wait >= 0 ? e->sf[e->sf_wait].state : SEL_SYSF_ST_NONE;
     song->sysfile_label = e->sf_wait >= 0 ? e->sf[e->sf_wait].decl.label : NULL;
     song->sysfile_name = e->sf_wait >= 0 ? e->sf[e->sf_wait].name : NULL;
@@ -13091,10 +13202,23 @@ static void refresh_snapshot(sel_engine* e) {
         }
         song->duration_ms = song_length_ms(e, &e->slot[e->cur]);
         song->path = sl->path;
+        song->video_url = sl->video;
         song->bank_missing = sl->bank_missing;
         if (sl->path != NULL && strncmp(sl->path, e->lyr_for, sizeof e->lyr_for) != 0) {
             snprintf(e->lyr_for, sizeof e->lyr_for, "%s", sl->path);
             lyrics_open(e, sl, song->meta);
+        }
+        if (sl->path != NULL && strncmp(sl->path, e->chap_for, sizeof e->chap_for) != 0) {
+            snprintf(e->chap_for, sizeof e->chap_for, "%s", sl->path);
+            e->chap_count = 0;
+            e->chap_next_ms = sel_source_key_pipe_seek(sl->path) ? search_now_ms() : 0; /* only pipe sources have extras */
+            e->chap_until_ms = e->chap_next_ms + 30000u;
+        }
+        chapters_poll(e);
+        song->chapter_count = e->chap_count;
+        song->chapters = e->chap_count > 0 ? e->chap : NULL;
+        while (song->chapter_index + 1 < (int32_t)e->chap_count && e->chap[song->chapter_index + 1].start_ms <= song->position_ms) {
+            song->chapter_index++; /* like lyric_line: the last chapter started at or before the position */
         }
         if (sl->pos_valid) {
             song->pattern_pos.order = sl->pos_order;
@@ -13693,6 +13817,7 @@ static void stats_get_live(const sel_engine* e, sel_engine_stats* out) {
     out->group_reads = e->grp_reads;
     out->stats_queries = e->stats_queries;
     out->lyric_fetches = e->lyr_fetches;
+    out->yt_chapters = e->yt_chapters;
     out->library_searches = e->searches;
     out->library_fts_queries = e->fts_queries;
     out->result_count = e->res_count;
