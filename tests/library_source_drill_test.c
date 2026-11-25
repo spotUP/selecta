@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
     for (lo = 1; lo <= ROWS; lo += BATCH) {
         snprintf(sql, sizeof sql,
                  "WITH RECURSIVE n(i) AS (SELECT %d UNION ALL SELECT i + 1 FROM n WHERE i < %d)"
-                  INSERT INTO songs(key, source, path, name, artist, album, year, publisher, chip, format, added)"
+                 " INSERT INTO songs(key, source, path, name, artist, album, year, publisher, chip, format, added)"
                  " SELECT 'modland:' || i, 'modland', '/m/' || i, 'Song ' || i, 'Artist ' || (i * 7919 %% 30011),"
                  " CASE WHEN i %% 13 = 0 THEN 'Album ' || (i %% 400) ELSE '' END, CASE WHEN i %% 3 = 0 THEN 1985 + (i / 3) %% 30 ELSE 0 END,"
                  " CASE WHEN i %% 5 = 0 THEN 'Group ' || (i %% 500) ELSE '' END,"
