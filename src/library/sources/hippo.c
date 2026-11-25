@@ -109,6 +109,7 @@ static const sel_source g_hippo = {
     hippo_search, /* search (I1053a: catalogue) */
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* extras (I285o3) */
 };
 
 const sel_source* sel_source_hippo(void) {

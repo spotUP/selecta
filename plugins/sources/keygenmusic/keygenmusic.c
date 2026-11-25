@@ -100,6 +100,7 @@ static const sel_source g_keygenmusic = {
     keygenmusic_search, /* search (I1053a: catalogue) */
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* extras (I285o3) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

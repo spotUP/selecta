@@ -97,6 +97,7 @@ static const sel_source g_sync_src = {
     NULL,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* extras (I285o3) */
 };
 
 /* I906f2f: like the I906f2e source, but its sync reports a "new this week" count and carries the flag, so sync_collect persists it. */
@@ -120,6 +121,7 @@ static const sel_source g_ntw_src = {
     SEL_SOURCE_SYNCS | SEL_SOURCE_NEW_THIS_WEEK, NULL, NULL, NULL,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* extras (I285o3) */
 };
 
 /* The id PLAYLIST_CREATE answers for the "addf" playlist (LIBRARY_RESULT key "playlist", name, value = id). */
@@ -151,6 +153,7 @@ static const sel_source g_pin_src = {
     "i906f2src", "I906f2 pin source", "", "One search hit.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, pin_search,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* extras (I285o3) */
 };
 
 /* I906f2c: a replayer of one loud constant tone (extension "lvl") so a song opens for real and the adaptive leveler measures it. */
