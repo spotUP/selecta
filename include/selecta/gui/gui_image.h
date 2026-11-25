@@ -16,6 +16,12 @@ void sel_gui_image_scale(const uint32_t* src, int32_t sw, int32_t sh, uint32_t* 
 /* I1384c: fits the whole w x h picture into the edge x edge square `px`, aspect kept, black bars on the short side. 0 on out of memory. */
 int sel_gui_image_fit_square(const uint32_t* img, int32_t w, int32_t h, uint32_t* px, int32_t edge);
 
+/* I285o4b: the centred square cut of a w x h picture: side = the short side; `video` also cuts it to the 16:9 picture (a YouTube
+ * hqdefault is 4:3 with black bars baked in), so a video thumbnail fills the square, never squashed or barred. */
+void sel_gui_image_square_crop(int32_t w, int32_t h, int video, int32_t* x0, int32_t* y0, int32_t* side);
+/* I285o4b: aspect fill: scales that cut into the edge x edge square `px`. 0 on out of memory. */
+int sel_gui_image_fill_square(const uint32_t* img, int32_t w, int32_t h, uint32_t* px, int32_t edge, int video);
+
 /* Thumbnail blob written back to the library: "THM1", width and height as little-endian u16, then the pixel
  * words little-endian. Pack returns the byte count, 0 when `cap` is too small. Unpack returns 1 and fills
  * px/w/h, 0 on a malformed blob or when the pixels do not fit `cap_px`. */
