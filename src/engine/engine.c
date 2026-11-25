@@ -11651,6 +11651,9 @@ static void lib_gen_poll(sel_engine* e) {
         if (g - e->write_gen_seen != p - e->pin_gen_seen) e->gen_pins_only = 0;
         if (g - e->write_gen_seen != t - e->touch_gen_seen) e->gen_touch_only = 0;
         e->gen_pending = 1;
+        /* I1522-YTNAME3: a pin batch wrote songs rows (a queued or played search hit, youtube:<id>). The queue asked its title before the
+         * row existed and the text cache holds that miss; without this the queue shows youtube:<id> until the next scan or restart. */
+        if (p != e->pin_gen_seen) txt_changed(e);
         e->write_gen_seen = g;
         e->pin_gen_seen = p;
         e->touch_gen_seen = t;
