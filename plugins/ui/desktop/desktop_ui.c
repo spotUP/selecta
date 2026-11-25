@@ -9299,6 +9299,98 @@ static void tv_browse(desk* d, const sel_tv_layout* L) {
     }
 }
 
+/* I1522-LOOK7, section 5.5: the results of the query typed on the Mac, read from the search view the desktop Search page
+ * already fills (never waits). Mockup geometry: "Selected" card 560x400 at 96,352 (cover 176, title 48, by-line 30),
+ * "Songs (N)" with up to 4 queue-style rows from 616,352, "Composers" with up to 4 people (round art 112, name 32) at
+ * y 840; no hit at all: one line. Returns 0 while the answer is still on its way and nothing can be drawn.
+ * shortcut: the first song is the selected one and the card has no badges, the TV has no result navigation yet (T20). */
+static int tv_search_results(desk* d, const sel_tv_layout* L) {
+    const sel_view_state* v = sel_engine_state(d->engine)->view;
+    uint32_t muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]), hi = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]);
+    uint32_t raised = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]), hover = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_HOVER]);
+    int32_t rad = sel_tv_token(L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]);
+    const sel_view_row* song[4];
+    const sel_view_row* who[4];
+    uint32_t k, group = 0, songs = 0, people = 0;
+    char buf[200], ext[16];
+    if (v == NULL || v->source != SEL_VIEW_SEARCH) {
+        return 0;
+    }
+    for (k = 0; k < v->row_n; k++) {
+        const sel_view_row* r = &v->rows[k];
+        if (r->kind == SEL_ROW_HEADING) {
+            group = sel_uim_search_group(r->text);
+        } else if ((group == 1u || group == 4u) && !r->album && r->key != NULL) {
+            if (songs < 4u) {
+                song[songs] = r;
+            }
+            songs++;
+        } else if (group == 3u && r->text != NULL && people < 4u) {
+            who[people++] = r;
+        }
+    }
+    if (songs == 0u && people == 0u) {
+        sel_gui_rect ic = tv_r(L, 96, 296, 40, 40);
+        if (d->search_wait) {
+            return 0;
+        }
+        sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_SEARCH, ic, ic.h, muted);
+        snprintf(buf, sizeof buf, "No songs match \"%s\".", d->query);
+        tv_text(d, L, tv_r(L, 152, 296, 1672, 40), buf, 0, 32, muted, 0);
+        return 1;
+    }
+    if (songs > 0u) {
+        const sel_view_row* r = song[0];
+        tv_text(d, L, tv_r(L, 96, 296, 560, 40), "Selected", 1, 32, muted, 0);
+        sel_gui_round_rect(d->canvas, tv_r(L, 96, 352, 560, 400), rad, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]));
+        tv_cover(d, tv_r(L, 128, 384, 176, 176), r->key, r->text != NULL ? r->text : "", rad, &d->tv_pc[4]);
+        tv_text(d, L, tv_r(L, 128, 584, 496, 56), r->text != NULL ? r->text : "", 1, 48, hi, 0);
+        if (r->artist != NULL) {
+            tv_text(d, L, tv_r(L, 128, 644, 496, 40), r->artist, 0, 30, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), 0);
+        }
+        snprintf(buf, sizeof buf, "Songs (%u)", (unsigned)songs);
+        tv_text(d, L, tv_r(L, 616, 296, 1208, 40), buf, 1, 32, muted, 0);
+    }
+    for (k = 0; k < songs && k < 4u; k++) {
+        const sel_view_row* r = song[k];
+        int32_t y = 352 + (int32_t)k * SEL_TV_QUEUE_ROW, bx;
+        uint32_t len_ms = tv_len_ms(d, r->key);
+        if (k == 0u) {
+            sel_gui_round_rect(d->canvas, tv_r(L, 636, y, 1208, SEL_TV_QUEUE_ROW - 4), rad, raised);
+            sel_gui_fill_rect(d->canvas, tv_r(L, 636, y + 14, 6, SEL_TV_QUEUE_ROW - 32), ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]));
+        }
+        snprintf(buf, sizeof buf, "%u", (unsigned)(k + 1u));
+        tv_text(d, L, tv_r(L, 656, y, 48, SEL_TV_QUEUE_ROW - 4), buf, 0, 28, muted, 1);
+        tv_cover(d, tv_r(L, 728, y + 12, 72, 72), r->key, r->text != NULL ? r->text : "", sel_tv_px(L, 8), &d->tv_pc[k]);
+        if (len_ms > 0u) {
+            tv_mmss(buf, sizeof buf, len_ms);
+            tv_text(d, L, tv_r(L, 1708, y, 96, SEL_TV_QUEUE_ROW - 4), buf, 0, 30, muted, 1);
+        }
+        (void)tv_ext(r->key, ext, sizeof ext);
+        bx = tv_badge(d, L, len_ms > 0u ? 1684 : 1804, y + 28, sel_platform_label(sel_platform_of_name(r->key)), k == 0u ? hover : raised, hi);
+        bx = tv_badge(d, L, bx - 12, y + 28, ext, k == 0u ? hover : raised, hi);
+        tv_text(d, L, tv_r(L, 824, y + 10, bx - 848, 44), r->text != NULL ? r->text : "", 1, 36, hi, 0);
+        if (r->artist != NULL) {
+            tv_text(d, L, tv_r(L, 824, y + 54, bx - 848, 36), r->artist, 0, 28, muted, 0);
+        }
+    }
+    if (people > 0u) {
+        tv_text(d, L, tv_r(L, 96, 784, 1728, 40), "Composers", 1, 32, muted, 0);
+    }
+    for (k = 0; k < people; k++) {
+        int32_t x = 96 + (int32_t)k * 440;
+        sel_gui_rect art = tv_r(L, x, 840, 112, 112), ic = tv_r(L, x + 28, 868, 56, 56);
+        sel_gui_round_rect(d->canvas, art, art.w / 2, ARGB(d->theme.token[SEL_GUI_TOKEN_COVER_KIND_ARTIST]));
+        sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_USER, ic, ic.h, ARGB(d->theme.token[SEL_GUI_TOKEN_COVER_TEXT]));
+        tv_text(d, L, tv_r(L, x + 132, who[k]->count > 0u ? 856 : 876, 268, 40), who[k]->text, 1, 32, hi, 0);
+        if (who[k]->count > 0u) {
+            snprintf(buf, sizeof buf, who[k]->count == 1u ? "%u song" : "%u songs", (unsigned)who[k]->count);
+            tv_text(d, L, tv_r(L, x + 132, 898, 268, 34), buf, 0, 26, muted, 0);
+        }
+    }
+    return 1;
+}
+
 /* Section 5.5 Search: the query row (icon 64, text 80, caret, divider), then the empty state: hint, "Try" and chips. */
 static void tv_search(desk* d, const sel_tv_layout* L) {
     static const char* const chips[7] = {"Rob Hubbard", "ProTracker", "MOS 6581", "Future Crew", "Assembly 1993", "Yamaha", "1991"}; /* the mockup's seven */
@@ -9307,13 +9399,18 @@ static void tv_search(desk* d, const sel_tv_layout* L) {
     int32_t rad = sel_tv_token(L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]), x = 96;
     const sel_gui_atlas* at = tv_font(d, L, 0, 32);
     sel_gui_rect ic = tv_r(L, 96, 150, 64, 64), row = tv_r(L, 188, 136, 1600, 92), kb = tv_r(L, 96, 296, 40, 40), caret = tv_r(L, 0, 144, 4, 76);
-    int k;
+    int k, on = d->search_on && d->qlen > 0u; /* a query typed in the Mac window's search field */
     tv_topbar(d, L, SEL_TV_SEARCH, SEL_GUI_ICON_KEYBOARD, 1);
     sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_SEARCH, ic, ic.h, muted);
     /* mockup: the caret follows the text of the row, 8 px after it */
-    caret.x = row.x + tv_text(d, L, row, "Search songs, composers, groups, chips", 1, 80, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_DISABLED]), 0) + sel_tv_px(L, 8);
+    caret.x = row.x + tv_text(d, L, row, on ? d->query : "Search songs, composers, groups, chips", 1, 80,
+                              ARGB(d->theme.token[on ? SEL_GUI_TOKEN_ACCENT_TEXT : SEL_GUI_TOKEN_TEXT_DISABLED]), 0) + sel_tv_px(L, 8);
     sel_gui_fill_rect(d->canvas, caret, ARGB(d->theme.token[SEL_GUI_TOKEN_FOCUS_RING]));
     sel_gui_fill_rect(d->canvas, tv_r(L, 96, 252, 1728, 2), ARGB(d->theme.token[SEL_GUI_TOKEN_DIVIDER]));
+    if (on) {
+        (void)tv_search_results(d, L);
+        return;
+    }
     sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_KEYBOARD, kb, kb.h, muted);
     tv_text(d, L, tv_r(L, 152, 296, 1672, 40), "Type on your Mac. Results land here a moment later.", 0, 32, muted, 0);
     tv_text(d, L, tv_r(L, 96, 376, 1728, 40), "Try", 1, 32, muted, 0);
