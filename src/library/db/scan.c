@@ -391,6 +391,87 @@ void sel_library_move(sel_library* lib, const sel_move* m, sel_message* reply) {
     reply->args[1].v.i = rc;
 }
 
+/* I285n2b (design 2026-11-25-i285n2-merge-saved-row section 3, D3): moves what the online row `origin` holds onto the saved file row
+ * `file`; the file value wins and the online value only fills gaps. Caller owns the transaction. */
+static int merge_one_origin(sqlite3* db, const char* file, const char* origin) {
+    /* ?1 is the file key, ?2 the origin key. */
+    static const char* const pre[] = {
+        "DELETE FROM stickers WHERE key=?2 AND name IN ('lengths_ms', 'origin')", /* the file scan measures its own length */
+        "DELETE FROM cues WHERE key=?2 AND EXISTS(SELECT 1 FROM cues WHERE key=?1)"}; /* idx collide: the file's cues win as a set */
+    static const char* const drop[] = {"DELETE FROM song_strings WHERE key=?2", "DELETE FROM song_meta_key WHERE key IN (?1, ?2)",
+                                       "DELETE FROM songdb_cache WHERE key=?2", "DELETE FROM song_composers WHERE song_key=?2",
+                                       "DELETE FROM files WHERE (source, path) IN (SELECT source, path FROM songs WHERE key=?2)",
+                                       "DELETE FROM songs WHERE key=?2"};
+    char sql[200];
+    char md5_origin[33];
+    char md5_file[33];
+    size_t t;
+    int rc = SQLITE_OK;
+
+    sel_dup_md5_of(db, origin, md5_origin);
+    sel_dup_md5_of(db, file, md5_file);
+    for (t = 0; rc == SQLITE_OK && t < sizeof pre / sizeof pre[0]; t++) rc = exec_bind2(db, pre[t], file, origin, NULL, NULL, NULL, NULL);
+    for (t = 0; rc == SQLITE_OK && t < sizeof KEYED_TABLES / sizeof KEYED_TABLES[0]; t++) {
+        snprintf(sql, sizeof sql, "UPDATE OR IGNORE %s SET key=?1 WHERE key=?2", KEYED_TABLES[t]);
+        rc = exec_bind2(db, sql, file, origin, NULL, NULL, NULL, NULL);
+        if (rc == SQLITE_OK) {
+            snprintf(sql, sizeof sql, "DELETE FROM %s WHERE key=?2", KEYED_TABLES[t]); /* what the file already had wins */
+            rc = exec_bind2(db, sql, file, origin, NULL, NULL, NULL, NULL);
+        }
+    }
+    if (rc == SQLITE_OK) rc = exec_bind2(db, "UPDATE OR IGNORE item_formats SET key=?1 WHERE key=?2", file, origin, NULL, NULL, NULL, NULL);
+    if (rc == SQLITE_OK) rc = exec_bind2(db, "DELETE FROM item_formats WHERE key=?2", file, origin, NULL, NULL, NULL, NULL);
+    if (rc == SQLITE_OK) rc = exec_bind2(db, "UPDATE OR IGNORE opened SET id=?1 WHERE id=?2", file, origin, NULL, NULL, NULL, NULL);
+    if (rc == SQLITE_OK) rc = exec_bind2(db, "DELETE FROM opened WHERE id=?2", file, origin, NULL, NULL, NULL, NULL);
+    for (t = 0; rc == SQLITE_OK && t < sizeof drop / sizeof drop[0]; t++) rc = exec_bind2(db, drop[t], file, origin, NULL, NULL, NULL, NULL);
+    /* the cache and group rows of both keys changed; the online row left its md5 group */
+    if (rc == SQLITE_OK) rc = sel_dup_after(db, md5_origin, file);
+    if (rc == SQLITE_OK && strcmp(md5_file, md5_origin) != 0) rc = sel_dup_after(db, md5_file, file);
+    return rc;
+}
+
+/* SEL_LIB_REQ_MERGE_ORIGIN (I285n2b): no payload. Every local row with an `origin` sticker whose online row still exists merges into the
+ * file row. Idempotent: a merged online row is gone, so a second call finds nothing. Reply: INT [0] rows merged, [1] SQLite code. */
+void sel_library_merge_origin(sel_library* lib, sel_message* reply) {
+    static const char pick[] =
+        "SELECT key, value FROM stickers WHERE name='origin' AND key LIKE 'local:%' AND value<>key"
+        " AND EXISTS(SELECT 1 FROM songs WHERE key=stickers.value) AND EXISTS(SELECT 1 FROM songs WHERE key=stickers.key) LIMIT 1";
+    int merged = 0;
+    int rc = SQLITE_OK;
+
+    while (rc == SQLITE_OK) {
+        sqlite3_stmt* st = NULL;
+        char file[1200];
+        char origin[1200];
+        int have = 0;
+
+        rc = sqlite3_prepare_v2(lib->db, pick, -1, &st, NULL);
+        if (rc == SQLITE_OK && sqlite3_step(st) == SQLITE_ROW) {
+            snprintf(file, sizeof file, "%s", (const char*)sqlite3_column_text(st, 0));
+            snprintf(origin, sizeof origin, "%s", (const char*)sqlite3_column_text(st, 1));
+            have = 1;
+        }
+        sqlite3_finalize(st);
+        if (!have) break;
+        rc = sqlite3_exec(lib->db, "BEGIN", NULL, NULL, NULL);
+        if (rc == SQLITE_OK) rc = merge_one_origin(lib->db, file, origin);
+        if (rc == SQLITE_OK) {
+            rc = sqlite3_exec(lib->db, "COMMIT", NULL, NULL, NULL);
+            merged++;
+        } else {
+            sqlite3_exec(lib->db, "ROLLBACK", NULL, NULL, NULL);
+        }
+    }
+    memset(reply, 0, sizeof *reply);
+    reply->kind = SEL_MSG_EVT;
+    reply->id = SEL_LIB_REQ_MERGE_ORIGIN;
+    reply->argc = 2;
+    reply->args[0].type = SEL_ARG_INT;
+    reply->args[0].v.i = merged;
+    reply->args[1].type = SEL_ARG_INT;
+    reply->args[1].v.i = rc;
+}
+
 /* SEL_LIB_REQ_ANNOTATE (I162): sets duration and md5 of existing songs and stores their stickers
  * (subtune count, lengths, STIL notes). One transaction per batch. */
 void sel_library_annotate(sel_library* lib, const sel_annotate_batch* b, sel_message* reply) {
