@@ -173,7 +173,7 @@ static const sel_source g_source = {
     SITE_ID, SITE_NAME, SITE_HOME, SITE_ABOUT,
     g_tags, NULL, site_parse, NULL, site_url, url_to_path, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_PIPE_SEEK | SEL_SOURCE_SLOW_SEARCH,
     NULL, site_play_url,
-    site_search, site_ready, site_expand,
+    site_search, site_ready, site_expand, NULL, NULL,
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
