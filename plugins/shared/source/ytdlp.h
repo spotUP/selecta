@@ -26,6 +26,14 @@ typedef struct ytdlp_site {
     /* yt-dlp's argument for a valid path (YouTube: the bare id; other sites: the page URL); 0 when it does not fit */
     int (*play_arg)(const char* path, char* out, size_t n);
     void (*tidy)(char* title, char* artist); /* row title cleanup, or NULL */
+    /* I285p-P2, other sites: NULL (YouTube: the row path is the entry's id) or the row path taken from the entry's webpage_url / url
+     * (soundcloud.com/<user>/<track>); 0 skips the entry. Also the inverse of the site's url(), so a pasted link and a hit agree. */
+    int (*entry_path)(const char* url, char* path, size_t n);
+    /* 1: rows go out through row_ext with album and duration, the title prefers `track`, the artist prefers `artist` (design section 4) */
+    int ext;
+    /* optional (I285p-P3): sites whose flat entry id is not the song path derive the path from the entry's "url" instead;
+     * 0 = skip the entry. NULL for YouTube and the sites whose id is the path. */
+    int (*from_url)(const char* url, char* path, size_t n);
 } ytdlp_site;
 
 /* Appends `s` single-quoted to cmd (a quote inside becomes '\''). 0 when it does not fit. */
@@ -48,5 +56,14 @@ int ytdlp_read_entries(FILE* f, sel_search_sink* sink, const ytdlp_site* site);
 int ytdlp_play_url(const sel_host* host, const ytdlp_site* site, const char* path, char* out, size_t n);
 /* Playlist import: `yt-dlp --flat-playlist --dump-single-json <url>`; the row count, -1 when the helper fails. */
 int ytdlp_expand(const sel_host* host, const ytdlp_site* site, const char* url, sel_search_sink* sink);
+
+/* I285p-P8, host relay client (design 2026-11-24-i285p-ytdlp-sites sections 6, 7). The relay answers
+ * "<relay>/s/<source>/<percent-encoded path>.mp3?key=<k>[&start=N]" and "<relay>/s/<source>/search?key=<k>&q=<query>". */
+/* "http://<host>:<port>" of the relay: pref sources.ytdlp_relay, else the old sources.youtube_relay; NULL when unset. */
+const char* ytdlp_relay_url(const sel_host* host);
+/* The relay play URL of `path` ("<path>" or "<path>@<seconds>") of `source`; 0 when it does not fit. */
+int ytdlp_relay_play_url(const sel_host* host, const char* relay, const char* source, const char* path, char* out, size_t n);
+/* Search through the relay (one TSV line per hit); the row count, -1 on failure. */
+int ytdlp_relay_search(const sel_host* host, const char* source, const char* query, sel_search_sink* out);
 
 #endif
