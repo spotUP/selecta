@@ -9134,6 +9134,24 @@ static int tv_artist_of(desk* d, const char* ref, char* out, size_t cap) {
     return ref[0] != '/' || m[0] != '\0';
 }
 
+/* I1522-LOOK7, section 5.3: a song's catalogued length in ms from the cached metadata text (its fifth field), 0 when unknown
+ * or not read yet. Never waits (RULES 1a): a pending read is asked again on the next TV frame. */
+static uint32_t tv_len_ms(desk* d, const char* ref) {
+    char m[SEL_COMPOSER_MAX + 224];
+    const char* p = m;
+    int k;
+    if (sel_engine_song_text(d->engine, SEL_SONG_TEXT_META, ref, m, sizeof m) != 1) {
+        return 0u;
+    }
+    for (k = 0; k < 4; k++) { /* artist, album, album id, composer */
+        p += strlen(p) + 1u;
+        if (p >= m + sizeof m) {
+            return 0u;
+        }
+    }
+    return (uint32_t)strtoul(p, NULL, 10);
+}
+
 /* A queue row badge right-aligned at `right` (mockup .badge: 24 px semibold, padding 4/12, small radius); returns its left edge. */
 static int32_t tv_badge(desk* d, const sel_tv_layout* L, int32_t right, int32_t y, const char* s, uint32_t fill, uint32_t col) {
     const sel_gui_atlas* at = tv_font(d, L, 1, 24);
@@ -9151,8 +9169,10 @@ static int32_t tv_badge(desk* d, const sel_tv_layout* L, int32_t right, int32_t 
 /* Section 5.3 Queue: the playing song in a side panel (cover 480, label, title 44 on one line, by-line 30, bar), "Up Next"
  * 64 with a count, then rows of 100 px: number, cover 72, title 36, by-line 28 (the catalogued artist, else the format)
  * and the extension and platform badges on the right. The first upcoming row carries the selection look (raised fill,
- * accent bar on the left). shortcut: no duration column or "M minutes" total, the queue has no per-entry length; add
- * them when sel_queue_entry or the song text cache carries one. */
+ * accent bar on the left). I1522-LOOK7: a duration column (30 px, 96 wide) at the right edge and "N songs, M minutes", from
+ * the catalogued song length; a song with no catalogued length shows no duration and drops the total.
+ * shortcut: the total is summed only for up to 256 queued songs (one cache lookup each, every frame); keep a running
+ * total in the model if longer queues need it. */
 static void tv_queue(desk* d, const sel_tv_layout* L) {
     const sel_uim_frame* f = &d->uim.frame;
     const sel_state* st = sel_engine_state(d->engine);
@@ -9162,6 +9182,8 @@ static void tv_queue(desk* d, const sel_tv_layout* L) {
     int32_t rad = sel_tv_token(L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]);
     uint32_t raised = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]), hover = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_HOVER]);
     char buf[160], fmt[64], ext[16];
+    uint64_t total_ms = 0u;
+    int total_ok = n > 0u && n <= 256u;
     tv_topbar(d, L, SEL_TV_QUEUE, SEL_GUI_ICON_LIST_MUSIC, 0);
     if (st->song.path != NULL) {
         tv_cover_shadow(d, tv_r(L, 96, 156, 480, 480), rad);
@@ -9173,13 +9195,24 @@ static void tv_queue(desk* d, const sel_tv_layout* L) {
     }
     (void)text;
     tv_text(d, L, tv_r(L, 656, 140, 1168, 72), "Up Next", 1, 64, hi, 0);
-    snprintf(buf, sizeof buf, n == 1u ? "%u song" : "%u songs", (unsigned)n);
+    for (r = 0; total_ok && r < n; r++) {
+        uint32_t ms = tv_len_ms(d, st->queue_text + st->queue[first + r].path_offset);
+        total_ok = ms > 0u;
+        total_ms += ms;
+    }
+    if (total_ok) {
+        unsigned mins = (unsigned)((total_ms + 30000u) / 60000u);
+        snprintf(buf, sizeof buf, "%u %s, %u %s", (unsigned)n, n == 1u ? "song" : "songs", mins, mins == 1u ? "minute" : "minutes");
+    } else {
+        snprintf(buf, sizeof buf, n == 1u ? "%u song" : "%u songs", (unsigned)n);
+    }
     tv_text(d, L, tv_r(L, 656, 216, 1168, 40), n > 0u ? buf : "Nothing queued after this song", 0, 28, muted, 0);
     for (r = 0; r < n && (int)r < sel_tv_queue_rows(); r++) {
         uint32_t i = first + r;
         int32_t y = SEL_TV_QUEUE_TOP + (int32_t)r * SEL_TV_QUEUE_ROW;
         const char* path = st->queue_text + st->queue[i].path_offset;
         int32_t bx;
+        uint32_t len_ms = tv_len_ms(d, path);
         if (r == 0u) {
             sel_gui_round_rect(d->canvas, tv_r(L, 636, y, 1208, SEL_TV_QUEUE_ROW - 4), rad, raised);
             sel_gui_fill_rect(d->canvas, tv_r(L, 636, y + 14, 6, SEL_TV_QUEUE_ROW - 32), ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]));
@@ -9189,7 +9222,11 @@ static void tv_queue(desk* d, const sel_tv_layout* L) {
         queue_title_show(d, st, i, buf, sizeof buf);
         tv_cover(d, tv_r(L, 728, y + 12, 72, 72), path, buf, sel_tv_px(L, 8), &d->tv_pc[r % (DESK_TV_COVERS - 1)]);
         (void)tv_ext(path, ext, sizeof ext);
-        bx = tv_badge(d, L, 1804, y + 28, sel_platform_label(sel_platform_of_name(path)), r == 0u ? hover : raised, hi);
+        if (len_ms > 0u) {
+            tv_mmss(fmt, sizeof fmt, len_ms);
+            tv_text(d, L, tv_r(L, 1708, y, 96, SEL_TV_QUEUE_ROW - 4), fmt, 0, 30, muted, 1);
+        }
+        bx = tv_badge(d, L, len_ms > 0u ? 1684 : 1804, y + 28, sel_platform_label(sel_platform_of_name(path)), r == 0u ? hover : raised, hi);
         bx = tv_badge(d, L, bx - 12, y + 28, ext, r == 0u ? hover : raised, hi);
         tv_text(d, L, tv_r(L, 824, y + 10, bx - 848, 44), buf, 1, 36, hi, 0);
         if (!tv_artist_of(d, path, fmt, sizeof fmt)) {

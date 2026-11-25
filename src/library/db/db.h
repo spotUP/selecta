@@ -500,7 +500,7 @@ int sel_library_song_total(sel_library* lib, uint32_t* total);
 int sel_library_song_title(sel_library* lib, const char* ref, char* out, size_t cap);
 /* I258: the group a song sits under in the Queue page: its album, else its source; 1 when the song is catalogued, else 0 and out empty. */
 int sel_library_song_group(sel_library* lib, const char* ref, char* out, size_t cap);
-/* I678h3: the artist, album, album id (decimal, "" when the album is not in the albums table) and first composer canon of one song, each NUL terminated, so a track row links to the pages the db row names; 1 when catalogued. */
+/* I678h3: the artist, album, album id (decimal, "" when the album is not in the albums table) and first composer canon of one song, then (I1522-LOOK7) its length in ms as decimal text ("0" when unknown), each NUL terminated, so a track row links to the pages the db row names; 1 when catalogued. */
 int sel_library_song_meta(sel_library* lib, const char* ref, char* out, size_t cap);
 /* I782: title, artist, album, album id, year and group (I1521a-DRILLCOL) of many songs in one request (see SEL_USER_SONG_BRIEFS); *done = songs written. 1 on success. */
 int sel_library_song_briefs(sel_library* lib, const char* keys, char* out, size_t cap, uint32_t* done);
