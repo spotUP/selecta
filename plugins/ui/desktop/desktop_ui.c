@@ -817,6 +817,9 @@ typedef struct desk {
     uint32_t tv_last_ms, tv_order, tv_row; /* last TV frame time; last pattern window asked for the TV */
     int tv_tried, tv_asked;      /* tried to open since the last display change; a TV pattern window was asked for */
     int tv_scene, tv_grid, tv_mode; /* I1522 T1/T20: the TV scene shown (SEL_TV_*), the G grid overlay, tv.mode is on */
+    uint32_t* tv_bd;             /* I1522 LOOK2: the blurred cover backdrop at canvas size, rebuilt when tv_bd_key changes */
+    uint32_t tv_bd_key, tv_bd_slot;
+    int32_t tv_bd_w, tv_bd_h;
     int tv_cv_mode;              /* I1390d: the tv.screen mode the TV canvas was made for (tv_mode_of) */
     int tv_air;                  /* I1390d: AirPlay video stream 0 idle, 1 started, 2 seen on the receiver, -1 fell back */
     uint32_t tv_air_presents;    /* I1390d: video route menu presentations already turned into the stream pick */
@@ -8575,6 +8578,12 @@ static void tv_topbar(desk* d, const sel_tv_layout* L, int scene, uint32_t icon,
 
 static void tv_fact_emit(desk* d, const char* label, const char* value, uint32_t row) {
     (void)row;
+    uint32_t k;
+    for (k = 0; k < d->tv_fact_n; k++) { /* the walk repeats Format, which the grid already leads with */
+        if (strcmp(d->tv_fact[k][0], label) == 0) {
+            return;
+        }
+    }
     if (d->tv_fact_n < 6u && value[0] != '\0' && strcmp(label, "Title") != 0 && strcmp(label, "Author") != 0 && strcmp(label, "Artist") != 0) {
         snprintf(d->tv_fact[d->tv_fact_n][0], sizeof d->tv_fact[0][0], "%s", label);
         snprintf(d->tv_fact[d->tv_fact_n][1], sizeof d->tv_fact[0][1], "%s", value);
@@ -8604,6 +8613,73 @@ static void tv_facts(desk* d, const sel_state* st) {
     d->si_kind = kind;
 }
 
+/* I1522 LOOK2 (design section 8): the backdrop is the playing cover blurred. The cover (or its generated art) is drawn
+ * once at 64 px, averaged down to 8x8, stretched over the frame with bilinear smoothing (fill width, centre crop) and
+ * pulled toward the background by the scene's scrim, as the mockup's blur plus brightness filter does. It is rebuilt
+ * only when the song, its art, the scene or the canvas size changes; every other frame is one blit. */
+static void tv_backdrop(desk* d, int scene) {
+    static const int32_t scrim[SEL_TV_SCENES] = {51118, 57672, 49807, 49807, 49807, 34078}; /* share of background, Q16 */
+    const sel_state* st = sel_engine_state(d->engine);
+    sel_gui_canvas* c = d->canvas;
+    sel_gui_rect all = rect_of(0, 0, c->w, c->h);
+    uint32_t bg = ARGB(d->theme.token[SEL_GUI_TOKEN_BACKGROUND]), key = 2166136261u, g[64];
+    const char* p;
+    int32_t x, y, W = c->w, H = c->h, cx, cy;
+    if (st->song.path == NULL || W <= 0 || H <= 0) {
+        sel_gui_fill_rect(c, all, bg);
+        return;
+    }
+    for (p = st->song.path; *p != '\0'; p++) {
+        key = (key ^ (uint8_t)*p) * 16777619u;
+    }
+    key = (key ^ (uint32_t)scene) * 16777619u;
+    key ^= d->art != NULL && art_tile(d->art, st->song.path) != NULL ? 0x80000000u : 0u; /* the real cover landed */
+    if (d->tv_bd == NULL || d->tv_bd_key != key || d->tv_bd_w != W || d->tv_bd_h != H) {
+        uint32_t* px = d->tv_bd_w == W && d->tv_bd_h == H ? d->tv_bd : realloc(d->tv_bd, (size_t)W * (size_t)H * 4u);
+        int32_t off;
+        if (px == NULL) {
+            sel_gui_fill_rect(c, all, bg);
+            return;
+        }
+        d->tv_bd = px;
+        tv_cover(d, rect_of(0, 0, 64, 64), st->song.path, d->uim.frame.title, 0, &d->tv_bd_slot);
+        for (cy = 0; cy < 8; cy++) {
+            for (cx = 0; cx < 8; cx++) {
+                uint32_t sum[3] = {0u, 0u, 0u};
+                for (y = 0; y < 8; y++) {
+                    for (x = 0; x < 8; x++) {
+                        uint32_t v = sel_gui_pixel(c, cx * 8 + x, cy * 8 + y);
+                        sum[0] += (v >> 16) & 0xFFu;
+                        sum[1] += (v >> 8) & 0xFFu;
+                        sum[2] += v & 0xFFu;
+                    }
+                }
+                g[cy * 8 + cx] = desk_mix(0xFF000000u | (sum[0] / 64u) << 16 | (sum[1] / 64u) << 8 | (sum[2] / 64u), bg, scrim[scene]);
+            }
+        }
+        off = (8 << 16) / 2 - (int32_t)(((int64_t)H << 18) / W); /* grid rows above the centred crop, Q16 */
+        for (y = 0; y < H; y++) {
+            int32_t gy = off + (int32_t)((((int64_t)(2 * y + 1)) << 19) / (2 * W)) - 32768, y0, fy;
+            gy = gy < 0 ? 0 : gy > (7 << 16) ? (7 << 16) : gy;
+            y0 = gy >> 16;
+            fy = gy & 0xFFFF;
+            for (x = 0; x < W; x++) {
+                int32_t gx = (int32_t)((((int64_t)(2 * x + 1)) << 19) / (2 * W)) - 32768, x0, fx, x1, y1;
+                gx = gx < 0 ? 0 : gx > (7 << 16) ? (7 << 16) : gx;
+                x0 = gx >> 16;
+                fx = gx & 0xFFFF;
+                x1 = x0 < 7 ? x0 + 1 : 7;
+                y1 = y0 < 7 ? y0 + 1 : 7;
+                px[(size_t)y * (size_t)W + (size_t)x] = desk_mix(desk_mix(g[y0 * 8 + x0], g[y0 * 8 + x1], fx), desk_mix(g[y1 * 8 + x0], g[y1 * 8 + x1], fx), fy);
+            }
+        }
+        d->tv_bd_key = key;
+        d->tv_bd_w = W;
+        d->tv_bd_h = H;
+    }
+    sel_gui_blit_image_round(c, all, d->tv_bd, W, H, W, 0);
+}
+
 /* Section 5.1 Now Playing: art 600 at 96,156; the meta block at 760 (kicker 30, title 104/108 on two lines, by-line 48,
  * the fact grid at its foot); the Up Next card and the voice strip at 796; the progress bar at 944 with elapsed left and
  * remaining right. */
@@ -8622,7 +8698,7 @@ static void draw_tvpage(desk* d) {
     rad = sel_tv_token(&L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]);
     d->tv_parts = 0u;
     sel_gui_clip_push(d->canvas, all);
-    sel_gui_fill_rect(d->canvas, all, ARGB(d->theme.token[SEL_GUI_TOKEN_BACKGROUND]));
+    tv_backdrop(d, SEL_TV_NOW_PLAYING);
     tv_topbar(d, &L, SEL_TV_NOW_PLAYING, SEL_GUI_ICON_MUSIC, 0);
     ar = tv_r(&L, 96, 156, 600, 600);
     if (cover_draw(d, ar, st->song.path, rad)) {
@@ -8874,7 +8950,7 @@ static void draw_tvscene(desk* d) {
         draw_tvpage(d);
     } else {
         sel_gui_clip_push(d->canvas, all);
-        sel_gui_fill_rect(d->canvas, all, ARGB(d->theme.token[SEL_GUI_TOKEN_BACKGROUND]));
+        tv_backdrop(d, scene);
         if (scene == SEL_TV_VISUALIZER) {
             tv_visualizer(d, &L);
         } else if (scene == SEL_TV_QUEUE) {
@@ -18872,6 +18948,7 @@ static void desk_close(void* state) {
         free(d->qg.pool);
         art_close(d->art);
         free(d->slide_mix);
+        free(d->tv_bd);
         desk_free_icons(d);
         for (i = 0; i < 2 * DESK_SIZES; i++) {
             desk_atlas_free(d->atlas[i / DESK_SIZES][i % DESK_SIZES]);
