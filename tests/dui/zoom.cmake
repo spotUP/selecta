@@ -3,7 +3,7 @@
 # 1. --zoom fit --canvas 800x600 gives ui_scale_q16=51200 (0.78125) and the logical size 1024x768.
 # 2. --zoom 125 --canvas 1280x800 gives ui_scale_q16=81920 and the logical size 1024x640.
 # 3. The default on the mem backend is zoom 100 (65536); a zoom outside the set is refused.
-# 4. Ctrl+Minus then Ctrl+0 (scripted key) steps the zoom and returns to the default, with a relayout.
+# 4. Ctrl+Plus and Ctrl+Minus (scripted keys) step the zoom, with a relayout (Ctrl+0 is TV Mode since I1522 T20d).
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
@@ -47,11 +47,11 @@ if(rc EQUAL 0 OR NOT err MATCHES "zoom '90' is not")
   message(FATAL_ERROR "zoom 90 must be refused (rc=${rc}): ${err}")
 endif()
 
-# Ctrl+Plus steps 100 to 125, Ctrl+Minus back, Ctrl+0 restores the default; the layout follows.
-file(WRITE "${WORK}/keys.txt" "key ctrl+plus\nkey ctrl++\nkey ctrl+-\nkey ctrl+-\nkey ctrl+0\nkey ctrl++\n")
+# Ctrl+Plus steps 100 to 125, Ctrl+Minus back; the layout follows. Ctrl+0 is TV Mode (I1522 T20d), not a zoom key.
+file(WRITE "${WORK}/keys.txt" "key ctrl+plus\nkey ctrl++\nkey ctrl+-\nkey ctrl+-\nkey ctrl++\n")
 dui_run(keyed --ui desktop --backend mem --view home --clock fixed --stats --canvas 1280x800 --input "${WORK}/keys.txt")
 if(NOT keyed MATCHES "ui_scale_q16=81920 ui_zoom=125 ui_logical=1024x640[ \n]")
-  message(FATAL_ERROR "ctrl+plus twice then minus twice then 0 then plus must end at 125:\n${keyed}")
+  message(FATAL_ERROR "ctrl+plus twice then minus twice then plus must end at 125:\n${keyed}")
 endif()
 if(NOT def MATCHES "icon_resampled=0[^0-9]")
   message(FATAL_ERROR "100% must use baked icons only:\n${def}")
