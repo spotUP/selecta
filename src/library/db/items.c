@@ -545,6 +545,51 @@ static char* drill_all_sources(const char* sql, const char* list) {
     return out;
 }
 
+/* I1521a: an aggregating level over several sources runs each source's own indexed GROUP BY (one UNION ALL member per source)
+ * and sums the small group lists; `source IN (...)` loses the index order and sorts every song (all formats: 459 ms on 600k).
+ * Only a level of one top-level SELECT .. GROUP BY .. ORDER BY <one term>: a distinct count (artist count, facets) cannot be summed.
+ * NULL: not such a level, or out of memory (the caller then uses drill_all_sources). */
+static char* drill_all_merge(const char* sql, const char* list) {
+    const char* order = strstr(sql, " ORDER BY ");
+    const char* p = list;
+    char* head;
+    char* out;
+    size_t named;
+    int first = 1;
+
+    if (strncmp(sql, "SELECT * ", 9) == 0 || strncmp(sql, "WITH ", 5) == 0 || order == NULL || strstr(sql, " GROUP BY ") == NULL ||
+        strstr(order + 10, " ORDER BY ") != NULL || strchr(order, ',') != NULL)
+        return NULL;
+    head = sqlite3_mprintf("%.*s", (int)(order - sql), sql);
+    out = head != NULL ? sqlite3_mprintf("WITH u(c0,c1,c2,c3,c4) AS (") : NULL;
+    while (out != NULL && *p != '\0') {
+        const char* comma = strchr(p, ',');
+        int n = comma != NULL ? (int)(comma - p) : (int)strlen(p);
+        char* name = n > 0 ? sqlite3_mprintf("%.*s", n, p) : NULL;
+        char* one = name != NULL ? drill_all_sources(head, name) : NULL;
+        char* next = one != NULL ? sqlite3_mprintf("%s%sSELECT * FROM (%s)", out, first ? "" : " UNION ALL ", one) : NULL;
+
+        if (n > 0) {
+            sqlite3_free(out);
+            out = next;
+            first = 0;
+        }
+        sqlite3_free(name);
+        sqlite3_free(one);
+        p += n + (comma != NULL);
+    }
+    sqlite3_free(head);
+    if (out == NULL || first) {
+        sqlite3_free(out);
+        return NULL;
+    }
+    named = strspn(order + 10, "abcdefghijklmnopqrstuvwxyz_"); /* a named order term is the group column, c0 of the merge */
+    head = sqlite3_mprintf("%s) SELECT c0,SUM(c1),SUM(c2),'','' FROM u GROUP BY c0 ORDER BY %s%s", out, named > 0 ? "c0" : "",
+                           order + 10 + named);
+    sqlite3_free(out);
+    return head;
+}
+
 /* key = source US level US a US b (US = 0x1f). Streams the window rows; *id = rows emitted (the sentinel the tests assert). */
 static int drill_op(sel_library* lib, const sel_genre_op* op, int* found, int64_t* id) {
     char buf[1200];
@@ -567,10 +612,11 @@ static int drill_op(sel_library* lib, const sel_genre_op* op, int* found, int64_
     *found = 1;
     if (sql == NULL) return SQLITE_OK;
     if (part[0][0] == '*') {
-        char* all = drill_all_sources(sql, part[0] + 1);
+        char* all = drill_all_merge(sql, part[0] + 1);
 
+        if (all == NULL) all = drill_all_sources(sql, part[0] + 1);
         if (all == NULL) return SQLITE_OK; /* no source listed: an empty level */
-        /* `source IN (...)` loses the index order a one-source GROUP BY walks, so the level sorts every row; in memory
+        /* the levels left on `source IN (...)` (distinct counts, letter artists) lose the index order and sort every row; in memory
          * (SQLITE_TEMP_STORE=2) that sorter never spills and 600k songs run the heap dry (SQLITE_NOMEM). Temp files, as I787a. */
         sqlite3_exec(lib->db, "PRAGMA temp_store=FILE", NULL, NULL, NULL);
         rc = sqlite3_prepare_v2(lib->db, all, -1, &st, NULL);
