@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 
 #define ID_LEN 11u
 #define SEARCH_ROWS "25"
@@ -388,12 +389,22 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
 /* I285g-2: the picture track of a song for the desktop video (the audio is the pipe above). On unless pref sources.youtube_video = off (default on, I285g-4):
  * the resolve is a 2-5 s yt-dlp run (on the engine video thread, I285g-5), only worth it once a surface draws the video. `quality` snaps down the ladder
  * 360/480/720/1080 (below 360 is 360, unknown 0 is 720). avc1 only, because AVFoundation plays H.264 and not VP9/AV1. The answer is
- * cached for the last song and height (a replay, a second surface, the retry after an expiry within the same minute costs no spawn). */
+ * cached for the last song and height (a replay, a second surface, the retry after an expiry within the same minute costs no spawn).
+ * YT-RESOLVE-CACHE: a helper run that gave no URL is remembered per id and height for VID_MISS_TTL_S, so every OPEN and SEEK of a song
+ * without an avc1 video does not spawn another 2-5 s yt-dlp beside its restarting audio pipe. */
+#define VID_MISS_SLOTS 16u
+#define VID_MISS_TTL_S 600 /* a transient failure (network, expired cookies) is retried after 10 min */
 static pthread_mutex_t g_vid_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct {
     char id[ID_LEN + 1];
     uint32_t height;
     char url[VIDEO_URL_MAX];
+    struct {
+        char id[ID_LEN + 1];
+        uint32_t height;
+        time_t at;
+    } miss[VID_MISS_SLOTS]; /* round robin; at = 0 is an empty slot */
+    uint32_t miss_next;
     pid_t pid;     /* I285g-5: the running -g helper (own process group), 0 when none */
     int cancelled; /* I285g-5: a cancel the next (or running) lookup consumes */
 } g_vid;
@@ -438,6 +449,13 @@ static int yt_video_url(const sel_host* host, const char* path, uint32_t quality
         memcpy(out, g_vid.url, strlen(g_vid.url) + 1u);
         pthread_mutex_unlock(&g_vid_lock);
         return 1;
+    }
+    for (i = 0; i < VID_MISS_SLOTS; i++) {
+        if (g_vid.miss[i].at != 0 && g_vid.miss[i].height == h && strcmp(g_vid.miss[i].id, path) == 0 &&
+            time(NULL) - g_vid.miss[i].at < VID_MISS_TTL_S) {
+            pthread_mutex_unlock(&g_vid_lock);
+            return 0;
+        }
     }
     pthread_mutex_unlock(&g_vid_lock);
     snprintf(flags, sizeof flags, "--no-playlist -g -f 'bestvideo[vcodec^=avc1][height<=%u]' ", (unsigned)h);
@@ -489,7 +507,16 @@ static int yt_video_url(const sel_host* host, const char* path, uint32_t quality
             return 0; /* a cancelled run is no helper failure: the SOURCES state stays as it was */
         }
     }
-    if (pid <= 0 || !ytdlp_status(st, "video url", "youtube") || !ok) {
+    ok = pid > 0 && ytdlp_status(st, "video url", "youtube") && ok;
+    if (pid > 0 && !ok) {
+        pthread_mutex_lock(&g_vid_lock); /* the helper ran and gave no URL: remembered (a cancelled run returned above) */
+        i = g_vid.miss_next++ % VID_MISS_SLOTS;
+        memcpy(g_vid.miss[i].id, path, ID_LEN + 1u);
+        g_vid.miss[i].height = h;
+        g_vid.miss[i].at = time(NULL);
+        pthread_mutex_unlock(&g_vid_lock);
+    }
+    if (!ok) {
         return 0;
     }
     memcpy(out, line, strlen(line) + 1u);
