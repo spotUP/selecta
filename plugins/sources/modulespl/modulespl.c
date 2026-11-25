@@ -166,7 +166,7 @@ static int sync(const sel_host* host, const char* arg, int64_t now, sel_tag* sta
 static const sel_source g_modulespl = {
     "modulespl", "Modules.pl", SITE_HOME,
     "Tracker modules from the Modules.pl archive; the index (artist, format, genre) syncs daily.",
-    g_tags, NULL, parse, NULL, NULL, NULL, NULL, NULL, sync, SEL_SOURCE_REMOTE | SEL_SOURCE_ZIPPED | SEL_SOURCE_SYNCS,
+    g_tags, parse, NULL, NULL, NULL, NULL, NULL, sync, SEL_SOURCE_REMOTE | SEL_SOURCE_ZIPPED | SEL_SOURCE_SYNCS,
     "https://uhc.megaburken.net", NULL, ms_search,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */

@@ -39,7 +39,7 @@ static int sync(const sel_host* host, const char* arg, int64_t now, sel_tag* sta
 static const sel_source g_src = {
     "turran", "Turran FTP", SITE_HOME,
     "The music tree of the Turran FTP Amiga archive; the file list syncs daily, files are fetched one at a time.",
-    g_tags, NULL, sel_turran_parse, NULL, NULL, NULL, NULL, NULL, sync, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS,
+    g_tags, sel_turran_parse, NULL, NULL, NULL, NULL, NULL, sync, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS,
     "https://uhc.megaburken.net/turran", NULL,
     search,
     NULL, /* search_ready (I1037) */

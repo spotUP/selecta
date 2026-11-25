@@ -136,7 +136,7 @@ static int zxart_search(const sel_host* host, const char* query, sel_search_sink
 
 static const sel_source g_zxart = {
     "zxart", "ZX-Art", "https://zxart.ee/", "ZX Spectrum music: AY trackers, beeper and digital, from zxart.ee.",
-    g_tags, NULL, parse, NULL, url_of, path_in, NULL, NULL, zxart_sync_host, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_CATALOGUE_SEARCH, NULL, NULL,
+    g_tags, parse, NULL, url_of, path_in, NULL, NULL, zxart_sync_host, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_CATALOGUE_SEARCH, NULL, NULL,
     zxart_search, NULL, /* search (I1024f); search_ready NULL: no key needed (I1037) */
     NULL, /* expand (I285k) */
     NULL, /* video_url (I285g-2) */
