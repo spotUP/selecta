@@ -2,7 +2,7 @@
 date: 2026-11-25
 topic: Selecta TV screen as AirPlay video to the Apple TV, no Extended display, screensaver off (I1390d)
 tags: [airplay, apple-tv, tv-screen, hls, avfoundation, mac, I1390d, I1390b]
-status: draft
+status: final
 row: I1390d
 extends: thoughts/shared/designs/2026-11-25-i1390b-tv-screen.md (section 2 option B, section 3 sync)
 ---
@@ -174,3 +174,12 @@ Decisions (recommended first):
    Alternative: also auto-start when the picked AirPlay audio device is an Apple TV (needs route-type detection, UNVERIFIED).
 6. **Extended-display TV window (I1390b3).** (Recommended) keep it as the "Display" choice and the fallback. Alternative:
    remove it once d6 passes (less code, no fallback).
+
+## 6. Johan's decisions (2026-11-25)
+
+1. Audio travels inside the stream; Mac speakers go silent while streaming.
+2. Codec: ALAC if probe d1 shows tvOS plays it, else AAC 256 kbit/s (default, d1 decides).
+3. Accept about 3-4 s delay for v1; Low-Latency HLS only if the delay bothers him later.
+4. One continuous stream for the whole session; seek and next do not restart it.
+5. Start from Settings > TV Screen > AirPlay plus the AirPlay menu pick (no auto-start).
+6. Keep the Extended-display TV window as fallback.
