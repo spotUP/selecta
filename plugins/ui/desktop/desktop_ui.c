@@ -59,6 +59,7 @@ enum { SEARCH_DEBOUNCE_MS = 250, SEARCH_ROW_H = 32, SEARCH_FACETS = 4, SEARCH_CH
 #include <selecta/uimodel/theme.h>
 #include <selecta/uimodel/title.h>
 
+#include "tv_layout.h" /* backend-free; every desktop backend draws the TV scenes */
 #if defined(SELECTA_DESKTOP_AGA) && !defined(SELECTA_DESKTOP_SDL)
 #define SELECTA_DESKTOP_SDL 1
 #include "amiga/backend_aga.h"
@@ -78,7 +79,6 @@ enum { SEARCH_DEBOUNCE_MS = 250, SEARCH_ROW_H = 32, SEARCH_FACETS = 4, SEARCH_CH
 #elif defined(SELECTA_DESKTOP_SDL)
 #include "backend_sdl.h"
 #include "video_sync.h"
-#include "tv_layout.h"
 #if !defined(SELECTA_DESKTOP_RTG) && !defined(SELECTA_DESKTOP_AGA) /* AGA/RTG host builds also define SDL */
 #define DESK_VIDEO 1 /* I285g-4: the plain SDL backend has a video shim (AVFoundation on Mac, a stub elsewhere) */
 #endif
