@@ -828,6 +828,10 @@ typedef struct desk {
     uint32_t* tv_bd;             /* I1522 LOOK2: the blurred cover backdrop at canvas size, rebuilt when tv_bd_key changes */
     uint32_t tv_bd_key, tv_bd_slot;
     int32_t tv_bd_w, tv_bd_h;
+    uint32_t* tv_prev;           /* I1522 LOOK7: the last frame of the scene being left, mixed out over tv_scene_ms + 700 ms */
+    int32_t tv_prev_w, tv_prev_h, tv_rise; /* tv_rise: canvas px the entering scene still sits below its place */
+    int tv_shown;                /* the scene the last TV frame drew */
+    uint32_t tv_scene_ms, tv_wake_ms; /* when the scene changed; when the scene or the song last changed (Visualizer lower third) */
     int tv_cv_mode;              /* I1390d: the tv.screen mode the TV canvas was made for (tv_mode_of) */
     int tv_air;                  /* I1390d: AirPlay video stream 0 idle, 1 started, 2 seen on the receiver, -1 fell back */
     uint32_t tv_air_presents;    /* I1390d: video route menu presentations already turned into the stream pick */
@@ -8473,6 +8477,9 @@ static sel_rp_position shown_pos(const desk* d, int tv) {
 static void tv_outline(desk* d, sel_gui_rect r, int32_t t, uint32_t c);
 static int tv_artist_of(desk* d, const char* ref, char* out, size_t cap);
 
+static uint32_t* tv_grab(const sel_gui_canvas* c, sel_gui_rect* r);
+static void tv_mix(sel_gui_canvas* c, sel_gui_rect r, const uint32_t* g, int32_t q16);
+
 static void tv_atlas_reset(desk* d) {
     uint32_t i;
     for (i = 0; i < d->tv_atlas_n; i++) {
@@ -8953,6 +8960,8 @@ static void draw_tvpage(desk* d) {
     int lines;
     char buf[160], t2[24], ext[16];
     sel_tv_layout_make(&L, all.w, all.h);
+    L.fy += d->tv_rise; /* LOOK7: the entering scene rises into place */
+    L.sy += d->tv_rise;
     rad = sel_tv_token(&L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]);
     d->tv_parts = 0u;
     sel_gui_clip_push(d->canvas, all);
@@ -9056,12 +9065,22 @@ static void tv_visualizer(desk* d, const sel_tv_layout* L) {
     sel_gui_rect cv = tv_r(L, 96, 852, 136, 136);
     char facts[160];
     size_t o;
+    const sel_host* ch = sel_engine_plugin_host(d->engine);
+    uint32_t idle = ch->clock_ms(ch) - d->tv_wake_ms;
+    int32_t q = idle > 7000u ? 65536 - sel_tv_ease(idle - 7000u, 800u) : 65536; /* mockup #lower: shown 7 s, then an 0.8 s fade */
+    sel_gui_rect low = tv_r(L, 0, 780, 1920, 228);
+    uint32_t* under;
     if (vi < d->viz_n) {
         viz_draw_area_bg(d, rect_of(0, 0, d->canvas->w, d->canvas->h), vi, ARGB(d->theme.token[SEL_GUI_TOKEN_FRAME]), 0);
     }
     if (st->song.path == NULL) {
         return;
     }
+    if (q <= 0) {
+        tv_hairline(d, L, 1016);
+        return;
+    }
+    under = q < 65536 ? tv_grab(d->canvas, &low) : NULL;
     tv_cover_shadow(d, cv, rad);
     tv_cover(d, cv, st->song.path, f->title, rad, &d->pc_page);
     tv_text(d, L, tv_r(L, 264, y, 1100, 64), f->title, 1, 56, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), 0);
@@ -9086,6 +9105,10 @@ static void tv_visualizer(desk* d, const sel_tv_layout* L) {
         if (at != NULL) {
             sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_AUDIO_LINES, ic, ic.h, muted);
         }
+    }
+    if (under != NULL) {
+        tv_mix(d->canvas, low, under, 65536 - q);
+        free(under);
     }
     tv_hairline(d, L, 1016);
 }
@@ -9304,23 +9327,65 @@ static void tv_outline(desk* d, sel_gui_rect r, int32_t t, uint32_t c) {
     sel_gui_fill_rect(d->canvas, rect_of(r.x + r.w - t, r.y, t, r.h), c);
 }
 
-/* Mockup .toast / .peek: a raised card 600 wide at the right safe edge with a 96 px cover and three lines. */
-static void tv_card(desk* d, const sel_tv_layout* L, int32_t y, const char* label, const char* path, const char* title, const char* by) {
-    sel_gui_rect card = tv_r(L, 1224, y, 600, 124);
+/* I1522 LOOK7, design section 6: the motion primitives. tv_grab copies canvas rect *r (cut to the canvas; RGBA32 only) into a
+ * new buffer the caller frees, NULL when it cannot. tv_mix blends such a buffer back over the same rect, q16 of 65536 = all
+ * buffer. A fade draws the new picture and mixes the grabbed old one back at 1 - sel_tv_ease.
+ * shortcut: 8 bit weights and one pass over the rect on the UI thread, the cost of a whole 4K canvas is not measured;
+ * fade at half size or in the backend when a frame goes late. */
+static uint32_t* tv_grab(const sel_gui_canvas* c, sel_gui_rect* r) {
+    int32_t x0 = r->x < 0 ? 0 : r->x, y0 = r->y < 0 ? 0 : r->y, y;
+    int32_t x1 = r->x + r->w > c->w ? c->w : r->x + r->w, y1 = r->y + r->h > c->h ? c->h : r->y + r->h;
+    uint32_t* g;
+    *r = rect_of(x0, y0, x1 - x0, y1 - y0);
+    if (c->format != SEL_GUI_RGBA32 || r->w <= 0 || r->h <= 0 || (g = malloc((size_t)r->w * (size_t)r->h * sizeof *g)) == NULL) {
+        return NULL;
+    }
+    for (y = 0; y < r->h; y++) {
+        memcpy(g + (size_t)y * (size_t)r->w, (const uint32_t*)c->pixels + (size_t)(r->y + y) * (size_t)c->w + r->x, (size_t)r->w * sizeof *g);
+    }
+    return g;
+}
+
+static void tv_mix(sel_gui_canvas* c, sel_gui_rect r, const uint32_t* g, int32_t q16) {
+    uint32_t a = q16 <= 0 ? 0u : q16 >= 65536 ? 256u : (uint32_t)q16 >> 8, b = 256u - a;
+    int32_t x, y;
+    if (c->format != SEL_GUI_RGBA32 || a == 0u || r.x < 0 || r.y < 0 || r.x + r.w > c->w || r.y + r.h > c->h) {
+        return;
+    }
+    for (y = 0; y < r.h; y++) {
+        uint32_t* row = (uint32_t*)c->pixels + (size_t)(r.y + y) * (size_t)c->w + r.x;
+        const uint32_t* s = g + (size_t)y * (size_t)r.w;
+        for (x = 0; x < r.w; x++) { /* two channels a multiply: 0x00FF00FF lanes, then the other two shifted down */
+            uint32_t p = row[x], o = s[x];
+            row[x] = ((((o & 0xFF00FFu) * a + (p & 0xFF00FFu) * b) >> 8) & 0xFF00FFu) |
+                     ((((o >> 8) & 0xFF00FFu) * a + ((p >> 8) & 0xFF00FFu) * b) & 0xFF00FF00u);
+        }
+    }
+    sel_gui_dirty_add(c, r);
+}
+
+/* Mockup .toast / .peek: a raised card 600 wide at the right safe edge with a 96 px cover and three lines. q16 is how far
+ * it is in (65536 = there): below that it sits up to 40 px to the right and is mixed with what is under it. */
+static void tv_card(desk* d, const sel_tv_layout* L, int32_t y, const char* label, const char* path, const char* title, const char* by, int32_t q16) {
+    int32_t dx = (40 * (65536 - q16)) >> 16;
+    sel_gui_rect card = tv_r(L, 1224 + dx, y, 600, 124), area = tv_r(L, 1160, y - 40, 760, 268); /* the card, its slide and its shadow */
     uint32_t muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    uint32_t* under = q16 < 65536 ? tv_grab(d->canvas, &area) : NULL;
     tv_cover_shadow(d, card, sel_tv_px(L, 12));
     sel_gui_round_rect(d->canvas, card, sel_tv_px(L, 12), ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]));
-    tv_cover(d, tv_r(L, 1238, y + 14, 96, 96), path, title, sel_tv_px(L, 8), &d->tv_toast_slot);
-    tv_text(d, L, tv_r(L, 1354, y + 10, 446, 30), label, 0, 24, muted, 0);
-    tv_text(d, L, tv_r(L, 1354, y + 40, 446, 42), title, 1, 34, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), 0);
-    tv_text(d, L, tv_r(L, 1354, y + 82, 446, 32), by, 0, 26, muted, 0);
+    tv_cover(d, tv_r(L, 1238 + dx, y + 14, 96, 96), path, title, sel_tv_px(L, 8), &d->tv_toast_slot);
+    tv_text(d, L, tv_r(L, 1354 + dx, y + 10, 446, 30), label, 0, 24, muted, 0);
+    tv_text(d, L, tv_r(L, 1354 + dx, y + 40, 446, 42), title, 1, 34, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), 0);
+    tv_text(d, L, tv_r(L, 1354 + dx, y + 82, 446, 32), by, 0, 26, muted, 0);
+    if (under != NULL) {
+        tv_mix(d->canvas, area, under, 65536 - q16);
+        free(under);
+    }
 }
 
 /* I1522 LOOK6, mockup overlays: on Queue, Browse and Search a "Now Playing" toast for 6 s after the song changes
  * (dropped on a scene change); on Visualizer and Ambient an "Up Next in N seconds" card over the last 20 s of a
- * playing song.
- * shortcut: the cards appear and leave at once, upgrade to the mockup's 0.7 s fade and 40 px slide with the scene
- * motion work (design section 6). */
+ * playing song. LOOK7: both fade and slide in over 0.7 s; the toast leaves the same way, the peek goes with the song. */
 static void tv_overlay(desk* d, const sel_tv_layout* L, int scene) {
     const sel_state* st = sel_engine_state(d->engine);
     const sel_host* ch = sel_engine_plugin_host(d->engine);
@@ -9330,6 +9395,9 @@ static void tv_overlay(desk* d, const sel_tv_layout* L, int scene) {
     char title[160], by[160];
     for (s = st->song.path != NULL ? st->song.path : ""; *s != '\0'; s++) {
         key = (key ^ (uint8_t)*s) * 16777619u;
+    }
+    if (key != d->tv_toast_key) {
+        d->tv_wake_ms = now; /* LOOK7: a new song shows the Visualizer lower third again */
     }
     if (scene != d->tv_toast_scene) {
         d->tv_toast_ms = 0u;
@@ -9345,7 +9413,8 @@ static void tv_overlay(desk* d, const sel_tv_layout* L, int scene) {
     if (scene == SEL_TV_QUEUE || scene == SEL_TV_BROWSE || scene == SEL_TV_SEARCH) {
         if (d->tv_toast_ms != 0u && now - d->tv_toast_ms < 6000u) {
             (void)tv_artist_of(d, st->song.path, by, sizeof by);
-            tv_card(d, L, 140, "Now Playing", st->song.path, d->uim.frame.title, by);
+            uint32_t up = now - d->tv_toast_ms;
+            tv_card(d, L, 140, "Now Playing", st->song.path, d->uim.frame.title, by, sel_tv_ease(up < 5300u ? up : 6000u - up, 700u));
         }
     } else if (st->play != SEL_PAUSED && dur > pos && dur - pos < 20000u && nx < st->queue_count) {
         const char* path = st->queue_text + st->queue[nx].path_offset;
@@ -9356,7 +9425,7 @@ static void tv_overlay(desk* d, const sel_tv_layout* L, int scene) {
         if (!tv_artist_of(d, path, by, sizeof by)) {
             queue_format(st, nx, by, sizeof by);
         }
-        tv_card(d, L, 1080 - 132 - 124, label, path, title, by);
+        tv_card(d, L, 1080 - 132 - 124, label, path, title, by, sel_tv_ease(20000u - (dur - pos), 700u));
     }
 }
 
@@ -9364,7 +9433,34 @@ static void draw_tvscene(desk* d) {
     sel_tv_layout L;
     sel_gui_rect all = rect_of(0, 0, d->canvas->w, d->canvas->h);
     int scene = d->tv_scene >= 0 && d->tv_scene < SEL_TV_SCENES ? d->tv_scene : SEL_TV_NOW_PLAYING;
+    const sel_host* ch = sel_engine_plugin_host(d->engine);
+    uint32_t now = ch->clock_ms(ch);
+    int32_t q = 65536;
     sel_tv_layout_make(&L, all.w, all.h);
+    /* I1522 LOOK7, design section 6 (mockup .scene): a scene change keeps the frame still on the canvas, draws the new scene
+     * 24 px low and mixes the old frame out over 0.7 s while the new one rises into place.
+     * shortcut: one fade for both TV canvases, the one that draws second after a change cuts; give each its own when the
+     * main window and the TV window both show scenes. */
+    if (scene != d->tv_shown) {
+        sel_gui_rect whole = all;
+        free(d->tv_prev);
+        d->tv_prev = tv_grab(d->canvas, &whole);
+        d->tv_prev_w = all.w;
+        d->tv_prev_h = all.h;
+        d->tv_shown = scene;
+        d->tv_scene_ms = d->tv_wake_ms = now;
+    }
+    if (d->tv_prev != NULL) {
+        q = sel_tv_ease(now - d->tv_scene_ms, 700u);
+        if (q >= 65536 || d->tv_prev_w != all.w || d->tv_prev_h != all.h) {
+            free(d->tv_prev);
+            d->tv_prev = NULL;
+            q = 65536;
+        }
+    }
+    d->tv_rise = (int32_t)(((int64_t)sel_tv_px(&L, 24) * (65536 - q)) >> 16);
+    L.fy += d->tv_rise;
+    L.sy += d->tv_rise;
     if (scene == SEL_TV_NOW_PLAYING) {
         draw_tvpage(d);
     } else {
@@ -9385,6 +9481,11 @@ static void draw_tvscene(desk* d) {
         sel_gui_clip_pop(d->canvas);
         sel_gui_dirty_add(d->canvas, all);
     }
+    if (d->tv_prev != NULL) {
+        tv_mix(d->canvas, all, d->tv_prev, 65536 - q);
+    }
+    L.fy -= d->tv_rise; /* the grid overlay stays put */
+    L.sy -= d->tv_rise;
     if (d->tv_grid) {
         uint32_t c = ARGB(d->theme.token[SEL_GUI_TOKEN_SUCCESS]);
         int32_t t = sel_tv_px(&L, 2) > 0 ? sel_tv_px(&L, 2) : 1, x, w;
@@ -19382,6 +19483,7 @@ static void desk_close(void* state) {
         art_close(d->art);
         free(d->slide_mix);
         free(d->tv_bd);
+        free(d->tv_prev);
         desk_free_icons(d);
         for (i = 0; i < 2 * DESK_SIZES; i++) {
             desk_atlas_free(d->atlas[i / DESK_SIZES][i % DESK_SIZES]);
