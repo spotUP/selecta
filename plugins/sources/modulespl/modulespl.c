@@ -18,6 +18,7 @@
 #include "modulespl_parse.h"
 #include "source/descriptor.h"
 #include "source/uhc.h"
+#include "source/uhc_sync.h"
 #include "source/url_path.h"
 
 #include <stdio.h>
@@ -144,11 +145,29 @@ static int parse(const char* path, char* scratch, size_t n, sel_tag* out) {
     return 1;
 }
 
+/* I1521b: the UHC row of the whole modulessearch index (~9k rows) through the search mapping into the sync sink. */
+static int sync_row(void* ctx, const char* dir, const char* file, const char* title, const char* artist, const char* format) {
+    sel_search_sink* out = (sel_search_sink*)ctx;
+    sel_modulespl_uhc_ctx uc;
+
+    uc.row = out->row;
+    uc.ctx = out->ctx;
+    return sel_modulespl_uhc_row(&uc, dir, file, title, artist, format);
+}
+
+static int sync(const sel_host* host, const char* arg, int64_t now, sel_tag* stats, uint32_t cap) {
+    sel_uhc_sync_stats st;
+    int ok = sel_uhc_sync(host, "modulespl", "SELECTA_MODULESPL_UHC", arg, "modulessearch", sync_row, now, &st);
+
+    sel_uhc_sync_report(stats, cap, &st);
+    return ok;
+}
+
 static const sel_source g_modulespl = {
     "modulespl", "Modules.pl", SITE_HOME,
-    "Tracker modules from the Modules.pl archive; found by searching the site, no catalogue to sync.",
-    g_tags, NULL, parse, NULL, NULL, NULL, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_ZIPPED,
-    NULL, NULL, ms_search,
+    "Tracker modules from the Modules.pl archive; the index (artist, format, genre) syncs daily.",
+    g_tags, NULL, parse, NULL, NULL, NULL, NULL, NULL, sync, SEL_SOURCE_REMOTE | SEL_SOURCE_ZIPPED | SEL_SOURCE_SYNCS,
+    "https://uhc.megaburken.net", NULL, ms_search,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
     NULL, /* video_url (I285g-2) */

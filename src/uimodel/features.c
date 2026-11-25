@@ -338,10 +338,13 @@ static const sel_uim_pref_row g_pref_rows[] = {
     {"sid.rom.basic", "C64 BASIC ROM", SEL_UIM_PREF_ROM, "basic", SEL_UIM_MACH_HOST},
     {"sid.rom.chargen", "C64 Character ROM", SEL_UIM_PREF_ROM, "chargen", SEL_UIM_MACH_HOST},
     {"sources.youtube_login", "YouTube Login (Google may flag heavy use)", SEL_UIM_PREF_CYCLE, "none,safari,chrome,firefox", SEL_UIM_MACH_HOST},
-    {"sources.youtube_relay", "YouTube Relay (http://host:port)", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_AMIGA},
-    {"sources.youtube_relay_key", "YouTube Relay Key", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_AMIGA},
+    {"sources.ytdlp_relay", "Source Relay (http://host:port)", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_AMIGA},
+    {"sources.youtube_relay_key", "Source Relay Key", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_AMIGA},
     {"view.title_format", "Title Format", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_ALL},
     {"view.status_format", "Status Format", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_ALL},
+    {"tv.screen", "TV Screen", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_HOST}, /* I1390b3; Amiga TV after the 060 measures (I1390c) */
+    {"tv.resolution", "TV Resolution", SEL_UIM_PREF_CYCLE, "1280x720,1920x1080,3840x2160", SEL_UIM_MACH_HOST},
+    {"tv.fps", "TV Frame Rate", SEL_UIM_PREF_CYCLE, "24,30,50,60", SEL_UIM_MACH_HOST},
 };
 
 typedef char sel_uim_pref_rows_fit[(sizeof g_pref_rows / sizeof g_pref_rows[0]) <= SEL_UIM_PREF_ROWS_MAX ? 1 : -1];

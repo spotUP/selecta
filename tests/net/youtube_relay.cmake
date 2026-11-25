@@ -3,6 +3,8 @@
 #  2. ?start=5 reaches the pipe as `--download-sections *5-` (the same seek path as the Mac);
 #  3. a bad path answers 404, a failing yt-dlp 502 (never an empty 200);
 #  4. the shared key (Johan 2026-11-24): no key or a wrong one answers 403, and the key never reaches the relay's log;
+#  6. I285p-P8, the generalised shape: /s/youtube/<id>.mp3 (the /yt/ alias stays), a percent-encoded path decodes before the pipe,
+#     /s/<source>/search, and an unknown source, a non-streams source or a malformed source id answer 404.
 #  5. /yt/search answers the source's own search (fake yt-dlp JSON) as "path TAB title TAB artist ..." lines.
 # The relay binds port 0 (any free port) and prints it, so parallel runs never clash.
 # -DCLI=<selecta-cli> -DWORK=<scratch dir> -DSONG=<a .mod>
@@ -47,6 +49,13 @@ get("/yt/aaaaaaaaaaa.mp3" "${dir}/x" c5)
 get("/yt/aaaaaaaaaaa.mp3?key=wrong" "${dir}/x" c6)
 get("/yt/search?key=${key}&q=chip+dream" "${dir}/search.txt" c7)
 get("/yt/search?q=chip" "${dir}/x" c8)
+get("/s/youtube/ddddddddddd.mp3?key=${key}" "${dir}/d.mp3" c9)
+get("/s/youtube/e%65eeeeeeeee.mp3?key=${key}&start=7" "${dir}/e.mp3" c10)
+get("/s/youtube/search?key=${key}&q=other+words" "${dir}/search2.txt" c11)
+get("/s/nosuchsite/aaaaaaaaaaa.mp3?key=${key}" "${dir}/x" c12)
+get("/s/local/aaaaaaaaaaa.mp3?key=${key}" "${dir}/x" c13)
+get("/s/YouTube/aaaaaaaaaaa.mp3?key=${key}" "${dir}/x" c14)
+get("/s/nosuchsite/search?key=${key}&q=x" "${dir}/x" c15)
 execute_process(COMMAND sh -c "kill $(cat '${dir}/relay.pid')")
 file(READ "${dir}/relay.log" log)
 
@@ -78,6 +87,22 @@ if(NOT c7 STREQUAL "200" OR NOT hits MATCHES "aaaaaaaaaaa\tChip Dream\tup_one\tY
 endif()
 if(NOT argv MATCHES "ytsearch25:chip dream\n")
   message(FATAL_ERROR "I285i: the search did not reach the helper\n${argv}")
+endif()
+
+file(SHA256 "${dir}/d.mp3" gotd)
+if(NOT c9 STREQUAL "200" OR NOT gotd STREQUAL want)
+  message(FATAL_ERROR "I285p-P8: /s/youtube play answered ${c9} or the bytes differ\n${log}")
+endif()
+file(READ "${dir}/argv.log" argv)
+if(NOT argv MATCHES "-o\n-\neeeeeeeeeee\n" OR NOT c10 STREQUAL "200" OR NOT argv MATCHES "\\*7-\n")
+  message(FATAL_ERROR "I285p-P8: encoded path or seek did not reach the helper (${c10})\n${argv}")
+endif()
+file(READ "${dir}/search2.txt" hits2)
+if(NOT c11 STREQUAL "200" OR NOT hits2 MATCHES "aaaaaaaaaaa\tChip Dream\tup_one\tYouTube\t" OR NOT argv MATCHES "ytsearch25:other words\n")
+  message(FATAL_ERROR "I285p-P8: /s/youtube/search answered ${c11}\n${hits2}\n${argv}")
+endif()
+if(NOT c12 STREQUAL "404" OR NOT c13 STREQUAL "404" OR NOT c14 STREQUAL "404" OR NOT c15 STREQUAL "404")
+  message(FATAL_ERROR "I285p-P8: unknown source=${c12} non-streams source=${c13} bad id=${c14} unknown search=${c15} (want 404 each)\n${log}")
 endif()
 
 file(REMOVE_RECURSE "${dir}")

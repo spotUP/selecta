@@ -3998,6 +3998,15 @@ if(NOT SEL_AMIGA)
     TIMEOUT 60 PASS_REGULAR_EXPRESSION "asma_net_ok")
 endif()
 
+# Row I1521b: UHC bulk sync of amp, modulespl and turran over the uhc.megaburken.net fixtures.
+if(NOT SEL_AMIGA)
+  add_test(NAME source-uhc-sync
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DFIXDIR=${SEL_NET_DIR}/fixtures"
+      -P "${SEL_NET_DIR}/uhc_sync.cmake")
+  set_tests_properties(source-uhc-sync PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 60 PASS_REGULAR_EXPRESSION "uhc_sync_ok")
+endif()
+
 # M3 Phase 4 (I164): T74 publish part. PLAYLIST_PUBLISH through selecta-cli script against the fixture.
 if(NOT SEL_AMIGA)
   add_test(NAME hippo-publish
@@ -4686,6 +4695,17 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_video.cmake")
   set_tests_properties(youtube-video PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_video_ok")
+  # I285p-P2: SoundCloud and Vimeo over the shared yt-dlp runner (fake yt-dlp): scsearch rows with track/artist/album/duration,
+  # pasted set and showcase links import as lists, a pasted Vimeo video is one row, hostile entries are no rows.
+  add_test(NAME ytdlp-sites
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/ytdlp_sites.cmake")
+  set_tests_properties(ytdlp-sites PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "ytdlp_sites_ok")
+  # I285p-P3: bandcamp and mixcloud search scraped through a fake curl, album import through a fake yt-dlp.
+  add_test(NAME ytdlp-site-curlsearch
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/ytdlp_site_curlsearch.cmake")
+  set_tests_properties(ytdlp-site-curlsearch PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "ytdlp_site_curlsearch_ok")
   # I285o4: the thumbnail of a YouTube song is its cover (maxresdefault, hqdefault on 404), no Demozoo request.
   add_test(NAME youtube-thumb
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/youtube_thumb.cmake")

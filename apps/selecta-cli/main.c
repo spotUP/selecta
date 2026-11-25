@@ -68,7 +68,7 @@ static int usage(FILE* to) {
           "  devilbox login <user> [--password-stdin] [--config-dir <dir>]  log in to DEViLBOX, store the token (password from stdin) (I173)\n"
           "  lastfm login [--config-dir <dir>]  authorise the last.fm scrobbler, store the session key in prefs.conf (I177b)\n"
           "  record <url> <file> [--bytes N] [--seconds S]  stream-to-disk: write the raw stream bytes as they arrive\n"
-          "  ytrelay [--port N] [--login none|safari|chrome|firefox]  serve YouTube songs as MP3 at /yt/<id>.mp3 for the Amiga (I285i)\n"
+          "  ytrelay [--port N] [--login none|safari|chrome|firefox]  serve yt-dlp sites as MP3 at /s/<source>/<path>.mp3 for the Amiga (I285i, I285p-P8)\n"
           "  support list|get <id|all>|path <file> --cache-dir <d> [--config-dir <d>]  maker-owned support files, opt-in, SHA-256 checked (I751)\n"
           "  fetch <url> [--method M] [--range a-b] [--out file]  one HTTP request, print http_status= and net counters\n"
           "  share make song|playlist|view ...  build a share link, print both forms and the parse round trip (T84)\n"

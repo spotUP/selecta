@@ -80,14 +80,15 @@ foreach(case chrome:yes safari:yes none:no "x;touch\$HOME/pwn:no" evil:no)
   endif()
 endforeach()
 
-# 2. STOP kills the child
+# 2. STOP kills the child. OPEN returns before the pipe child starts, so the script sleeps past the 3 s STOP; a 500 ms sleep
+# exited first and the pid file was missing whenever the child started late (ctest -j load).
 file(WRITE "${dir}/bin2/yt-dlp" "#!/bin/sh
 echo $$ > '${dir}/child.pid'
 sleep 30
 ")
 file(CHMOD "${dir}/bin2/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 set(ENV{PATH} "${dir}/bin2:${realpath}")
-file(WRITE "${dir}/b.sel" "@stop_after 3000\n@timed OPEN https://youtu.be/bbbbbbbbbbb\n@sleep 500\n")
+file(WRITE "${dir}/b.sel" "@stop_after 3000\n@timed OPEN https://youtu.be/bbbbbbbbbbb\n@sleep 3500\n")
 execute_process(COMMAND "${CLI}" script "${dir}/b.sel" --db "${dir}/b.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 20)
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "I285h: the STOP did not end the silent helper in time rc=${rc}\n${o}${e}")
