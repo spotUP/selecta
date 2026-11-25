@@ -794,6 +794,9 @@ typedef struct desk {
     uint32_t viz_close_paints;   /* close buttons painted (sentinel) */
     uint32_t viz_song_ms;        /* song position at the newest frame drawn */
     int viz_page;                /* --view viz: the main region shows the Visualizer page */
+    int tv_page;                 /* --view tv (I1390b1): the fixed 16:9 TV page over the whole canvas */
+    uint32_t tv_draws;           /* TV page frames drawn */
+    uint32_t tv_parts;           /* parts drawn on the last TV frame: cover, title, bar, viz, pattern */
     sel_gui_rect np_viz;         /* the strip Now Playing gave the visualizer, w 0 = none */
     sel_gui_rect viz_pane[DESK_VIZ_MAX];    /* the panes of the Visualizer page */
     sel_gui_rect viz_btn[2][DESK_VIZ_MAX];  /* the visualizer switch buttons: [0] under the Now Playing strip, [1] on the Visualizer page; w 0 = not drawn */
@@ -8352,6 +8355,87 @@ static uint32_t tr_sample_count(desk* d) {
     return sel_engine_sample_get(d->engine, 1u, &s) ? s.count : 0u;
 }
 
+/* I1390b1 (design 2026-11-25-i1390b-tv-screen.md 1.3, 4): the fixed 16:9 TV page over the whole canvas, for the second window of
+ * I1390b3. Layout in thirds of the canvas height from the tokens: cover left, title/artist/format and progress right, the visualizer
+ * band below, the pattern rows below that when the song has pattern data. Reuses cover_draw, viz_draw_area and the tracker row
+ * cells; no new renderer. */
+static void draw_tvpage(desk* d) {
+    const sel_uim_frame* f = &d->uim.frame;
+    const sel_state* st = sel_engine_state(d->engine);
+    const sel_pattern_view* v = st->pattern;
+    int32_t W = d->canvas->w, H = d->canvas->h, m = H / 18, side = H * 5 / 12, x, y, bw;
+    uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    uint32_t acc = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]), surf = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]);
+    int32_t rad = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]);
+    uint32_t pos = st->song.position_ms, dur = st->song.duration_ms, c, r, rows, cols;
+    sel_gui_rect all = rect_of(0, 0, W, H), ar = rect_of(m, m, side, side), bar, vz, pt;
+    char buf[48];
+    d->tv_parts = 0u;
+    sel_gui_clip_push(d->canvas, all);
+    sel_gui_fill_rect(d->canvas, all, ARGB(d->theme.token[SEL_GUI_TOKEN_BACKGROUND]));
+    if (cover_draw(d, ar, st->song.path, rad)) {
+        d->pc_page = 0;
+    } else {
+        song_platform_cover(d, ar, st->song.path, f->title, &d->pc_page);
+    }
+    d->tv_parts++;
+    x = ar.x + ar.w + m;
+    y = ar.y;
+    bw = W - x - m;
+    if (st->song.path != NULL) {
+        draw_text(d, rect_of(x, y, bw, H / 12), f->title, 1, 32, text);
+        draw_text(d, rect_of(x, y + H / 11, bw, H / 18), f->artist, 0, 16, muted);
+        draw_text(d, rect_of(x, y + H / 7, bw, H / 22), f->format, 0, 13, muted);
+    } else {
+        draw_text(d, rect_of(x, y, bw, H / 12), "Nothing is playing", 1, 22, muted);
+    }
+    d->tv_parts++;
+    bar = rect_of(x, ar.y + ar.h - H / 12, bw, H / 90 > 4 ? H / 90 : 4);
+    sel_gui_round_rect(d->canvas, bar, bar.h / 2, surf);
+    if (dur > 0u) {
+        sel_gui_rect fill = bar;
+        fill.w = (int32_t)(((uint64_t)bar.w * (pos < dur ? pos : dur)) / dur);
+        sel_gui_round_rect(d->canvas, fill, bar.h / 2, acc);
+        snprintf(buf, sizeof buf, "%u:%02u / %u:%02u", (unsigned)(pos / 60000u), (unsigned)(pos / 1000u % 60u), (unsigned)(dur / 60000u), (unsigned)(dur / 1000u % 60u));
+        draw_text(d, rect_of(x, bar.y + bar.h + H / 90, bw, H / 24), buf, 0, 13, muted);
+    }
+    d->tv_parts++;
+    vz = rect_of(m, ar.y + ar.h + m, W - 2 * m, H / 5);
+    viz_draw_area(d, vz, d->viz_sel);
+    d->tv_parts++;
+    pt = rect_of(m, vz.y + vz.h + m, W - 2 * m, H - (vz.y + vz.h + m) - m);
+    if (v != NULL && v->valid && pt.h > 0) { /* the playing row is the highlighted middle row, as on the Tracker page */
+        int32_t rh = lpx(d, 22), cw = lpx(d, 190);
+        rows = (uint32_t)(pt.h / rh) | 1u;
+        cols = v->channels < (uint32_t)((pt.w - lpx(d, 40)) / cw) ? v->channels : (uint32_t)((pt.w - lpx(d, 40)) / cw);
+        for (r = 0; r < rows && (int32_t)(r + 1u) * rh <= pt.h; r++) {
+            int64_t srow = (int64_t)st->song.pattern_pos.row + (int64_t)r - (int64_t)(rows / 2u);
+            uint32_t row = (uint32_t)srow;
+            sel_gui_rect rr = rect_of(pt.x, pt.y + (int32_t)r * rh, pt.w, rh);
+            int at = r == rows / 2u;
+            if (at) {
+                sel_gui_round_rect(d->canvas, rr, rad, acc);
+            }
+            if (srow < 0 || row >= v->info.rows || v->order != st->song.pattern_pos.order || row < v->row_lo || row >= v->row_lo + v->row_n) {
+                continue;
+            }
+            snprintf(buf, sizeof buf, "%02X", (unsigned)row);
+            draw_text(d, rect_of(rr.x, rr.y, lpx(d, 36), rr.h), buf, 0, 13, at ? ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]) : muted);
+            for (c = 0; c < cols; c++) {
+                char note[4], ins[4], vol[4], fx[8], cell[24];
+                sel_uim_cell_fields(&v->cell[row - v->row_lo][c], note, ins, vol, fx);
+                snprintf(cell, sizeof cell, "%s %s %s %s", note, ins, vol, fx);
+                draw_text(d, rect_of(rr.x + lpx(d, 40) + (int32_t)c * cw, rr.y, cw, rr.h), cell, 0, 13, at ? ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]) : text);
+            }
+        }
+        d->tv_parts++;
+    }
+    sel_gui_clip_pop(d->canvas);
+    sel_gui_dirty_add(d->canvas, all);
+    d->tv_draws++;
+    d->frame_parts++;
+}
+
 static void draw_trackerpage(desk* d) {
     const sel_state* st = sel_engine_state(d->engine);
     const sel_pattern_view* v = st->pattern;
@@ -11697,6 +11781,10 @@ static void draw_home_content(desk* d) {
         draw_songinfo(d);
         return;
     }
+    if (d->tv_page) {
+        draw_tvpage(d);
+        return;
+    }
     if (d->tr_page) {
         draw_trackerpage(d);
         return;
@@ -12098,6 +12186,7 @@ static void desk_page_flags(desk* d, desk_page pg) {
     d->si_y_q16 = 0; /* I298: the info list starts at the top on every entry */
     d->viz_page = pg == SEL_UIM_PG_VIZ;
     d->tr_page = pg == SEL_UIM_PG_TRACKER;
+    d->tv_page = pg == SEL_UIM_PG_TV;
     d->tr_asked = 0u;
     d->np_page = pg == SEL_UIM_PG_NOWPLAYING;
     d->search_on = 0;

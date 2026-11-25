@@ -12711,6 +12711,7 @@ sel_engine* sel_engine_create(const sel_host* host, const sel_engine_config* cfg
     sel_mix_stage_init(&e->stage, e->rate);
     sel_viz_tap_init(&e->viz);
     e->state.viz = sel_viz_current(&e->viz);
+    e->state.tv_viz = sel_viz_tv_current(&e->viz);
     {
         /* The 256-point FFT is skipped below a 68030; an absent probe means a desktop. */
         int64_t cpu = cfg ? sel_tag_find(cfg->machine, SEL_MACHINE_CPU, SEL_CPU_DESKTOP) : SEL_CPU_DESKTOP;
@@ -13105,10 +13106,19 @@ static void refresh_snapshot(sel_engine* e) {
     e->state.view = &e->view.pub;
     e->state.mixed_path = e->mixed_path;
     (void)sel_viz_set_delay(&e->viz, (e->out_latency_ms * 50u + 500u) / 1000u); /* one block is 20 ms */
+    {
+        /* I1390b2: the TV screen's picture lags the sound by the video path latency less than audio, so its frames
+         * are delayed by audio latency minus video latency (never below 0). */
+        uint32_t video_ms = (uint32_t)strtoul(e->prefs.value[SEL_PREF_TV_VIDEO_LATENCY_MS], NULL, 10);
+        uint32_t tv_ms = e->out_latency_ms > video_ms ? e->out_latency_ms - video_ms : 0u;
+        (void)sel_viz_set_tv_delay(&e->viz, (tv_ms * 50u + 500u) / 1000u);
+    }
     if (sel_viz_acquire(&e->viz)) {
         sel_viz_analyse(&e->viz, (int)e->viz_spectrum);
     }
+    sel_viz_analyse_tv(&e->viz, (int)e->viz_spectrum);
     e->state.viz = sel_viz_current(&e->viz);
+    e->state.tv_viz = sel_viz_tv_current(&e->viz);
     if (__atomic_load_n(&e->pat_ack, __ATOMIC_ACQUIRE) == __atomic_load_n(&e->pat_req, __ATOMIC_ACQUIRE) &&
         e->pat_res.seq != e->pat_pub.seq) {
         e->pat_pub = e->pat_res;
@@ -13681,6 +13691,7 @@ static void stats_get_live(const sel_engine* e, sel_engine_stats* out) {
     out->rendered_frames = sl ? sl->rendered_frames : 0;
     out->out_latency_ms = e->out_latency_ms;
     out->viz_delay_blocks = sel_viz_delay(&e->viz);
+    out->tv_delay_blocks = sel_viz_tv_delay(&e->viz);
     out->seek_path = e->seek_path;
     out->seek_skipped_frames = e->seek_skipped;
     out->songs_opened = e->songs_opened;
@@ -13847,6 +13858,12 @@ static void viz_close(sel_engine* e, sel_slot* sl) {
     uint32_t hw_count = 0;
     uint32_t k;
     if (count > SEL_VIZ_MAX_VOICES) count = SEL_VIZ_MAX_VOICES;
+    /* I1390b2: the pattern position travels with the frame so a delayed reader shows the row it hears; always
+     * written, the triple buffer reuses frames. */
+    f->pos_valid = (sl != NULL && sl->pos_valid) ? 1u : 0u;
+    f->pos_order = f->pos_valid ? sl->pos_order : 0u;
+    f->pos_row = f->pos_valid ? sl->pos_row : 0u;
+    f->pos_pattern = f->pos_valid ? sl->pos_pattern : 0u;
     if (count == 0u && sl != NULL && sl->hw && sl->rp_viz_voices != NULL && e->state.play == SEL_PLAYING) {
         /* HW kind: no mixer to tap; the replayer reports its own wave into the scope rows (I434g). */
         hw_count = sl->rp_viz_voices(sl->rp_state, &f->scope[0][0], SEL_VIZ_SCOPE_FRAMES, 3u);

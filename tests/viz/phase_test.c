@@ -203,6 +203,60 @@ static void test_delay_slow_ui(void) {
     sel_viz_tap_free(&t);
 }
 
+/* I1390b2: the TV reader reads the same queue at a shorter delay. With main delay 5 and TV delay 2 the TV frame is 2
+ * blocks behind the newest, carries its own analysis, and keeps the pattern position written when its block closed.
+ * TV delay 0 reads the newest frame; a TV delay at or above the main delay shares the main frame. */
+static void tv_blocks(sel_viz_tap* t, const int16_t* buf, uint32_t n) {
+    uint32_t b;
+    for (b = 0; b < n; b++) {
+        (void)sel_viz_block_left(t, 44100u);
+        if (sel_viz_pcm_push(t, buf, 882u)) {
+            sel_viz_frame* f = sel_viz_begin(t, 44100u);
+            f->pos_valid = 1u;
+            f->pos_row = f->seq * 4u;
+            sel_viz_publish(t);
+        }
+        if (sel_viz_acquire(t)) sel_viz_analyse(t, 1);
+        sel_viz_analyse_tv(t, 1);
+    }
+}
+
+static void test_tv(void) {
+    static sel_viz_tap t;
+    static int16_t buf[882u * 2u];
+    const sel_viz_frame* tv;
+    uint32_t i, newest;
+    for (i = 0; i < 882u; i++) {
+        buf[i * 2] = buf[i * 2 + 1] = (int16_t)lrint(30000.0 * sin(2.0 * 3.14159265358979 * 1000.0 * i / 44100.0));
+    }
+    sel_viz_tap_init(&t);
+    CHECK(sel_viz_set_delay(&t, 5u) == 5u, "delay not set");
+    CHECK(sel_viz_set_tv_delay(&t, 2u) == 2u, "tv delay not set");
+    tv_blocks(&t, buf, 12u);
+    newest = t.frames[t.read_idx].seq;
+    tv = sel_viz_tv_current(&t);
+    CHECK(sel_viz_current(&t)->seq + 5u == newest, "main seq %u, newest %u: want 5 behind",
+          (unsigned)sel_viz_current(&t)->seq, (unsigned)newest);
+    CHECK(tv != sel_viz_current(&t) && tv->seq + 2u == newest, "tv seq %u, newest %u: want 2 behind", (unsigned)tv->seq,
+          (unsigned)newest);
+    CHECK(tv->pos_valid == 1u && tv->pos_row == tv->seq * 4u, "tv row %u for seq %u: want the row of its own block",
+          (unsigned)tv->pos_row, (unsigned)tv->seq);
+    CHECK(sel_viz_current(&t)->pos_row == sel_viz_current(&t)->seq * 4u, "main frame lost its row");
+    CHECK(tv->spectrum_valid == 1 && argmax(tv->band) == 8, "tv frame not analysed (valid %d, peak band %d)",
+          tv->spectrum_valid, argmax(tv->band));
+
+    CHECK(sel_viz_set_tv_delay(&t, 0u) == 0u, "tv delay 0 not set");
+    tv_blocks(&t, buf, 2u);
+    newest = t.frames[t.read_idx].seq;
+    CHECK(sel_viz_tv_current(&t)->seq == newest, "tv delay 0: seq %u, want newest %u",
+          (unsigned)sel_viz_tv_current(&t)->seq, (unsigned)newest);
+
+    CHECK(sel_viz_set_tv_delay(&t, 9u) == 5u, "tv delay above main not capped to it");
+    tv_blocks(&t, buf, 2u);
+    CHECK(sel_viz_tv_current(&t) == sel_viz_current(&t), "tv delay >= main: tv frame not shared with main");
+    sel_viz_tap_free(&t);
+}
+
 int main(int argc, char** argv) {
     int i;
     for (i = 1; i < argc; i++) {
@@ -210,6 +264,7 @@ int main(int argc, char** argv) {
         else if (strcmp(argv[i], "vu") == 0) test_vu();
         else if (strcmp(argv[i], "sidglow") == 0) test_sid_glow();
         else if (strcmp(argv[i], "spectrum") == 0) test_spectrum();
+        else if (strcmp(argv[i], "tv") == 0) test_tv();
         else if (strcmp(argv[i], "delay") == 0) {
             test_delay();
             test_delay_slow_ui();
