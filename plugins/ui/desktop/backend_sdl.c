@@ -50,6 +50,7 @@ struct desk_sdl {
     uint32_t cost_n;
     desk_sdl* tv;              /* I1390b3: the TV screen window, a second desk_sdl with its own renderer; NULL when closed */
     uint32_t tv_events;        /* DESK_SDL_TV_* seen by desk_sdl_poll since desk_sdl_tv_events last read them */
+    uint32_t tv_key;           /* I1522 T20: the last key pressed on the TV window, 0 once read */
 };
 
 static int make_texture(desk_sdl* b, int32_t w, int32_t h) {
@@ -353,6 +354,20 @@ int desk_sdl_tv_is_open(const desk_sdl* b) {
 void desk_sdl_tv_present(desk_sdl* b, const sel_gui_canvas* c) {
     if (b != NULL && b->tv != NULL) {
         desk_sdl_present(b->tv, c);
+    }
+}
+
+uint32_t desk_sdl_tv_key(desk_sdl* b) {
+    uint32_t k = b != NULL ? b->tv_key : 0u;
+    if (b != NULL) {
+        b->tv_key = 0u;
+    }
+    return k;
+}
+
+void desk_sdl_set_fullscreen(desk_sdl* b, int on) {
+    if (b != NULL && b->window != NULL) {
+        (void)SDL_SetWindowFullscreen(b->window, on != 0);
     }
 }
 
@@ -713,6 +728,8 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
         if (b->tv != NULL && SDL_GetWindowFromEvent(&ev) == b->tv->window) { /* I1390b3: TV window events never reach the main UI */
             if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
                 b->tv_events |= DESK_SDL_TV_CLOSE;
+            } else if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
+                b->tv_key = (uint32_t)ev.key.key; /* SDL keycodes: '1'-'6', 'g' and 27 for Escape */
             }
             got = SDL_PollEvent(&ev);
             continue;

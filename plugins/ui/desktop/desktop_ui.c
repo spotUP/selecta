@@ -59,6 +59,7 @@ enum { SEARCH_DEBOUNCE_MS = 250, SEARCH_ROW_H = 32, SEARCH_FACETS = 4, SEARCH_CH
 #include <selecta/uimodel/theme.h>
 #include <selecta/uimodel/title.h>
 
+#include "tv_layout.h" /* backend-free; every desktop backend draws the TV scenes */
 #if defined(SELECTA_DESKTOP_AGA) && !defined(SELECTA_DESKTOP_SDL)
 #define SELECTA_DESKTOP_SDL 1
 #include "amiga/backend_aga.h"
@@ -802,6 +803,7 @@ typedef struct desk {
     sel_gui_canvas* tv_canvas;   /* I1390b3: the TV screen window's canvas, drawn by draw_tvpage; NULL when closed */
     uint32_t tv_last_ms, tv_order, tv_row; /* last TV frame time; last pattern window asked for the TV */
     int tv_tried, tv_asked;      /* tried to open since the last display change; a TV pattern window was asked for */
+    int tv_scene, tv_grid, tv_mode; /* I1522 T1/T20: the TV scene shown (SEL_TV_*), the G grid overlay, tv.mode is on */
     sel_gui_rect np_viz;         /* the strip Now Playing gave the visualizer, w 0 = none */
     sel_gui_rect viz_pane[DESK_VIZ_MAX];    /* the panes of the Visualizer page */
     sel_gui_rect viz_btn[2][DESK_VIZ_MAX];  /* the visualizer switch buttons: [0] under the Now Playing strip, [1] on the Visualizer page; w 0 = not drawn */
@@ -8121,9 +8123,14 @@ static void viz_close_draw(desk* d, sel_gui_rect all) {
 }
 
 /* The visual layout: the whole canvas, the visualizer above the signal path. */
+static void draw_tvscene(desk* d);
 static void draw_visual(desk* d) {
     int32_t mg = lpx(d, HOME_MARGIN), th = lpx(d, 24);
     sel_gui_rect all = rect_of(0, 0, d->canvas->w, cvh(d));
+    if (d->tv_mode) { /* I1522 T20: TV mode rides the visual layout (full canvas, no hit tests), drawing the TV scenes */
+        draw_tvscene(d);
+        return;
+    }
     sel_gui_fill_rect(d->canvas, all, ARGB(d->theme.token[SEL_GUI_TOKEN_FRAME]));
     viz_draw_area(d, rect_of(mg, mg, all.w - 2 * mg, all.h - 3 * mg - th), d->viz_sel);
     viz_sigpath_draw(d, rect_of(mg, all.h - mg - th, all.w - 2 * mg, th));
@@ -8457,6 +8464,72 @@ static void draw_tvpage(desk* d) {
     d->frame_parts++;
 }
 
+/* I1522 T1/T20 (design 2026-11-25-i1522-tv-ui.md sections 3, 8.1): the TV scenes on a canvas at the screen's own size, laid
+ * out by tv_layout.h. Now Playing is the TV page (I1390b), Visualizer the selected effect over the 16:9 frame; the scenes
+ * without their own design row yet (T5 on) show their name in the safe area. G outlines the safe area and the 12 columns. */
+static void tv_outline(desk* d, sel_gui_rect r, int32_t t, uint32_t c) {
+    sel_gui_fill_rect(d->canvas, rect_of(r.x, r.y, r.w, t), c);
+    sel_gui_fill_rect(d->canvas, rect_of(r.x, r.y + r.h - t, r.w, t), c);
+    sel_gui_fill_rect(d->canvas, rect_of(r.x, r.y, t, r.h), c);
+    sel_gui_fill_rect(d->canvas, rect_of(r.x + r.w - t, r.y, t, r.h), c);
+}
+
+static void draw_tvscene(desk* d) {
+    sel_tv_layout L;
+    sel_gui_rect all = rect_of(0, 0, d->canvas->w, d->canvas->h);
+    int scene = d->tv_scene >= 0 && d->tv_scene < SEL_TV_SCENES ? d->tv_scene : SEL_TV_NOW_PLAYING;
+    sel_tv_layout_make(&L, all.w, all.h);
+    if (scene == SEL_TV_NOW_PLAYING) {
+        draw_tvpage(d);
+    } else {
+        sel_gui_clip_push(d->canvas, all);
+        sel_gui_fill_rect(d->canvas, all, ARGB(d->theme.token[SEL_GUI_TOKEN_BACKGROUND]));
+        if (scene == SEL_TV_VISUALIZER && d->viz_n > 0u) {
+            viz_draw_area(d, rect_of(L.fx, L.fy, L.fw, L.fh), d->viz_sel);
+        } else {
+            draw_text(d, rect_of(L.sx, L.sy, L.sw, sel_tv_px(&L, 96)), sel_tv_scene_name[scene], 1,
+                      sel_tv_font(&L, 64, d->scale_q16, g_sizes, DESK_SIZES), ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]));
+        }
+        sel_gui_clip_pop(d->canvas);
+    }
+    if (d->tv_grid) {
+        uint32_t c = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]);
+        int32_t t = sel_tv_px(&L, 2) > 0 ? sel_tv_px(&L, 2) : 1, x, w;
+        int col;
+        tv_outline(d, rect_of(L.sx, L.sy, L.sw, L.sh), t, c);
+        for (col = 0; col < SEL_TV_COLS; col++) {
+            sel_tv_cols(&L, col, 1, &x, &w);
+            tv_outline(d, rect_of(x, L.sy, w, L.sh), t > 1 ? t / 2 : 1, c);
+        }
+    }
+}
+
+/* I1522 T20: a key in TV mode, from the main window or the AirPlay window. Returns SEL_TV_KEY_* after acting on it. */
+static int tv_mode_key(desk* d, uint32_t code) {
+    int scene = d->tv_scene, k = sel_tv_key(code, &scene);
+    if (k == SEL_TV_KEY_SCENE) {
+        d->tv_scene = scene;
+    } else if (k == SEL_TV_KEY_GRID) {
+        d->tv_grid = !d->tv_grid;
+    }
+    d->repaint = 1;
+    d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+    return k;
+}
+
+/* I1522 T20: tv.mode on puts the TV scenes full screen on this display; off returns to the stored layout. */
+static void tv_mode_set(desk* d, const char* v) {
+    d->tv_mode = strcmp(v, "on") == 0;
+    sel_uim_set_layout(&d->uim, d->tv_mode ? "visual" : desk_pref(d, "ui.desktop.mode", "full"));
+#ifdef SELECTA_DESKTOP_SDL
+    if (d->sdl != NULL) {
+        desk_sdl_set_fullscreen(d->sdl, d->tv_mode);
+    }
+#endif
+    d->repaint = 1;
+    d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+}
+
 #ifdef SELECTA_DESKTOP_SDL
 static int desk_make_canvas(desk* d, const char* size, int32_t def_w, int32_t def_h);
 
@@ -8479,6 +8552,17 @@ static void tv_tick(desk* d) {
     sel_gui_canvas* main_cv;
     if ((ev & DESK_SDL_TV_CLOSE) != 0u) {
         tv_close(d);
+    }
+    if (d->tv_canvas != NULL) { /* I1522 T20: keys on the AirPlay window pick the scene; Escape closes it until the display changes */
+        uint32_t key = desk_sdl_tv_key(d->sdl);
+        int k = key != 0u ? tv_mode_key(d, key) : SEL_TV_KEY_NONE;
+        if (k == SEL_TV_KEY_EXIT) {
+            tv_close(d);
+            return;
+        }
+        if (k != SEL_TV_KEY_NONE) {
+            d->tv_last_ms = 0u;
+        }
     }
     if (strcmp(desk_pref(d, "tv.screen", "on"), "on") != 0) {
         tv_close(d);
@@ -8528,7 +8612,7 @@ static void tv_tick(desk* d) {
     d->tv_last_ms = now != 0u ? now : 1u;
     main_cv = d->canvas;
     d->canvas = d->tv_canvas;
-    draw_tvpage(d);
+    draw_tvscene(d);
     d->canvas = main_cv;
     desk_sdl_tv_present(d->sdl, d->tv_canvas);
     (void)sel_gui_present(d->tv_canvas);
@@ -16015,6 +16099,12 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
     if (d->dlg_open) { /* the confirm dialog owns the keyboard */
         return dlg_key(d, ev);
     }
+    if (d->tv_mode) { /* I1522 T20: TV mode owns the keyboard: 1-6 scenes, G grid, Escape leaves */
+        if (ev->mods == 0u && tv_mode_key(d, ev->code) == SEL_TV_KEY_EXIT) {
+            (void)desk_send(d, "PREF_SET tv.mode off");
+        }
+        return 1;
+    }
     if (d->uim.layout == SEL_UIM_LAYOUT_VISUAL && ev->code == 27u && ev->mods == 0u) {
         /* Johan 2026-11-10: "i still cant exit the fullscreen effect". Escape leaves the visual layout through the Full Layout
          * action (C-1); before, it fell through to the quit question (I623), drawn under the visualizer and so invisible. */
@@ -18810,7 +18900,10 @@ static void* desk_open(const sel_ui_open_args* a) {
     d->art = art_open(a->art);
     sel_gui_timeline_init(&d->tl);
     sel_uim_init(&d->uim);
-    (void)sel_uim_set_layout(&d->uim, desk_pref(d, "ui.desktop.mode", "full")); /* I1250: the stored mode; PREFS_CHANGED only reports later changes */
+    if (strcmp(desk_pref(d, "tv.mode", "off"), "on") == 0) { /* I1522 T20: left in TV mode last run; Escape leaves it */
+        tv_mode_set(d, "on");
+    }
+    (void)sel_uim_set_layout(&d->uim, d->tv_mode ? "visual" : desk_pref(d, "ui.desktop.mode", "full")); /* I1250: the stored mode; PREFS_CHANGED only reports later changes */
     sel_uim_update(&d->uim, sel_engine_state(d->engine));
     if (d->pl_page || d->songs) { /* the folders source holds the saved playlists: the page lists them, the songs view drops onto them */
         desk_send(d, "VIEW_SOURCE folders");
@@ -18862,6 +18955,9 @@ static void desk_on_event(void* state, const sel_message* evt) {
         uint32_t before = d->uim.layout;
         sel_uim_set_layout(&d->uim, evt->args[1].v.s);
         d->repaint |= before != d->uim.layout; /* a layout change repaints the whole canvas */
+    }
+    if (evt->id == SEL_EVT_PREFS_CHANGED && strcmp(evt->args[0].v.s, "tv.mode") == 0) {
+        tv_mode_set(d, evt->args[1].v.s);
     }
     if (evt->id == SEL_EVT_PREFS_CHANGED && strcmp(evt->args[0].v.s, "ui.desktop.viz") == 0) {
         viz_select(d, evt->args[1].v.s);
@@ -19242,7 +19338,7 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
             wait_ms = 20u;
         }
 #ifdef SELECTA_DESKTOP_SDL
-        if (d->tv_canvas != NULL && wait_ms > 16u) { /* I1390b3: the TV screen redraws at its own frame rate, capped in tv_tick */
+        if ((d->tv_canvas != NULL || d->tv_mode) && wait_ms > 16u) { /* I1390b3, I1522: the TV screen redraws at its own frame rate, capped in tv_tick */
             wait_ms = 16u;
         }
 #endif

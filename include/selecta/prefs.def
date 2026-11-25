@@ -154,6 +154,7 @@ SEL_PREF(TV_VIDEO_LATENCY_MS,     "tv.video_latency_ms",     "0",               
 /* I1390b3: the TV screen window opens by itself on an AirPlay display (Johan 2026-11-25), at this canvas size and
  * redraw rate. */
 SEL_PREF(TV_SCREEN,               "tv.screen",               "on",                                SEL_PREF_PLAIN)
+SEL_PREF(TV_MODE,                 "tv.mode",                 "off",                               SEL_PREF_PLAIN)
 SEL_PREF(TV_RESOLUTION,           "tv.resolution",           "1920x1080",                         SEL_PREF_PLAIN)
 SEL_PREF(TV_FPS,                  "tv.fps",                  "30",                                SEL_PREF_PLAIN)
 /* I1530c: the optional Raspberry Pi helper (plan 2026-11-25-pi-offload.md section 1). An empty address means no Pi;
