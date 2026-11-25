@@ -229,10 +229,10 @@ typedef struct desk {
     uint32_t* video_px;     /* I285g-4: the latest video frame, BGRA, grown like viz_px */
     uint32_t video_cap;     /* pixels video_px holds */
     sel_video_sync video_sync; /* I285g-4: audio clock to video target, seek detection */
-    uint8_t video_on;       /* I285-finish-2: the Now Playing panel or page drew with a video url; the turn repaints it per video frame */
+#endif
+#endif
+    uint8_t video_on;       /* I285-finish-2: the Now Playing panel or page drew with a video url; the turn repaints it per video frame (outside DESK_VIDEO: the song card sets it on every backend) */
     uint32_t video_ms;      /* UI clock of the last video repaint */
-#endif
-#endif
     sel_gui_timeline tl;    /* the animation timeline (DUI-P3-5): at most 16 tweens, Q16 values, ms */
     uint32_t now_ms;        /* the UI clock: virtual in the mem backend (--input `wait N`), SDL ticks when live */
     int32_t hover_tile;     /* 1-based tile under the pointer, 0 = none */

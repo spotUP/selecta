@@ -551,7 +551,7 @@ struct sel_engine {
     char lyr_file[SEL_LRC_TEXT_MAX];           /* scratch: the .lrc file as read */
     uint32_t lyr_source;                       /* SEL_LYRIC_* */
     sel_tag icy_tags[2];                       /* I196a: StreamTitle shadowing the decoder's metadata */
-    sel_tag src_tags[3];                       /* I285-finish-2: the source extras' title + artist under the decoder's metadata */
+    sel_tag ex_tags[3];                       /* I285-finish-2: the source extras' title + artist under the decoder's metadata */
     sel_tag state_meta[SEL_META_UTF8_TAGS];    /* I444: song.meta with Latin-1 text converted */
     char state_text[SEL_META_UTF8_TEXT];
     char icy_title[256];
@@ -13358,17 +13358,17 @@ static void refresh_snapshot(sel_engine* e) {
             uint32_t n = 0;
 
             if (m == NULL || sel_tag_find(m, SEL_META_TITLE, 0) == 0) {
-                e->src_tags[n].tag = SEL_META_TITLE;
-                e->src_tags[n++].value = (uintptr_t)e->chap_ex.title;
+                e->ex_tags[n].tag = SEL_META_TITLE;
+                e->ex_tags[n++].value = (uintptr_t)e->chap_ex.title;
             }
             if (m == NULL || sel_tag_find(m, SEL_META_AUTHOR, 0) == 0) {
-                e->src_tags[n].tag = SEL_META_AUTHOR;
-                e->src_tags[n++].value = (uintptr_t)e->chap_ex.artist;
+                e->ex_tags[n].tag = SEL_META_AUTHOR;
+                e->ex_tags[n++].value = (uintptr_t)e->chap_ex.artist;
             }
             if (n > 0) {
-                e->src_tags[n].tag = m != NULL ? SEL_TAG_MORE : SEL_TAG_END;
-                e->src_tags[n].value = (uintptr_t)m;
-                song->meta = e->src_tags;
+                e->ex_tags[n].tag = m != NULL ? SEL_TAG_MORE : SEL_TAG_END;
+                e->ex_tags[n].value = (uintptr_t)m;
+                song->meta = e->ex_tags;
             }
         }
         if (song->meta != NULL) {
