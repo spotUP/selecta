@@ -7859,10 +7859,10 @@ static int viz_host_position(void* user, uint32_t* order) {
 }
 
 static void viz_load(desk* d) {
-    static const char* const ids[VIZ_MAX - 1u] = {"viz_scope", "viz_levels", "viz_spectrum", "viz_sidregs", "viz_krakatoa"};
+    static const char* const ids[] = {"viz_scope", "viz_levels", "viz_spectrum", "viz_sidregs", "viz_krakatoa"}; /* I285g-4: sized by its entries, not VIZ_MAX: host-drawn slots (Cover Art, Video) left NULL ids that crashed the lookup */
     uint32_t i;
     d->viz_n = 0u;
-    for (i = 0; d->find_plugin != NULL && i < VIZ_MAX - 1u; i++) {
+    for (i = 0; d->find_plugin != NULL && i < sizeof ids / sizeof ids[0]; i++) {
         const sel_tag* desc = d->find_plugin(SEL_PLUGIN_KIND_VIZ, ids[i]);
         const sel_tag* hooks = desc != NULL ? sel_plugin_resolve((const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0)) : NULL; /* I1193b-M1 */
         uintptr_t fn = hooks != NULL ? sel_tag_find(hooks, SEL_VIZ_FRAME, 0) : 0;
