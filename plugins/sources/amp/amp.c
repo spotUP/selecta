@@ -30,7 +30,7 @@ static int play_url(const sel_host* host, const char* path, char* out, size_t n)
 static const sel_source g_src = {
     "amp", "AMP", SITE_HOME,
     "Amiga Music Preservation: Amiga modules by author; found by searching the index and fetched one file at a time.",
-    g_tags, NULL, sel_amp_parse, NULL, sel_amp_url, NULL, NULL, NULL, NULL, SEL_SOURCE_REMOTE,
+    g_tags, sel_amp_parse, NULL, sel_amp_url, NULL, NULL, NULL, NULL, SEL_SOURCE_REMOTE,
     NULL, play_url,
     search,
     NULL, /* search_ready (I1037) */

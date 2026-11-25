@@ -29,7 +29,7 @@ static int hook(const sel_host* host, const char* q, sel_search_sink* out) {
     return 1;
 }
 
-static const sel_source g_src = { "i1043src", "Format Stand-in", "", "I1043 stand-in.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, hook, NULL };
+static const sel_source g_src = { "i1043src", "Format Stand-in", "", "I1043 stand-in.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, hook, NULL };
 
 static void sink(void* ctx, const sel_message* evt) {
     (void)ctx;

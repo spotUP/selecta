@@ -30,7 +30,7 @@ static int search(const sel_host* host, const char* query, sel_search_sink* out)
 static const sel_source g_src = {
     "turran", "Turran FTP", SITE_HOME,
     "The music tree of the Turran FTP Amiga archive; found by searching the index and fetched one file at a time.",
-    g_tags, NULL, sel_turran_parse, NULL, NULL, NULL, NULL, NULL, NULL, SEL_SOURCE_REMOTE,
+    g_tags, sel_turran_parse, NULL, NULL, NULL, NULL, NULL, NULL, SEL_SOURCE_REMOTE,
     NULL, NULL,
     search,
     NULL, /* search_ready (I1037) */

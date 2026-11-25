@@ -13,12 +13,6 @@ SEL_EXTERN_C_BEGIN
 #define SEL_SOURCE_ID_MAX 16u   /* longest source id incl. NUL */
 #define SEL_SOURCE_MAX 32u      /* most sources the registry holds; every per-source array (engine SOURCES rows, sync queue, Sources page) is sized by it (I738) */
 
-/* Receives one catalogue row of a full listing (path, size, md5 or NULL, format, artist). */
-typedef struct sel_listing_sink {
-    void* ctx;
-    int (*row)(void* ctx, const char* path, int64_t size, const char* md5, const char* format, const char* artist);
-} sel_listing_sink;
-
 /* Progress of a long listing; `cancel` is polled by the source. */
 typedef struct sel_progress {
     void* ctx;
@@ -57,7 +51,6 @@ typedef struct sel_source {
     const char* home;
     const char* about;
     const sel_tag* tags; /* SEL_SRC_HAS_LISTS, SEL_SRC_HOSTED_BY, SEL_SRC_HAS_MD5, SEL_SRC_TRANSPORTS */
-    int (*listing)(void* st, sel_listing_sink* out, sel_progress* p);
     /* Format / artist / name from a path: fills out[0..3] (SRC_FORMAT, SRC_ARTIST, SRC_NAME, END); the
      * strings are copied into `scratch` (n bytes). 0 when the path has no such structure. */
     int (*parse)(const char* path, char* scratch, size_t n, sel_tag* out);

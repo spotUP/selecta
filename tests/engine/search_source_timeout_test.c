@@ -38,7 +38,7 @@ static int slow_search(const sel_host* host, const char* q, sel_search_sink* out
 }
 
 static const sel_source g_slow = {
-    "i1400slow", "I1400 slow", "", "Stays silent.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, slow_search, NULL,
+    "i1400slow", "I1400 slow", "", "Stays silent.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, slow_search, NULL,
 };
 
 static unsigned g_done_events;
