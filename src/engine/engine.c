@@ -11110,6 +11110,23 @@ uint32_t sel_engine_song_text_generation(const sel_engine* e) {
     return e->txt_generation;
 }
 
+int sel_engine_queue_name(sel_engine* e, const char* path, char* out, size_t cap) {
+    const char* base = path;
+    const char* p;
+    int got;
+
+    if (out == NULL || cap == 0u) return 0;
+    out[0] = '\0';
+    if (path == NULL) return 0;
+    got = e != NULL && path[0] != '/' ? sel_engine_song_text(e, SEL_SONG_TEXT_TITLE, path, out, cap) : 0;
+    if (got == 1 && out[0] != '\0') return 1;
+    for (p = path; *p != '\0'; p++) {
+        if (*p == '/' || *p == ':') base = p + 1;
+    }
+    snprintf(out, cap, "%s", base);
+    return got < 0 ? -1 : 0;
+}
+
 /* Read thread: resolves the queued batch. */
 static void txt_run(sel_engine* e) {
     sel_txt* t = e->txt;
@@ -11261,6 +11278,10 @@ int sel_engine_queue_groups(sel_engine* e, uint32_t key, const char** pool, cons
     return -1;
 }
 
+static int view_queue_name(void* ctx, const char* path, char* out, size_t cap) {
+    return sel_engine_queue_name((sel_engine*)ctx, path, out, cap);
+}
+
 static void view_src(const sel_engine* e, sel_view_src* s) {
     s->queue = e->view.pub.source == SEL_VIEW_QUERY ? &e->qview : &e->queue;
     s->browse = &e->browse;
@@ -11277,6 +11298,9 @@ static void view_src(const sel_engine* e, sel_view_src* s) {
     s->art_id = e->lib != NULL ? view_art_id : NULL;
     s->art_artist = e->lib != NULL ? view_art_artist : NULL;
     s->art_ctx = (void*)e;
+    s->name = view_queue_name;
+    s->name_ctx = (void*)e;
+    s->name_generation = e->txt_generation;
 }
 
 /* VIEW_ROWS carries the window position only; the rows are read from the

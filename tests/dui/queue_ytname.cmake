@@ -1,5 +1,7 @@
 # dui-queue-ytname (I1522-YTNAME): a queued youtube:<id> row shows the song title from the library, not the raw
 # youtube:<id> path (TV Up Next and the Queue page both read queue_title_show). -DSELECTA -DWORK -DSQLITE3
+# I1522-YTNAME2: queue_title_show now asks the shared sel_engine_queue_name (text, MUI, Now Playing lines and view rows use it
+# too), so this is that helper's title path against a real library; uim-nppanel covers its file name fallback.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")

@@ -1774,17 +1774,16 @@ static void queue_title(const sel_state* st, uint32_t i, char* out, size_t cap) 
 }
 
 /* I1387: queue_title tidied for drawing ("Page_1_x" -> "Page 1 x"); sort keys (songs_key) keep the raw queue_title. */
-/* I1522-YTNAME: a source key (youtube:<id>, any path not starting with '/') shows its catalogue title, as the song rows do; a miss or a pending
- * read shows the file name and a landed read repaints (desk_queue_text_follow). Local files keep the file name. */
+/* I1522-YTNAME: a source key (youtube:<id>, any path not starting with '/') shows its catalogue title (sel_engine_queue_name, shared with the
+ * text, MUI and view rows, I1522-YTNAME2); a miss or a pending read shows the file name and a landed read repaints (desk_queue_text_follow). */
 static void queue_title_show(desk* d, const sel_state* st, uint32_t i, char* out, size_t cap) {
     char raw[256];
-    const char* path = st->queue_text + st->queue[i].path_offset;
-    int got = path[0] != '/' ? sel_engine_song_text(d->engine, SEL_SONG_TEXT_TITLE, path, raw, sizeof raw) : 0;
+    int got = sel_engine_queue_name(d->engine, st->queue_text + st->queue[i].path_offset, raw, sizeof raw);
     if (got < 0 && !d->qt_pending) {
         d->qt_pending = 1u;
         d->qt_gen = sel_engine_song_text_generation(d->engine);
     }
-    if (got != 1 || raw[0] == '\0') {
+    if (got != 1) { /* the file name without its extension, as the sort keys use it */
         queue_title(st, i, raw, sizeof raw);
     }
     sel_uim_tidy_title(raw, out, cap);
@@ -14785,7 +14784,7 @@ static void draw_nowplaying(desk* d) {
         return;
     }
     draw_panel(d, "detail");
-    ln = sel_uim_np_lines(&d->uim, st, L, SEL_UIM_NP_LINES_MAX);
+    ln = sel_uim_np_lines(&d->uim, st, d->engine, L, SEL_UIM_NP_LINES_MAX);
     ctx = sel_uim_np_find(L, ln, SEL_UIM_NP_CONTEXT, 0u)->val; /* I619: the playlist, else the release, else "Now Playing" */
     tl = sel_uim_np_find(L, ln, SEL_UIM_NP_TITLE, 0u);
     al = sel_uim_np_find(L, ln, SEL_UIM_NP_ARTIST, 0u);

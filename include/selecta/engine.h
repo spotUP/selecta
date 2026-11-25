@@ -788,6 +788,10 @@ enum { SEL_SONG_TEXT_TITLE = 0, SEL_SONG_TEXT_META = 1, SEL_SONG_TEXT_GROUP = 2,
 int sel_engine_queue_groups(sel_engine* e, uint32_t key, const char** pool, const uint32_t** name);
 int sel_engine_song_text(sel_engine* e, uint32_t kind, const char* ref, char* out, size_t cap);
 uint32_t sel_engine_song_text_generation(const sel_engine* e);
+/* I1522-YTNAME2: the name a queued song shows, for every UI's Up Next and queue rows: the cached catalogue title of a source key (youtube:<id>,
+ * any path not starting with '/'), else the name after the last '/' or ':' (extension kept, not tidied). 1: the title; 0: the file name;
+ * -1: the file name while the title read is pending (sel_engine_song_text_generation moves when it lands). e NULL: the file name. */
+int sel_engine_queue_name(sel_engine* e, const char* path, char* out, size_t cap);
 int sel_engine_song_title(sel_engine* e, const char* ref, char* out, size_t cap);
 /* I258: the Queue page group of the song at `ref`: its album, else its source, into out; 1 when the song is catalogued, else 0 and out empty. */
 int sel_engine_song_group(sel_engine* e, const char* ref, char* out, size_t cap);

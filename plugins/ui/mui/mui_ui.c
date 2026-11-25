@@ -3027,7 +3027,11 @@ static void mui_detail_refresh(mui_state* s, const sel_state* st) {
     }
     for (i = 0; i < 3u; i++) {
         const char* p = n + i < st->queue_count && st->queue != NULL ? st->queue_text + st->queue[n + i].path_offset : NULL;
-        mui_flat(s->np_up_buf[i], sizeof s->np_up_buf[i], p != NULL ? mui_base_name(p) : " ");
+        char name[128];
+        if (p != NULL) {
+            (void)sel_engine_queue_name(s->engine, p, name, sizeof name); /* I1522-YTNAME2: youtube:<id> shows its title */
+        }
+        mui_flat(s->np_up_buf[i], sizeof s->np_up_buf[i], p != NULL ? name : " ");
         mui_text_set(s->np_up[i], s->np_up_buf[i]);
     }
     /* I1313d: the registry's own "why off" lines, as the text UI shows them; rows past the last line stay blank. */

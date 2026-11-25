@@ -2547,9 +2547,9 @@ static void tui_nowplaying_page(tui* u, const sel_state* s) {
     for (k = 0; k < s->queue_count && s->queue[k].id != s->queue_playing; k++) {
     }
     for (first = ++k; k < s->queue_count && k - first < 8u && y + 1u < (u->pv_rows + 2u); k++, y++) {
-        const char* path = s->queue_text + s->queue[k].path_offset;
-        const char* slash = strrchr(path, '/');
-        sel_uim_tidy_title(slash != NULL ? slash + 1 : path, buf, sizeof buf); /* I1387 */
+        char name[256];
+        (void)sel_engine_queue_name(u->engine, s->queue_text + s->queue[k].path_offset, name, sizeof name); /* I1522-YTNAME2 */
+        sel_uim_tidy_title(name, buf, sizeof buf); /* I1387 */
         tui_ptext(u, 1, y, buf, u->pv_w - 2u, tui_style(u, TXT_ROLE_NORMAL));
     }
     /* I1313c: players this machine cannot run, each line as the registry filter wrote it (never derived here). */
@@ -3099,7 +3099,7 @@ static void tui_stills(tui* u, const char* path) {
 
 static void tui_detail(tui* u, const sel_state* s, const sel_uim_region* r) {
     sel_uim_np_line ln[SEL_UIM_NP_LINES_MAX];
-    uint32_t n = sel_uim_np_lines(&u->uim, s, ln, SEL_UIM_NP_LINES_MAX), i, y = (uint32_t)r->y, x = (uint32_t)r->x + 2u;
+    uint32_t n = sel_uim_np_lines(&u->uim, s, u->engine, ln, SEL_UIM_NP_LINES_MAX), i, y = (uint32_t)r->y, x = (uint32_t)r->x + 2u;
     uint32_t w = r->w > 3u ? r->w - 3u : 1u, bottom = (uint32_t)r->y + r->h;
     txt_style lab = tui_style(u, TXT_ROLE_LABEL), val = tui_style(u, TXT_ROLE_VALUE), dim = tui_style(u, TXT_ROLE_DIM);
     for (i = 0; i < r->h; i++) {
