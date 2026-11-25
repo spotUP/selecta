@@ -817,6 +817,7 @@ typedef struct desk {
     uint32_t tv_last_ms, tv_order, tv_row; /* last TV frame time; last pattern window asked for the TV */
     int tv_tried, tv_asked;      /* tried to open since the last display change; a TV pattern window was asked for */
     int tv_scene, tv_grid, tv_mode; /* I1522 T1/T20: the TV scene shown (SEL_TV_*), the G grid overlay, tv.mode is on */
+    uint32_t tv_sent; /* I1522 T20c: tv.mode PREF_SETs sent and applied here whose PREFS_CHANGED echo is still to come */
     uint32_t* tv_bd;             /* I1522 LOOK2: the blurred cover backdrop at canvas size, rebuilt when tv_bd_key changes */
     uint32_t tv_bd_key, tv_bd_slot;
     int32_t tv_bd_w, tv_bd_h;
@@ -15826,7 +15827,16 @@ static int desk_send(desk* d, const char* line) {
     /* The pool is decode scratch only: the engine copies string arguments into its command slot on send (I1082b). */
     char pool[512];
     d->sends++;
-    return sel_engine_send_line(d->engine, line, pool, sizeof pool) == SEL_CODEC_OK;
+    if (sel_engine_send_line(d->engine, line, pool, sizeof pool) != SEL_CODEC_OK) {
+        return 0;
+    }
+    if (strncmp(line, "PREF_SET tv.mode ", 17) == 0) {
+        /* I1522 T20c: every way in or out of TV mode (key, menu, Escape) applies at once, not on the echo, so the next key
+         * already sees the new mode; the echo of this send is then skipped, else a late "on" echo re-enters TV mode. */
+        tv_mode_set(d, line + 17);
+        d->tv_sent++;
+    }
+    return 1;
 }
 
 /* A click on transport slot i fires the action the button names: its table line, or for the subsong buttons the line
@@ -16658,10 +16668,7 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
     }
     if (d->tv_mode) { /* I1522 T20: TV mode owns the keyboard: 1-6 scenes, G grid, Escape leaves */
         if (ev->mods == 0u && tv_mode_key(d, ev->code) == SEL_TV_KEY_EXIT) {
-            /* I1522 T20c: leave at once, not only on the PREFS_CHANGED echo, so the window is out of full screen and the
-             * keyboard back on the stored layout before the next key; the pref write keeps it off after a restart. */
-            tv_mode_set(d, "off");
-            (void)desk_send(d, "PREF_SET tv.mode off");
+            (void)desk_send(d, "PREF_SET tv.mode off"); /* applied at once in desk_send; the pref keeps it off after a restart */
         }
         return 1;
     }
@@ -19519,7 +19526,11 @@ static void desk_on_event(void* state, const sel_message* evt) {
         d->repaint |= before != d->uim.layout; /* a layout change repaints the whole canvas */
     }
     if (evt->id == SEL_EVT_PREFS_CHANGED && strcmp(evt->args[0].v.s, "tv.mode") == 0) {
-        tv_mode_set(d, evt->args[1].v.s);
+        if (d->tv_sent > 0u) {
+            d->tv_sent--; /* the echo of our own send, already applied */
+        } else {
+            tv_mode_set(d, evt->args[1].v.s);
+        }
     }
     if (evt->id == SEL_EVT_PREFS_CHANGED && strcmp(evt->args[0].v.s, "ui.desktop.viz") == 0) {
         viz_select(d, evt->args[1].v.s);
