@@ -33,6 +33,8 @@ Implements plan `thoughts/shared/plans/2026-11-25-pi-offload.md` section 2, rows
 
 The batch ran end to end on rig 2 (first boot timed out on wasabid, the retry came up after about 300 s; rig stopped and its folder removed by rig.py). Every render exec returned rc 2 and the captured RAM:o.txt was empty, for all 21 players and both fetches. So no pump_ms, frames, body_bytes or elapsed_ms line was produced. Cause not found. Suspects, in order: the AmigaDOS `*>` stderr redirection in the exec line, the a310 selecta-cli failing to start from RAM:sel (stack, missing library, or Players path), or the put of the binary failing silently. Next step: one exec of `RAM:sel/selecta-cli render ... --output RAM:o.wav --seconds 2` with no redirection, read its rc and output, then fix the batch line and re-run. Raw log: scratchpad i1530a-cpu020.txt.
 
+**Rerun 2026-11-25 (later).** Root cause of the empty output: `ami.py exec` returns only the command's stdout through wasabid, and `pump_ms` is printed on stderr, so the old `type RAM:o.txt` step never saw it; the rc 1 rows were the PollyTracker fixture (no Amiga replayer, see ledger I1530a-r). Batch now writes stdout to RAM:o.txt and stderr to RAM:e.txt (`*>`) and reads both back with `ami.py get`; the first row (hively) checks that `*>` works. Rerun launched detached; rig 2 staging was queued behind other sessions' builds. Numbers pending: scratchpad `i1530a-cpu020.txt`.
+
 ## Verdict rule
 
 Johan 2026-11-25: a format struggles on a tier if it needs more than about 70 percent CPU, goes over the RAM budget, or has no native Amiga port yet.
