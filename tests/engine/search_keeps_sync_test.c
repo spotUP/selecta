@@ -65,11 +65,11 @@ static int quick_search(const sel_host* host, const char* q, sel_search_sink* ou
 
 static const sel_source g_sync_src = {
     "i1044sync", "I1044 sync", "", "Held open in sync.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, held_sync, SEL_SOURCE_SYNCS, NULL, NULL,
-    NULL, NULL, NULL, NULL,
+    NULL, NULL, NULL, NULL, NULL,
 };
 static const sel_source g_search_src = {
     "i1044srch", "I1044 search", "", "Answers a search.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL,
-    quick_search, NULL, NULL, NULL,
+    quick_search, NULL, NULL, NULL, NULL,
 };
 
 static void sink(void* ctx, const sel_message* evt) {

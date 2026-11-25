@@ -97,6 +97,7 @@ static const sel_source g_sync_src = {
     NULL,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* video_url (I285g-2) */
     NULL, /* extras (I285o3) */
 };
 
@@ -121,6 +122,7 @@ static const sel_source g_ntw_src = {
     SEL_SOURCE_SYNCS | SEL_SOURCE_NEW_THIS_WEEK, NULL, NULL, NULL,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* video_url (I285g-2) */
     NULL, /* extras (I285o3) */
 };
 
@@ -153,6 +155,7 @@ static const sel_source g_pin_src = {
     "i906f2src", "I906f2 pin source", "", "One search hit.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, pin_search,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* video_url (I285g-2) */
     NULL, /* extras (I285o3) */
 };
 

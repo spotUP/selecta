@@ -464,7 +464,7 @@ static const sel_source g_catrave = {
     g_tags, NULL, cv_parse, NULL, cv_url, NULL, NULL, NULL, cv_sync,
     SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_STREAMS,
     "https://thecatrave.com/selector", cv_play_url,
-    cv_search, NULL, NULL, NULL,
+    cv_search, NULL, NULL, NULL, NULL,
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

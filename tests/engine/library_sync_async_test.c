@@ -57,6 +57,7 @@ static const sel_source g_src = {
     NULL, /* search (I406) */
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* video_url (I285g-2) */
     NULL, /* extras (I285o3) */
 };
 

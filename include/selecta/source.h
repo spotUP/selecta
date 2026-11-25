@@ -102,6 +102,9 @@ typedef struct sel_source {
     /* I285k step 2: NULL or the rows of a search hit that stands for a list of songs (a YouTube playlist, format "<Source> playlist").
      * `path` is the hit's key part; rows go to `out` like a search. Returns the rows delivered, -1 on failure. May block: worker only. */
     int (*expand)(const sel_host* host, const char* path, sel_search_sink* out);
+    /* I285g-2: NULL or the URL of a video track for the song (Mac desktop video next to the audio), written to `out`. `quality` is the
+     * wanted picture height (a ladder 360/480/720/1080; the source snaps it). 1 resolved, 0 when none (a pref off, no video). May block: read thread only. */
+    int (*video_url)(const sel_host* host, const char* path, uint32_t quality, char* out, size_t n);
     /* I285o3: NULL or the side data of a playing song (chapters). Returns 1 once `out` is filled, 0 while the data is not there
      * yet (the play pipe writes it before the first audio byte). The engine asks about once a second for 30 s. Must not block. */
     int (*extras)(const sel_host* host, const char* path, sel_song_extras* out);

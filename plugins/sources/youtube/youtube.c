@@ -16,6 +16,9 @@
 #include "source/ytdlp.h"
 
 #include <ctype.h>
+#ifndef __amigaos__
+#include <pthread.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +26,7 @@
 
 #define ID_LEN 11u
 #define SEARCH_ROWS "25"
+#define VIDEO_URL_MAX 2048u /* the engine's SEL_STREAM_URL_MAX (I285e): a longer line is truncated */
 
 static const sel_tag g_tags[] = {
     {SEL_TAG_END, 0},
@@ -478,6 +482,66 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
     return ytdlp_play_url(host, &g_site, path, out, n);
 }
 
+#ifndef __amigaos__
+/* I285g-2: the picture track of a song for the desktop video (the audio is the pipe above). On unless pref sources.youtube_video = off (default on, I285g-4):
+ * the resolve is a 2-5 s yt-dlp run on the read thread, only worth it once a surface draws the video. `quality` snaps down the ladder
+ * 360/480/720/1080 (below 360 is 360, unknown 0 is 720). avc1 only, because AVFoundation plays H.264 and not VP9/AV1. The answer is
+ * cached for the last song and height (a replay, a second surface, the retry after an expiry within the same minute costs no spawn). */
+static pthread_mutex_t g_vid_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+    char id[ID_LEN + 1];
+    uint32_t height;
+    char url[VIDEO_URL_MAX];
+} g_vid;
+
+static int yt_video_url(const sel_host* host, const char* path, uint32_t quality, char* out, size_t n) {
+    static const uint32_t ladder[] = {360u, 480u, 720u, 1080u};
+    const char* on = host != NULL && host->config_get != NULL ? host->config_get(host, "sources.youtube_video", "on") : NULL;
+    uint32_t h = quality == 0u ? 720u : ladder[0];
+    char flags[96], line[VIDEO_URL_MAX];
+    size_t i, len;
+    int ok = 0;
+    FILE* f;
+
+    if (on == NULL || strcmp(on, "on") != 0 || path == NULL || strlen(path) != ID_LEN || !id_ok(path)) {
+        return 0;
+    }
+    for (i = 0; i < sizeof ladder / sizeof ladder[0]; i++) {
+        h = quality >= ladder[i] ? ladder[i] : h;
+    }
+    pthread_mutex_lock(&g_vid_lock);
+    if (strcmp(g_vid.id, path) == 0 && g_vid.height == h && strlen(g_vid.url) < n) {
+        memcpy(out, g_vid.url, strlen(g_vid.url) + 1u);
+        pthread_mutex_unlock(&g_vid_lock);
+        return 1;
+    }
+    pthread_mutex_unlock(&g_vid_lock);
+    snprintf(flags, sizeof flags, "--no-playlist -g -f 'bestvideo[vcodec^=avc1][height<=%u]' ", (unsigned)h);
+    f = ytdlp_open(host, flags, path);
+    if (f == NULL) {
+        return 0;
+    }
+    /* a line that fills the buffer is a truncated URL (googlevideo answers 403 to it): rejected, as the audio side does */
+    if (fgets(line, sizeof line, f) != NULL && (len = strlen(line)) > 0u && line[len - 1u] == '\n') {
+        line[len - 1u] = '\0';
+        ok = strncmp(line, "http", 4) == 0 && len < n;
+    }
+    while (fgetc(f) != EOF) {
+    }
+    if (!ytdlp_close(f, "video url", "youtube") || !ok) {
+        return 0;
+    }
+    memcpy(out, line, strlen(line) + 1u);
+    pthread_mutex_lock(&g_vid_lock);
+    memcpy(g_vid.id, path, ID_LEN + 1u);
+    g_vid.height = h;
+    memcpy(g_vid.url, line, strlen(line) + 1u);
+    pthread_mutex_unlock(&g_vid_lock);
+    return 1;
+}
+#else
+#define yt_video_url NULL /* the Amiga has no yt-dlp and no video surface */
+#endif
 /* I285o3: chapters from the info JSON the local play pipe wrote. With a relay set there is no local file: 0 (the relay's /yt/<id>.json
  * is row I285o9). */
 static int yt_extras(const sel_host* host, const char* path, sel_song_extras* out) {
@@ -546,7 +610,7 @@ static const sel_source g_youtube = {
     "Search and play YouTube audio through your own yt-dlp (not bundled; install it first).",
     g_tags, NULL, yt_parse, NULL, yt_url, yt_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_SLOW_SEARCH | SEL_SOURCE_PIPE_SEEK,
     NULL, yt_play_url,
-    yt_search, yt_search_ready, yt_expand, yt_extras,
+    yt_search, yt_search_ready, yt_expand, yt_video_url, yt_extras,
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
