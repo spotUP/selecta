@@ -4,6 +4,7 @@
  * path did). */
 #include "db/db.h"
 #include "db/db_internal.h"
+#include "engine_test_db_lock.h"
 #include "song_key.h"
 
 #include <selecta/engine.h>
@@ -13,6 +14,7 @@
 #include <selecta/protocol.h>
 #include <selecta/replayer.h>
 #include <selecta/tags.h>
+#include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,8 +136,34 @@ int main(void) {
     }
     CHECK(sel_engine_catalogue_lengths > cat0); /* sentinel: the engine looked the catalogue length up */
     CHECK(sel_engine_state(eng)->song.duration_ms == 123456u);
+    /* I1522-YTNAME5: a current song whose key is not a "/" path and whose stream has no title tag shows its catalogue title in the snapshot
+     * (refresh_snapshot, I1522-YTNAME4). A relative key stands in for youtube:<id>; the fake replayer sets no title tag. */
+    {
+        const char* t = NULL;
+        snprintf(line, sizeof line, "%s/rel.sdb", dir);
+        f = fopen(line, "wb");
+        fputs("relative key song", f);
+        fclose(f);
+        CHECK(chdir(dir) == 0);
+        db_enter(lib);
+        CHECK(sqlite3_exec(lib->db,
+                           "INSERT INTO songs(key, source, path, name, artist, album, format, added) VALUES"
+                           "('rel.sdb','local','rel.sdb','Catalogue Title','','','sdb',100);",
+                           NULL, NULL, NULL) == SQLITE_OK);
+        db_leave(lib);
+        run(eng, "QUEUE_ADD rel.sdb");
+        run(eng, "PLAY");
+        for (i = 0; i < 200 && (t == NULL || strcmp(t, "Catalogue Title") != 0); i++) {
+            sel_engine_render(eng, buf, 441u);
+            sel_engine_pump(eng, NULL, NULL);
+            sel_engine_pump_reads(eng, NULL, NULL, 20u);
+            t = sel_engine_state(eng)->song.meta != NULL ? (const char*)sel_tag_find(sel_engine_state(eng)->song.meta, SEL_META_TITLE, 0) : NULL;
+        }
+        CHECK(t != NULL && strcmp(t, "Catalogue Title") == 0);
+    }
     sel_engine_destroy(eng);
     sel_library_close(lib);
+    (void)chdir("/");
     snprintf(cmd, sizeof cmd, "rm -rf \"%s\"", dir);
     (void)system(cmd);
     if (g_fail) {
