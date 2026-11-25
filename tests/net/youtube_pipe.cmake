@@ -59,12 +59,13 @@ endif()
 set(ENV{SELECTA_YTMUSIC} "0") # I285j: search goes through yt-dlp so the login flag is seen on search too
 # I285q: pref sources.youtube_login adds --cookies-from-browser <browser> to the play pipe and the search; a name outside the
 # fixed list (a shell injection try) is ignored.
+# The video resolve (I285g-2, default on) is a third yt-dlp run with the same flag; youtube-video covers it, so it is off here.
 foreach(case chrome:yes safari:yes none:no "x;touch\$HOME/pwn:no" evil:no)
   string(REPLACE ":" ";" parts "${case}")
   list(GET parts 0 browser)
   list(GET parts 1 want)
   file(REMOVE "${dir}/argv.log")
-  file(WRITE "${dir}/l.sel" "PREF_SET sources.youtube_login ${browser}\nOPEN https://youtu.be/lllllllllll\nPLAY\n@render 4410\n@sleep 100\nSOURCE_SEARCH youtube q\n@search_wait\n")
+  file(WRITE "${dir}/l.sel" "PREF_SET sources.youtube_video off\nPREF_SET sources.youtube_login ${browser}\nOPEN https://youtu.be/lllllllllll\nPLAY\n@render 4410\n@sleep 100\nSOURCE_SEARCH youtube q\n@search_wait\n")
   execute_process(COMMAND "${CLI}" script "${dir}/l.sel" --db "${dir}/l.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
   file(READ "${dir}/argv.log" argv)
   if(want STREQUAL "yes")
