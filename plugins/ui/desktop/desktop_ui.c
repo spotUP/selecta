@@ -112,8 +112,8 @@ static void desk_trace(const sel_host* h, const char* phase) {
 /* The type scale tokens (Main.dc.html): caption 11/12, body 13/14, nav 15, subtitle 16, brand 18, heading 22, 24, 32. */
 static const int g_sizes[DESK_SIZES] = {DESK_FONT_SIZES};
 /* The logical icon sizes (DUI-P3-1); at scale k the icon atlas holds each at k times the size (DUI-P2-8). */
-#define DESK_ICON_SIZES 4
-static const int g_icon_sizes[DESK_ICON_SIZES] = {16, 20, 24, 32};
+#define DESK_ICON_SIZES 6
+static const int g_icon_sizes[DESK_ICON_SIZES] = {16, 20, 24, 32, 64, 128}; /* 64 + 128: TV tiles (I1522) */
 
 /* The pages the sidebar doors and --view reach (I262, I792): the shared table in uimodel/pages.h is the one list; --view names, door clicks,
  * keys and the stats sentinel all use it. */
