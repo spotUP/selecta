@@ -4,6 +4,7 @@
 #include <selecta/integration.h>
 #include <selecta/protocol.h>
 #include <selecta/registry.h>
+#include <selecta/ui.h>
 #include <selecta/tags.h>
 
 #include "net/http.h"
@@ -14,6 +15,7 @@
 
 struct sel_int_session {
     sel_engine* engine;
+    const sel_ui_art* art;
     sel_int_host ih;
     sel_int_sink sink;
     void* sink_ctx;
@@ -83,6 +85,41 @@ static void session_md5_hex(void* ctx, const void* data, size_t len, char out[33
     sel_md5_hex(&m, out);
 }
 
+static int session_album(void* ctx, const char* song, char* out, size_t cap) {
+    sel_int_session* s = ctx;
+    int64_t id;
+    if (s->art == NULL || s->art->album_name == NULL || (id = s->art->find(s->art->ctx, song)) == 0) {
+        return 0;
+    }
+    return s->art->album_name(s->art->ctx, id, out, (uint32_t)cap);
+}
+
+static int session_cover(void* ctx, const char* song, uint8_t** data, uint32_t* len) {
+    static const char* const kinds[] = {"cover", "dz1"}; /* frame 0 of the desktop slide show: the cover, else the first Demozoo still */
+    sel_int_session* s = ctx;
+    int64_t id;
+    if (s->art == NULL || (id = s->art->find(s->art->ctx, song)) == 0) {
+        return 0;
+    }
+    for (int i = 0; i < 2; i++) {
+        uint32_t n = s->art->get(s->art->ctx, id, kinds[i], NULL, 0);
+        uint8_t* buf = n > 0 ? malloc(n) : NULL;
+        if (buf != NULL && s->art->get(s->art->ctx, id, kinds[i], buf, n) == n) {
+            *data = buf;
+            *len = n;
+            return 1;
+        }
+        free(buf);
+    }
+    return 0;
+}
+
+void sel_int_session_set_art(sel_int_session* s, const sel_ui_art* art) {
+    if (s != NULL) {
+        s->art = art;
+    }
+}
+
 static const sel_tag* plugin_hooks(const char* id) {
     const sel_tag* desc = sel_registry_find(SEL_PLUGIN_KIND_INTEGRATION, id);
     return desc != NULL ? sel_plugin_resolve((const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0)) : NULL; /* I1193b-M1 */
@@ -108,6 +145,8 @@ sel_int_session* sel_int_session_open(sel_engine* e, const char* id, sel_int_sin
     s->ih.send_command = session_send;
     s->ih.http_post = session_http_post;
     s->ih.md5_hex = session_md5_hex;
+    s->ih.album = session_album;
+    s->ih.cover = session_cover;
     s->on_event = (sel_int_on_event_fn)sel_tag_find(hooks, SEL_INT_ON_EVENT, 0);
     s->poll = (sel_int_poll_fn)sel_tag_find(hooks, SEL_INT_POLL, 0);
     s->close = (sel_int_close_fn)sel_tag_find(hooks, SEL_INT_CLOSE, 0);

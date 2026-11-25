@@ -47,7 +47,7 @@ int main(void) {
     static uint32_t px[DESK_ART_TILE_EDGE * DESK_ART_TILE_EDGE];
     static char names[TITLES][4];
     const char* keys[TITLES];
-    sel_ui_art src = {NULL, fx_find, fx_get, fx_put, NULL};
+    sel_ui_art src = {NULL, fx_find, fx_get, fx_put, NULL, NULL};
     desk_art* a;
     uint32_t k;
     int i;
