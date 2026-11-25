@@ -392,6 +392,15 @@ int sel_net_udp_recv(int h, void* buf, size_t cap, unsigned timeout_ms, char* fr
     return (int)n;
 }
 
+/* I1530c: lets the Raspberry Pi helper Find send to 255.255.255.255. */
+int sel_net_udp_broadcast(int h) {
+    LONG one = 1;
+    if (h < 0 || h >= SEL_NET_MAX_CONN || g_sock[h] < 0) {
+        return SEL_NET_E_IO;
+    }
+    return setsockopt(g_sock[h], SOL_SOCKET, SO_BROADCAST, (char*)&one, sizeof one) == 0 ? 0 : SEL_NET_E_IO;
+}
+
 int sel_net_udp_multicast(int h, const char* group, unsigned ttl) {
     struct ip_mreq mr;
     unsigned long addr;

@@ -345,6 +345,16 @@ static const sel_uim_pref_row g_pref_rows[] = {
     {"tv.screen", "TV Screen", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_HOST}, /* I1390b3; Amiga TV after the 060 measures (I1390c) */
     {"tv.resolution", "TV Resolution", SEL_UIM_PREF_CYCLE, "1280x720,1920x1080,3840x2160", SEL_UIM_MACH_HOST},
     {"tv.fps", "TV Frame Rate", SEL_UIM_PREF_CYCLE, "24,30,50,60", SEL_UIM_MACH_HOST},
+    /* I1530c: the Raspberry Pi helper group (plan 2026-11-25-pi-offload.md B1); the Find button sits below the rows. */
+    {"pi.address", "Raspberry Pi Helper Address", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_ALL},
+    {"pi.port", "Raspberry Pi Helper Port", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_ALL},
+    {"pi.key", "Raspberry Pi Helper Key", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_ALL},
+    {"pi.decode", "Raspberry Pi Decodes Hard Formats", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
+    {"pi.catalogue", "Raspberry Pi Catalogue Search", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
+    {"pi.covers", "Raspberry Pi Covers", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
+    {"pi.sources", "Raspberry Pi Online Sources", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
+    {"pi.record", "Raspberry Pi Recording", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
+    {"pi.scrobble", "Raspberry Pi Scrobbling", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
 };
 
 typedef char sel_uim_pref_rows_fit[(sizeof g_pref_rows / sizeof g_pref_rows[0]) <= SEL_UIM_PREF_ROWS_MAX ? 1 : -1];

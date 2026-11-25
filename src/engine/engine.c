@@ -86,6 +86,7 @@
 #include "sources/sync_host.h"
 #include "source.h"
 #include "net/devilbox.h"
+#include "net/pi_helper.h"
 #include "sources/modland_sync.h"
 #include "scheduler.h"
 #include "snapshot.h"
@@ -171,6 +172,7 @@
     X(SYSFILE_INSTALL)                                                                        \
     X(SYSFILE_RETRY)                                                                          \
     X(SUPPORT_GET)                                                                            \
+    X(PI_FIND)                                                                                \
     X(SOURCE_SEARCH)                                                                          \
     X(SOURCES)                                                                                \
     X(LIKE)                                                                                   \
@@ -821,6 +823,13 @@ struct sel_engine {
     int sup_result;
 #if defined(SEL_LI_THREAD)
     pthread_t sup_thread;
+#endif
+    /* I1530c: the Find Raspberry Pi Helper action; pi_state like sup_state. */
+    int pi_state;
+    int pi_result;
+    sel_pi_info pi_found;
+#if defined(SEL_LI_THREAD)
+    pthread_t pi_thread;
 #endif
     uint32_t pk_id, pk_n;
     char* pk_out;
@@ -3988,6 +3997,55 @@ static void support_take(sel_engine* e) {
     e->state.support_result = (uint32_t)e->sup_result;
     e->state.support_serial++;
     __atomic_store_n(&e->sup_state, 0, __ATOMIC_RELEASE);
+}
+
+static void pi_find_run(sel_engine* e) {
+    memset(&e->pi_found, 0, sizeof e->pi_found);
+    e->pi_result = sel_pi_find(&e->pi_found, SEL_PI_FIND_WAIT_MS);
+    __atomic_store_n(&e->pi_state, 2, __ATOMIC_RELEASE);
+}
+
+#if defined(SEL_LI_THREAD)
+static void* pi_find_job(void* arg) {
+    pi_find_run((sel_engine*)arg);
+    return NULL;
+}
+#endif
+
+/* I1530c (plan 2026-11-25-pi-offload.md B2): one broadcast and a 1 s window. A found helper fills pi.address and pi.port.
+ * shortcut: the Amiga has no thread here, so the pump blocks up to 1 s on a Find the user asked for; move it to a task
+ * if that pause is heard. */
+static void cmd_PI_FIND(sel_engine* e, const sel_message* m) {
+    (void)m;
+    if (__atomic_load_n(&e->pi_state, __ATOMIC_ACQUIRE) != 0) return;
+#if defined(SEL_LI_THREAD)
+    __atomic_store_n(&e->pi_state, 1, __ATOMIC_RELEASE);
+    if (pthread_create(&e->pi_thread, NULL, pi_find_job, e) == 0) return;
+#endif
+    pi_find_run(e);
+}
+
+static void pi_find_take(sel_engine* e) {
+    char port[8];
+    if (__atomic_load_n(&e->pi_state, __ATOMIC_ACQUIRE) != 2) return;
+#if defined(SEL_LI_THREAD)
+    (void)pthread_join(e->pi_thread, NULL);
+#endif
+    if (e->pi_result == SEL_PI_FIND_FOUND) {
+        snprintf(port, sizeof port, "%u", e->pi_found.port);
+        (void)sel_prefs_set(&e->prefs, "pi.address", e->pi_found.addr);
+        (void)sel_prefs_set(&e->prefs, "pi.port", port);
+        if (e->config_dir[0] != '\0' && !sel_prefs_save(&e->prefs, e->config_dir)) {
+            sel_engine_report_error(e, "prefs_save_failed", e->config_dir);
+        }
+        sel_pi_health_reset();
+        snprintf(e->state.pi_status, sizeof e->state.pi_status, "Found %s at %s:%u", e->pi_found.name, e->pi_found.addr, e->pi_found.port);
+    } else {
+        snprintf(e->state.pi_status, sizeof e->state.pi_status, "%s",
+                 e->pi_result == SEL_PI_FIND_NONE ? "No Raspberry Pi helper answered" : "Find failed: no network");
+    }
+    e->state.pi_serial++;
+    __atomic_store_n(&e->pi_state, 0, __ATOMIC_RELEASE);
 }
 
 /* I285b: a pasted youtube.com link becomes youtube:<id> (written to buf); only a streams source's key replaces the URL (a modland
@@ -11259,6 +11317,7 @@ static void lib_reads_collect(sel_engine* e) {
     }
     txt_post(e);
     support_take(e);
+    pi_find_take(e);
     /* Only the pump clears pk_reload, so load + store needs no read-modify-write (68020 gcc has no inline exchange and
      * no libatomic): a take that sets the flag after the load is covered by the reload below, one after the store by
      * the next pump. */
@@ -12856,6 +12915,11 @@ void sel_engine_destroy(sel_engine* e) {
             (void)pthread_join(e->li_thread, NULL);
 #endif
             free(e->li_rows);
+        }
+        if (__atomic_load_n(&e->pi_state, __ATOMIC_ACQUIRE) != 0) { /* I1530c: end the in-flight Find (at most 1 s) */
+#if defined(SEL_LI_THREAD)
+            (void)pthread_join(e->pi_thread, NULL);
+#endif
         }
         if (__atomic_load_n(&e->sup_state, __ATOMIC_ACQUIRE) != 0) { /* I1223f: end the in-flight support download */
 #if defined(SEL_LI_THREAD)

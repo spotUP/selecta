@@ -128,6 +128,7 @@ static void mui_requester(const char* text); /* I1352b */
 #define MUI_STATS_MAX 24u /* rows of the Statistics window; the engine's stats buffer holds far fewer */
 #define CTL_STATS_MORE 0x280AL /* I1181: the Statistics window's More / Less button */
 #define CTL_SUPPORT_GET 0x281BL /* I1223f: the Download Support Files button of Settings */
+#define CTL_PI_FIND 0x281CL     /* I1530c: the Find Raspberry Pi Helper button of Settings */
 #define CTL_OFFER_NOTNOW 0x280BL /* I1182: the first-start sync offer, Not now */
 #define CTL_OFFER_SYNC 0x280CL   /* its Sync now button */
 #define CTL_OFFER_NEVER 0x280DL  /* I1308c: its Never button */
@@ -308,6 +309,7 @@ typedef struct mui_state {
     Object* set_ctl[MUI_PREF_MAX];
     Object* sup_status;             /* I1223f: the Support Files row status text and button */
     Object* sup_btn;
+    Object* pi_status; /* I1530c: the Raspberry Pi helper row status text */
     char set_choice[MUI_PREF_MAX][80];
     const char* set_entry[MUI_PREF_MAX][10];
     const sel_ui_art* art;          /* I1440q3: the library cover source, NULL without a library */
@@ -4886,6 +4888,10 @@ static void mui_support_sync(mui_state* s) {
     consent = mui_support_consent(s);
     sel_uim_support_status(consent, st->support_have, st->support_total, (int)st->support_result, status, sizeof status);
     mui_text_raw(s->sup_status, status);
+    if (s->pi_status != NULL) {
+        const sel_host* ph = sel_engine_plugin_host(s->engine);
+        mui_text_raw(s->pi_status, sel_uim_pi_status(st->pi_status, ph != NULL && ph->config_get != NULL ? ph->config_get(ph, "pi.address", "") : ""));
+    }
     mui_btn_caption(s->sup_btn, sel_uim_support_label(st->support_have, st->support_total));
     set(s->sup_btn, MUIA_Disabled, sel_uim_support_enabled(consent, st->support_have, st->support_total) ? FALSE : TRUE);
 }
@@ -4920,6 +4926,19 @@ static void mui_settings_open(mui_state* s) {
                 DoMethod(g, OM_ADDMEMBER, s->sup_btn);
                 DoMethod(grid, OM_ADDMEMBER, mui_aatext("Support Files", MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_RIGHT, 0));
                 DoMethod(grid, OM_ADDMEMBER, g);
+            }
+        }
+        { /* I1530c: the Raspberry Pi helper row, the same shape as Support Files */
+            Object* pb = mui_make_button_i(SEL_UIM_PI_FIND_LABEL, "Look for a Raspberry Pi helper on this network", NULL, NULL, CTL_PI_FIND, 0, 0, MUI_AA_ROLE_NORMAL);
+            s->pi_status = mui_aatext_sized("", "No Raspberry Pi helper answered", MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT, 0);
+            if (s->pi_status != NULL && pb != NULL) {
+                Object* g = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, TAG_DONE);
+                if (g != NULL) {
+                    DoMethod(g, OM_ADDMEMBER, s->pi_status);
+                    DoMethod(g, OM_ADDMEMBER, pb);
+                    DoMethod(grid, OM_ADDMEMBER, mui_aatext(SEL_UIM_PI_ROW_LABEL, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_RIGHT, 0));
+                    DoMethod(grid, OM_ADDMEMBER, g);
+                }
             }
         }
         grid = mui_settings_with_about(grid);
@@ -5613,6 +5632,8 @@ static void mui_control_fire(mui_state* s, LONG id) {
         }
     } else if (id >= CTL_SM_BASE && id < CTL_SM_BASE + (LONG)SEL_UIM_SONG_MENU_ITEMS) {
         mui_song_menu_fire(s, (uint32_t)(id - CTL_SM_BASE));
+    } else if (id == CTL_PI_FIND) {
+        mui_engine_line(s, "PI_FIND"); /* I1530c */
     } else if (id == CTL_SUPPORT_GET) {
         const sel_state* sst = sel_engine_state(s->engine);
         if (sel_uim_support_enabled(mui_support_consent(s), sst->support_have, sst->support_total)) { /* disabled otherwise; the desktop also sends nothing */

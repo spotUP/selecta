@@ -476,15 +476,17 @@ typedef struct desk {
     int32_t set_focus;       /* I799a: the string row being edited, -1 when none */
     char set_buf[160];       /* I799a: the text of that row */
     sel_gui_rect sup_btn;       /* I1223f: the Download Support Files button of Settings (empty off the page) */
+    sel_gui_rect pi_btn;        /* I1530c: the Find Raspberry Pi Helper button of Settings */
+    uint32_t pi_sends;          /* I1530c sentinel: PI_FIND lines the button sent */
     int sup_asked;              /* I1223f: the "count" request for this Settings visit went out */
     uint32_t sup_sends;         /* I1223f sentinel: "get" requests the button sent */
-    sel_gui_rect set_reset[24]; /* MPS-1c: the Reset to Bundled button of a ROM row (empty on every other row) */
+    sel_gui_rect set_reset[SEL_UIM_PREF_ROWS_MAX]; /* MPS-1c: the Reset to Bundled button of a ROM row (empty on every other row) */
     char rom_err[SEL_UIM_ROM_COUNT][96]; /* MPS-1c: why the last ROM pick of that slot was refused */
     uint32_t rom_loads, rom_resets, rom_refused; /* MPS-1c sentinels: ROM files installed, resets, picks refused for size or read errors */
     int rom_wait;            /* MPS-1c: a ROM file dialog is open for this slot + 1, its answer arrives as a drop */
     sel_uim_about about;     /* I706d: the credits of the bundled modules, read once when the Settings page first draws */
     int about_loaded;
-    sel_gui_rect set_rect[24]; /* I799a: the control rect of every row of the last frame (hit test and the dump) */
+    sel_gui_rect set_rect[SEL_UIM_PREF_ROWS_MAX]; /* I799a: the control rect of every row of the last frame (hit test and the dump) */
     sel_gui_rect browse_rect[48];                  /* I615c: the tile rects of the last frame (hit test and the "browse" input verb) */
     uint32_t search_grid_draws, search_flow_draws; /* I615b: search frames drawn as the tile grid / the cover flow */
     uint32_t home_chip;      /* the Home format chip in force: 0 All, 1 Music, 2 Modules, 3 Chiptunes (I678j) */
@@ -11600,7 +11602,7 @@ static void set_commit(desk* d) {
 static int32_t set_max_q16(const desk* d) {
     sel_gui_rect mn = region_rect(d, "main");
     int32_t over = lpx(d, 16 + SET_HEAD_H) + (int32_t)sel_uim_pref_row_count() * lpx(d, SET_ROW_H) + lpx(d, 16) - mn.h;
-    over += lpx(d, SET_ROW_H); /* I1223f: the support files row */
+    over += 2 * lpx(d, SET_ROW_H); /* I1223f: the support files row; I1530c: the Raspberry Pi helper row */
     over += d->about.count > 0u ? lpx(d, 2 * SET_HEAD_H) + (int32_t)d->about.count * lpx(d, SET_CREDIT_H) : lpx(d, SET_HEAD_H);
     return over > 0 ? (int32_t)(((int64_t)over << 16) / (lpx(d, 1) > 0 ? lpx(d, 1) : 1)) : 0;
 }
@@ -11625,7 +11627,7 @@ static void draw_settings(desk* d) {
     draw_text(d, rect_of(mn.x + margin, y, mn.w - 2 * margin, lpx(d, SET_HEAD_H)), "Settings", 1, 32, text);
     y += lpx(d, SET_HEAD_H);
     d->set_rows = 0u;
-    for (i = 0; i < n && i < 24u; i++) {
+    for (i = 0; i < n && i < SEL_UIM_PREF_ROWS_MAX; i++) {
         const sel_uim_pref_row* r = sel_uim_pref_row_at(i);
         const char* cur = desk_pref(d, r->key, "");
         sel_gui_rect row = rect_of(mn.x + margin, y, mn.w - 2 * margin, rh), c = rect_of(row.x + row.w - cw, y + (rh - lpx(d, 32)) / 2, cw, lpx(d, 32));
@@ -11717,6 +11719,18 @@ static void draw_settings(desk* d) {
                     can ? text : muted);
         y += rh;
     }
+    /* I1530c: the Raspberry Pi helper row, the same shape: status on the left, Find on the right. */
+    {
+        const sel_state* st = sel_engine_state(d->engine);
+        sel_gui_rect row = rect_of(mn.x + margin, y, mn.w - 2 * margin, rh);
+        d->pi_btn = rect_of(row.x + row.w - cw, y + (rh - lpx(d, 32)) / 2, cw, lpx(d, 32));
+        sel_gui_fill_rect(d->canvas, rect_of(row.x, y + rh - 1, row.w, 1), ARGB(d->theme.token[SEL_GUI_TOKEN_DIVIDER]));
+        draw_text(d, rect_of(row.x, y, row.w / 3, rh), SEL_UIM_PI_ROW_LABEL, 0, 14, text);
+        draw_text(d, rect_of(row.x + row.w / 3, y, row.w - cw - row.w / 3 - lpx(d, 16), rh), sel_uim_pi_status(st->pi_status, desk_pref(d, "pi.address", "")),
+                  0, 13, muted);
+        draw_button(d, d->pi_btn, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]), SEL_UIM_PI_FIND_LABEL, 13, text);
+        y += rh;
+    }
     /* I706d: About and Credits under the rows, one card per bundled module that credits its upstream (its CREDITS.txt). */
     y += lpx(d, 8);
     draw_text(d, rect_of(mn.x + margin, y, mn.w - 2 * margin, lpx(d, SET_HEAD_H)), sel_uim_about_heading(), 1, 24, text);
@@ -11783,6 +11797,12 @@ static int settings_click(desk* d, int32_t x, int32_t y) {
             d->sup_sends++;
             desk_send(d, "SUPPORT_GET \"beepola\" \"get\"");
         }
+        return 1;
+    }
+    if (in_rect(d->pi_btn, x, y)) { /* I1530c */
+        d->set_clicks++;
+        d->pi_sends++;
+        desk_send(d, "PI_FIND");
         return 1;
     }
     for (i = 0; i < n && i < d->set_rows; i++) {

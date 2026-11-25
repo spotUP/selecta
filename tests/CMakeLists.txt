@@ -1422,6 +1422,11 @@ if(NOT SEL_AMIGA)
   add_executable(uim_pref_rows_test uimodel/pref_rows_test.c)
   target_link_libraries(uim_pref_rows_test PRIVATE selecta_uimodel selecta_core)
   add_test(NAME uim-pref-rows COMMAND uim_pref_rows_test)
+  # I1530c: the Raspberry Pi helper Find reply parser and the session health cache.
+  add_executable(pi_helper_test net/pi_helper_test.c)
+  target_include_directories(pi_helper_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(pi_helper_test PRIVATE selecta_library selecta_core)
+  add_test(NAME pi-helper COMMAND pi_helper_test)
   # I706d: the About view model holds the module credits (the SunVox credit text from plugins/replayers/sunvox_lib/CREDITS.txt).
   add_executable(uim_about_test uimodel/about_test.c)
   target_link_libraries(uim_about_test PRIVATE selecta_uimodel selecta_core)
