@@ -14,8 +14,8 @@ Implements plan `thoughts/shared/plans/2026-11-25-pi-offload.md` section 2, rows
 - Families: 78 `plugins/replayers` dirs. 66 have an Amiga build output (15 on main `build/amiga/Players`, the other 51 only in branch builds: `.claude/worktrees/i1503a-merge/build/amiga-merge/Players` and `.claude/worktrees/agent-a310f593f7f9b0739/build/amiga/Players`, not merged). 12 have no Amiga build at all (the host-only families, `thoughts/spot/agent-reports/amiga-host-only-players.md`).
 - Verdict counts, 68020 tier: 13 Pi candidate, 65 unknown.
 - Verdict counts, 68060 tier: 13 Pi candidate, 65 unknown.
-- Heaviest measured on 020 (CPU percent of real time): none yet: no CPU cell is measured (rig batch pending).
-- TCP receive: not measured yet (rig batch still running when this was written; resume row in thoughts/spot/todos.md under I1530a).
+- Heaviest measured on 020 (CPU percent of real time): none: no CPU cell is measured (see Rig batch result).
+- TCP receive: not measured (see Rig batch result).
 
 ## Method
 
@@ -28,6 +28,10 @@ Implements plan `thoughts/shared/plans/2026-11-25-pi-offload.md` section 2, rows
 **TCP receive (A2).** On the same rig: Mac `python3 -m http.server` serving a 4 MB random file on 127.0.0.1:18530, Amiga `selecta-cli fetch http://127.0.0.1:18530/blob.bin --out NIL:` (prints `body_bytes` and `elapsed_ms`, `apps/selecta-cli/fetch.c:138`), two runs.
 
 **Important: the TCP number is emulator speed, not Johan's real Replay NIC.** UAE bsdsocket hands the Amiga's socket calls to the Mac's own TCP stack (`~/Code/UP-Term/vtcon/tools/rig/paths.py:200`), so there is no emulated network card, no Amiga TCP stack (Roadshow / AmiTCP) and no wire. It measures the cost of the Amiga-side copy loop in `selecta-cli` at cycle-exact 020 speed plus emulator overhead. The real number must come from the Replay's own NIC; until then, A6's 250 KB/s threshold has no real measurement behind it.
+
+## Rig batch result (2026-11-25, no numbers)
+
+The batch ran end to end on rig 2 (first boot timed out on wasabid, the retry came up after about 300 s; rig stopped and its folder removed by rig.py). Every render exec returned rc 2 and the captured RAM:o.txt was empty, for all 21 players and both fetches. So no pump_ms, frames, body_bytes or elapsed_ms line was produced. Cause not found. Suspects, in order: the AmigaDOS `*>` stderr redirection in the exec line, the a310 selecta-cli failing to start from RAM:sel (stack, missing library, or Players path), or the put of the binary failing silently. Next step: one exec of `RAM:sel/selecta-cli render ... --output RAM:o.wav --seconds 2` with no redirection, read its rc and output, then fix the batch line and re-run. Raw log: scratchpad i1530a-cpu020.txt.
 
 ## Verdict rule
 
