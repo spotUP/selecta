@@ -360,11 +360,17 @@ static const char SCHEMA_V28[] =
  * answers the reverse lookup (online key to file key). No column, no ALTER. */
 static const char SCHEMA_V29[] = "CREATE INDEX IF NOT EXISTS stickers_origin ON stickers(value) WHERE name='origin';";
 
+/* I1521a-CHIPCOL (design 2026-11-25-i1521-source-browse section 6): the chip level reads chip.<Name> stickers, so songs.chip (V28) is
+ * dead; its index goes first (DROP COLUMN refuses an indexed column). stickers_name answers the chip drill's name GLOB/= lookups. */
+static const char SCHEMA_V30[] = "DROP INDEX IF EXISTS songs_source_chip;"
+                                 "ALTER TABLE songs DROP COLUMN chip;"
+                                 "CREATE INDEX IF NOT EXISTS stickers_name ON stickers(name);";
+
 /* DRIFT GUARD: every entry added here must be mirrored in SCHEMA_FINAL (below); ctest library-schema-final fails otherwise. */
 static const char* const g_migrations[] = {SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6,
                                            SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
                                            SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18,
-                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29};
+                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30};
 
 #define MIGRATION_COUNT ((int)(sizeof g_migrations / sizeof g_migrations[0]))
 
@@ -467,7 +473,7 @@ static int migrate_chain_fresh(sqlite3* db, const sel_host* host) {
 static const char* const SCHEMA_FINAL[] = {
     "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;",
     "CREATE TABLE files(source TEXT NOT NULL, path TEXT NOT NULL, format TEXT, artist TEXT, album TEXT, name TEXT, hidden INTEGER NOT NULL DEFAULT 0, md5 TEXT, size INTEGER, PRIMARY KEY(source, path)) WITHOUT ROWID;",
-    "CREATE TABLE songs(id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, source TEXT NOT NULL, path TEXT NOT NULL, name TEXT, artist TEXT, album TEXT, format TEXT, year INTEGER, genre TEXT, duration_ms INTEGER, loudness_gain INTEGER, md5 TEXT, size INTEGER, added INTEGER NOT NULL DEFAULT 0, dup_of TEXT, dup_members INTEGER NOT NULL DEFAULT 1, loudness_prov INTEGER NOT NULL DEFAULT 0, uade_key TEXT, channels INTEGER NOT NULL DEFAULT 0, publisher TEXT, chip TEXT);",
+    "CREATE TABLE songs(id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, source TEXT NOT NULL, path TEXT NOT NULL, name TEXT, artist TEXT, album TEXT, format TEXT, year INTEGER, genre TEXT, duration_ms INTEGER, loudness_gain INTEGER, md5 TEXT, size INTEGER, added INTEGER NOT NULL DEFAULT 0, dup_of TEXT, dup_members INTEGER NOT NULL DEFAULT 1, loudness_prov INTEGER NOT NULL DEFAULT 0, uade_key TEXT, channels INTEGER NOT NULL DEFAULT 0, publisher TEXT);",
     "CREATE TABLE albums(id INTEGER PRIMARY KEY, name TEXT NOT NULL, artist TEXT, year INTEGER, source TEXT);",
     "CREATE TABLE artwork(album_id INTEGER NOT NULL, kind TEXT NOT NULL, data BLOB, PRIMARY KEY(album_id, kind));",
     "CREATE TABLE history(id INTEGER PRIMARY KEY, key TEXT NOT NULL, played_at INTEGER NOT NULL, duration_ms INTEGER, skipped INTEGER NOT NULL DEFAULT 0, format TEXT);",
@@ -527,8 +533,8 @@ static const char* const SCHEMA_FINAL[] = {
     "CREATE INDEX songs_source_year ON songs(source, year, artist, size) WHERE year>0;",
     "CREATE INDEX songs_source_publisher ON songs(source, publisher, artist, size) WHERE publisher<>'';",
     "CREATE INDEX songs_source_album ON songs(source, album, artist, size) WHERE album<>'';",
-    "CREATE INDEX songs_source_chip ON songs(source, chip, artist, size) WHERE chip<>'';",
     "CREATE INDEX stickers_origin ON stickers(value) WHERE name='origin';",
+    "CREATE INDEX stickers_name ON stickers(name);",
     "CREATE TABLE source_new(source TEXT NOT NULL, day INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(source, day)) WITHOUT ROWID;",
     "CREATE TABLE item_formats(kind INTEGER NOT NULL, key TEXT NOT NULL, stamp INTEGER NOT NULL, fmt TEXT NOT NULL, PRIMARY KEY(kind, key)) WITHOUT ROWID;",
     "CREATE INDEX songs_md5 ON songs(md5) WHERE md5 <> '';",

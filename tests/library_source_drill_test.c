@@ -111,11 +111,11 @@ int main(int argc, char** argv) {
     for (lo = 1; lo <= ROWS; lo += BATCH) {
         snprintf(sql, sizeof sql,
                  "WITH RECURSIVE n(i) AS (SELECT %d UNION ALL SELECT i + 1 FROM n WHERE i < %d)"
-                 " INSERT INTO songs(key, source, path, name, artist, album, year, publisher, chip, format, added)"
+                 " INSERT INTO songs(key, source, path, name, artist, album, year, publisher, format, added)"
                  " SELECT 'modland:' || i, 'modland', '/m/' || i, 'Song ' || i, 'Artist ' || (i * 7919 %% 30011),"
                  " CASE WHEN i %% 13 = 0 THEN 'Album ' || (i %% 400) ELSE '' END, CASE WHEN i %% 3 = 0 THEN 1985 + (i / 3) %% 30 ELSE 0 END,"
                  " CASE WHEN i %% 5 = 0 THEN 'Group ' || (i %% 500) ELSE '' END,"
-                 " CASE WHEN i %% 11 = 0 THEN 'SID' WHEN i %% 11 = 1 THEN 'AY' ELSE '' END, CASE i %% 7 WHEN 0 THEN 'Protracker' WHEN 1 THEN 'Fasttracker 2' WHEN 2 THEN 'Impulsetracker'"
+                 " CASE i %% 7 WHEN 0 THEN 'Protracker' WHEN 1 THEN 'Fasttracker 2' WHEN 2 THEN 'Impulsetracker'"
                  " ELSE 'format' || (i %% 60) END, 1 FROM n;",
                  lo, lo + BATCH - 1);
         check(sqlite3_exec(lib->db, sql, NULL, NULL, NULL) == SQLITE_OK, "fill");
@@ -157,8 +157,8 @@ int main(int argc, char** argv) {
     check(n >= 1 && n <= 27, "letters: at most # plus A-Z");
     n = level(lib, "letter artists", SEL_DRILL_LETTER_ARTISTS, "A", "", 0);
     check(n == WINDOW && strncmp(first, "Artist ", 7) == 0, "letter A lists the Artist names");
-    sqlite3_exec(lib->db, "INSERT INTO stickers(key, name, value) SELECT key, CASE WHEN chip='SID' THEN 'chip.MOS 6581' ELSE 'chip.AY-3-8910' END, '985248'"
-                          " FROM songs WHERE source='modland' AND chip<>'';", NULL, NULL, NULL);
+    sqlite3_exec(lib->db, "INSERT INTO stickers(key, name, value) SELECT key, CASE WHEN id % 11 = 0 THEN 'chip.MOS 6581' ELSE 'chip.AY-3-8910' END, '985248'"
+                          " FROM songs WHERE source='modland' AND id % 11 IN (0, 1);", NULL, NULL, NULL);
     n = level(lib, "chips", SEL_DRILL_CHIPS, "", "", 0);
     check(n == 2 && strcmp(first, "MOS 6581") == 0, "chips: groups the chip.<Name> stickers, label without the prefix, biggest first");
     level(lib, "chip artists", SEL_DRILL_CHIP_ARTISTS, "MOS 6581", "", 0);

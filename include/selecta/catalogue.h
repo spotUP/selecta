@@ -23,10 +23,9 @@ typedef struct sel_catalogue_song {
      * sel_sid_credit. NULL = none. A source that sets them zeroes the struct first. */
     const char* sid_author;
     const char* sid_released;
-    /* I1521a: the group or publisher (Browse by Group) and the sound chip (SID "6581"/"8580", VGM chip names joined by "+"),
-     * NULL or "" = unknown. A SID credit's group fills group when the source gives none. */
+    /* I1521a: the group or publisher (Browse by Group), NULL or "" = unknown. A SID credit's group fills group when the source
+     * gives none. The sound chip is a chip.<Name> sticker (I1521a-CHIPCOL), not a catalogue field. */
     const char* group;
-    const char* chip;
 } sel_catalogue_song;
 
 /* Side data for a song that already has a row (HVSC Songlengths.md5 and STIL): stickers are name/value notes stored
