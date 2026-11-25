@@ -36,8 +36,8 @@ int main(void) {
     }
     CHECK(has(SEL_UIM_MACH_HOST, "mix.loudness") && has(SEL_UIM_MACH_AMIGA, "mix.loudness"));
     CHECK(has(SEL_UIM_MACH_HOST, "view.status_format") && has(SEL_UIM_MACH_AMIGA, "view.status_format"));
-    CHECK(sel_uim_pref_row_count_for(SEL_UIM_MACH_HOST) == 16u && sel_uim_pref_row_count_for(SEL_UIM_MACH_AMIGA) == 13u);
-    CHECK(sel_uim_pref_row_count_for(SEL_UIM_MACH_ALL) == 22u && sel_uim_pref_row_count_for(SEL_UIM_MACH_ALL) <= SEL_UIM_PREF_ROWS_MAX);
+    CHECK(sel_uim_pref_row_count_for(SEL_UIM_MACH_HOST) == 19u && sel_uim_pref_row_count_for(SEL_UIM_MACH_AMIGA) == 13u);
+    CHECK(sel_uim_pref_row_count_for(SEL_UIM_MACH_ALL) == 25u && sel_uim_pref_row_count_for(SEL_UIM_MACH_ALL) <= SEL_UIM_PREF_ROWS_MAX);
     CHECK(sel_uim_pref_row_at_for(SEL_UIM_MACH_HOST, 16u) == NULL);
     /* The unsuffixed iterator is the one both UIs call: it is the filtered list of this build's machine. */
     CHECK(sel_uim_pref_row_count() == sel_uim_pref_row_count_for(sel_uim_machine_here()));

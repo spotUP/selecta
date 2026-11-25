@@ -19,6 +19,17 @@ void desk_sdl_default_size(int32_t* w, int32_t* h);
 /* Window of w x h pixels; NULL (with a message on stderr) when SDL or the video driver fails. */
 desk_sdl* desk_sdl_open(int32_t w, int32_t h);
 void desk_sdl_close(desk_sdl* b);
+/* I1390b3: the TV screen. desk_sdl_tv_display names a display other than the main window's (0: none);
+ * desk_sdl_tv_open makes a borderless full-screen window there with a w x h texture (1: open); desk_sdl_tv_present shows
+ * a canvas in it; desk_sdl_tv_events returns and clears the DESK_SDL_TV_* bits desk_sdl_poll saw. Closing the TV window
+ * never quits the app. */
+enum { DESK_SDL_TV_CLOSE = 1, DESK_SDL_TV_DISPLAYS = 2 };
+uint32_t desk_sdl_tv_display(desk_sdl* b);
+int desk_sdl_tv_open(desk_sdl* b, uint32_t display, int32_t w, int32_t h);
+void desk_sdl_tv_close(desk_sdl* b);
+int desk_sdl_tv_is_open(const desk_sdl* b);
+void desk_sdl_tv_present(desk_sdl* b, const sel_gui_canvas* c);
+uint32_t desk_sdl_tv_events(desk_sdl* b);
 void desk_sdl_test_ready(desk_sdl* b); /* arms SELECTA_SDL_TEST_TIMED after the first frame when SELECTA_SDL_TEST_READY is set (I1164a) */
 /* True for the offscreen and dummy drivers: no human can close or resize the window. */
 int desk_sdl_headless(const desk_sdl* b);
