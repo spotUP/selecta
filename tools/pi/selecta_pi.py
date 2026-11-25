@@ -18,7 +18,8 @@ VERSION = "0.1"
 HTTP_PORT = 8731
 DISCOVERY_PORT = 8732  # fixed UDP port the Selecta Find button broadcasts to
 CONFIG = "/etc/selecta-pi.conf"
-ROUTES = {}  # path -> handler; empty until the feature tracks land
+ROUTES = {}  # path -> handler(request, query); filled by pi_routes.register from the features in the config
+OPEN_PREFIXES = {}  # path prefix -> handler(request, path); no key (the Apple TV fetches /tv/ itself)
 
 
 def load_config(path):
@@ -48,13 +49,25 @@ def make_handler(cfg):
         def _send(self, status, ctype, body):
             self.send_response(status)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
+            if isinstance(body, (bytes, bytearray)):
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_header("Connection", "close")  # chunk iterator: streamed, length unknown
             self.end_headers()
-            self.wfile.write(body)
+            for chunk in body:
+                self.wfile.write(chunk)
+
+        def do_POST(self):
+            self.do_GET()
 
         def do_GET(self):
             u = urlsplit(self.path)
             q = parse_qs(u.query)
+            for prefix, open_handler in OPEN_PREFIXES.items():
+                if u.path.startswith(prefix):
+                    return self._send(*open_handler(self, u.path[len(prefix):]))
             if u.path == "/health":
                 body = json.dumps({"name": cfg.get("name", socket.gethostname()), "version": VERSION,
                                    "features": features_of(cfg)}).encode()
@@ -103,6 +116,8 @@ def main():
     cfg = load_config(a.config)
     if not cfg.get("key"):
         raise SystemExit("selecta-pi: set key= in %s (install.sh generates one)" % a.config)
+    import pi_routes
+    pi_routes.register(cfg, ROUTES, OPEN_PREFIXES)
     start_discovery(cfg, a.port, a.discovery_port)
     make_server(cfg, a.port).serve_forever()
 
