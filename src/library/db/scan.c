@@ -46,6 +46,19 @@ static void bind_positive(sqlite3_stmt* st, int i, sqlite3_int64 v) {
     }
 }
 
+/* I285n2d (design 2026-11-25-i285n2-merge-saved-row section 3, re-pin guard): 1 when a saved local file is linked to the online key
+ * by sticker origin (index stickers_origin leads by value). A pin of that key would add the online songs row back. */
+static int origin_owned(sqlite3* db, const char* online) {
+    sqlite3_stmt* st = NULL;
+    int owned = 0;
+
+    if (sqlite3_prepare_v2(db, "SELECT 1 FROM stickers WHERE name='origin' AND value=?1 AND key<>?1 LIMIT 1", -1, &st, NULL) != SQLITE_OK) return 0;
+    sqlite3_bind_text(st, 1, online, -1, SQLITE_STATIC);
+    owned = sqlite3_step(st) == SQLITE_ROW;
+    sqlite3_finalize(st);
+    return owned;
+}
+
 void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_message* reply) {
     sqlite3_stmt* sf = NULL;
     sqlite3_stmt* ss = NULL;
@@ -80,6 +93,7 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
         int old_rc;
 
         snprintf(key, sizeof key, "%s:%s", r->source, r->path);
+        if (b->pin && origin_owned(lib->db, key)) continue; /* the saved file's row stands in: no new online row */
         sel_dup_md5_of_c(lib->db, &dup, key, old_md5);
         sqlite3_reset(sf);
         sqlite3_bind_text(sf, 1, r->source, -1, SQLITE_STATIC);
