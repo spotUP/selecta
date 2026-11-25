@@ -461,7 +461,7 @@ static int cv_parse(const char* path, char* scratch, size_t n, sel_tag* out) {
 static const sel_source g_catrave = {
     "catrave", "Cat Rave", "https://thecatrave.com/selector",
     "DJ mix index of thecatrave.com: browse by channel, artist, genre or year, or pick a random mix. Plays through YouTube (needs yt-dlp).",
-    g_tags, NULL, cv_parse, NULL, cv_url, NULL, NULL, NULL, cv_sync,
+    g_tags, cv_parse, NULL, cv_url, NULL, NULL, NULL, cv_sync,
     SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_STREAMS,
     "https://thecatrave.com/selector", cv_play_url,
     cv_search, NULL, NULL, NULL, NULL,

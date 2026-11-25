@@ -569,7 +569,7 @@ static int yt_expand(const sel_host* host, const char* path, sel_search_sink* ou
 static const sel_source g_youtube = {
     "youtube", "YouTube", "https://www.youtube.com/",
     "Search and play YouTube audio through your own yt-dlp (not bundled; install it first).",
-    g_tags, NULL, yt_parse, NULL, yt_url, yt_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_SLOW_SEARCH | SEL_SOURCE_PIPE_SEEK,
+    g_tags, yt_parse, NULL, yt_url, yt_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_SLOW_SEARCH | SEL_SOURCE_PIPE_SEEK,
     NULL, yt_play_url,
     yt_search, yt_search_ready, yt_expand, yt_video_url, yt_extras,
 };

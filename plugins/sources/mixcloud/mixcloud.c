@@ -232,7 +232,7 @@ static int mx_expand(const sel_host* host, const char* path, sel_search_sink* ou
 static const sel_source g_mixcloud = {
     "mixcloud", "Mixcloud", "https://www.mixcloud.com/",
     "Search and play Mixcloud shows through your own yt-dlp (not bundled; install it first).",
-    g_tags, NULL, mx_parse, NULL, mx_url, mx_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_SLOW_SEARCH | SEL_SOURCE_PIPE_SEEK,
+    g_tags, mx_parse, NULL, mx_url, mx_path_in, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS | SEL_SOURCE_SLOW_SEARCH | SEL_SOURCE_PIPE_SEEK,
     NULL, mx_play_url,
     mx_search, mx_search_ready, mx_expand, NULL, NULL,
 };
