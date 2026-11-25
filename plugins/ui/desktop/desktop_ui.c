@@ -426,6 +426,7 @@ typedef struct desk {
     uint32_t font_misses;    /* text draws whose size is not in g_sizes, so nothing was drawn (I361) */
     char np_text_title[96]; /* the title line the Now Playing page last drew (I361) */
     char np_text_artist[96];
+    char np_text_next[96]; /* I1522-YTNAME4: the first "Next in Queue" name the Now Playing page drew (dump line np_page_next) */
     uint32_t lib_bar_draws;  /* the Library scrollbar painter ran (I541 sentinel) */
     int lib_held_frame;      /* I549: a held-button scrollbar move painted since the last present */
     uint32_t lib_held_n, lib_held_px_max; /* I549 sentinels: presents of held-button scrollbar moves, and the most pixels one repainted */
@@ -10534,6 +10535,7 @@ static const char* library_dump_build(desk* d) {
     }
     if (o + 300u < sizeof d->library_dump) { /* the Now Playing page text (I361) */
         o = dump_put(d, o, "np_page_text title=[%s] artist=[%s] font_misses=%u\n", d->np_text_title, d->np_text_artist, (unsigned)d->font_misses);
+        o = dump_put(d, o, "np_page_next [%s]\n", d->np_text_next);
     }
     if (o + 300u < sizeof d->library_dump) { /* the page title box and what sits below it, every page (I545) */
         sel_gui_rect pm = panel_rect(d, "main");
@@ -14950,11 +14952,6 @@ static uint32_t np_art_average(const desk* d, sel_gui_rect ar) {
     return n == 0u ? ARGB(d->theme.token[SEL_GUI_TOKEN_HEADER_TINT]) : 0xFF000000u | ((r / n) << 16) | ((g / n) << 8) | (b / n);
 }
 
-static const char* np_basename(const char* path) {
-    const char* slash = strrchr(path, '/');
-    return slash != NULL ? slash + 1 : path;
-}
-
 static void draw_nowplaying(desk* d) {
     const sel_uim_frame* f = &d->uim.frame;
     const sel_state* st = sel_engine_state(d->engine);
@@ -15318,11 +15315,16 @@ static void draw_nowplaypage(desk* d) {
     }
     y += lpx(d, 104);
     draw_text(d, rect_of(x, y, mn.x + mn.w - x - mg, lpx(d, 20)), "Next in Queue", 1, 13, muted);
+    d->np_text_next[0] = '\0';
     y += lpx(d, 26);
     for (k = 0; k < st->queue_count && st->queue[k].id != st->queue_playing; k++) {
     }
     for (first = ++k; k < st->queue_count && k - first < 8u && y + lpx(d, 24) < mn.y + mn.h; k++, y += lpx(d, 26) + sp / 4) {
-        draw_text(d, rect_of(x, y, mn.x + mn.w - x - mg, lpx(d, 24)), np_basename(st->queue_text + st->queue[k].path_offset), 0, 14, text);
+        char qn[256];
+
+        queue_title_show(d, st, k, qn, sizeof qn); /* I1522-YTNAME4: the same name as the Queue page and the side panel, not the path's last part */
+        if (k == first) snprintf(d->np_text_next, sizeof d->np_text_next, "%s", qn);
+        draw_text(d, rect_of(x, y, mn.x + mn.w - x - mg, lpx(d, 24)), qn, 0, 14, text);
     }
     sel_gui_clip_pop(d->canvas);
     sel_gui_dirty_add(d->canvas, mn);
