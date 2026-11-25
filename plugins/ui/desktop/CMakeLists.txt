@@ -116,6 +116,8 @@ if(NOT SEL_AMIGA)
   # dui-video-sync (I285g-4): the pure video follow step, header only.
   add_executable(dui_video_sync_unit "${PROJECT_SOURCE_DIR}/tests/dui/video_sync_unit.c")
   target_include_directories(dui_video_sync_unit PRIVATE "${PROJECT_SOURCE_DIR}/plugins/ui/desktop")
+  add_executable(dui_tv_layout_unit "${PROJECT_SOURCE_DIR}/tests/dui/tv_layout_unit.c")
+  target_include_directories(dui_tv_layout_unit PRIVATE "${PROJECT_SOURCE_DIR}/plugins/ui/desktop")
   # dui-art-big (I1384d): art_big decodes the full cover at the size a big view draws it.
   add_executable(dui_art_big_unit "${PROJECT_SOURCE_DIR}/tests/dui/art_big_unit.c" art.c posix/art_thread.c stb_impl.c)
   target_include_directories(dui_art_big_unit PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/ui/desktop"

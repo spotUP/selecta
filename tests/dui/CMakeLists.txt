@@ -40,6 +40,7 @@ if(NOT SEL_AMIGA)
   set_tests_properties(dui-font-baked PROPERTIES LABELS dui TIMEOUT 120 ENVIRONMENT "TMPDIR=${PROJECT_BINARY_DIR}/tests/dui-font-baked.tmp")
   add_test(NAME dui-art-big COMMAND dui_art_big_unit)
   add_test(NAME dui-video-sync COMMAND dui_video_sync_unit)
+  add_test(NAME dui-tv-layout COMMAND dui_tv_layout_unit) # I1522 T1/T20: TV grid scale and scene keys
   set_tests_properties(dui-art-big PROPERTIES LABELS lib-ui-art TIMEOUT 60 PASS_REGULAR_EXPRESSION "art_big_ok") # ledger row, not a plan item: no dui label
 endif()
 if(NOT SEL_AMIGA)

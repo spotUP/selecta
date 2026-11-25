@@ -69,6 +69,8 @@ static const sel_uim_action k_actions[] = {
      "STATS_SHOW"},
     {"stats_hide", "Hide Statistics", "Return from the statistics screen", "x", "View/Hide Statistics", "C-b",
      "STATS_HIDE"},
+    {"tv_mode", "TV Mode", "Show the TV screens full screen on this display", "tv", "View/TV Mode", "C-0",
+     "PREF_SET tv.mode on"},
     {"layout_full", "Full Layout", "Show the whole player window", "layout-dashboard", "View/Full Layout", "C-1",
      "PREF_SET ui.desktop.mode full"},
     {"layout_window", "Window Layout", "Show the player as a small window", "app-window", "View/Window Layout", "C-2",

@@ -30,6 +30,9 @@ void desk_sdl_tv_close(desk_sdl* b);
 int desk_sdl_tv_is_open(const desk_sdl* b);
 void desk_sdl_tv_present(desk_sdl* b, const sel_gui_canvas* c);
 uint32_t desk_sdl_tv_events(desk_sdl* b);
+/* I1522 T20: the last key pressed on the TV window (SDL keycode, 0 for none) and the main window full screen on or off. */
+uint32_t desk_sdl_tv_key(desk_sdl* b);
+void desk_sdl_set_fullscreen(desk_sdl* b, int on);
 void desk_sdl_test_ready(desk_sdl* b); /* arms SELECTA_SDL_TEST_TIMED after the first frame when SELECTA_SDL_TEST_READY is set (I1164a) */
 /* True for the offscreen and dummy drivers: no human can close or resize the window. */
 int desk_sdl_headless(const desk_sdl* b);
