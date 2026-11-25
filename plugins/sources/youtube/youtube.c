@@ -443,7 +443,7 @@ static int yt_video_url(const sel_host* host, const char* path, uint32_t quality
 /* I285o3: chapters from the info JSON the local play pipe wrote. With a relay set there is no local file: 0 (the relay's /yt/<id>.json
  * is row I285o9). */
 static int yt_extras(const sel_host* host, const char* path, sel_song_extras* out) {
-    if (relay_url(host) != NULL) {
+    if (ytdlp_relay_url(host) != NULL) {
         return 0;
     }
     return path != NULL && id_ok(path) ? ytdlp_extras(&g_site, path, out) : 0;
