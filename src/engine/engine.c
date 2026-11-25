@@ -398,7 +398,6 @@ typedef struct sel_net_read {
     int fail, status;               /* fail: the open failed with `status` */
     int station, seekable, streamed, cancelled; /* streamed: net_stream ran; cancelled: a newer STOP or OPEN ended it */
     uint32_t applied_ms;            /* I285l: the stream was started at this time already (a seek restarted the pipe), 0 = from the start */
-    char video[SEL_STREAM_URL_MAX]; /* I285g-2: the song's video URL from the source's video_url hook, "" when none */
 } sel_net_read;
 #define SEL_VIDEO_QUALITY_DEFAULT 720u /* I285g-2: picture height asked of video_url until the Auto mode row (I285g) picks it */
 
@@ -552,6 +551,7 @@ struct sel_engine {
     char lyr_file[SEL_LRC_TEXT_MAX];           /* scratch: the .lrc file as read */
     uint32_t lyr_source;                       /* SEL_LYRIC_* */
     sel_tag icy_tags[2];                       /* I196a: StreamTitle shadowing the decoder's metadata */
+    sel_tag src_tags[3];                       /* I285-finish-2: the source extras' title + artist under the decoder's metadata */
     sel_tag state_meta[SEL_META_UTF8_TAGS];    /* I444: song.meta with Latin-1 text converted */
     char state_text[SEL_META_UTF8_TEXT];
     char icy_title[256];
@@ -601,7 +601,17 @@ struct sel_engine {
     SEL_THREAD_FIELDS
     uint32_t error_slot;
     int open_failed; /* 1 right after an OPEN whose song failed: the PLAY that follows it must not start the queue (I695e) */
-    char open_video[SEL_STREAM_URL_MAX]; /* I285g-2: video URL of the song the last read_song resolved, "" when none (prepare_slot copies it to the slot) */
+    char open_video[SEL_STREAM_URL_MAX]; /* I285g-5: source key of the stream song the last read_song resolved, "" when none (prepare_slot starts its video lookup) */
+    /* I285g-5: the video lookup (yt-dlp -g, 2-5 s) runs on its own thread after the audio opened, never on the open path. Pump thread
+     * owns vid_live / vid_slot / vid_key; the job writes vid_url, then vid_done = its vid_gen. STOP, OPEN and destroy kill and join it. */
+#if defined(SEL_LI_THREAD)
+    pthread_t vid_thread;
+#endif
+    int vid_live;
+    uint32_t vid_slot;
+    volatile unsigned vid_gen, vid_done;
+    char vid_key[SEL_STREAM_URL_MAX];
+    char vid_url[SEL_STREAM_URL_MAX];
     int open_bank_missing; /* I1127c: read_song found a companion bank on no mirror (prepare_slot copies it to the slot) */
     const char* open_source; /* I1072c: display name of the streams source whose song the last read_song resolved, NULL when none */
     int open_status; /* HTTP status of the last failed URL read in read_song, 0 when none (I195g) */
@@ -2273,7 +2283,6 @@ static void net_station(sel_engine* e, const char* path, sel_net_read* r, uint32
     sel_host shost;
     int sr;
 
-    r->video[0] = '\0';
     r->seekable = sel_source_key_seekable(path); /* I725f: the source answers HTTP Range (podcast) */
     memset(&sctx, 0, sizeof sctx);
     sctx.scfg.host = &e->pl_host;
@@ -2293,11 +2302,74 @@ static void net_station(sel_engine* e, const char* path, sel_net_read* r, uint32
         r->status = 0;
     } else if (sr > 0) {
         r->source = sel_source_stream_name(path);
-        r->station = 1;
-        if (!sel_source_video_url(&shost, path, SEL_VIDEO_QUALITY_DEFAULT, r->video, sizeof r->video)) {
-            r->video[0] = '\0';
-        }
+        r->station = 1; /* I285g-5: the video URL is no longer looked up here: video_start runs it beside the playing audio */
     }
+}
+
+#if defined(SEL_LI_THREAD)
+static void* video_job(void* arg) {
+    sel_engine* e = (sel_engine*)arg;
+    unsigned gen = SEL_ATOMIC_LOAD_ACQ(&e->vid_gen);
+    sel_sync_ctx sctx;
+    sel_host shost;
+
+    memset(&sctx, 0, sizeof sctx);
+    sctx.scfg.host = &e->pl_host;
+    sctx.scfg.lib = e->lib;
+    sel_sync_host_bind(&shost, &e->pl_host, &sctx);
+    if (!sel_source_video_url(&shost, e->vid_key, SEL_VIDEO_QUALITY_DEFAULT, e->vid_url, sizeof e->vid_url)) {
+        e->vid_url[0] = '\0';
+    }
+    __atomic_store_n(&e->vid_done, gen, __ATOMIC_RELEASE);
+    return NULL;
+}
+#endif
+
+/* I285g-5, pump thread: STOP, the next OPEN and destroy end the running lookup (the source kills its helper) and join it. */
+static void video_stop(sel_engine* e) {
+#if defined(SEL_LI_THREAD)
+    if (e->vid_live) {
+        SEL_ATOMIC_INC_REL(&e->vid_gen); /* a late answer of this job no longer matches */
+        sel_source_video_cancel(&e->pl_host, e->vid_key);
+        (void)pthread_join(e->vid_thread, NULL);
+        e->vid_live = 0;
+    }
+#else
+    (void)e;
+#endif
+}
+
+/* I285g-5, pump thread: the lookup for slot idx's song (key = its source key) starts once its audio is open. */
+static void video_start(sel_engine* e, uint32_t idx, const char* key) {
+    video_stop(e);
+#if defined(SEL_LI_THREAD)
+    snprintf(e->vid_key, sizeof e->vid_key, "%s", key);
+    e->vid_url[0] = '\0';
+    e->vid_slot = idx;
+    SEL_ATOMIC_INC_REL(&e->vid_gen);
+    e->vid_live = pthread_create(&e->vid_thread, NULL, video_job, e) == 0;
+#else
+    (void)idx;
+    (void)key; /* no thread: no video (the Amiga has no video_url hook either) */
+#endif
+}
+
+/* I285g-5, pump thread: a finished lookup's URL reaches its slot (published as song.video_url). */
+static void video_take(sel_engine* e, sel_slot* sl) {
+#if defined(SEL_LI_THREAD)
+    if (!e->vid_live || sl != &e->slot[e->vid_slot] || sl->path == NULL ||
+        SEL_ATOMIC_LOAD_ACQ(&e->vid_done) != SEL_ATOMIC_LOAD_ACQ(&e->vid_gen)) {
+        return;
+    }
+    (void)pthread_join(e->vid_thread, NULL); /* the job has stored vid_done: it is returning */
+    e->vid_live = 0;
+    if (e->vid_url[0] != '\0' && (sl->video = e->host->mem_alloc(e->host, strlen(e->vid_url) + 1u, SEL_MEM_FAST)) != NULL) {
+        memcpy(sl->video, e->vid_url, strlen(e->vid_url) + 1u);
+    }
+#else
+    (void)e;
+    (void)sl;
+#endif
 }
 
 /* `path` is the URL or pipe to read (after the station and file cache steps); `start` is the cancel_served value live streams are
@@ -2433,7 +2505,7 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
     if (nr->station) {
         e->open_applied_ms = nr->applied_ms;
         e->open_source = nr->source;
-        memcpy(e->open_video, nr->video, strlen(nr->video) + 1u);
+        snprintf(e->open_video, sizeof e->open_video, "%s", path); /* I285g-5: the source key; prepare_slot starts its video lookup */
         snprintf(resolved, sizeof resolved, "%s", nr->path);
         path = resolved;
     }
@@ -3337,9 +3409,9 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
     if (sl->path != NULL) {
         memcpy(sl->path, path, strlen(path) + 1u);
     }
-    sl->video = e->open_video[0] != '\0' ? e->host->mem_alloc(e->host, strlen(e->open_video) + 1u, SEL_MEM_FAST) : NULL;
-    if (sl->video != NULL) {
-        memcpy(sl->video, e->open_video, strlen(e->open_video) + 1u);
+    sl->video = NULL; /* I285g-5: video_take sets it when the lookup started below answers */
+    if (e->open_video[0] != '\0') {
+        video_start(e, idx, e->open_video);
     }
     if (sl->path == NULL ||
         !start_subsong(e, sl, subsong == SEL_SUBSONG_DEFAULT ? sl->rp_info.default_subsong : subsong)) {
@@ -12909,6 +12981,7 @@ void sel_engine_destroy(sel_engine* e) {
         SEL_ATOMIC_INC_REL(&e->fetch_cancel); /* I1416b */
         SEL_ATOMIC_INC_REL(&e->cancel_gen); /* I285h: a live head wait (a silent yt-dlp pipe) polls cancel_gen, not open_cancel */
         SEL_ATOMIC_INC_REL(&e->open_cancel); /* I1415m: ends the read thread's in-flight song download; lib_read_end(&e->rd_play) below waits for it */
+        video_stop(e); /* I285g-5 */
         sel_viz_tap_free(&e->viz);
         if (__atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) != 0) { /* I787: end the in-flight sidebar read */
 #if defined(SEL_LI_THREAD)
@@ -13132,6 +13205,17 @@ static void chapters_poll(sel_engine* e) {
     if (e->chap_count > 0) {
         e->yt_chapters = e->chap_count;
     }
+    if (e->lib != NULL && (e->chap_ex.title[0] != '\0' || e->chap_ex.artist[0] != '\0' || e->chap_ex.duration_ms > 0)) {
+        /* a yt-dlp pipe carries no tags: the library row learns title, uploader and length from the extras (empty fields only) */
+        char key[SEL_DEFERRED_PATH_MAX + 8];
+        sel_wq_op* op;
+
+        song_key(e->chap_for, key, sizeof key);
+        if (key[0] != '\0' && (op = wq_new4(e, wq_meta_fill_run, wq_meta_fill_done, key, e->chap_ex.title, e->chap_ex.artist, "")) != NULL) {
+            op->n1 = (int32_t)e->chap_ex.duration_ms;
+            wq_submit(e);
+        }
+    }
 }
 
 static void lyrics_poll(sel_engine* e, const sel_slot* sl) {
@@ -13261,11 +13345,37 @@ static void refresh_snapshot(sel_engine* e) {
             e->icy_tags[1].value = (uintptr_t)song->meta;
             song->meta = e->icy_tags;
         }
+        if (sl->path != NULL && strncmp(sl->path, e->chap_for, sizeof e->chap_for) == 0 && e->chap_next_ms == 0 &&
+            (e->chap_ex.title[0] != '\0' || e->chap_ex.artist[0] != '\0')) {
+            /* I285-finish-2: decoder tags first (first match wins); the source extras fill what the stream lacks */
+            const sel_tag* m = song->meta;
+            uint32_t n = 0;
+
+            if (m == NULL || sel_tag_find(m, SEL_META_TITLE, 0) == 0) {
+                e->src_tags[n].tag = SEL_META_TITLE;
+                e->src_tags[n++].value = (uintptr_t)e->chap_ex.title;
+            }
+            if (m == NULL || sel_tag_find(m, SEL_META_AUTHOR, 0) == 0) {
+                e->src_tags[n].tag = SEL_META_AUTHOR;
+                e->src_tags[n++].value = (uintptr_t)e->chap_ex.artist;
+            }
+            if (n > 0) {
+                e->src_tags[n].tag = m != NULL ? SEL_TAG_MORE : SEL_TAG_END;
+                e->src_tags[n].value = (uintptr_t)m;
+                song->meta = e->src_tags;
+            }
+        }
         if (song->meta != NULL) {
             song->meta = sel_meta_utf8(song->meta, e->state_meta, SEL_META_UTF8_TAGS, e->state_text, sizeof e->state_text);
         }
         song->duration_ms = song_length_ms(e, &e->slot[e->cur]);
+        if (song->duration_ms == 0 && sl->path != NULL && strncmp(sl->path, e->chap_for, sizeof e->chap_for) == 0) {
+            song->duration_ms = e->chap_ex.duration_ms;
+        }
         song->path = sl->path;
+        if (sl->video == NULL) {
+            video_take(e, &e->slot[e->cur]); /* sl is the const view of this slot */
+        }
         song->video_url = sl->video;
         song->bank_missing = sl->bank_missing;
         if (sl->path != NULL && strncmp(sl->path, e->lyr_for, sizeof e->lyr_for) != 0) {
@@ -13275,6 +13385,7 @@ static void refresh_snapshot(sel_engine* e) {
         if (sl->path != NULL && strncmp(sl->path, e->chap_for, sizeof e->chap_for) != 0) {
             snprintf(e->chap_for, sizeof e->chap_for, "%s", sl->path);
             e->chap_count = 0;
+            memset(&e->chap_ex, 0, sizeof e->chap_ex); /* the last song's title must not shadow this one */
             e->chap_next_ms = sel_source_key_pipe_seek(sl->path) ? search_now_ms() : 0; /* only pipe sources have extras */
             e->chap_until_ms = e->chap_next_ms + 30000u;
         }
@@ -13380,6 +13491,7 @@ uint32_t sel_engine_pump(sel_engine* e, sel_event_sink sink, void* ctx) {
     while (sel_spsc_pop(&e->cmd_q, &m)) {
         if (m.kind == SEL_MSG_CMD && (m.id == SEL_CMD_STOP || m.id == SEL_CMD_OPEN)) {
             SEL_ATOMIC_INC_REL(&e->cancel_served); /* this canceller is being served: its own fetch starts at this generation and runs */
+            video_stop(e); /* I285g-5: STOP and the next OPEN kill the running video lookup at once */
             sel_net_set_cancel(&e->cancel_gen, SEL_ATOMIC_LOAD_ACQ(&e->cancel_served));
             if (sel_spsc_count(&e->cmd_q) > 0 && SEL_ATOMIC_LOAD_ACQ(&e->cancel_gen) == SEL_ATOMIC_LOAD_ACQ(&e->cancel_served)) {
                 e->net_cancel_lost++; /* a canceller is queued behind this one yet no cancel is pending */

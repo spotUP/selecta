@@ -128,9 +128,13 @@ cat '${SONG}'
 file(CHMOD "${dir}/bin5/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 set(ENV{PATH} "${dir}/bin5:${realpath}")
 set(ENV{TMPDIR} "${dir}/tmp5") # the spool (and its info JSON) stays inside the test dir
-file(WRITE "${dir}/ch.sel" "OPEN https://youtu.be/fje24b_ciM0\nPLAY\n@render 4410\n@sleep 300\n@chapters\nCHAPTER_NEXT\n@render 4410\n@sleep 100\n")
+file(WRITE "${dir}/ch.sel" "OPEN https://youtu.be/fje24b_ciM0\nPLAY\n@render 4410\n@sleep 300\n@chapters\nSTATUS\nCHAPTER_NEXT\n@render 4410\n@sleep 100\n")
 execute_process(COMMAND "${CLI}" script "${dir}/ch.sel" --db "${dir}/ch.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
 need("chapters state" "${o}${e}" "CHAPTERS yt_chapters=7 chapter_count=7 chapter_index=0 title=Parc Ranger\n")
+# I285-finish-2: the FLAC pipe has no tags; title, uploader and length come from the info JSON, not the youtube:<id> path
+need("extras title" "${o}${e}" "RESULT \"title=Second Trances \\| Melodic")
+need("extras uploader" "${o}${e}" "RESULT \"composer=Free To Use\"")
+need("extras duration" "${o}${e}" "RESULT \"duration_ms=1862000\"")
 file(READ "${dir}/argv.log" argv)
 need("first play info json" "${argv}" "--write-info-json\n-o\ninfojson:[^\n]*/youtube-[^\n]*\n")
 need("chapter seek argv" "${argv}" "--download-sections\n\\*314-\n")

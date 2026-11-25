@@ -85,25 +85,27 @@ const char* ytdlp_login_flag(const sel_host* host) {
 }
 
 /* stderr is dropped: the exit status carries the failure. */
-FILE* ytdlp_open(const sel_host* host, const char* flags, const char* arg) {
-    char cmd[2048];
-
-    /* t() ends a hung helper after HELPER_SECONDS (SIGALRM, so pclose reports a failure) */
-    snprintf(cmd, sizeof cmd,
+int ytdlp_command(const sel_host* host, const char* flags, const char* arg, char* cmd, size_t n) {
+    /* t() ends a hung helper after HELPER_SECONDS (SIGALRM, so the exit status reports a failure) */
+    snprintf(cmd, n,
              YTDLP_PATH_SETUP "t() { if command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV' "
              HELPER_SECONDS " \"$@\"; else \"$@\"; fi; }; t yt-dlp --no-warnings --socket-timeout 15 %s%s ",
              ytdlp_login_flag(host), flags);
-    if (!ytdlp_quote(cmd, sizeof cmd, arg) || strlen(cmd) + 12u > sizeof cmd) {
-        return NULL;
+    if (!ytdlp_quote(cmd, n, arg) || strlen(cmd) + 12u > n) {
+        return 0;
     }
     strcat(cmd, " 2>/dev/null");
     YT_ADD(&g_runs, 1u);
-    return popen(cmd, "r");
+    return 1;
 }
 
-int ytdlp_close(FILE* f, const char* what, const char* tag) {
-    int st = pclose(f);
+FILE* ytdlp_open(const sel_host* host, const char* flags, const char* arg) {
+    char cmd[2048];
 
+    return ytdlp_command(host, flags, arg, cmd, sizeof cmd) ? popen(cmd, "r") : NULL;
+}
+
+int ytdlp_status(int st, const char* what, const char* tag) {
     if (st != 0) {
         int missing = st == 127 << 8;
 
@@ -113,6 +115,10 @@ int ytdlp_close(FILE* f, const char* what, const char* tag) {
     }
     YT_STORE(&g_state, "ok");
     return 1;
+}
+
+int ytdlp_close(FILE* f, const char* what, const char* tag) {
+    return ytdlp_status(pclose(f), what, tag);
 }
 
 /* I285z2b: yt-dlp's first run in a process costs seconds (Python import, extractor load, JS player fetch), paid inside the click path.
@@ -534,6 +540,8 @@ int ytdlp_extras(const ytdlp_site* site, const char* path, sel_song_extras* out)
         return 0;
     }
     out->chapter_count = 0;
+    out->title[0] = out->artist[0] = '\0';
+    out->duration_ms = 0;
     if (sel_json_skip_ws(f) == '{') {
         for (;;) {
             c = sel_json_skip_ws(f);
@@ -548,6 +556,28 @@ int ytdlp_extras(const ytdlp_site* site, const char* path, sel_song_extras* out)
                 break;
             }
             c = sel_json_skip_ws(f);
+            /* the stream carries no tags: title, artist (else uploader, else channel) and length come from here */
+            if (c == '"' && (strcmp(key, "title") == 0 || strcmp(key, "artist") == 0 ||
+                             ((strcmp(key, "uploader") == 0 || strcmp(key, "channel") == 0) && out->artist[0] == '\0'))) {
+                char* dst = key[0] == 't' ? out->title : out->artist;
+
+                if (!sel_json_read_string(f, dst, SEL_EXTRAS_TEXT_MAX)) {
+                    break;
+                }
+                utf8_trim(dst);
+                continue;
+            }
+            if (strcmp(key, "duration") == 0 && c >= '0' && c <= '9') {
+                end = read_ms(f, c, &out->duration_ms);
+                if (end == '}') {
+                    ok = 1;
+                    break;
+                }
+                if (end != ',') {
+                    break;
+                }
+                continue;
+            }
             if (strcmp(key, "chapters") != 0 || c != '[') {
                 if (c == EOF || !sel_json_skip_value(f, c, &end)) {
                     break;
@@ -558,7 +588,7 @@ int ytdlp_extras(const ytdlp_site* site, const char* path, sel_song_extras* out)
                 }
                 continue;
             }
-            for (;;) { /* the chapters array; the rest of the file is not needed */
+            for (;;) { /* the chapters array */
                 uint32_t ms = 0;
                 char title[SEL_EXTRAS_TITLE_MAX];
 
@@ -582,7 +612,10 @@ int ytdlp_extras(const ytdlp_site* site, const char* path, sel_song_extras* out)
                     out->chapter_count++;
                 }
             }
-            break;
+            if (c != ']') {
+                break;
+            }
+            ok = 0; /* the closing '}' of the file says the read is complete */
         }
     }
     fclose(f);

@@ -4,7 +4,8 @@
 #  2. a second OPEN of the same id spawns no second -g (cache);
 #  3. pref off (set explicitly; the default is on since I285g-4): no -g run, no video_url;
 #  4. -g failing: no video_url, the audio still plays;
-#  5. a URL line that fills the 2048-byte buffer is rejected.
+#  5. a URL line that fills the 2048-byte buffer is rejected;
+#  6. I285g-5: a slow -g (3 s) does not hold the audio open (no video_url yet at the first STATUS) and STOP kills it (no survived file).
 # -DCLI=<selecta-cli> -DWORK=<scratch dir> -DSONG=<a .mod>
 set(dir "${WORK}/yt-video")
 file(REMOVE_RECURSE "${dir}")
@@ -20,7 +21,7 @@ function(need what text pattern)
   endif()
 endfunction()
 
-# MODE (file) picks what `-g` does: ok | fail | long.
+# MODE (file) picks what `-g` does: ok | fail | slow | long.
 function(fake mode)
   file(WRITE "${dir}/mode" "${mode}")
   file(WRITE "${dir}/bin/yt-dlp" "#!/bin/sh
@@ -29,6 +30,7 @@ case \" $* \" in
   *\" -g \"*)
     case \"$(cat '${dir}/mode')\" in
       fail) exit 1;;
+      slow) sleep 3; : > '${dir}/survived'; echo 'https://rr1.example/videoplayback?id=slow'; exit 0;;
       long) i=0; printf 'https://rr1.example/'; while [ $i -lt 2100 ]; do printf 'x'; i=$((i+1)); done; echo; exit 0;;
       *) echo 'https://rr1.example/videoplayback?id=vid&itag=136'; echo 'https://rr1.example/videoplayback?id=aud&itag=251'; exit 0;;
     esac;;
@@ -57,7 +59,7 @@ endfunction()
 
 # 1 + 2: pref on, the same id opened twice
 fake(ok)
-run(on "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\nSTATUS\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\nSTATUS\n@sleep 100\n")
+run(on "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\n@sleep 500\nSTATUS\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\n@sleep 500\nSTATUS\n@sleep 100\n")
 need("video line" "${out}" "video_url=https://rr1.example/videoplayback\\?id=vid&itag=136")
 if("${out}" MATCHES "id=aud")
   message(FATAL_ERROR "I285g-2: the audio URL (second -g line) leaked into video_url\n${out}")
@@ -80,7 +82,7 @@ endif()
 
 # 4: -g fails
 fake(fail)
-run(fail "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/fffffffffff\nPLAY\n@render 4410\nSTATUS\n@sleep 100\n")
+run(fail "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/fffffffffff\nPLAY\n@render 4410\n@sleep 500\nSTATUS\n@sleep 100\n")
 need("failed -g ran" "${argv}" "\n-g\n")
 need("audio plays" "${out}" "state=playing")
 if("${out}" MATCHES "video_url=")
@@ -89,9 +91,26 @@ endif()
 
 # 5: over-long line
 fake(long)
-run(long "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/lllllllllll\nPLAY\n@render 4410\nSTATUS\n@sleep 100\n")
+run(long "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/lllllllllll\nPLAY\n@render 4410\n@sleep 500\nSTATUS\n@sleep 100\n")
 if("${out}" MATCHES "video_url=")
   message(FATAL_ERROR "I285g-2: a line past the buffer was accepted\n${out}")
+endif()
+
+# 6 (I285g-5): a 3 s -g runs beside the audio: OPEN + PLAY return at once, STOP kills the helper's process group
+fake(slow)
+file(REMOVE "${dir}/survived")
+string(TIMESTAMP t0 "%s")
+run(slow "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/sssssssssss\nPLAY\n@render 4410\n@sleep 300\nSTATUS\nSTOP\n@sleep 100\n")
+string(TIMESTAMP t1 "%s")
+math(EXPR took "${t1} - ${t0}")
+need("slow audio plays" "${out}" "state=playing")
+need("slow -g ran" "${argv}" "\n-g\n")
+if(took GREATER_EQUAL 3)
+  message(FATAL_ERROR "I285g-5: OPEN waited on the video lookup (${took} s for a run with a 3 s -g)\n${out}")
+endif()
+execute_process(COMMAND sleep 4)
+if(EXISTS "${dir}/survived")
+  message(FATAL_ERROR "I285g-5: STOP did not kill the yt-dlp -g helper (it ran to the end)")
 endif()
 
 file(REMOVE_RECURSE "${dir}")

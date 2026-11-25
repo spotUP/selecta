@@ -17,7 +17,11 @@
 
 #include <ctype.h>
 #ifndef __amigaos__
+#include <errno.h>
 #include <pthread.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -382,7 +386,7 @@ static int yt_play_url(const sel_host* host, const char* path, char* out, size_t
 
 #ifndef __amigaos__
 /* I285g-2: the picture track of a song for the desktop video (the audio is the pipe above). On unless pref sources.youtube_video = off (default on, I285g-4):
- * the resolve is a 2-5 s yt-dlp run on the read thread, only worth it once a surface draws the video. `quality` snaps down the ladder
+ * the resolve is a 2-5 s yt-dlp run (on the engine video thread, I285g-5), only worth it once a surface draws the video. `quality` snaps down the ladder
  * 360/480/720/1080 (below 360 is 360, unknown 0 is 720). avc1 only, because AVFoundation plays H.264 and not VP9/AV1. The answer is
  * cached for the last song and height (a replay, a second surface, the retry after an expiry within the same minute costs no spawn). */
 static pthread_mutex_t g_vid_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -390,18 +394,40 @@ static struct {
     char id[ID_LEN + 1];
     uint32_t height;
     char url[VIDEO_URL_MAX];
+    pid_t pid;     /* I285g-5: the running -g helper (own process group), 0 when none */
+    int cancelled; /* I285g-5: a cancel the next (or running) lookup consumes */
 } g_vid;
 
+/* I285g-5: the engine runs this lookup on its own thread after the audio opened; a NULL path is the cancel (STOP, next OPEN): it kills
+ * the running helper's group, or makes the lookup about to start give up. One cancel is consumed by exactly one lookup call.
+ * shortcut: one lookup slot per process (one engine), enough for the app; two engines would cancel each other's lookups. */
 static int yt_video_url(const sel_host* host, const char* path, uint32_t quality, char* out, size_t n) {
     static const uint32_t ladder[] = {360u, 480u, 720u, 1080u};
-    const char* on = host != NULL && host->config_get != NULL ? host->config_get(host, "sources.youtube_video", "on") : NULL;
+    const char* on;
     uint32_t h = quality == 0u ? 720u : ladder[0];
-    char flags[96], line[VIDEO_URL_MAX];
+    char flags[96], cmd[2048], line[VIDEO_URL_MAX];
     size_t i, len;
-    int ok = 0;
+    int ok = 0, fd[2], st = -1;
+    pid_t pid;
     FILE* f;
 
-    if (on == NULL || strcmp(on, "on") != 0 || path == NULL || strlen(path) != ID_LEN || !id_ok(path)) {
+    pthread_mutex_lock(&g_vid_lock);
+    if (path == NULL) {
+        g_vid.cancelled = 1;
+        if (g_vid.pid > 0) {
+            kill(-g_vid.pid, SIGKILL);
+        }
+        pthread_mutex_unlock(&g_vid_lock);
+        return 0;
+    }
+    if (g_vid.cancelled) {
+        g_vid.cancelled = 0;
+        pthread_mutex_unlock(&g_vid_lock);
+        return 0;
+    }
+    pthread_mutex_unlock(&g_vid_lock);
+    on = host != NULL && host->config_get != NULL ? host->config_get(host, "sources.youtube_video", "on") : NULL;
+    if (on == NULL || strcmp(on, "on") != 0 || strlen(path) != ID_LEN || !id_ok(path)) {
         return 0;
     }
     for (i = 0; i < sizeof ladder / sizeof ladder[0]; i++) {
@@ -415,18 +441,55 @@ static int yt_video_url(const sel_host* host, const char* path, uint32_t quality
     }
     pthread_mutex_unlock(&g_vid_lock);
     snprintf(flags, sizeof flags, "--no-playlist -g -f 'bestvideo[vcodec^=avc1][height<=%u]' ", (unsigned)h);
-    f = ytdlp_open(host, flags, path);
-    if (f == NULL) {
+    if (!ytdlp_command(host, flags, path, cmd, sizeof cmd) || pipe(fd) != 0) {
         return 0;
     }
-    /* a line that fills the buffer is a truncated URL (googlevideo answers 403 to it): rejected, as the audio side does */
-    if (fgets(line, sizeof line, f) != NULL && (len = strlen(line)) > 0u && line[len - 1u] == '\n') {
-        line[len - 1u] = '\0';
-        ok = strncmp(line, "http", 4) == 0 && len < n;
+    /* fork under the lock, so a cancel either sees the pid or comes before (and the cancelled check below catches it) */
+    pthread_mutex_lock(&g_vid_lock);
+    pid = g_vid.cancelled ? -1 : fork();
+    if (pid == 0) {
+        setpgid(0, 0);
+        dup2(fd[1], 1);
+        close(fd[0]);
+        close(fd[1]);
+        execl("/bin/sh", "sh", "-c", cmd, (char*)NULL);
+        _exit(127);
     }
-    while (fgetc(f) != EOF) {
+    if (pid > 0) {
+        setpgid(pid, pid); /* also from the parent: the group exists before a kill(-pid) can race the child's own setpgid */
+        g_vid.pid = pid;
     }
-    if (!ytdlp_close(f, "video url", "youtube") || !ok) {
+    g_vid.cancelled = 0;
+    pthread_mutex_unlock(&g_vid_lock);
+    close(fd[1]);
+    f = pid > 0 ? fdopen(fd[0], "r") : NULL;
+    if (f == NULL) {
+        close(fd[0]);
+    } else {
+        /* a line that fills the buffer is a truncated URL (googlevideo answers 403 to it): rejected, as the audio side does */
+        if (fgets(line, sizeof line, f) != NULL && (len = strlen(line)) > 0u && line[len - 1u] == '\n') {
+            line[len - 1u] = '\0';
+            ok = strncmp(line, "http", 4) == 0 && len < n;
+        }
+        while (fgetc(f) != EOF) {
+        }
+        fclose(f);
+    }
+    if (pid > 0) {
+        int killed;
+
+        pthread_mutex_lock(&g_vid_lock);
+        g_vid.pid = 0; /* before the reap: a kill(-pid) only ever reaches this unreaped group, never a reused pid */
+        killed = g_vid.cancelled;
+        g_vid.cancelled = 0; /* a cancel during this run is consumed by it */
+        pthread_mutex_unlock(&g_vid_lock);
+        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
+        }
+        if (killed) {
+            return 0; /* a cancelled run is no helper failure: the SOURCES state stays as it was */
+        }
+    }
+    if (pid <= 0 || !ytdlp_status(st, "video url", "youtube") || !ok) {
         return 0;
     }
     memcpy(out, line, strlen(line) + 1u);
