@@ -570,12 +570,18 @@ static int drill_op(sel_library* lib, const sel_genre_op* op, int* found, int64_
         char* all = drill_all_sources(sql, part[0] + 1);
 
         if (all == NULL) return SQLITE_OK; /* no source listed: an empty level */
+        /* `source IN (...)` loses the index order a one-source GROUP BY walks, so the level sorts every row; in memory
+         * (SQLITE_TEMP_STORE=2) that sorter never spills and 600k songs run the heap dry (SQLITE_NOMEM). Temp files, as I787a. */
+        sqlite3_exec(lib->db, "PRAGMA temp_store=FILE", NULL, NULL, NULL);
         rc = sqlite3_prepare_v2(lib->db, all, -1, &st, NULL);
         sqlite3_free(all);
     } else {
         rc = sqlite3_prepare_v2(lib->db, sql, -1, &st, NULL);
     }
-    if (rc != SQLITE_OK) return rc;
+    if (rc != SQLITE_OK) {
+        if (part[0][0] == '*') sqlite3_exec(lib->db, "PRAGMA temp_store=DEFAULT", NULL, NULL, NULL);
+        return rc;
+    }
     sqlite3_bind_text(st, 1, part[0], -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(st, 2, part[2] != NULL ? part[2] : "", -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(st, 3, part[3] != NULL ? part[3] : "", -1, SQLITE_TRANSIENT);
@@ -598,6 +604,7 @@ static int drill_op(sel_library* lib, const sel_genre_op* op, int* found, int64_
         (void)op->row(op->row_ctx, f);
     }
     sqlite3_finalize(st);
+    if (part[0][0] == '*') sqlite3_exec(lib->db, "PRAGMA temp_store=DEFAULT", NULL, NULL, NULL);
     if (rc != SQLITE_DONE) return rc;
     *id = total;
     return SQLITE_OK;
