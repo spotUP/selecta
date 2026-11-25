@@ -9087,11 +9087,22 @@ static void tv_visualizer(desk* d, const sel_tv_layout* L) {
 /* The catalogued artist of `ref` into out (the first of the cached META strings); 0 when none or still pending. */
 static int tv_artist_of(desk* d, const char* ref, char* out, size_t cap) {
     char m[SEL_COMPOSER_MAX + 224];
-    if (sel_engine_song_text(d->engine, SEL_SONG_TEXT_META, ref, m, sizeof m) != 1 || m[0] == '\0') {
-        return 0;
+    int got = sel_engine_song_text(d->engine, SEL_SONG_TEXT_META, ref, m, sizeof m);
+    if (got != 1 || m[0] == '\0') {
+        if (ref[0] == '/') {
+            return 0;
+        }
+        /* I1522-YTNAME5: a source key (youtube:<id>, a DLNA URL) shows the artist, else its source name (the group text), else nothing; never its format or key */
+        if (got < 0 && !d->qt_pending) { /* a pending read repaints once it lands (desk_queue_text_follow) */
+            d->qt_pending = 1u;
+            d->qt_gen = sel_engine_song_text_generation(d->engine);
+        }
+        if (sel_engine_song_text(d->engine, SEL_SONG_TEXT_GROUP, ref, m, sizeof m) != 1) {
+            m[0] = '\0';
+        }
     }
     snprintf(out, cap, "%s", m);
-    return 1;
+    return ref[0] != '/' || m[0] != '\0';
 }
 
 /* A queue row badge right-aligned at `right` (mockup .badge: 24 px semibold, padding 4/12, small radius); returns its left edge. */

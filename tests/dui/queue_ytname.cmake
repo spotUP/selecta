@@ -35,3 +35,8 @@ dui_run(n --db "${db}" --ui desktop --backend mem --view nowplaying --canvas 128
 if(NOT "${n}" MATCHES "np_page_next \\[Chip Dream\\]\n")
   message(FATAL_ERROR "the Now Playing page's next queue row must show the library title, not the path's last part:\n${n}")
 endif()
+# I1522-YTNAME5: a source key never shows as a second line: the Queue page dump carries no raw youtube: key except the qpath debug row.
+string(REGEX REPLACE "qpath [0-9]+ [^\n]*\n" "" q_visible "${q}")
+if(q_visible MATCHES "youtube:aaaaaaaaaaa")
+  message(FATAL_ERROR "a raw youtube: key is shown on the Queue page:\n${q_visible}")
+endif()
