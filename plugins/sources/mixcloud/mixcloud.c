@@ -123,17 +123,20 @@ static char* next_item(char* p, char* path, size_t n) {
 }
 
 static int mx_rows(char* body, sel_search_sink* out) {
-    char path[200], title[160], artist[96], *p = body, *item;
+    char path[200], npath[200], title[160], artist[96], *next;
+    char* item = next_item(body, path, sizeof path);
     int rows = 0;
 
-    while ((item = next_item(p, path, sizeof path)) != NULL) {
-        char* next = next_item(item, (char[200]){0}, 200u);
+    /* next_item answers a position past the key tag: the next item is carried forward, never searched for again from there */
+    for (; item != NULL; item = next, memcpy(path, npath, sizeof path)) {
         char* nm = strstr(item, "\"name\":\"");
         char* user = strstr(item, "\"user\":{");
         char* un = user != NULL ? strstr(user, "\"name\":\"") : NULL;
         char* al = strstr(item, "\"audio_length\":");
-        uint32_t secs = al != NULL && (next == NULL || al < next) ? (uint32_t)strtoul(al + 15, NULL, 10) : 0u;
+        uint32_t secs;
 
+        next = next_item(item, npath, sizeof npath);
+        secs = al != NULL && (next == NULL || al < next) ? (uint32_t)strtoul(al + 15, NULL, 10) : 0u;
         title[0] = artist[0] = '\0';
         if (nm != NULL && (next == NULL || nm < next)) {
             curlsite_json_text(nm + 8, title, sizeof title);
@@ -143,7 +146,6 @@ static int mx_rows(char* body, sel_search_sink* out) {
         }
         ytdlp_clean(title);
         ytdlp_clean(artist);
-        p = next != NULL ? next : item + 1;
         if (title[0] != '\0' && mx_path_ok(path)) {
             rows++;
             if (!(out->row_ext != NULL ? out->row_ext(out->ctx, path, title, artist, "Mixcloud", "", secs)
