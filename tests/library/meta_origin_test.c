@@ -1,6 +1,6 @@
 /* I285n2b (design 2026-11-25-i285n2-merge-saved-row sections 3 and 10): SEL_LIB_REQ_MERGE_ORIGIN fixtures. A saved file row carries sticker
  * origin = the online key; the merge moves the online row's user data onto the file (file value wins, online fills gaps) and drops the
- * online row. The sel_meta_key route ORIGIN (I285n2e) extends this test. */
+ * online row. The sel_meta_key route ORIGIN (I285n2e) is tested here too. */
 #include <selecta/host.h>
 #include <selecta/machine.h>
 #include "db.h"
@@ -89,6 +89,22 @@ int main(void) {
     expect(db, "SELECT count(*) FROM stickers WHERE key='local:/m/aaaaaaaaaaa.m4a' AND name='origin' AND value='youtube:aaaaaaaaaaa'", 1,
            "origin link kept");
     expect(db, "SELECT count(*) FROM stickers WHERE key='local:/m/orphan.m4a' AND name='origin'", 1, "orphan link kept");
+    { /* I285n2e: the ORIGIN route; the cached row of the file key was cleared by the merge. */
+        char mk[1200];
+
+        if (sel_meta_key(db, "local:/m/aaaaaaaaaaa.m4a", mk, sizeof mk) != SEL_META_ORIGIN || strcmp(mk, "youtube:aaaaaaaaaaa") != 0) {
+            printf("FAIL origin route of linked file: %s\n", mk);
+            fails++;
+        }
+        if (sel_meta_key(db, "local:/m/orphan.m4a", mk, sizeof mk) != SEL_META_ORIGIN || strcmp(mk, "youtube:ccccccccccc") != 0) {
+            printf("FAIL origin route of orphan link: %s\n", mk);
+            fails++;
+        }
+        if (sel_meta_key(db, "youtube:zzzzzzzzzzz", mk, sizeof mk) != SEL_META_OWN) {
+            printf("FAIL unlinked key not own\n");
+            fails++;
+        }
+    }
     if (merge(lib) != 0) {
         printf("FAIL second merge not idempotent\n");
         fails++;

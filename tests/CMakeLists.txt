@@ -4097,13 +4097,7 @@ if(NOT SEL_AMIGA)
   target_link_libraries(meta_key_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-meta-key COMMAND meta_key_test)
   set_tests_properties(library-meta-key PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "meta_key_ok")
-  # I285n2b: SEL_LIB_REQ_MERGE_ORIGIN fixtures (the sel_meta_key ORIGIN route joins in I285n2e).
-  add_executable(meta_origin_test library/meta_origin_test.c)
-  target_include_directories(meta_origin_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
-  target_link_libraries(meta_origin_test PRIVATE selecta_library selecta_core)
-  add_test(NAME library-meta-origin COMMAND meta_origin_test)
-  set_tests_properties(library-meta-origin PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "meta_origin_ok")
-  # I285n2b: SEL_LIB_REQ_MERGE_ORIGIN fixtures (the sel_meta_key ORIGIN route joins in I285n2e).
+  # I285n2b: SEL_LIB_REQ_MERGE_ORIGIN fixtures and the sel_meta_key ORIGIN route (I285n2e).
   add_executable(meta_origin_test library/meta_origin_test.c)
   target_include_directories(meta_origin_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
   target_link_libraries(meta_origin_test PRIVATE selecta_library selecta_core)

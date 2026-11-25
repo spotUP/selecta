@@ -315,6 +315,17 @@ static int meta_twin(sqlite3* db, const char* key, const char* name, const char*
     return hits == 1;
 }
 
+/* I285n2e (design 4): the online key a saved file was linked to by sticker origin (index stickers_origin leads by value, key lookup is the PK). */
+static int meta_origin(sqlite3* db, const char* key, char* out, size_t cap) {
+    sqlite3_stmt* st = NULL;
+
+    if (sqlite3_prepare_v2(db, "SELECT value FROM stickers WHERE key = ?1 AND name = 'origin' AND value <> '' AND value <> ?1", -1, &st, NULL) != SQLITE_OK) return 0;
+    sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
+    if (sqlite3_step(st) == SQLITE_ROW) snprintf(out, cap, "%s", (const char*)sqlite3_column_text(st, 0));
+    sqlite3_finalize(st);
+    return out[0] != '\0';
+}
+
 int sel_meta_key(sqlite3* db, const char* key, char* out, size_t cap) {
     char src[64], path[1024], md5[64], name[256], artist[256];
     const char* colon;
@@ -350,6 +361,8 @@ int sel_meta_key(sqlite3* db, const char* key, char* out, size_t cap) {
     }
     if (sel_deepsid_key(db, src, path, md5, out, cap) != SEL_DEEPSID_NONE) {
         route = SEL_META_SID;
+    } else if (meta_origin(db, key, out, cap)) {
+        route = SEL_META_ORIGIN;
     } else if (md5[0] != '\0' && sqlite3_prepare_v2(db, "SELECT key FROM songs WHERE md5 = ?1 AND md5 <> '' ORDER BY (source = 'hvsc') DESC, (source = 'amp') DESC, key LIMIT 1",
                                                     -1, &st, NULL) == SQLITE_OK) {
         sqlite3_bind_text(st, 1, md5, -1, SQLITE_STATIC);
