@@ -132,6 +132,16 @@ uint32_t sel_uim_slide_period_ms(const char* pref_value) {
     return ms < 1000u ? 6000u : ms;
 }
 
+int sel_uim_art_video_cover(const sel_ui_art* art, int64_t album) {
+    uint8_t key[64];
+    uint32_t n;
+    if (art == NULL || art->get == NULL || album >= 0) { /* only dz ids (negative, no albums row) carry a dz_key */
+        return 0;
+    }
+    n = art->get(art->ctx, album, "dz_key", key, sizeof key);
+    return n >= 8u && n <= sizeof key && memcmp(key, "youtube:", 8) == 0;
+}
+
 uint32_t sel_uim_art_frames(uint32_t kinds) {
     uint32_t k, n = 0u;
     for (k = 0; k < 8u; k++) {
