@@ -53,6 +53,11 @@ int main(void) {
         CHECK(sel_tv_key('1' + (uint32_t)k, &scene) == SEL_TV_KEY_SCENE && scene == k);
     }
     CHECK(sel_tv_key('7', &scene) == SEL_TV_KEY_NONE && scene == SEL_TV_SCENES - 1);
+    /* LOOK6: Tab is the next scene, Shift-Tab the previous one, both wrap */
+    CHECK(sel_tv_key(9u, &scene) == SEL_TV_KEY_SCENE && scene == 0);
+    CHECK(sel_tv_key(9u, &scene) == SEL_TV_KEY_SCENE && scene == 1);
+    CHECK(sel_tv_key(SEL_TV_CODE_BACK_TAB, &scene) == SEL_TV_KEY_SCENE && scene == 0);
+    CHECK(sel_tv_key(SEL_TV_CODE_BACK_TAB, &scene) == SEL_TV_KEY_SCENE && scene == SEL_TV_SCENES - 1);
     CHECK(sel_tv_key(27u, &scene) == SEL_TV_KEY_EXIT && sel_tv_key('g', &scene) == SEL_TV_KEY_GRID);
     printf(fails ? "dui-tv-layout FAIL\n" : "dui-tv-layout OK\n");
     return fails != 0;

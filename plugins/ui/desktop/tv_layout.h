@@ -88,8 +88,15 @@ static inline int sel_tv_font(const sel_tv_layout* L, int32_t px1080, int32_t sc
     return best;
 }
 
-/* What a key does in the TV mode: 1-6 pick a scene (*scene gets 0-5), Escape leaves, G toggles the grid. */
+#define SEL_TV_CODE_BACK_TAB 0x80000009u /* Shift-Tab: Tab (9) with the top bit, set by the callers, which know the modifiers */
+
+/* What a key does in the TV mode: 1-6 pick a scene (*scene gets 0-5), Tab steps from *scene to the next scene and
+ * Shift-Tab to the previous one, both wrapping, Escape leaves, G toggles the grid. */
 static inline int sel_tv_key(uint32_t code, int* scene) {
+    if ((code == 9u || code == SEL_TV_CODE_BACK_TAB) && *scene >= 0 && *scene < SEL_TV_SCENES) {
+        *scene = (*scene + (code == 9u ? 1 : SEL_TV_SCENES - 1)) % SEL_TV_SCENES;
+        return SEL_TV_KEY_SCENE;
+    }
     if (code >= '1' && code < '1' + SEL_TV_SCENES) {
         *scene = (int)(code - '1');
         return SEL_TV_KEY_SCENE;

@@ -1,5 +1,6 @@
 /* The `sdl` backend of the desktop UI (DUI-P2-7); see backend_sdl.h. */
 #include "backend_sdl.h"
+#include "tv_layout.h"
 
 #include <selecta/uimodel/keys.h>
 
@@ -736,7 +737,10 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
             if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
                 b->tv_events |= DESK_SDL_TV_CLOSE;
             } else if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
-                b->tv_key = (uint32_t)ev.key.key; /* SDL keycodes: '1'-'6', 'g' and 27 for Escape */
+                b->tv_key = (uint32_t)ev.key.key; /* SDL keycodes: '1'-'6', 'g', 9 for Tab and 27 for Escape */
+                if (ev.key.key == SDLK_TAB && (ev.key.mod & SDL_KMOD_SHIFT) != 0) {
+                    b->tv_key = SEL_TV_CODE_BACK_TAB;
+                }
             }
             got = SDL_PollEvent(&ev);
             continue;

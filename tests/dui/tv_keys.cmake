@@ -36,4 +36,12 @@ expect("${b}" "dialog quits=0 open=0 opens=0 " "Escape in TV mode asks nothing")
 run(c "wait 1\nkey ctrl+0\nwait 200\nkey escape\nkey escape\n")
 expect("${c}" "tv mode=0 " "first Escape leaves TV mode")
 expect("${c}" "dialog quits=0 open=4 opens=1 " "second Escape reaches the quit question only")
+
+# LOOK6: Tab is the next scene, Shift-Tab the previous one, both wrap (6 scenes).
+run(e "wait 1\nexec PREF_SET tv.mode on\nwait 200\nkey 1\nkey tab\nwait 200\n")
+expect("${e}" "tv mode=1 scene=1 " "Tab steps to the next scene")
+run(g "wait 1\nexec PREF_SET tv.mode on\nwait 200\nkey 1\nkey shift+tab\nwait 200\n")
+expect("${g}" "tv mode=1 scene=5 " "Shift-Tab wraps to the last scene")
+run(h "wait 1\nexec PREF_SET tv.mode on\nwait 200\nkey 6\nkey tab\nwait 200\n")
+expect("${h}" "tv mode=1 scene=0 " "Tab wraps from the last scene to the first")
 message(STATUS "tv_keys_ok")
