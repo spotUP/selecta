@@ -146,3 +146,6 @@ SEL_PREF(SID_MODEL,               "sid.model",               "auto",            
 SEL_PREF(SID_CLOCK,               "sid.clock",               "auto",                              SEL_PREF_PLAIN)
 SEL_PREF(SID_FILTER,              "sid.filter",              "on",                                SEL_PREF_PLAIN)
 SEL_PREF(SID_DIGIBOOST,           "sid.digiboost",           "auto",                              SEL_PREF_PLAIN)
+/* I1390b2: TV screen video path latency in ms; the TV visuals lag audio by out_latency minus this. 0: same delay as
+ * the main window until the latency is measured (I1390b4). */
+SEL_PREF(TV_VIDEO_LATENCY_MS,     "tv.video_latency_ms",     "0",                                 SEL_PREF_PLAIN)
