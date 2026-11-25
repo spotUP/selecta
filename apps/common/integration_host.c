@@ -88,30 +88,44 @@ static void session_md5_hex(void* ctx, const void* data, size_t len, char out[33
 static int session_album(void* ctx, const char* song, char* out, size_t cap) {
     sel_int_session* s = ctx;
     int64_t id;
-    if (s->art == NULL || s->art->album_name == NULL || (id = s->art->find(s->art->ctx, song)) == 0) {
+    int was, ok = 0;
+    if (s->art == NULL || s->art->album_name == NULL) {
         return 0;
     }
-    return s->art->album_name(s->art->ctx, id, out, (uint32_t)cap);
+    /* I1531-DLNACOVER: the integrations call this on the UI thread at song start, while the job thread scrapes and stores the
+     * new song's cover through the same worker. A busy library is a miss (the caller retries), never a wait (beach ball). */
+    was = sel_engine_lib_nowait(1);
+    if ((id = s->art->find(s->art->ctx, song)) != 0) {
+        ok = s->art->album_name(s->art->ctx, id, out, (uint32_t)cap);
+    }
+    sel_engine_lib_nowait(was);
+    return ok;
 }
 
 static int session_cover(void* ctx, const char* song, uint8_t** data, uint32_t* len) {
     static const char* const kinds[] = {"cover", "dz1"}; /* frame 0 of the desktop slide show: the cover, else the first Demozoo still */
     sel_int_session* s = ctx;
     int64_t id;
-    if (s->art == NULL || (id = s->art->find(s->art->ctx, song)) == 0) {
+    int was, ok = 0;
+    if (s->art == NULL) {
         return 0;
     }
-    for (int i = 0; i < 2; i++) {
-        uint32_t n = s->art->get(s->art->ctx, id, kinds[i], NULL, 0);
-        uint8_t* buf = n > 0 ? malloc(n) : NULL;
-        if (buf != NULL && s->art->get(s->art->ctx, id, kinds[i], buf, n) == n) {
-            *data = buf;
-            *len = n;
-            return 1;
+    was = sel_engine_lib_nowait(1); /* I1531-DLNACOVER: UI thread; a busy library is "no cover yet", see session_album */
+    if ((id = s->art->find(s->art->ctx, song)) != 0) {
+        for (int i = 0; i < 2 && !ok; i++) {
+            uint32_t n = s->art->get(s->art->ctx, id, kinds[i], NULL, 0);
+            uint8_t* buf = n > 0 ? malloc(n) : NULL;
+            if (buf != NULL && s->art->get(s->art->ctx, id, kinds[i], buf, n) == n) {
+                *data = buf;
+                *len = n;
+                ok = 1;
+            } else {
+                free(buf);
+            }
         }
-        free(buf);
     }
-    return 0;
+    sel_engine_lib_nowait(was);
+    return ok;
 }
 
 void sel_int_session_set_art(sel_int_session* s, const sel_ui_art* art) {
