@@ -19,8 +19,19 @@
 extern "C" {
 #endif
 
+/* The strings of one song in the answer, in order (I1521a-DRILLCOL: year and group feed the Year and Group columns). */
+enum {
+    SEL_UIM_BRIEF_TITLE = 0,
+    SEL_UIM_BRIEF_ARTIST,
+    SEL_UIM_BRIEF_ALBUM,
+    SEL_UIM_BRIEF_ALBUM_ID,
+    SEL_UIM_BRIEF_YEAR,  /* decimal, absent when unknown */
+    SEL_UIM_BRIEF_GROUP, /* songs.publisher */
+    SEL_UIM_BRIEF_FIELDS
+};
+
 typedef struct sel_uim_briefs {
-    char* buf;         /* caller owned: the keys block while a read is in flight, then the answer ("title\0artist\0album\0album id\0" per song) */
+    char* buf;         /* caller owned: the keys block while a read is in flight, then the answer ("title\0artist\0album\0album id\0year\0group\0" per song) */
     size_t cap;        /* bytes in buf */
     uint32_t serial;   /* page serial the answer in buf belongs to; 0 none */
     uint32_t post;     /* page serial the read in flight was posted for */
@@ -40,6 +51,8 @@ int sel_uim_briefs_due(const sel_uim_briefs* b, sel_engine* e, const sel_collect
 int sel_uim_briefs_post(sel_uim_briefs* b, sel_engine* e, const sel_collection_page* pg);
 /* The catalogued title of stored song row `row` of pg; NULL when the answer is not for pg, did not reach the row, or the song has none. */
 const char* sel_uim_briefs_title(const sel_uim_briefs* b, const sel_collection_page* pg, uint32_t row);
+/* String `field` (SEL_UIM_BRIEF_*) of stored song row `row` of pg; NULL as for the title, or when the song has none. */
+const char* sel_uim_briefs_field(const sel_uim_briefs* b, const sel_collection_page* pg, uint32_t row, uint32_t field);
 
 #ifdef __cplusplus
 }
