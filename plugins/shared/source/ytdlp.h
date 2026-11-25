@@ -42,6 +42,11 @@ int ytdlp_quote(char* cmd, size_t n, const char* s);
 void ytdlp_clean(char* s);
 /* `--cookies-from-browser <b> ` for pref sources.youtube_login = safari|chrome|firefox, else "" (I285q). */
 const char* ytdlp_login_flag(const sel_host* host);
+/* The shell command ytdlp_open runs (`yt-dlp <flags> <arg>` under a 60 s alarm, stderr dropped) into cmd; 0 when it does not fit.
+ * Counts a run. For a caller that spawns the helper itself to kill it (I285g-5). */
+int ytdlp_command(const sel_host* host, const char* flags, const char* arg, char* cmd, size_t n);
+/* A helper's wait status (pclose / waitpid) plus state: 1 on success, else 0 and the ytdlp_close stderr line. */
+int ytdlp_status(int st, const char* what, const char* tag);
 /* Runs `yt-dlp <flags> <arg>` under a 60 s alarm and returns its stdout (close with ytdlp_close). Counts a run. */
 FILE* ytdlp_open(const sel_host* host, const char* flags, const char* arg);
 /* pclose plus state: 1 on success; on failure 0 and one stderr line "<tag>: yt-dlp <what> failed (...)". */

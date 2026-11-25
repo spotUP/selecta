@@ -43,6 +43,8 @@ int sel_source_is_stream(const char* id);
 int sel_source_stream_url(const sel_host* host, const char* key, char* out, size_t n);
 /* I285g-2: the video URL of a stream-source song ("<source>:<path>") through the source's video_url hook; 1 resolved, 0 none. */
 int sel_source_video_url(const sel_host* host, const char* key, uint32_t quality, char* out, size_t n);
+/* I285g-5: cancels the video_url lookup of that key's source (kills its helper); safe from any thread. */
+void sel_source_video_cancel(const sel_host* host, const char* key);
 uint32_t sel_source_stream_resolves(void);
 /* I285l: 1 when the song key belongs to a streams source whose play_url starts at "<path>@<seconds>" (SEL_SOURCE_PIPE_SEEK). */
 int sel_source_key_pipe_seek(const char* key);
