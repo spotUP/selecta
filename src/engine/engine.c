@@ -774,6 +774,10 @@ struct sel_engine {
     uint32_t source_searches;      /* searches started (STAT_SOURCE_SEARCHES) */
     uint32_t source_pins;          /* I406b: hits handed to the library (search_pin) */
     uint32_t source_saves;         /* I285n: YouTube songs saved into the library as files (SOURCE_SAVE) */
+    /* I285n2c: saved files whose online row the next merge folds into the file row: queue keys equal to save_origin[i] become save_file[i] */
+    uint32_t save_pairs;
+    char save_origin[4][SEL_DEFERRED_PATH_MAX];
+    char save_file[4][SEL_DEFERRED_PATH_MAX];
     uint32_t write_gen_seen, pin_gen_seen; /* I1077c: sel_library_write_gen / _pin_gen at the last pump pass */
     uint32_t touch_gen_seen;       /* I1130a: sel_library_touch_gen at the last pump pass */
     int gen_pending, gen_flush, gen_pins_only; /* I1077c: a committed write not yet published; flush = a task ended, publish now; pins_only = every commit since was a pin */
@@ -6353,7 +6357,6 @@ static void wq_save_run(sel_library* lib, sel_wq_op* op) {
     int failed;
     unsigned long bytes;
 
-    (void)lib;
     op->rc = 0;
     (void)mkdir(op->s[1], 0755); /* one level: the parent ($HOME/Music) exists on a desktop */
     snprintf(part, sizeof part, "%s/%s.part", op->s[1], op->s[2]);
@@ -6373,6 +6376,13 @@ static void wq_save_run(sel_library* lib, sel_wq_op* op) {
     }
     snprintf(fin, sizeof fin, "%s/%s.%s", op->s[1], op->s[2], save_ext(part));
     op->rc = rename(part, fin) == 0;
+    if (op->rc) {
+        char key[sizeof fin + 8];
+        snprintf(key, sizeof key, "local:%s", fin);
+        /* the persistent link (I285n2c): a sticker needs no songs row, so it is safe before the scan adds the file; a failed write only skips the merge */
+        (void)sel_library_sticker_set(lib, key, "origin", op->s[3]);
+        if (op->res != NULL) snprintf((char*)op->res, SEL_OPEN_PATH_MAX, "%s", key);
+    }
 }
 
 /* Pump: count the save and scan its folder so the file becomes a library row. */
@@ -6382,7 +6392,35 @@ static void wq_save_done(sel_engine* e, sel_wq_op* op) {
         return;
     }
     e->source_saves++;
+    if (op->res != NULL && ((const char*)op->res)[0] != '\0' && e->save_pairs < 4u) {
+        snprintf(e->save_origin[e->save_pairs], sizeof e->save_origin[0], "%s", op->s[3]);
+        snprintf(e->save_file[e->save_pairs], sizeof e->save_file[0], "%s", (const char*)op->res);
+        e->save_pairs++;
+    }
     scan_request(e, op->s[1]);
+}
+
+/* Writer side of the merge: folds every online row that has a saved file into the file row (I285n2b), idempotent. rc: 0 failed, 1 nothing merged, 1+n merged. */
+static void wq_merge_origin_run(sel_library* lib, sel_wq_op* op) {
+    sel_message reply;
+    memset(&reply, 0, sizeof reply);
+    op->rc = sel_library_request(lib, SEL_LIB_REQ_MERGE_ORIGIN, NULL, &reply) && reply.args[1].v.i == 0 ? 1 + (int)reply.args[0].v.i : 0;
+}
+
+/* Pump side: queue keys that named an online row now name its file, and one log line (the shells' toast) says so. */
+static void wq_merge_origin_done(sel_engine* e, sel_wq_op* op) {
+    uint32_t i, k;
+    if (op->rc <= 1) return;
+    for (i = 0; i < e->save_pairs; i++) {
+        for (k = 0; k < e->queue.count; k++) {
+            if (strcmp(sel_queue_path(&e->queue, k), e->save_origin[i]) == 0) {
+                (void)sel_queue_retarget(&e->queue, e->queue.entries[k].id, e->save_file[i]); /* arena full: the key stays online and still plays */
+            }
+        }
+        emit_log(e, "saved_merged", e->save_file[i]);
+    }
+    if (e->save_pairs > 0u) emit_queue_changed(e);
+    e->save_pairs = 0u;
 }
 #endif
 
@@ -6394,13 +6432,16 @@ static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
     const char* key = m->args[0].v.s;
     char dir[1024], id[64];
     sel_net_read r;
+    sel_wq_op* op;
     size_t n = 0;
 
-    if (e->lib == NULL || key == NULL || strncmp(key, "youtube:", 8) != 0) {
+    if (e->lib == NULL || key == NULL ||
+        (strncmp(key, "youtube:", 8) != 0 && strncmp(key, "soundcloud:", 11) != 0 && strncmp(key, "bandcamp:", 9) != 0 &&
+         strncmp(key, "mixcloud:", 9) != 0 && strncmp(key, "vimeo:", 6) != 0)) { /* I285p sites save like YouTube (I285n2c) */
         sel_engine_report_error(e, "not_a_stream", "SOURCE_SAVE"); /* a radio station never ends: YouTube songs only */
         return;
     }
-    for (key += 8; *key != '\0' && n + 1 < sizeof id; key++) { /* the video id names the file: keep it path-safe */
+    for (key = strchr(key, ':') + 1; *key != '\0' && n + 1 < sizeof id; key++) { /* the video id names the file: keep it path-safe */
         char c = *key;
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') id[n++] = c;
     }
@@ -6416,10 +6457,13 @@ static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
     } else {
         snprintf(dir, sizeof dir, "%s/Music/Selecta", getenv("HOME") != NULL ? getenv("HOME") : ".");
     }
-    if (wq_new(e, wq_save_run, wq_save_done, r.path, dir, id) == NULL) {
+    op = wq_new4(e, wq_save_run, wq_save_done, r.path, dir, id, m->args[0].v.s);
+    if (op == NULL) {
         sel_engine_report_error(e, "library_busy", "SOURCE_SAVE");
         return;
     }
+    op->res = e->host->mem_alloc(e->host, SEL_OPEN_PATH_MAX, SEL_MEM_FAST); /* run reports the final file key here */
+    if (op->res != NULL) ((char*)op->res)[0] = '\0';
     wq_submit(e);
 #endif
 }
@@ -6439,6 +6483,16 @@ static void scan_start_next(sel_engine* e) {
  * the shell thread, because events are emitted only from the pump. */
 static void sync_start_next(sel_engine* e);
 static void search_start_next(sel_engine* e);
+
+/* I285n2c: after a scan every saved file merges with its online row (the sticker `origin` is the persistent link). */
+static void merge_origin_submit(sel_engine* e) {
+#if !defined(__amigaos__) && !defined(AMIGA)
+    sel_wq_op* op = wq_new(e, wq_merge_origin_run, wq_merge_origin_done, NULL, NULL, NULL);
+    if (op != NULL) wq_submit(e);
+#else
+    (void)e;
+#endif
+}
 
 static void scan_collect(sel_engine* e) {
     if (!e->scan_running || e->lib == NULL || !sel_library_task_take(e->lib)) {
@@ -6470,6 +6524,7 @@ static void scan_collect(sel_engine* e) {
         sel_library_hash_kick(e->lib); /* the new local songs get their md5 in the background (I184a) */
         sel_library_scrape_kick(e->lib); /* covers for the new albums, off the UI thread (I1003a) */
         emit_library_path(e, e->scan_root, e->scan_stats.scanned_files);
+        merge_origin_submit(e);
     }
     scan_start_next(e);
     sync_start_next(e);
