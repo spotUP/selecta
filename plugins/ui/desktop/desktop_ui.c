@@ -806,6 +806,10 @@ typedef struct desk {
     uint32_t tv_last_ms, tv_order, tv_row; /* last TV frame time; last pattern window asked for the TV */
     int tv_tried, tv_asked;      /* tried to open since the last display change; a TV pattern window was asked for */
     int tv_scene, tv_grid, tv_mode; /* I1522 T1/T20: the TV scene shown (SEL_TV_*), the G grid overlay, tv.mode is on */
+    int tv_cv_mode;              /* I1390d: the tv.screen mode the TV canvas was made for (tv_mode_of) */
+    int tv_air;                  /* I1390d: AirPlay video stream 0 idle, 1 started, 2 seen on the receiver, -1 fell back */
+    uint32_t tv_air_presents;    /* I1390d: video route menu presentations already turned into the stream pick */
+    char tv_why[64];             /* I1390d: why the stream fell back, shown on the Settings row; "" for none */
     sel_gui_rect np_viz;         /* the strip Now Playing gave the visualizer, w 0 = none */
     sel_gui_rect viz_pane[DESK_VIZ_MAX];    /* the panes of the Visualizer page */
     sel_gui_rect viz_btn[2][DESK_VIZ_MAX];  /* the visualizer switch buttons: [0] under the Now Playing strip, [1] on the Visualizer page; w 0 = not drawn */
@@ -3389,6 +3393,11 @@ static void dev_pick_send(desk* d, const char* uid) {
     char line[SEL_OUT_DEVICE_UID_MAX + 40];
     snprintf(line, sizeof line, "PREF_SET output.device \"%s\"", uid);
     desk_send(d, line);
+    if (strcmp(uid, SEL_OUT_DEVICE_AIRPLAY_VIDEO) == 0) { /* I1390d: the device row and Settings > TV Screen pick one mode */
+        desk_send(d, "PREF_SET tv.screen \"airplay\"");
+    } else if (strcmp(desk_pref(d, "tv.screen", "display"), "airplay") == 0) {
+        desk_send(d, "PREF_SET tv.screen \"display\"");
+    }
     snprintf(d->dev_pick, sizeof d->dev_pick, "%s", uid);
     d->dev_picks++;
     d->sm_open = 0;
@@ -3401,12 +3410,14 @@ static void dev_pick_send(desk* d, const char* uid) {
  * so a click there opens macOS's own route menu; the route it picks reaches only the output's AVFoundation path, so a
  * new presentation of that menu is the route pick. Elsewhere (mem backend, headless) the row stays a plain click. */
 static void dev_route_sync(desk* d) {
-    int32_t row = -1;
+    int32_t row = -1, vrow = -1;
     uint32_t k, seen;
     if (d->sm_open && d->sm_step == 5) {
         for (k = 0; k < d->dev_n; k++) {
             if (strcmp(d->dev[k].uid, SEL_OUT_DEVICE_AIRPLAY_ROUTE) == 0) {
                 row = (int32_t)k + 1;
+            } else if (strcmp(d->dev[k].uid, SEL_OUT_DEVICE_AIRPLAY_VIDEO) == 0) {
+                vrow = (int32_t)k + 1;
             }
         }
     }
@@ -3416,10 +3427,21 @@ static void dev_route_sync(desk* d) {
     } else {
         desk_sdl_route_picker(d->sdl, 0, 0, 0, 0, 0);
     }
+    if (vrow >= 0) { /* I1390d: the "Apple TV (TV Screen)" row: a picker whose player carries the TV screen stream */
+        sel_gui_rect m = song_menu_item_rect(d, vrow);
+        desk_sdl_tv_picker(d->sdl, m.x, m.y, m.w, m.h, 1);
+    } else {
+        desk_sdl_tv_picker(d->sdl, 0, 0, 0, 0, 0);
+    }
     seen = desk_sdl_route_picker_presents(d->sdl);
     if (seen != d->dev_route_presents) {
         d->dev_route_presents = seen;
         dev_pick_send(d, SEL_OUT_DEVICE_AIRPLAY_ROUTE);
+    }
+    seen = desk_sdl_tv_picker_presents(d->sdl);
+    if (seen != d->tv_air_presents) {
+        d->tv_air_presents = seen;
+        dev_pick_send(d, SEL_OUT_DEVICE_AIRPLAY_VIDEO);
     }
 }
 #endif
@@ -8549,11 +8571,70 @@ static void tv_close(desk* d) {
  * borderless full-screen window opens by itself on a display other than the main window's (the Apple TV as an AirPlay
  * display) and shows the TV page at TV Resolution, redrawn at most TV Frame Rate times a second. Closing that window
  * keeps it closed until the displays change or the setting is switched off and on. */
+/* I1390d: tv.screen is display (the I1390b3 window), airplay (the stream) or off. Any other value (the old check row's
+ * "on", "1", "0") reads as display, as the Settings cycle row shows it (choice index 0). */
+enum { TV_OFF = 0, TV_DISPLAY = 1, TV_AIRPLAY = 2 };
+static int tv_mode_of(const desk* d) {
+    const char* v = desk_pref(d, "tv.screen", "display");
+    return strcmp(v, "off") == 0 ? TV_OFF : strcmp(v, "airplay") == 0 ? TV_AIRPLAY : TV_DISPLAY;
+}
+
+static void tv_air_stop(desk* d) {
+    (void)desk_sdl_tv_stream(d->sdl, NULL);
+    (void)sel_engine_tv_frame(d->engine, NULL, 0u, 0u, 0u);
+    if (strcmp(desk_pref(d, "output.device", ""), SEL_OUT_DEVICE_AIRPLAY_VIDEO) == 0) {
+        desk_send(d, "PREF_SET output.device \"" SEL_OUT_DEVICE_AIRPLAY_ROUTE "\"");
+    }
+    d->tv_air = 0;
+}
+
+/* I1390d (design 2026-11-25-i1390d-airplay-video.md section 3): with TV Screen on AirPlay the output encodes the stream
+ * (output.device selecta:airplay-video) and the video picker's player plays its URL; the device menu row's route pick
+ * sends that player to the Apple TV. If the stream fails or leaves the receiver, Selecta falls back to AirPlay audio and
+ * the TV window, and the Settings row says why. Returns the mode tv_tick draws for. */
+static int tv_air_tick(desk* d) {
+    int mode = tv_mode_of(d), st;
+    char url[256];
+    if (mode != TV_AIRPLAY) {
+        if (d->tv_air > 0) {
+            tv_air_stop(d);
+        }
+        d->tv_air = 0;
+        return mode;
+    }
+    if (d->tv_air < 0) {
+        return TV_DISPLAY; /* fell back; the PREF_SET tv.screen "display" is not applied yet */
+    }
+    if (d->tv_air == 0) {
+        d->tv_air = 1;
+        d->tv_why[0] = '\0';
+        if (strcmp(desk_pref(d, "output.device", ""), SEL_OUT_DEVICE_AIRPLAY_VIDEO) != 0) {
+            desk_send(d, "PREF_SET output.device \"" SEL_OUT_DEVICE_AIRPLAY_VIDEO "\"");
+        }
+    }
+    if (!sel_engine_tv_stream_url(d->engine, url, sizeof url)) {
+        return mode; /* the output is still switching */
+    }
+    st = desk_sdl_tv_stream(d->sdl, url);
+    if (st == 2) {
+        d->tv_air = 2;
+    } else if (st < 0 || (d->tv_air == 2 && st == 1)) {
+        snprintf(d->tv_why, sizeof d->tv_why, "%s", st < 0 ? "AirPlay stream failed" : "Apple TV disconnected");
+        tv_air_stop(d);
+        d->tv_air = -1;
+        desk_send(d, "PREF_SET tv.screen \"display\"");
+        d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+        return TV_DISPLAY;
+    }
+    return mode;
+}
+
 static void tv_tick(desk* d) {
     uint32_t ev = desk_sdl_tv_events(d->sdl), now, fps;
     sel_rp_position tp;
     sel_gui_canvas* main_cv;
-    if ((ev & DESK_SDL_TV_CLOSE) != 0u) {
+    int mode = tv_air_tick(d);
+    if ((ev & DESK_SDL_TV_CLOSE) != 0u || (d->tv_canvas != NULL && d->tv_cv_mode != mode)) {
         tv_close(d);
     }
     if (d->tv_canvas != NULL) { /* I1522 T20: keys on the AirPlay window pick the scene; Escape closes it until the display changes */
@@ -8567,24 +8648,37 @@ static void tv_tick(desk* d) {
             d->tv_last_ms = 0u;
         }
     }
-    if (strcmp(desk_pref(d, "tv.screen", "on"), "on") != 0) {
+    if (mode == TV_OFF) {
         tv_close(d);
         d->tv_tried = 0;
         return;
     }
-    if ((ev & DESK_SDL_TV_DISPLAYS) != 0u) {
+    if (mode == TV_AIRPLAY && d->tv_canvas == NULL) { /* the stream takes the TV page; no window */
+        main_cv = d->canvas;
+        d->canvas = NULL;
+        if (desk_make_canvas(d, desk_pref(d, "tv.resolution", "1920x1080"), 1920, 1080)) {
+            d->tv_canvas = d->canvas;
+            d->tv_cv_mode = mode;
+        }
+        d->canvas = main_cv;
+        d->tv_last_ms = 0u;
+        d->tv_asked = 0;
+        d->tv_tried = 0;
+    }
+    if (mode == TV_DISPLAY && (ev & DESK_SDL_TV_DISPLAYS) != 0u) {
         if (d->tv_canvas != NULL && desk_sdl_tv_display(d->sdl) == 0u) { /* the AirPlay display went away */
             tv_close(d);
         }
         d->tv_tried = 0;
     }
-    if (d->tv_canvas == NULL && !d->tv_tried) {
+    if (mode == TV_DISPLAY && d->tv_canvas == NULL && !d->tv_tried) {
         uint32_t disp = desk_sdl_tv_display(d->sdl);
         d->tv_tried = 1;
         main_cv = d->canvas;
         d->canvas = NULL;
         if (disp != 0u && desk_make_canvas(d, desk_pref(d, "tv.resolution", "1920x1080"), 1920, 1080)) {
             d->tv_canvas = d->canvas;
+            d->tv_cv_mode = mode;
             if (!desk_sdl_tv_open(d->sdl, disp, d->tv_canvas->w, d->tv_canvas->h)) {
                 d->canvas = main_cv;
                 tv_close(d);
@@ -8617,7 +8711,12 @@ static void tv_tick(desk* d) {
     d->canvas = d->tv_canvas;
     draw_tvscene(d);
     d->canvas = main_cv;
-    desk_sdl_tv_present(d->sdl, d->tv_canvas);
+    if (mode == TV_AIRPLAY) { /* ARGB8888 words are BGRA bytes on the Mac */
+        (void)sel_engine_tv_frame(d->engine, d->tv_canvas->pixels, (uint32_t)d->tv_canvas->w, (uint32_t)d->tv_canvas->h,
+                                  (uint32_t)d->tv_canvas->w * 4u);
+    } else {
+        desk_sdl_tv_present(d->sdl, d->tv_canvas);
+    }
     (void)sel_gui_present(d->tv_canvas);
 }
 #endif
@@ -11720,6 +11819,11 @@ static void draw_settings(desk* d) {
         sel_gui_rect row = rect_of(mn.x + margin, y, mn.w - 2 * margin, rh), c = rect_of(row.x + row.w - cw, y + (rh - lpx(d, 32)) / 2, cw, lpx(d, 32));
         sel_gui_fill_rect(d->canvas, rect_of(row.x, y + rh - 1, row.w, 1), ARGB(d->theme.token[SEL_GUI_TOKEN_DIVIDER]));
         draw_text(d, rect_of(row.x, y, row.w - cw - lpx(d, 16), rh), r->label, 0, 14, text);
+        if (d->tv_why[0] != '\0' && strcmp(r->key, "tv.screen") == 0) { /* I1390d: why the AirPlay stream fell back */
+            const sel_gui_atlas* at = desk_font(d, 0, 14);
+            int32_t lw = (at != NULL ? sel_gui_text_width(at, r->label, strlen(r->label)) : 0) + lpx(d, 12);
+            draw_text(d, rect_of(row.x + lw, y, row.w - cw - lpx(d, 16) - lw, rh), d->tv_why, 0, 13, muted);
+        }
         if (r->ui == (uint32_t)SEL_UIM_PREF_CYCLE) {
             char v[48];
             sel_uim_pref_choice(r->choices, sel_uim_pref_choice_index(r->choices, cur), v, sizeof v);

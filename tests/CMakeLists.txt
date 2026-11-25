@@ -228,11 +228,13 @@ endif()
 if(APPLE)
   enable_language(OBJC)
   add_executable(coreaudio_device_test coreaudio_device_test.c
-    "${PROJECT_SOURCE_DIR}/plugins/outputs/coreaudio/macos/coreaudio_av.m")
-  target_include_directories(coreaudio_device_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    "${PROJECT_SOURCE_DIR}/plugins/outputs/coreaudio/macos/coreaudio_av.m"
+    "${PROJECT_SOURCE_DIR}/plugins/outputs/coreaudio/macos/tv_stream.m")
+  target_include_directories(coreaudio_device_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/shared")
   target_compile_options(coreaudio_device_test PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
-  target_link_libraries(coreaudio_device_test PRIVATE "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation"
-    "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation")
+  target_link_libraries(coreaudio_device_test PRIVATE selecta_shared_cast selecta_shared_hls selecta_library
+    "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation"
+    "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework UniformTypeIdentifiers" "-framework Foundation")
   add_test(NAME coreaudio-device COMMAND coreaudio_device_test)
   set_tests_properties(coreaudio-device PROPERTIES PASS_REGULAR_EXPRESSION "coreaudio_device_ok")
   # I1039 reachability: headless selecta with the AirPlay route entry picked plays through the AVSampleBufferAudioRenderer
@@ -1308,6 +1310,11 @@ if(NOT SEL_AMIGA)
   set_tests_properties(engine-hw-song-seeks-natively PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "hw_prepare: ok")
   add_test(NAME engine-hw-song-not-cut-by-silence COMMAND hw_prepare_test silence)
   set_tests_properties(engine-hw-song-not-cut-by-silence PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "hw_prepare: ok")
+  # I1390d: the engine hands TV screen frames to an output's SEL_OUT_VIDEO_FRAME hook and drops the TV delay meanwhile.
+  add_executable(tv_stream_hook_test engine/tv_stream_hook_test.c)
+  target_link_libraries(tv_stream_hook_test PRIVATE selecta_core)
+  add_test(NAME engine-tv-stream-hook COMMAND tv_stream_hook_test)
+  set_tests_properties(engine-tv-stream-hook PROPERTIES TIMEOUT 60 LABELS m3 PASS_REGULAR_EXPRESSION "tv_stream_hook_ok")
   # I532: a mixer-routed song on a voice-only output (Paula) swaps to a PCM sink (ahi, else paula14).
   add_executable(pcm_route_test engine/pcm_route_test.c)
   target_link_libraries(pcm_route_test PRIVATE selecta_core)
@@ -4774,6 +4781,17 @@ if(NOT SEL_AMIGA)
             "-DSRV=${SEL_NET_DIR}/cast_server.py" "-DFILE=${PROJECT_SOURCE_DIR}/tests/m3/stream/sine.mp3"
             -P "${SEL_NET_DIR}/cast_load.cmake")
   set_tests_properties(cast-load PROPERTIES LABELS m3 TIMEOUT 60 PASS_REGULAR_EXPRESSION "cast_load_ok")
+
+  # I1390d2: live HLS playlist ring and cast_http entries mode (the AirPlay video stream server), loopback only.
+  add_executable(hls_live_test net/hls_live_test.c)
+  target_link_libraries(hls_live_test PRIVATE selecta_shared_hls)
+  add_test(NAME hls-live COMMAND hls_live_test)
+  set_tests_properties(hls-live PROPERTIES LABELS m3 TIMEOUT 30 PASS_REGULAR_EXPRESSION "hls_live_ok")
+  add_executable(cast_http_multi_test net/cast_http_multi_test.c)
+  target_link_libraries(cast_http_multi_test PRIVATE selecta_shared_cast selecta_shared_hls selecta_library)
+  target_include_directories(cast_http_multi_test PRIVATE "${PROJECT_SOURCE_DIR}/src/library")
+  add_test(NAME cast-http-multi COMMAND cast_http_multi_test)
+  set_tests_properties(cast-http-multi PROPERTIES LABELS m3 TIMEOUT 30 PASS_REGULAR_EXPRESSION "cast_http_multi_ok")
 
   # I892e1: Chromecast mDNS discovery (pure parser with name compression + browse against the loopback responder).
   add_executable(cast_discover_test net/cast_discover_test.c)

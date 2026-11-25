@@ -37,6 +37,9 @@ typedef uint32_t (*sel_out_rate_for_fn)(const sel_tag* machine);
 /* The uid of the AirPlay route entry: not a hardware device but the route the system AirPlay picker chose for the app.
  * An output that lists it plays through a path that follows that route (CoreAudio: AVSampleBufferAudioRenderer). */
 #define SEL_OUT_DEVICE_AIRPLAY_ROUTE "selecta:airplay-route"
+/* The uid of the AirPlay video entry (I1390d): the output encodes sound plus the TV screen picture as a live HLS
+ * stream that an AirPlay video receiver (Apple TV) plays, so picture and sound stay in one clock on the TV. */
+#define SEL_OUT_DEVICE_AIRPLAY_VIDEO "selecta:airplay-video"
 
 typedef struct sel_out_device {
     char uid[SEL_OUT_DEVICE_UID_MAX];
@@ -52,6 +55,12 @@ typedef uint32_t (*sel_out_latency_query_fn)(void* state);
 /* OUT_FLUSH (I1039): the shell calls it on its pump thread after a seek or a user song change, so audio queued ahead
  * of the device (the AirPlay route path queues up to 200 ms) is dropped instead of heard before the new position. */
 typedef void (*sel_out_flush_fn)(void* state);
+/* OUT_VIDEO_FRAME (I1390d): one BGRA frame of the TV screen, `stride` bytes per row. Plugin-global and thread-safe
+ * (no state: the UI thread calls it while the pump thread plays). The output stamps it at its own audio frontier, so
+ * the picture shows with the sound it was drawn from. Returns 1 when a video stream is live and took the frame, else 0. */
+typedef int (*sel_out_video_frame_fn)(const void* bgra, uint32_t w, uint32_t h, uint32_t stride);
+/* OUT_STREAM_URL (I1390d): writes the live stream URL into out; 1 when a stream is live, else 0. Thread-safe. */
+typedef int (*sel_out_stream_url_fn)(char* out, size_t cap);
 
 SEL_EXTERN_C_END
 

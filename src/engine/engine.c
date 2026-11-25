@@ -993,6 +993,9 @@ struct sel_engine {
     sel_viz_tap viz;       /* visualisation taps; the audio thread writes, the pump reads */
     const sel_tag* out_hooks;        /* hooks of the chosen output (sel_engine_set_output) */
     volatile uint32_t out_latency_ms; /* real latency of the open output, SEL_OUT_LATENCY_QUERY (I1042); 0 when it has none */
+    sel_out_video_frame_fn out_video_frame; /* SEL_OUT_VIDEO_FRAME of the chosen output, NULL when none (I1390d) */
+    sel_out_stream_url_fn out_stream_url;   /* SEL_OUT_STREAM_URL of the chosen output (I1390d) */
+    volatile uint32_t tv_streaming;         /* 1 while the last TV frame went to a live stream: no TV delay */
     uint32_t viz_spectrum; /* capability: the spectrum is computed (CPU 68030 and up) */
     sel_dsp_chain dsp;
     sel_mix_stage stage; /* LED filter and stereo width, before the DSP chain (I127, I128) */
@@ -13183,7 +13186,7 @@ static void chapters_poll(sel_engine* e) {
     if (e->chap_next_ms == 0) {
         return;
     }
-    now = search_now_ms();
+    now = e->host->clock_ms(e->host); /* search_now_ms needs SEL_LI_THREAD (not on Amiga) */
     if (now < e->chap_next_ms) {
         return;
     }
@@ -13259,6 +13262,9 @@ static void refresh_snapshot(sel_engine* e) {
          * are delayed by audio latency minus video latency (never below 0). */
         uint32_t video_ms = (uint32_t)strtoul(e->prefs.value[SEL_PREF_TV_VIDEO_LATENCY_MS], NULL, 10);
         uint32_t tv_ms = e->out_latency_ms > video_ms ? e->out_latency_ms - video_ms : 0u;
+        if (e->tv_streaming) {
+            tv_ms = 0u; /* I1390d: the stream stamps frames at its audio frontier; the TV plays both on one clock */
+        }
         (void)sel_viz_set_tv_delay(&e->viz, (tv_ms * 50u + 500u) / 1000u);
     }
     if (sel_viz_acquire(&e->viz)) {
@@ -13386,7 +13392,7 @@ static void refresh_snapshot(sel_engine* e) {
             snprintf(e->chap_for, sizeof e->chap_for, "%s", sl->path);
             e->chap_count = 0;
             memset(&e->chap_ex, 0, sizeof e->chap_ex); /* the last song's title must not shadow this one */
-            e->chap_next_ms = sel_source_key_pipe_seek(sl->path) ? search_now_ms() : 0; /* only pipe sources have extras */
+            e->chap_next_ms = sel_source_key_pipe_seek(sl->path) ? e->host->clock_ms(e->host) : 0; /* only pipe sources have extras */
             e->chap_until_ms = e->chap_next_ms + 30000u;
         }
         chapters_poll(e);
@@ -13832,8 +13838,24 @@ void sel_engine_output_opened(sel_engine* e, void* out) {
     e->out_latency_ms = query != NULL && out != NULL ? query(out) : 0u;
 }
 
+int sel_engine_tv_frame(sel_engine* e, const void* bgra, uint32_t w, uint32_t h, uint32_t stride) {
+    int took = bgra != NULL && e->out_video_frame != NULL ? e->out_video_frame(bgra, w, h, stride) : 0;
+    e->tv_streaming = took ? 1u : 0u;
+    return took;
+}
+
+int sel_engine_tv_stream_url(sel_engine* e, char* out, size_t cap) {
+    if (cap > 0u) {
+        out[0] = '\0';
+    }
+    return e->out_stream_url != NULL && cap > 0u ? e->out_stream_url(out, cap) : 0;
+}
+
 void sel_engine_set_output(sel_engine* e, const sel_tag* out_hooks) {
     e->out_hooks = out_hooks;
+    e->out_video_frame = (sel_out_video_frame_fn)sel_tag_find(out_hooks, SEL_OUT_VIDEO_FRAME, 0);
+    e->out_stream_url = (sel_out_stream_url_fn)sel_tag_find(out_hooks, SEL_OUT_STREAM_URL, 0);
+    e->tv_streaming = 0u;
     e->mixed_path = sel_tag_find(out_hooks, SEL_OUT_VOICES, 0) == 0;
     e->voice_max = (uint32_t)sel_tag_find(out_hooks, SEL_OUT_VOICE_MAX, 0);
     if (sel_tag_find(out_hooks, SEL_OUT_PAULA_HW, 0) != 0) {

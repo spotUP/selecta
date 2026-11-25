@@ -73,5 +73,10 @@ target_include_directories(selecta_shared_cast PUBLIC "${CMAKE_CURRENT_SOURCE_DI
 target_include_directories(selecta_shared_cast PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/library")
 target_link_libraries(selecta_shared_cast PUBLIC selecta_shared_source selecta_shared_mdns)
 
+# I1390d2: live HLS playlist + segment ring for the AirPlay video stream (served by cast_http entries mode). Pure C and
+# built on every target: the Amiga TV measure (I1390b design 2.2) serves the same live HLS.
+add_library(selecta_shared_hls STATIC hls/hls_live.c)
+target_include_directories(selecta_shared_hls PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+
 # I685b/I685c: MUI custom class package; sel_mcc_static on every target, the .mcc spike targets inside it on the Amiga only.
 add_subdirectory(mcc)

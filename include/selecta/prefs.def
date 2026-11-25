@@ -153,7 +153,7 @@ SEL_PREF(SID_DIGIBOOST,           "sid.digiboost",           "auto",            
 SEL_PREF(TV_VIDEO_LATENCY_MS,     "tv.video_latency_ms",     "0",                                 SEL_PREF_PLAIN)
 /* I1390b3: the TV screen window opens by itself on an AirPlay display (Johan 2026-11-25), at this canvas size and
  * redraw rate. */
-SEL_PREF(TV_SCREEN,               "tv.screen",               "on",                                SEL_PREF_PLAIN)
+SEL_PREF(TV_SCREEN,               "tv.screen",               "display",                           SEL_PREF_PLAIN)
 SEL_PREF(TV_MODE,                 "tv.mode",                 "off",                               SEL_PREF_PLAIN)
 SEL_PREF(TV_RESOLUTION,           "tv.resolution",           "1920x1080",                         SEL_PREF_PLAIN)
 SEL_PREF(TV_FPS,                  "tv.fps",                  "30",                                SEL_PREF_PLAIN)

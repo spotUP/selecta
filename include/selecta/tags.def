@@ -164,6 +164,8 @@ SEL_TAG(OUT, LATENCY_QUERY,     0x2024, PTR) /* uint32_t (*)(void* state): the o
 SEL_TAG(OUT, STAT_AV_BUFFERS,   0x2025, INT) /* CoreAudio: sample buffers queued on the AVFoundation AirPlay route path (I1039) */
 SEL_TAG(OUT, FLUSH,             0x2026, PTR) /* void (*)(void* state): drop audio queued ahead of the device after a user song change (seek, open); absent = nothing queued (I1039) */
 SEL_TAG(OUT, STAT_AV_FLUSHES,   0x2027, INT) /* CoreAudio: OUT_FLUSH calls that cleared the AVFoundation queue (I1039) */
+SEL_TAG(OUT, VIDEO_FRAME,       0x2028, PTR) /* sel_out_video_frame_fn: hand one TV screen frame to a live video stream (I1390d) */
+SEL_TAG(OUT, STREAM_URL,        0x2029, PTR) /* sel_out_stream_url_fn: the URL of the live video stream, for the AirPlay picker (I1390d) */
 
 /* DSP plugin rows (design doc section 5, include/selecta/dsp.h). */
 SEL_TAG(DSP, NAME,             0x3000, STR)

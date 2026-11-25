@@ -76,6 +76,12 @@ int desk_sdl_open_folder_dialog(desk_sdl* b);
 int desk_sdl_route_picker(desk_sdl* b, int32_t x, int32_t y, int32_t w, int32_t h, int show);
 /* Times macOS began presenting the route menu from that picker. */
 uint32_t desk_sdl_route_picker_presents(const desk_sdl* b);
+/* I1390d: the AirPlay video picker (an AVRoutePickerView bound to an AVPlayer) over a canvas rect, its route menu
+ * presentations, and the stream URL its player plays (NULL stops). desk_sdl_tv_stream returns the player state: -1 failed,
+ * 0 none or no picker yet, 1 playing on the Mac, 2 playing on the AirPlay receiver. macOS only; elsewhere 0. */
+int desk_sdl_tv_picker(desk_sdl* b, int32_t x, int32_t y, int32_t w, int32_t h, int show);
+uint32_t desk_sdl_tv_picker_presents(const desk_sdl* b);
+int desk_sdl_tv_stream(desk_sdl* b, const char* url);
 /* I285g-3: the song video decoder (Mac only, else always "no frame"). open: url NULL closes. frame: engine position in ms,
  * fills px (w*h BGRA) and returns 1 when a frame exists; call every drawn frame, it also keeps the player alive (2 s idle close). */
 void desk_sdl_video_open(desk_sdl* b, const char* url);
