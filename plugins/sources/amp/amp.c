@@ -40,7 +40,7 @@ static int play_url(const sel_host* host, const char* path, char* out, size_t n)
 static const sel_source g_src = {
     "amp", "AMP", SITE_HOME,
     "Amiga Music Preservation: Amiga modules by author; the index syncs daily, files are fetched one at a time.",
-    g_tags, NULL, sel_amp_parse, NULL, sel_amp_url, NULL, NULL, NULL, sync, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS,
+    g_tags, sel_amp_parse, NULL, sel_amp_url, NULL, NULL, NULL, sync, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS,
     "https://uhc.megaburken.net", play_url,
     search,
     NULL, /* search_ready (I1037) */
