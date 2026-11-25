@@ -4,6 +4,10 @@
 //
 // Flags: --codec alac|aac (default alac, falls back to aac if the writer rejects ALAC), --port N (8099),
 //        --ip A.B.C.D (default: first IPv4 on en*), --log PATH, --sound (unmute locally), --quit-after SECONDS.
+// I1390d delay flags: --seg S (segment length, default 1), --keep N (playlist window, default 6),
+//        --start S (EXT-X-START TIME-OFFSET=-S), --fwd S (preferredForwardBufferDuration), --nowait
+//        (automaticallyWaitsToMinimizeStalling = NO), --live-offset S (configuredTimeOffsetFromLive), --silent,
+//        --part P (LL-HLS: P-second parts, blocking playlist reload, preload hint; segments stay --seg long).
 // Local playback is muted unless --sound; it unmutes while externalPlaybackActive is YES (playing on the TV).
 #import <AppKit/AppKit.h>
 #import <AVFoundation/AVFoundation.h>
@@ -15,7 +19,11 @@
 #include <net/if.h>
 #include <sys/socket.h>
 
-enum { W = 1280, H = 720, FPS = 30, RATE = 48000, SPF = RATE / FPS, KEEP = 6 };
+enum { W = 1280, H = 720, FPS = 30, RATE = 48000, SPF = RATE / FPS, RING = 1 << 16 };
+static double g_seg = 1, g_start = 0, g_fwd = -1, g_liveOffset = -1, g_part = 0;  // g_part > 0: LL-HLS parts
+static int g_keep = 6;
+static BOOL g_nowait = NO, g_silent = NO;
+static CFAbsoluteTime g_drawWall[RING];  // wall clock each frame was drawn (frame & (RING-1))
 
 static NSFileHandle *g_log;
 static void plog(NSString *fmt, ...) NS_FORMAT_FUNCTION(1, 2);
@@ -57,22 +65,44 @@ static NSMutableArray<NSNumber *> *g_segDurs;
 static NSMutableArray<NSDate *> *g_segDates;  // wall clock of each segment's first frame (PROGRAM-DATE-TIME)
 static NSDate *g_t0;                         // wall clock of writer frame 0
 static long g_firstSeq, g_segCount;
+// LL-HLS (--part P): each writer output is one part; parts concatenate into a segment at the next keyframe past g_seg.
+static NSMutableArray<NSArray<NSDictionary *> *> *g_segParts;  // per listed segment: its parts {name, dur, ind}
+static NSMutableArray<NSDictionary *> *g_curParts;              // parts of the segment in progress (with data)
+static NSDate *g_curDate;                                        // PDT of the segment in progress
+static long g_partCount;
+
+static void append_parts(NSMutableString *m, NSArray<NSDictionary *> *parts) {
+    for (NSDictionary *pt in parts)
+        [m appendFormat:@"#EXT-X-PART:DURATION=%.5f,URI=\"%@\"%@\n", [pt[@"dur"] doubleValue], pt[@"name"],
+                        [pt[@"ind"] boolValue] ? @",INDEPENDENT=YES" : @""];
+}
 
 static void store_playlist(void) {
     // caller holds @synchronized(g_files)
-    double maxd = 1;
+    double maxd = 0;
     for (NSNumber *d in g_segDurs) maxd = MAX(maxd, d.doubleValue);
     NSMutableString *m = [NSMutableString stringWithFormat:
         @"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:%ld\n"
-        @"#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"init.mp4\"\n", (int)ceil(maxd), g_firstSeq];
+        @"#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"init.mp4\"\n", (int)ceil(maxd - 0.001), g_firstSeq];
+    if (g_start > 0) [m appendFormat:@"#EXT-X-START:TIME-OFFSET=-%.3f\n", g_start];
+    if (g_part > 0)
+        [m appendFormat:@"#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK=%.3f\n#EXT-X-PART-INF:PART-TARGET=%.5f\n",
+                        3 * g_part * 1.02, g_part * 1.02]; // writer parts run a little over the asked interval; PART-TARGET must cover them
     static NSISO8601DateFormatter *iso;
     if (!iso) {
         iso = [NSISO8601DateFormatter new];
         iso.formatOptions = NSISO8601DateFormatWithInternetDateTime | NSISO8601DateFormatWithFractionalSeconds;
     }
-    for (NSUInteger k = 0; k < g_segNames.count; k++)
-        [m appendFormat:@"#EXT-X-PROGRAM-DATE-TIME:%@\n#EXTINF:%.3f,\n%@\n", [iso stringFromDate:g_segDates[k]],
-                        g_segDurs[k].doubleValue, g_segNames[k]];
+    for (NSUInteger k = 0; k < g_segNames.count; k++) {
+        [m appendFormat:@"#EXT-X-PROGRAM-DATE-TIME:%@\n", [iso stringFromDate:g_segDates[k]]];
+        if (g_part > 0 && k + 3 >= g_segNames.count) append_parts(m, g_segParts[k]);
+        [m appendFormat:@"#EXTINF:%.3f,\n%@\n", g_segDurs[k].doubleValue, g_segNames[k]];
+    }
+    if (g_part > 0) {
+        if (g_curParts.count) [m appendFormat:@"#EXT-X-PROGRAM-DATE-TIME:%@\n", [iso stringFromDate:g_curDate]];
+        append_parts(m, g_curParts);
+        [m appendFormat:@"#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"p%ld.m4s\"\n", g_partCount];
+    }
     g_files[@"live.m3u8"] = [m dataUsingEncoding:NSUTF8StringEncoding];
 }
 
@@ -85,9 +115,31 @@ static void http_serve(int fd, NSString *peer) {
     buf[n] = 0;
     char method[8] = {0}, path[256] = {0};
     sscanf(buf, "%7s %255s", method, path);
+    char *qs = strchr(path, '?');
+    long msn = -1, part = -1;
+    if (qs) {
+        *qs++ = 0;
+        char *s;
+        if ((s = strstr(qs, "_HLS_msn="))) msn = atol(s + 9);
+        if ((s = strstr(qs, "_HLS_part="))) part = atol(s + 10);
+    }
     NSString *name = [@(path) lastPathComponent];
     NSData *body = nil;
-    @synchronized(g_files) { body = (path[0] == '/' && strchr(path + 1, '/') == NULL) ? g_files[name] : nil; }
+    BOOL okPath = path[0] == '/' && strchr(path + 1, '/') == NULL;
+    // shortcut: blocking by 10 ms polling, max 3 s; a condition variable if this moves into Selecta
+    long wantPart = -1;
+    if ([name hasPrefix:@"p"] && [name hasSuffix:@".m4s"]) wantPart = atol(name.UTF8String + 1);
+    for (int w = 0; w < 300; w++) {
+        BOOL ready = YES;
+        @synchronized(g_files) {
+            if ([name isEqualToString:@"live.m3u8"] && msn >= 0)
+                ready = g_segCount > msn || (part >= 0 && g_segCount == msn && (long)g_curParts.count > part);
+            else if (wantPart >= 0) ready = wantPart < g_partCount;
+            if (ready) { body = okPath ? g_files[name] : nil; }
+        }
+        if (ready) break;
+        usleep(10000);
+    }
     BOOL head = strcmp(method, "HEAD") == 0;
     NSString *hdr;
     if (!body || (!head && strcmp(method, "GET") != 0)) {
@@ -152,6 +204,8 @@ static BOOL http_start(int port) {
     AVAssetWriterInputPixelBufferAdaptor *_adaptor;
     CMAudioFormatDescriptionRef _afmt;
     long _frame, _drops;
+    CFAbsoluteTime _t0abs;
+    double _latSum; long _latN;
     BOOL _failedLogged;
     AVPlayer *_player;
     NSTextField *_status;
@@ -178,11 +232,11 @@ static BOOL http_start(int port) {
         : @{AVFormatIDKey: @(kAudioFormatMPEG4AAC), AVSampleRateKey: @(RATE), AVNumberOfChannelsKey: @2,
             AVEncoderBitRateKey: @256000};
     NSDictionary *vset = @{AVVideoCodecKey: AVVideoCodecTypeH264, AVVideoWidthKey: @(W), AVVideoHeightKey: @(H),
-        AVVideoCompressionPropertiesKey: @{AVVideoAverageBitRateKey: @4000000, AVVideoMaxKeyFrameIntervalKey: @(FPS),
+        AVVideoCompressionPropertiesKey: @{AVVideoAverageBitRateKey: @4000000, AVVideoMaxKeyFrameIntervalKey: @(MAX(1, (int)lround(FPS * g_seg))),
                                            AVVideoExpectedSourceFrameRateKey: @(FPS)}};
     _writer = [[AVAssetWriter alloc] initWithContentType:UTTypeMPEG4Movie];
     _writer.outputFileTypeProfile = AVFileTypeProfileMPEG4AppleHLS;
-    _writer.preferredOutputSegmentInterval = CMTimeMake(1, 1);
+    _writer.preferredOutputSegmentInterval = CMTimeMakeWithSeconds(g_part > 0 ? g_part : g_seg, 600);
     _writer.initialSegmentStartTime = kCMTimeZero;
     _writer.delegate = self;
     _vin = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:vset];
@@ -253,7 +307,7 @@ static BOOL http_start(int port) {
     int16_t pcm[SPF * 2];
     for (int k = 0; k < SPF; k++) {
         long s = _frame * SPF + k;
-        double v = (s % RATE) < RATE * 15 / 100 ? 0.25 * sin(2 * M_PI * 440.0 * s / RATE) : 0;
+        double v = !g_silent && (s % RATE) < RATE * 15 / 100 ? 0.25 * sin(2 * M_PI * 440.0 * s / RATE) : 0;
         pcm[2 * k] = pcm[2 * k + 1] = (int16_t)(v * 32767);
     }
     CMBlockBufferRef bb = NULL;
@@ -283,8 +337,15 @@ static BOOL http_start(int port) {
         return;
     }
     if (_writer.status != AVAssetWriterStatusWriting) return;
+    if (_frame == 0) { g_t0 = [NSDate date]; _t0abs = CFAbsoluteTimeGetCurrent(); }
+    // pts follows the wall clock (timer jitter or a late tick catches up, never drifts ahead)
+    long due = (long)((CFAbsoluteTimeGetCurrent() - _t0abs) * FPS);
+    for (int k = 0; k < 4 && _frame <= due; k++) [self emitFrame];
+}
+
+- (void)emitFrame {
     CMTime pts = CMTimeMake(_frame, FPS);
-    if (_frame == 0) g_t0 = [NSDate date];
+    g_drawWall[_frame & (RING - 1)] = CFAbsoluteTimeGetCurrent();
     if (_vin.readyForMoreMediaData) {
         CVPixelBufferRef pb = NULL;
         CVPixelBufferPoolCreatePixelBuffer(NULL, _adaptor.pixelBufferPool, &pb);
@@ -315,25 +376,78 @@ static BOOL http_start(int port) {
             dur = CMTimeGetSeconds(tr.duration);
             start = CMTimeGetSeconds(tr.earliestPresentationTimeStamp);
         }
+    if (g_part > 0) { [self part:data start:start dur:dur report:report]; return; }
     long n;
+    double lag = 0;
     @synchronized(g_files) {
         n = g_segCount++;
         NSString *name = [NSString stringWithFormat:@"seg%ld.m4s", n];
         g_files[name] = data;
         [g_segNames addObject:name];
         [g_segDurs addObject:@(dur)];
-        [g_segDates addObject:[g_t0 dateByAddingTimeInterval:start]];
-        while (g_segNames.count > KEEP) {
+        long f0 = lround(start * FPS);
+        [g_segDates addObject:[NSDate dateWithTimeIntervalSinceReferenceDate:g_drawWall[f0 & (RING - 1)]]];
+        lag = CFAbsoluteTimeGetCurrent() - g_drawWall[(lround((start + dur) * FPS) - 1) & (RING - 1)];
+        while ((int)g_segNames.count > g_keep) {
             [g_files removeObjectForKey:g_segNames[0]];
             [g_segNames removeObjectAtIndex:0];
             [g_segDurs removeObjectAtIndex:0];
             [g_segDates removeObjectAtIndex:0];
             g_firstSeq++;
         }
-        if (g_segNames.count >= 3) store_playlist();
+        if ((int)g_segNames.count >= MIN(3, g_keep)) store_playlist();
     }
-    plog(@"segment seg%ld.m4s %lu bytes %.3f s", n, (unsigned long)data.length, dur);
-    if (n == 3) dispatch_async(dispatch_get_main_queue(), ^{ [self startPlayer]; });
+    plog(@"segment seg%ld.m4s %lu bytes %.3f s emit lag %.3f s", n, (unsigned long)data.length, dur, lag);
+    if (n == MAX(3, g_keep)) dispatch_async(dispatch_get_main_queue(), ^{ [self startPlayer]; });
+}
+
+- (void)part:(NSData *)data start:(double)start dur:(double)dur report:(AVAssetSegmentReport *)report {
+    BOOL ind = NO;
+    for (AVAssetSegmentTrackReport *tr in report.trackReports)
+        if ([tr.mediaType isEqualToString:AVMediaTypeVideo]) ind = tr.firstVideoSampleInformation.isSyncSample;
+    long n = -1, pn;
+    double curDur = 0;
+    @synchronized(g_files) {
+        for (NSDictionary *pt in g_curParts) curDur += [pt[@"dur"] doubleValue];
+        if (ind && g_curParts.count && curDur >= g_seg - 0.01) {  // close the segment in progress
+            n = g_segCount;
+            NSMutableData *seg = [NSMutableData data];
+            NSMutableArray *list = [NSMutableArray array];
+            for (NSDictionary *pt in g_curParts) {
+                [seg appendData:pt[@"data"]];
+                [list addObject:@{@"name": pt[@"name"], @"dur": pt[@"dur"], @"ind": pt[@"ind"]}];
+            }
+            NSString *sname = [NSString stringWithFormat:@"seg%ld.m4s", n];
+            g_files[sname] = seg;
+            [g_segNames addObject:sname];
+            [g_segDurs addObject:@(curDur)];
+            [g_segDates addObject:g_curDate];
+            [g_segParts addObject:list];
+            [g_curParts removeAllObjects];
+            g_segCount++;
+            while ((int)g_segNames.count > g_keep) {
+                [g_files removeObjectForKey:g_segNames[0]];
+                for (NSDictionary *pt in g_segParts[0]) [g_files removeObjectForKey:pt[@"name"]];
+                [g_segNames removeObjectAtIndex:0];
+                [g_segDurs removeObjectAtIndex:0];
+                [g_segDates removeObjectAtIndex:0];
+                [g_segParts removeObjectAtIndex:0];
+                g_firstSeq++;
+            }
+        }
+        if (!g_curParts.count)
+            g_curDate = [NSDate dateWithTimeIntervalSinceReferenceDate:g_drawWall[lround(start * FPS) & (RING - 1)]];
+        pn = g_partCount;
+        NSString *pname = [NSString stringWithFormat:@"p%ld.m4s", pn];
+        g_files[pname] = data;
+        [g_curParts addObject:@{@"name": pname, @"dur": @(dur), @"ind": @(ind), @"data": data}];
+        g_partCount++;
+        if ((int)g_segNames.count >= MIN(3, g_keep)) store_playlist();
+    }
+    double lag = CFAbsoluteTimeGetCurrent() - g_drawWall[(lround((start + dur) * FPS) - 1) & (RING - 1)];
+    plog(@"part p%ld %lu bytes %.3f s ind %d emit lag %.3f s%@", pn, (unsigned long)data.length, dur, ind, lag,
+         n >= 0 ? [NSString stringWithFormat:@" (closed seg%ld)", n] : @"");
+    if (n == MAX(3, g_keep)) dispatch_async(dispatch_get_main_queue(), ^{ [self startPlayer]; });
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
@@ -346,7 +460,7 @@ static BOOL http_start(int port) {
     [NSApp activateIgnoringOtherApps:YES];
     [self startWriter];
     _timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _q);
-    dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, 0), NSEC_PER_SEC / FPS, NSEC_PER_MSEC);
+    dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, 0), NSEC_PER_SEC / (FPS * 2), NSEC_PER_MSEC);
     dispatch_source_set_event_handler(_timer, ^{ [self tick]; });
     dispatch_resume(_timer);
     if (_quitAfter > 0)
@@ -361,6 +475,14 @@ static BOOL http_start(int port) {
     plog(@"player URL %@", _url);
     _player = [AVPlayer playerWithURL:[NSURL URLWithString:_url]];
     _player.allowsExternalPlayback = YES;
+    if (g_nowait) _player.automaticallyWaitsToMinimizeStalling = NO;
+    if (g_fwd >= 0) _player.currentItem.preferredForwardBufferDuration = g_fwd;
+    if (g_liveOffset >= 0) {
+        _player.currentItem.automaticallyPreservesTimeOffsetFromLive = YES;
+        _player.currentItem.configuredTimeOffsetFromLive = CMTimeMakeWithSeconds(g_liveOffset, 600);
+    }
+    plog(@"tuning seg %.3f keep %d start %.3f fwd %.3f nowait %d liveOffset %.3f", g_seg, g_keep, g_start, g_fwd,
+         g_nowait, g_liveOffset);
     _player.muted = !_sound;
     for (NSString *k in @[@"status", @"timeControlStatus", @"externalPlaybackActive", @"currentItem.status"])
         [_player addObserver:self forKeyPath:k options:NSKeyValueObservingOptionInitial context:NULL];
@@ -374,7 +496,7 @@ static BOOL http_start(int port) {
     [nc addObserverForName:AVPlayerItemPlaybackStalledNotification object:nil queue:nil
                 usingBlock:^(NSNotification *n) { plog(@"playback stalled"); }];
     __weak Probe *ws = self;
-    _timeObs = [_player addPeriodicTimeObserverForInterval:CMTimeMake(5, 1) queue:dispatch_get_main_queue()
+    _timeObs = [_player addPeriodicTimeObserverForInterval:CMTimeMake(2, 1) queue:dispatch_get_main_queue()
                                                 usingBlock:^(CMTime t) { [ws logTimes]; }];
 
     AVPlayerView *pv = [[AVPlayerView alloc] initWithFrame:NSMakeRect(0, 40, 960, 560)];
@@ -402,8 +524,13 @@ static BOOL http_start(int port) {
     dispatch_sync(_q, ^{ frames = self->_frame; });
     // latency = wall clock now minus the wall clock at which the frame now playing was written
     double lat = it.currentDate ? -it.currentDate.timeIntervalSinceNow : -1;
-    plog(@"time player %.2f live edge %.2f (behind edge %.2f s) writer frames %ld latency %.2f s external %d",
-         cur, edge, edge - cur, frames, lat, _player.externalPlaybackActive);
+    if (_player.externalPlaybackActive && lat > 0 && _player.timeControlStatus == AVPlayerTimeControlStatusPlaying) {
+        _latSum += lat; _latN++;
+    }
+    plog(@"time player %.2f live edge %.2f (behind edge %.2f s) writer frames %ld latency %.2f s external %d "
+         @"recommendedOffset %.2f mean-external %.2f s n %ld",
+         cur, edge, edge - cur, frames, lat, _player.externalPlaybackActive,
+         CMTimeGetSeconds(it.recommendedTimeOffsetFromLive), _latN ? _latSum / _latN : -1, _latN);
 }
 
 - (void)observeValueForKeyPath:(NSString *)kp ofObject:(id)o change:(NSDictionary *)c context:(void *)ctx {
@@ -442,6 +569,14 @@ int main(int argc, const char **argv) {
             else if ([a isEqualToString:@"--log"] && v) { logPath = v; k++; }
             else if ([a isEqualToString:@"--quit-after"] && v) { quitAfter = v.doubleValue; k++; }
             else if ([a isEqualToString:@"--sound"]) sound = YES;
+            else if ([a isEqualToString:@"--seg"] && v) { g_seg = v.doubleValue; k++; }
+            else if ([a isEqualToString:@"--keep"] && v) { g_keep = MAX(2, v.intValue); k++; }
+            else if ([a isEqualToString:@"--start"] && v) { g_start = v.doubleValue; k++; }
+            else if ([a isEqualToString:@"--part"] && v) { g_part = v.doubleValue; k++; }
+            else if ([a isEqualToString:@"--fwd"] && v) { g_fwd = v.doubleValue; k++; }
+            else if ([a isEqualToString:@"--live-offset"] && v) { g_liveOffset = v.doubleValue; k++; }
+            else if ([a isEqualToString:@"--nowait"]) g_nowait = YES;
+            else if ([a isEqualToString:@"--silent"]) g_silent = YES;
         }
         if (![codec isEqualToString:@"alac"] && ![codec isEqualToString:@"aac"]) {
             fprintf(stderr, "--codec must be alac or aac\n");
@@ -453,6 +588,8 @@ int main(int argc, const char **argv) {
         g_segNames = [NSMutableArray new];
         g_segDurs = [NSMutableArray new];
         g_segDates = [NSMutableArray new];
+        g_segParts = [NSMutableArray new];
+        g_curParts = [NSMutableArray new];
         if (!ip) ip = lan_ipv4();
         if (!ip) { plog(@"ERROR no LAN IPv4 on en*; pass --ip"); return 1; }
         NSString *url = [NSString stringWithFormat:@"http://%@:%d/live.m3u8", ip, port];
