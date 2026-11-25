@@ -47,4 +47,6 @@ Synthetic (I1465d): md5.modland.test/allmods_md5.zip holds allmods_md5.txt, a co
   search excerpts ampsearch_jogeir.json and modulessearch_chip.json.
 - turran/filelist.zip: hand-made, one member filelist.txt of 4 lines in the `date|size|path|md5` form of the real
   https://uhc.megaburken.net/turran/lastfiles.zip (fetched 2026-11-25, 4090 bytes). Line 1 is a real lastfiles line; the
-  three Collection/music lines are made up (the real filelist.zip was not downloaded, 22 MB). md5 values are placeholders.
+  three Collection/Music/Mod lines are made up (the real filelist.zip was not downloaded, 22 MB) in the real tree's form:
+  capital `Music`, suffix names (`<name>.mod`, as in turransearch_mod.json); a prefix name (`mod.<name>`) has no known
+  extension and the row filter drops it. md5 values are placeholders.
