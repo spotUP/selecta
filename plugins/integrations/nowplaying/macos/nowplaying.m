@@ -132,10 +132,16 @@ static void publish(np_state* s, const sel_state* snap) {
     }
     info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(snap->song.position_ms / 1000.0);
     info[MPNowPlayingInfoPropertyPlaybackRate] = @(snap->play == SEL_PLAYING ? 1.0 : 0.0);
-    center.nowPlayingInfo = info;
+    info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = @1.0;
+    // Without an explicit audio media type, AirPlay receivers (Apple TV) may not
+    // treat the entry as a music session and show no title, artist or cover.
+    info[MPNowPlayingInfoPropertyMediaType] = @(MPNowPlayingInfoMediaTypeAudio);
+    // State first: macOS only routes the info to remote displays for an app it
+    // already considers the active playing Now Playing app.
     center.playbackState = snap->play == SEL_PLAYING   ? MPNowPlayingPlaybackStatePlaying
                            : snap->play == SEL_PAUSED ? MPNowPlayingPlaybackStatePaused
                                                       : MPNowPlayingPlaybackStateStopped;
+    center.nowPlayingInfo = info;
 }
 
 static void* np_open(const sel_host* host, const sel_int_host* ih) {
