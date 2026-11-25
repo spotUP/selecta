@@ -9939,6 +9939,7 @@ static const char* library_dump_build(desk* d) {
                               dlg_button_rect(d, 1u).y, dlg_button_rect(d, 1u).w, dlg_button_rect(d, 1u).h,
                               lib_clear_rect(d, panel_rect(d, "main")).x, lib_clear_rect(d, panel_rect(d, "main")).y,
                               lib_clear_rect(d, panel_rect(d, "main")).w, lib_clear_rect(d, panel_rect(d, "main")).h);
+        o = dump_put(d, o, "tv mode=%d scene=%d visual=%d\n", d->tv_mode, d->tv_scene, d->uim.layout == SEL_UIM_LAYOUT_VISUAL); /* I1522 T20c/d */
 #ifdef SELECTA_DESKTOP_SDL
         o = dump_put(d, o, "window raise_count=%u\n", d->sdl != NULL ? (unsigned)desk_sdl_raises(d->sdl) : 0u); /* I501 */
 #endif
@@ -15862,14 +15863,15 @@ static int overlay_click(desk* d, const sel_gui_input* ev) {
 
 /* A key event (DUI-P3-3). Order: the search field takes printable keys while focused; Tab moves the focus; `/` focuses
  * the search; a bound key fires its action; Up and Down move the list cursor. Returns 1 when the picture changed. */
-/* Ctrl+Plus, Ctrl+Minus and Ctrl+0 step the UI Zoom through 75, 100, 125, 150 and back to the backend default (I458).
- * The change lasts for the session (there is no host pref write path yet, ledger row I459). Returns 1 when the key was
+/* Ctrl+Plus and Ctrl+Minus step the UI Zoom through 75, 100, 125, 150 (I458). Ctrl+0 is not a zoom key: it is TV Mode
+ * (action tv_mode, "C-0", I1522 T20d); eating it here kept Command-0 from ever reaching the keymap. The change lasts
+ * for the session (there is no host pref write path yet, ledger row I459). Returns 1 when the key was
  * a zoom key. */
 static int desk_zoom_key(desk* d, const sel_gui_input* ev) {
     static const int32_t steps[] = {75, 100, 125, 150};
     int32_t cur = d->zoom_pct == 0 ? 100 : d->zoom_pct, next = d->zoom_pct;
     int i, at = 1;
-    if ((ev->mods & TXT_MOD_CTRL) == 0u || (ev->code != '+' && ev->code != '=' && ev->code != '-' && ev->code != '0')) {
+    if ((ev->mods & TXT_MOD_CTRL) == 0u || (ev->code != '+' && ev->code != '=' && ev->code != '-')) {
         return 0;
     }
     for (i = 0; i < 4; i++) {
@@ -15877,9 +15879,7 @@ static int desk_zoom_key(desk* d, const sel_gui_input* ev) {
             at = i;
         }
     }
-    if (ev->code == '0') {
-        next = d->zoom_default;
-    } else if (ev->code == '-') {
+    if (ev->code == '-') {
         next = steps[at > 0 ? at - 1 : 0];
     } else {
         next = steps[at < (d->baked_zoom ? 1 : 3) ? at + 1 : (d->baked_zoom ? 1 : 3)]; /* I587: 75 and 100 are the baked scales */
@@ -16210,6 +16210,9 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
     }
     if (d->tv_mode) { /* I1522 T20: TV mode owns the keyboard: 1-6 scenes, G grid, Escape leaves */
         if (ev->mods == 0u && tv_mode_key(d, ev->code) == SEL_TV_KEY_EXIT) {
+            /* I1522 T20c: leave at once, not only on the PREFS_CHANGED echo, so the window is out of full screen and the
+             * keyboard back on the stored layout before the next key; the pref write keeps it off after a restart. */
+            tv_mode_set(d, "off");
             (void)desk_send(d, "PREF_SET tv.mode off");
         }
         return 1;

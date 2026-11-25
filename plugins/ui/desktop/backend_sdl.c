@@ -693,6 +693,9 @@ static int queue_key(desk_sdl* b, const SDL_Event* ev) {
     sel_gui_raw raw;
     memset(&raw, 0, sizeof raw);
     if (ev->type == SDL_EVENT_KEY_DOWN) {
+        if (ev->key.repeat && ev->key.key == SDLK_ESCAPE) { /* I1522 T20c: one held Escape is one step back, never TV exit then the quit question */
+            return 0;
+        }
         raw.kind = SEL_GUI_RAW_KEY;
         raw.mods = txt_mods_of(ev->key.mod);
         raw.code = txt_code_of(ev->key.key, raw.mods);
