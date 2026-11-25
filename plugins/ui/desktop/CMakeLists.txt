@@ -233,7 +233,7 @@ if(SELECTA_UI_DESKTOP)
     enable_language(OBJC)
     target_sources(selecta_ui_desktop PRIVATE macos/route_picker.m macos/video_av.m) # video_av.m: I285g-3, song video decode
     target_compile_options(selecta_ui_desktop PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
-    target_link_libraries(selecta_ui_desktop PUBLIC "-framework AVKit" "-framework AppKit" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework QuartzCore")
+    target_link_libraries(selecta_ui_desktop PUBLIC "-framework AVKit" "-framework AppKit" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework QuartzCore" "-framework Accelerate")
   else()
     target_sources(selecta_ui_desktop PRIVATE posix/video_none.c)
   endif()

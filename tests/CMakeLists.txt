@@ -237,6 +237,16 @@ if(APPLE)
     "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework UniformTypeIdentifiers" "-framework Foundation")
   add_test(NAME coreaudio-device COMMAND coreaudio_device_test)
   set_tests_properties(coreaudio-device PROPERTIES PASS_REGULAR_EXPRESSION "coreaudio_device_ok")
+  # I285g-5-mac: the video shim serves two surface sizes from one output without holding the UI thread (needs ffmpeg for the clip).
+  find_program(SEL_FFMPEG ffmpeg)
+  if(SEL_FFMPEG)
+    add_executable(video_av_test video_av_test.c "${PROJECT_SOURCE_DIR}/plugins/ui/desktop/macos/video_av.m")
+    target_compile_options(video_av_test PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
+    target_link_libraries(video_av_test PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
+      "-framework QuartzCore" "-framework Accelerate" "-framework CoreFoundation" "-framework Foundation")
+    add_test(NAME video-av-sizes COMMAND video_av_test "${SEL_FFMPEG}" "${CMAKE_CURRENT_BINARY_DIR}/video_av_test.mp4")
+    set_tests_properties(video-av-sizes PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "video_av_ok")
+  endif()
   # I1039 reachability: headless selecta with the AirPlay route entry picked plays through the AVSampleBufferAudioRenderer
   # path; out_av_buffers in the --stats dump is the sentinel. Volume 0, so nothing is heard.
   add_test(NAME coreaudio-airplay-route
