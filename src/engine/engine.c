@@ -13049,7 +13049,7 @@ static void chapters_poll(sel_engine* e) {
     if (e->chap_next_ms == 0) {
         return;
     }
-    now = search_now_ms();
+    now = e->host->clock_ms(e->host); /* search_now_ms needs SEL_LI_THREAD (not on Amiga) */
     if (now < e->chap_next_ms) {
         return;
     }
@@ -13217,7 +13217,7 @@ static void refresh_snapshot(sel_engine* e) {
         if (sl->path != NULL && strncmp(sl->path, e->chap_for, sizeof e->chap_for) != 0) {
             snprintf(e->chap_for, sizeof e->chap_for, "%s", sl->path);
             e->chap_count = 0;
-            e->chap_next_ms = sel_source_key_pipe_seek(sl->path) ? search_now_ms() : 0; /* only pipe sources have extras */
+            e->chap_next_ms = sel_source_key_pipe_seek(sl->path) ? e->host->clock_ms(e->host) : 0; /* only pipe sources have extras */
             e->chap_until_ms = e->chap_next_ms + 30000u;
         }
         chapters_poll(e);
