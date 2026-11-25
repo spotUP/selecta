@@ -296,6 +296,8 @@ typedef struct sel_state {
     const char* players_off;    /* I1313c: "line\0...\0", why each plugin the machine filter hid is off (the registry's own
                                  * lines, sel_registry_hidden_text); "\0" or NULL: none */
     uint32_t queue_text_bytes;  /* I1082d: bytes of `queue_text` in use (the published snapshot copies that much) */
+    const sel_viz_frame* tv_viz; /* I1390b2: the TV screen's frame, delayed by audio minus video latency; equals `viz`
+                                  * when the TV delay is not shorter than the main one */
 } sel_state;
 
 struct sel_library;
@@ -712,6 +714,7 @@ typedef struct sel_engine_stats {
     uint32_t sysfile_installed;   /* files that landed (download or SYSFILE_INSTALL) */
     uint32_t sysfile_reopens;     /* waiting songs re-opened after their file landed */
     uint32_t sysfile_state;       /* SEL_SYSF_ST_* of the waiting song */
+    uint32_t tv_delay_blocks;     /* I1390b2: the TV reader's delay in 20 ms blocks (at most viz_delay_blocks) */
 } sel_engine_stats;
 void sel_engine_stats_get(const sel_engine* e, sel_engine_stats* out);
 /* Key `i` of the last LIBRARY_SEARCH, PLAY_QUERY or QUEUE_ADD_QUERY result (byte order of the key), NULL past the end. */
