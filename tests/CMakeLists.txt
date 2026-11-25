@@ -4770,6 +4770,17 @@ if(NOT SEL_AMIGA)
             -P "${SEL_NET_DIR}/cast_load.cmake")
   set_tests_properties(cast-load PROPERTIES LABELS m3 TIMEOUT 60 PASS_REGULAR_EXPRESSION "cast_load_ok")
 
+  # I1390d2: live HLS playlist ring and cast_http entries mode (the AirPlay video stream server), loopback only.
+  add_executable(hls_live_test net/hls_live_test.c)
+  target_link_libraries(hls_live_test PRIVATE selecta_shared_hls)
+  add_test(NAME hls-live COMMAND hls_live_test)
+  set_tests_properties(hls-live PROPERTIES LABELS m3 TIMEOUT 30 PASS_REGULAR_EXPRESSION "hls_live_ok")
+  add_executable(cast_http_multi_test net/cast_http_multi_test.c)
+  target_link_libraries(cast_http_multi_test PRIVATE selecta_shared_cast selecta_shared_hls selecta_library)
+  target_include_directories(cast_http_multi_test PRIVATE "${PROJECT_SOURCE_DIR}/src/library")
+  add_test(NAME cast-http-multi COMMAND cast_http_multi_test)
+  set_tests_properties(cast-http-multi PROPERTIES LABELS m3 TIMEOUT 30 PASS_REGULAR_EXPRESSION "cast_http_multi_ok")
+
   # I892e1: Chromecast mDNS discovery (pure parser with name compression + browse against the loopback responder).
   add_executable(cast_discover_test net/cast_discover_test.c)
   target_link_libraries(cast_discover_test PRIVATE selecta_shared_cast selecta_library)
