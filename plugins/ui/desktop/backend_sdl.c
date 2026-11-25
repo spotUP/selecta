@@ -35,6 +35,7 @@ struct desk_sdl {
     sel_gui_input_map_state map; /* press state of the pointer buttons */
     void* video;                 /* I285g-3: the song video decoder (video_av.h), made on first open */
     void* route_picker;          /* I1039: the AVRoutePickerView host, made on first use (macOS, live window only) */
+    void* video_picker;          /* I1390d: the second picker, bound to the AirPlay video stream's AVPlayer */
     sel_gui_input queue[DESK_SDL_QUEUE];
     uint32_t q_head, q_count;
     uint32_t drop_n;          /* files of the drop in progress so far (SDL_EVENT_DROP_BEGIN resets it) */
@@ -64,6 +65,9 @@ static int make_texture(desk_sdl* b, int32_t w, int32_t h) {
 #ifdef __APPLE__
     if (b->route_picker != NULL) {
         sel_route_picker_free(b->route_picker);
+    }
+    if (b->video_picker != NULL) {
+        sel_route_picker_free(b->video_picker);
     }
 #endif
     if (b->texture != NULL) {
@@ -889,8 +893,9 @@ uint32_t desk_sdl_ticks(void) {
 
 /* I1039: the system AirPlay picker over a canvas rect (canvas pixels). The canvas is scaled onto the window, so the rect
  * maps to window points by the window size over the canvas size. Headless windows and other platforms have none. */
-int desk_sdl_route_picker(desk_sdl* b, int32_t x, int32_t y, int32_t w, int32_t h, int show) {
 #ifdef __APPLE__
+static int route_picker_place(desk_sdl* b, int video, int32_t x, int32_t y, int32_t w, int32_t h, int show) {
+    void** slot = video ? &b->video_picker : &b->route_picker;
     void* win;
     int ww = 0, wh = 0;
     double sx, sy;
@@ -901,19 +906,57 @@ int desk_sdl_route_picker(desk_sdl* b, int32_t x, int32_t y, int32_t w, int32_t 
     if (win == NULL) {
         return 0;
     }
-    if (b->route_picker == NULL) {
+    if (*slot == NULL) {
         if (!show) {
             return 1;
         }
-        b->route_picker = sel_route_picker_new();
+        *slot = video ? sel_route_picker_new_video() : sel_route_picker_new();
     }
     SDL_GetWindowSize(b->window, &ww, &wh);
     sx = b->w > 0 ? (double)ww / (double)b->w : 1.0;
     sy = b->h > 0 ? (double)wh / (double)b->h : 1.0;
-    sel_route_picker_place(b->route_picker, win, x * sx, y * sy, w * sx, h * sy, show);
+    sel_route_picker_place(*slot, win, x * sx, y * sy, w * sx, h * sy, show);
     return 1;
+}
+#endif
+
+int desk_sdl_route_picker(desk_sdl* b, int32_t x, int32_t y, int32_t w, int32_t h, int show) {
+#ifdef __APPLE__
+    return route_picker_place(b, 0, x, y, w, h, show);
 #else
     (void)b; (void)x; (void)y; (void)w; (void)h; (void)show;
+    return 0;
+#endif
+}
+
+/* I1390d: the video picker over the "Apple TV (TV Screen)" device row, and the stream its player plays (url NULL stops). */
+int desk_sdl_tv_picker(desk_sdl* b, int32_t x, int32_t y, int32_t w, int32_t h, int show) {
+#ifdef __APPLE__
+    return route_picker_place(b, 1, x, y, w, h, show);
+#else
+    (void)b; (void)x; (void)y; (void)w; (void)h; (void)show;
+    return 0;
+#endif
+}
+
+uint32_t desk_sdl_tv_picker_presents(const desk_sdl* b) {
+#ifdef __APPLE__
+    return b != NULL && b->video_picker != NULL ? (uint32_t)sel_route_picker_presents(b->video_picker) : 0u;
+#else
+    (void)b;
+    return 0u;
+#endif
+}
+
+int desk_sdl_tv_stream(desk_sdl* b, const char* url) {
+#ifdef __APPLE__
+    if (b == NULL || b->headless || b->video_picker == NULL) {
+        return 0;
+    }
+    sel_route_picker_video_url(b->video_picker, url);
+    return sel_route_picker_video_state(b->video_picker);
+#else
+    (void)b; (void)url;
     return 0;
 #endif
 }

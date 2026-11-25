@@ -41,6 +41,14 @@ int main(void) {
     CHECK(sel_uim_pref_row_at_for(SEL_UIM_MACH_HOST, 19u) == NULL);
     /* I1390b3: the TV screen window is SDL only (desktop_ui.c SELECTA_DESKTOP_SDL); the Amiga TV twin waits on I1390bM measures. */
     CHECK(has(SEL_UIM_MACH_HOST, "tv.screen") && !has(SEL_UIM_MACH_AMIGA, "tv.screen"));
+    /* I1390d: TV Screen picks the window (index 0, also the old check row's "on"/"1"), the AirPlay stream, or off. */
+    for (i = 0; i < sel_uim_pref_row_count_for(SEL_UIM_MACH_HOST); i++) {
+        const sel_uim_pref_row* r = sel_uim_pref_row_at_for(SEL_UIM_MACH_HOST, i);
+        if (strcmp(r->key, "tv.screen") == 0) {
+            CHECK(r->ui == (uint32_t)SEL_UIM_PREF_CYCLE && sel_uim_pref_choice_index(r->choices, "on") == 0u);
+            CHECK(sel_uim_pref_choice_index(r->choices, "airplay") == 1u && sel_uim_pref_choice_index(r->choices, "off") == 2u);
+        }
+    }
     CHECK(has(SEL_UIM_MACH_HOST, "tv.resolution") && has(SEL_UIM_MACH_HOST, "tv.fps"));
     /* The unsuffixed iterator is the one both UIs call: it is the filtered list of this build's machine. */
     CHECK(sel_uim_pref_row_count() == sel_uim_pref_row_count_for(sel_uim_machine_here()));
