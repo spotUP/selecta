@@ -61,8 +61,15 @@ static id load_artwork(np_state* s, const char* path) {
 
 /* I1390a: the album and cover are fetched once per track; an elapsed-time tick reuses them. A song whose cover is not in
  * the library yet (the desktop fetches covers after the song starts) is retried from np_poll, see retry_artwork. */
-static void refresh_art(np_state* s, const sel_state* snap) {
+static id load_album(np_state* s, const char* path) {
     char album[256];
+    if (s->ih.album != NULL && s->ih.album(s->ih.ctx, path, album, sizeof album) && album[0] != '\0') {
+        return [NSString stringWithUTF8String:album];
+    }
+    return nil;
+}
+
+static void refresh_art(np_state* s, const sel_state* snap) {
     if (strcmp(s->art_path, snap->song.path) == 0) {
         return;
     }
@@ -71,30 +78,41 @@ static void refresh_art(np_state* s, const sel_state* snap) {
     s->artwork = nil;
     s->art_tries = 0;
     s->art_next = CFAbsoluteTimeGetCurrent() + 1.0;
-    if (s->ih.album != NULL && s->ih.album(s->ih.ctx, snap->song.path, album, sizeof album) && album[0] != '\0') {
-        s->album = [NSString stringWithUTF8String:album];
-    }
+    s->album = load_album(s, snap->song.path);
     s->artwork = load_artwork(s, snap->song.path);
 }
 
 /* I1390a: a cover that lands in the library after the track started reaches the Now Playing info (and so the AirPlay
- * receiver) without waiting for the next state event. Once a second for the first 30 seconds of the track. */
+ * receiver) without waiting for the next state event. Once a second for the first 30 seconds of the track.
+ * I1531-DLNACOVER: the album name too. Both lookups never wait for a busy library (integration_host.c), so a miss at
+ * song start may only mean the library was busy. */
 static void retry_artwork(np_state* s) {
     MPNowPlayingInfoCenter* center;
     NSMutableDictionary* info;
+    id album = nil, artwork = nil;
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-    if (s->art_path[0] == '\0' || s->artwork != nil || s->art_tries >= 30 || now < s->art_next) {
+    if (s->art_path[0] == '\0' || (s->artwork != nil && s->album != nil) || s->art_tries >= 30 || now < s->art_next) {
         return;
     }
     s->art_tries++;
     s->art_next = now + 1.0;
-    s->artwork = load_artwork(s, s->art_path);
+    if (s->album == nil) {
+        album = s->album = load_album(s, s->art_path);
+    }
+    if (s->artwork == nil) {
+        artwork = s->artwork = load_artwork(s, s->art_path);
+    }
     center = [MPNowPlayingInfoCenter defaultCenter];
-    if (s->artwork == nil || center.nowPlayingInfo == nil) {
+    if ((album == nil && artwork == nil) || center.nowPlayingInfo == nil) {
         return;
     }
     info = [center.nowPlayingInfo mutableCopy];
-    info[MPMediaItemPropertyArtwork] = s->artwork;
+    if (album != nil) {
+        info[MPMediaItemPropertyAlbumTitle] = album;
+    }
+    if (artwork != nil) {
+        info[MPMediaItemPropertyArtwork] = artwork;
+    }
     center.nowPlayingInfo = info;
 }
 
