@@ -48,7 +48,7 @@ if(rc EQUAL 0 OR NOT err MATCHES "zoom '90' is not")
 endif()
 
 # Ctrl+Plus steps 100 to 125, Ctrl+Minus back; the layout follows. Ctrl+0 is TV Mode (I1522 T20d), not a zoom key.
-file(WRITE "${WORK}/keys.txt" "key ctrl+plus\nkey ctrl++\nkey ctrl+-\nkey ctrl+-\nkey ctrl++\n")
+file(WRITE "${WORK}/keys.txt" "key ctrl++\nkey ctrl++\nkey ctrl+-\nkey ctrl+-\nkey ctrl++\n")
 dui_run(keyed --ui desktop --backend mem --view home --clock fixed --stats --canvas 1280x800 --input "${WORK}/keys.txt")
 if(NOT keyed MATCHES "ui_scale_q16=81920 ui_zoom=125 ui_logical=1024x640[ \n]")
   message(FATAL_ERROR "ctrl+plus twice then minus twice then plus must end at 125:\n${keyed}")

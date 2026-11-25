@@ -24,6 +24,7 @@
 @property(nonatomic) CFTimeInterval last_call;
 @property(nonatomic) BOOL failed;
 @property(nonatomic) BOOL was_playing;
+@property(nonatomic) BOOL opening;      /* a player is being built off the UI thread */
 @property(nonatomic) BOOL seeking;      /* a drift seek is in flight: no new one until it completes */
 @property(nonatomic) uint32_t seek_lead_ms; /* how long the last seek took: a drift seek while playing lands that far ahead */
 @property(nonatomic) sel_video_stats_t stats;
@@ -139,15 +140,39 @@ int sel_video_frame(void* p, uint32_t target_ms, int playing, uint32_t w, uint32
         if (v.url == nil || v.failed) {
             return 0;
         }
-        if (v.player == nil) { /* first call, or reopened after the idle close: start at the target */
-            AVPlayerItem* item = [AVPlayerItem playerItemWithURL:[NSURL URLWithString:v.url]];
-            v.output = [[AVPlayerItemVideoOutput alloc]
-                initWithPixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA)}];
-            [item addOutput:v.output];
-            v.player = [AVPlayer playerWithPlayerItem:item];
-            v.player.muted = YES;
-            seek_to(v, target_ms);
-            v.was_playing = NO;
+        if (v.player == nil) { /* first call, or reopened after the idle close */
+            /* Building the first AVPlayer loads the media stack (sampled 60-945 ms in video_av_test): never on the UI
+             * thread. It starts at the target of the call that asked; the drift check catches up from there. */
+            if (!v.opening) {
+                __weak SelVideo* wv = v;
+                NSString* u = v.url;
+                v.opening = YES;
+                dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                    AVPlayerItem* it = [AVPlayerItem playerItemWithURL:[NSURL URLWithString:u]];
+                    AVPlayerItemVideoOutput* o = [[AVPlayerItemVideoOutput alloc]
+                        initWithPixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA)}];
+                    [it addOutput:o];
+                    AVPlayer* pl = [AVPlayer playerWithPlayerItem:it];
+                    pl.muted = YES;
+                    SelVideo* s = wv;
+                    if (s == nil) {
+                        return;
+                    }
+                    @synchronized(s) {
+                        s.opening = NO;
+                        if (s.player == nil && [u isEqualToString:s.url]) { /* a url change while building drops it */
+                            s.player = pl;
+                            s.output = o;
+                            s.was_playing = NO;
+                            seek_to(s, target_ms);
+                        }
+                    }
+                });
+            }
+            sel_video_stats_t st = v.stats;
+            st.state = 1;
+            v.stats = st;
+            return 0;
         }
         AVPlayerItem* item = v.player.currentItem;
         sel_video_stats_t st = v.stats;
