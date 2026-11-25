@@ -367,7 +367,7 @@ static uint32_t* ga_decode(const sel_ui_art* art, int64_t album, uint32_t frame,
 }
 
 static int test_grid_art(void) {
-    sel_ui_art art = {NULL, NULL, ga_get, ga_put, NULL};
+    sel_ui_art art = {NULL, NULL, ga_get, ga_put, NULL, NULL};
     mui_tile t[4];
     static uint32_t px[144 * 144];
     uint32_t i;
