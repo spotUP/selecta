@@ -145,14 +145,17 @@ int main(void) {
         fputs("relative key song", f);
         fclose(f);
         CHECK(chdir(dir) == 0);
+        /* songs.key is the canonical key: a bare relative path reads back as "local:rel.sdb" (sel_song_key_of) */
+        CHECK(sel_song_key_of("rel.sdb", key, sizeof key));
+        snprintf(cmd, sizeof cmd,
+                 "INSERT INTO songs(key, source, path, name, artist, album, format, added) VALUES"
+                 "('%s','local','rel.sdb','Catalogue Title','','','sdb',100);",
+                 key);
         db_enter(lib);
-        CHECK(sqlite3_exec(lib->db,
-                           "INSERT INTO songs(key, source, path, name, artist, album, format, added) VALUES"
-                           "('rel.sdb','local','rel.sdb','Catalogue Title','','','sdb',100);",
-                           NULL, NULL, NULL) == SQLITE_OK);
+        CHECK(sqlite3_exec(lib->db, cmd, NULL, NULL, NULL) == SQLITE_OK);
         db_leave(lib);
         run(eng, "QUEUE_ADD rel.sdb");
-        run(eng, "PLAY");
+        run(eng, "NEXT"); /* known.sdb still plays (123456 ms); PLAY would only resume it */
         for (i = 0; i < 200 && (t == NULL || strcmp(t, "Catalogue Title") != 0); i++) {
             sel_engine_render(eng, buf, 441u);
             sel_engine_pump(eng, NULL, NULL);
