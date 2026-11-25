@@ -228,6 +228,8 @@ typedef struct desk {
     uint32_t* video_px;     /* I285g-4: the latest video frame, BGRA, grown like viz_px */
     uint32_t video_cap;     /* pixels video_px holds */
     sel_video_sync video_sync; /* I285g-4: audio clock to video target, seek detection */
+    uint8_t video_on;       /* I285-finish-2: the Now Playing panel or page drew with a video url; the turn repaints it per video frame */
+    uint32_t video_ms;      /* UI clock of the last video repaint */
 #endif
 #endif
     sel_gui_timeline tl;    /* the animation timeline (DUI-P3-5): at most 16 tweens, Q16 values, ms */
@@ -1644,6 +1646,7 @@ static void draw_widget(desk* d, uint32_t bit) {
     sel_gui_rect pl = region_rect(d, "player"), mn = region_rect(d, "main");
     int32_t y0 = footer_y0(d);
     if (bit == SEL_UIM_DIRTY_SONG) {
+        d->video_on = 0; /* set again below while a Now Playing surface shows the video */
         draw_player_left(d);
         if (d->home && !d->songs && !d->queue_page && !d->pl_page && d->open_tile == 0) { /* the Home header replaces the song card */
             if (d->np_page) { /* the Now Playing page follows the song */
@@ -14075,6 +14078,7 @@ static void draw_nowplaying(desk* d) {
     d->np_art = ar;
     d->np_panel = pn;
     d->cover_square = 1;
+    d->video_on = st->song.video_url != NULL; /* the song card is drawn only on SONG frames: the turn asks for them while video plays */
     if (video_draw(d, ar, 0) || cover_draw(d, ar, st->song.path, 0)) { /* I692: the full-bleed cover (I285g-4: or the video frame); np_art_average below reads the pixels it drew */
         d->cover_np++;
         d->pc_np = 0;
@@ -14364,6 +14368,7 @@ static void draw_nowplaypage(desk* d) {
     sel_gui_clip_push(d->canvas, mn);
     draw_text(d, rect_of(mn.x + mg, mn.y + lpx(d, 12), mn.w - 2 * mg - lpx(d, 80), lpx(d, page_title_h(d))), "Now Playing", 1, 32, text);
     ar = rect_of(mn.x + mg, mn.y + lpx(d, page_y(d, 64)), side, side);
+    d->video_on = sel_engine_state(d->engine)->song.video_url != NULL;
     if (video_draw(d, ar, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]))) { /* I285g-4: no scrim over video */
         d->cover_np++;
         d->pc_page = 0;
@@ -19142,6 +19147,12 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
         d->ticks--;
         d->uim.dirty |= SEL_UIM_DIRTY_PROGRESS;
     }
+#ifdef DESK_VIDEO
+    if (d->live && d->video_on && d->now_ms - d->video_ms >= 33u) { /* I285-finish-2: the panel video, about 30 frames a second */
+        d->video_ms = d->now_ms;
+        d->uim.dirty |= SEL_UIM_DIRTY_SONG;
+    }
+#endif
     vz = viz_tick(d); /* one visualizer frame per new engine block; the turn goes on, so ticks and the script still advance */
     {
         uint32_t pend = d->uim.dirty, k;
@@ -19217,6 +19228,9 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
         }
         if (sel_gui_timeline_running(&d->tl) > 0u) { /* a tween runs: the next step is due in 16 ms (the frame itself is drawn at the top of the turn) */
             wait_ms = 16u;
+        }
+        if (d->video_on && wait_ms > 33u) { /* I285-finish-2: the Now Playing video wakes the turn for its next frame */
+            wait_ms = 33u;
         }
         if (viz_visible(d) != 0 && wait_ms > 20u) { /* a visualizer on screen: one frame per engine block */
             wait_ms = 20u;

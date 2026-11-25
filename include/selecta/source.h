@@ -58,12 +58,17 @@ typedef struct sel_search_sink {
 /* I285o3: the chapters a source hands the engine; same caps as SEL_CHAPTERS_MAX in engine.h. */
 #define SEL_EXTRAS_CHAPTERS_MAX 64u
 #define SEL_EXTRAS_TITLE_MAX 64u
+#define SEL_EXTRAS_TEXT_MAX 160u
 typedef struct sel_song_extras {
     uint32_t chapter_count;
     struct {
         uint32_t start_ms;
         char title[SEL_EXTRAS_TITLE_MAX];
     } chapters[SEL_EXTRAS_CHAPTERS_MAX];
+    /* I285-finish-2: the song's own title, artist (uploader) and length, for sources whose stream carries no tags (yt-dlp pipe) */
+    char title[SEL_EXTRAS_TEXT_MAX];
+    char artist[SEL_EXTRAS_TEXT_MAX];
+    uint32_t duration_ms;
 } sel_song_extras;
 
 typedef struct sel_source {

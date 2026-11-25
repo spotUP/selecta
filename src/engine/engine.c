@@ -549,6 +549,7 @@ struct sel_engine {
     char lyr_file[SEL_LRC_TEXT_MAX];           /* scratch: the .lrc file as read */
     uint32_t lyr_source;                       /* SEL_LYRIC_* */
     sel_tag icy_tags[2];                       /* I196a: StreamTitle shadowing the decoder's metadata */
+    sel_tag src_tags[3];                       /* I285-finish-2: the source extras' title + artist under the decoder's metadata */
     sel_tag state_meta[SEL_META_UTF8_TAGS];    /* I444: song.meta with Latin-1 text converted */
     char state_text[SEL_META_UTF8_TEXT];
     char icy_title[256];
@@ -13140,6 +13141,17 @@ static void chapters_poll(sel_engine* e) {
     if (e->chap_count > 0) {
         e->yt_chapters = e->chap_count;
     }
+    if (e->lib != NULL && (e->chap_ex.title[0] != '\0' || e->chap_ex.artist[0] != '\0' || e->chap_ex.duration_ms > 0)) {
+        /* a yt-dlp pipe carries no tags: the library row learns title, uploader and length from the extras (empty fields only) */
+        char key[SEL_DEFERRED_PATH_MAX + 8];
+        sel_wq_op* op;
+
+        song_key(e->chap_for, key, sizeof key);
+        if (key[0] != '\0' && (op = wq_new4(e, wq_meta_fill_run, wq_meta_fill_done, key, e->chap_ex.title, e->chap_ex.artist, "")) != NULL) {
+            op->n1 = (int32_t)e->chap_ex.duration_ms;
+            wq_submit(e);
+        }
+    }
 }
 
 static void lyrics_poll(sel_engine* e, const sel_slot* sl) {
@@ -13269,10 +13281,33 @@ static void refresh_snapshot(sel_engine* e) {
             e->icy_tags[1].value = (uintptr_t)song->meta;
             song->meta = e->icy_tags;
         }
+        if (sl->path != NULL && strncmp(sl->path, e->chap_for, sizeof e->chap_for) == 0 && e->chap_next_ms == 0 &&
+            (e->chap_ex.title[0] != '\0' || e->chap_ex.artist[0] != '\0')) {
+            /* I285-finish-2: decoder tags first (first match wins); the source extras fill what the stream lacks */
+            const sel_tag* m = song->meta;
+            uint32_t n = 0;
+
+            if (m == NULL || sel_tag_find(m, SEL_META_TITLE, 0) == 0) {
+                e->src_tags[n].tag = SEL_META_TITLE;
+                e->src_tags[n++].value = (uintptr_t)e->chap_ex.title;
+            }
+            if (m == NULL || sel_tag_find(m, SEL_META_AUTHOR, 0) == 0) {
+                e->src_tags[n].tag = SEL_META_AUTHOR;
+                e->src_tags[n++].value = (uintptr_t)e->chap_ex.artist;
+            }
+            if (n > 0) {
+                e->src_tags[n].tag = m != NULL ? SEL_TAG_MORE : SEL_TAG_END;
+                e->src_tags[n].value = (uintptr_t)m;
+                song->meta = e->src_tags;
+            }
+        }
         if (song->meta != NULL) {
             song->meta = sel_meta_utf8(song->meta, e->state_meta, SEL_META_UTF8_TAGS, e->state_text, sizeof e->state_text);
         }
         song->duration_ms = song_length_ms(e, &e->slot[e->cur]);
+        if (song->duration_ms == 0 && sl->path != NULL && strncmp(sl->path, e->chap_for, sizeof e->chap_for) == 0) {
+            song->duration_ms = e->chap_ex.duration_ms;
+        }
         song->path = sl->path;
         if (sl->video == NULL) {
             video_take(e, &e->slot[e->cur]); /* sl is the const view of this slot */
@@ -13286,6 +13321,7 @@ static void refresh_snapshot(sel_engine* e) {
         if (sl->path != NULL && strncmp(sl->path, e->chap_for, sizeof e->chap_for) != 0) {
             snprintf(e->chap_for, sizeof e->chap_for, "%s", sl->path);
             e->chap_count = 0;
+            memset(&e->chap_ex, 0, sizeof e->chap_ex); /* the last song's title must not shadow this one */
             e->chap_next_ms = sel_source_key_pipe_seek(sl->path) ? search_now_ms() : 0; /* only pipe sources have extras */
             e->chap_until_ms = e->chap_next_ms + 30000u;
         }

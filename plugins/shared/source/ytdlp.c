@@ -540,6 +540,8 @@ int ytdlp_extras(const ytdlp_site* site, const char* path, sel_song_extras* out)
         return 0;
     }
     out->chapter_count = 0;
+    out->title[0] = out->artist[0] = '\0';
+    out->duration_ms = 0;
     if (sel_json_skip_ws(f) == '{') {
         for (;;) {
             c = sel_json_skip_ws(f);
@@ -554,6 +556,28 @@ int ytdlp_extras(const ytdlp_site* site, const char* path, sel_song_extras* out)
                 break;
             }
             c = sel_json_skip_ws(f);
+            /* the stream carries no tags: title, artist (else uploader, else channel) and length come from here */
+            if (c == '"' && (strcmp(key, "title") == 0 || strcmp(key, "artist") == 0 ||
+                             ((strcmp(key, "uploader") == 0 || strcmp(key, "channel") == 0) && out->artist[0] == '\0'))) {
+                char* dst = key[0] == 't' ? out->title : out->artist;
+
+                if (!sel_json_read_string(f, dst, SEL_EXTRAS_TEXT_MAX)) {
+                    break;
+                }
+                utf8_trim(dst);
+                continue;
+            }
+            if (strcmp(key, "duration") == 0 && c >= '0' && c <= '9') {
+                end = read_ms(f, c, &out->duration_ms);
+                if (end == '}') {
+                    ok = 1;
+                    break;
+                }
+                if (end != ',') {
+                    break;
+                }
+                continue;
+            }
             if (strcmp(key, "chapters") != 0 || c != '[') {
                 if (c == EOF || !sel_json_skip_value(f, c, &end)) {
                     break;
@@ -564,7 +588,7 @@ int ytdlp_extras(const ytdlp_site* site, const char* path, sel_song_extras* out)
                 }
                 continue;
             }
-            for (;;) { /* the chapters array; the rest of the file is not needed */
+            for (;;) { /* the chapters array */
                 uint32_t ms = 0;
                 char title[SEL_EXTRAS_TITLE_MAX];
 
@@ -588,7 +612,10 @@ int ytdlp_extras(const ytdlp_site* site, const char* path, sel_song_extras* out)
                     out->chapter_count++;
                 }
             }
-            break;
+            if (c != ']') {
+                break;
+            }
+            ok = 0; /* the closing '}' of the file says the read is complete */
         }
     }
     fclose(f);
