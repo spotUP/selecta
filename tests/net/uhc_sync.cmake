@@ -30,9 +30,8 @@ function(sync_rows src url want)
   endif()
 endfunction()
 
-file(READ "${FIXDIR}/uhc.megaburken.net/ampsearch_jogeir.json" amp_text)
-string(REGEX MATCHALL "\"destfilename\"" amp_rows "${amp_text}")
-list(LENGTH amp_rows want_amp)
+# AMP: 5 fixture rows, 4 kept; the AON. row has no player (sel_amp_row drops it, same count as amp_row_test).
+set(want_amp 4)
 file(READ "${FIXDIR}/uhc.megaburken.net/modulessearch_chip.json" mpl_text)
 string(REGEX MATCHALL "\"filename\"" mpl_rows "${mpl_text}")
 list(LENGTH mpl_rows want_mpl)
