@@ -41,35 +41,39 @@ static void sink(void* ctx, const char* const* f) {
     }
 }
 
-static double now_ms(void) {
+static double clock_ms(clockid_t id) {
     struct timespec t;
 
-    clock_gettime(CLOCK_MONOTONIC, &t);
+    clock_gettime(id, &t);
     return (double)t.tv_sec * 1000.0 + (double)t.tv_nsec / 1e6;
 }
 
 /* Runs one level, asserts window and time; returns the rows emitted. */
 static int level(sel_library* lib, const char* name, uint32_t lv, const char* a, const char* b, uint32_t skip) {
-    double t0, ms, cold;
+    double t0, c0, ms, cpu, cold;
     int n;
     char what[128];
 
     /* The budget is warm (design 2026-11-25-i1521-source-browse.md section 6: first page under 100 ms warm): a cold first read is
      * page-cache I/O (rb-browse4: formats 1359 ms cold, 91 ms warm; CLI on the same 600k rows 2.5 s real, 0.06 s user), so the
-     * first call loads the pages and only the second is timed. A bad plan (a sort of every song) stays slow warm. */
-    t0 = now_ms();
+     * first call loads the pages and only the second is timed. A bad plan (a sort of every song) stays slow warm.
+     * The budget is process CPU time (the query runs on the library thread): wall time under machine load swung 70 -> 239 ms
+     * between two identical back-to-back calls of the same plan (rb-browse5, 3 fs-uae rigs + tsc busy) at ~55 ms of CPU. */
+    t0 = clock_ms(CLOCK_MONOTONIC);
     sel_library_source_drill(lib, src, lv, a, b, skip, WINDOW, sink, NULL);
-    cold = now_ms() - t0;
+    cold = clock_ms(CLOCK_MONOTONIC) - t0;
     seen = 0;
     first[0] = '\0';
-    t0 = now_ms();
+    t0 = clock_ms(CLOCK_MONOTONIC);
+    c0 = clock_ms(CLOCK_PROCESS_CPUTIME_ID);
     n = sel_library_source_drill(lib, src, lv, a, b, skip, WINDOW, sink, NULL);
-    ms = now_ms() - t0;
-    printf("level %-16s rows=%d  %.1f ms (cold %.1f)\n", name, n, ms, cold);
+    cpu = clock_ms(CLOCK_PROCESS_CPUTIME_ID) - c0;
+    ms = clock_ms(CLOCK_MONOTONIC) - t0;
+    printf("level %-16s rows=%d  cpu %.1f ms, wall %.1f ms (cold %.1f)\n", name, n, cpu, ms, cold);
     snprintf(what, sizeof what, "%s: rows within the window (%d <= %d)", name, n, WINDOW);
     check(n >= 0 && n <= WINDOW && (uint32_t)n == seen, what);
-    snprintf(what, sizeof what, "%s: under %.0f ms (%.1f)", name, MAX_MS, ms);
-    check(ms < MAX_MS, what);
+    snprintf(what, sizeof what, "%s: under %.0f ms CPU (%.1f)", name, MAX_MS, cpu);
+    check(cpu < MAX_MS, what);
     return n;
 }
 
