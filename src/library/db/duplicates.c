@@ -401,6 +401,33 @@ static int op_dup_next(sqlite3* db, const sel_genre_op* op, int64_t* id) {
 }
 
 /* The best song key among the songs sharing the md5 of song key `key`. out = best key NUL; reply id = 1 when found. */
+/* I285n2d2 (design 2026-11-25-i285n2-merge-saved-row, "Merge, file wins"): OPEN of an online key whose saved local file owns it by sticker
+ * origin (index stickers_origin leads by value, same query as origin_owned in scan.c) plays that file while it exists on disk. */
+static int op_best_origin(sqlite3* db, const sel_genre_op* op, int64_t* id) {
+    sqlite3_stmt* st = NULL;
+    char source[32];
+    char path[1536];
+    int rc = sqlite3_prepare_v2(db, "SELECT key FROM stickers WHERE name='origin' AND value=?1 AND key<>?1 LIMIT 1", -1, &st, NULL);
+
+    if (rc != SQLITE_OK) return rc;
+    sqlite3_bind_text(st, 1, op->key, -1, SQLITE_STATIC);
+    rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) {
+        const char* f[1];
+        FILE* fp;
+
+        f[0] = (const char*)sqlite3_column_text(st, 0);
+        if (f[0] != NULL && sel_song_key_split(f[0], source, sizeof source, path, sizeof path) && strcmp(source, "local") == 0 &&
+            (fp = fopen(path, "rb")) != NULL) {
+            fclose(fp);
+            if (pack(op, f, 1)) *id = 1;
+        }
+        rc = SQLITE_DONE;
+    }
+    sqlite3_finalize(st);
+    return rc;
+}
+
 static int op_best(sqlite3* db, const sel_genre_op* op, int64_t* id) {
     sqlite3_stmt* st = NULL;
     int rc = sqlite3_prepare_v2(
@@ -425,6 +452,7 @@ static int op_best(sqlite3* db, const sel_genre_op* op, int64_t* id) {
         rc = SQLITE_DONE;
     }
     sqlite3_finalize(st);
+    if (rc == SQLITE_DONE && *id == 0) rc = op_best_origin(db, op, id);
     return rc == SQLITE_DONE ? SQLITE_OK : rc;
 }
 
