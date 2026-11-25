@@ -263,7 +263,8 @@ int main(void) {
     CHECK(hook(stats_fn(out), SEL_OUT_STAT_AV_BUFFERS) == g_avf.enqueues);
 
     /* A long pump paces on the synchronizer clock: never more than the queue depth plus one chunk ahead of it. */
-    CHECK(pump_fn(out, 30000u) == 30000u);
+    /* More than the queue depth (2 s, 88200 frames), so the pump must wait on the clock. */
+    CHECK(pump_fn(out, 120000u) == 120000u);
     CHECK(g_avf.queued_to == co->av_pts);
     CHECK(co->av_pts - g_avf.clock < ahead + (int64_t)CA_AV_CHUNK);
     CHECK(g_avf.clock > 0 && g_avf.starts == 1u); /* the clock ran; no re-anchor while fed */
