@@ -180,6 +180,7 @@ static int desk_scope_online(const struct desk* d);
 
 typedef struct desk {
     sel_engine* engine;
+    uint32_t qt_pending, qt_gen; /* I1522-YTNAME: a queue name waits on the engine's song text read (generation qt_gen) */
     const sel_host* host;
     sel_uim uim;
     uint32_t frames;
@@ -1773,10 +1774,29 @@ static void queue_title(const sel_state* st, uint32_t i, char* out, size_t cap) 
 }
 
 /* I1387: queue_title tidied for drawing ("Page_1_x" -> "Page 1 x"); sort keys (songs_key) keep the raw queue_title. */
-static void queue_title_show(const sel_state* st, uint32_t i, char* out, size_t cap) {
+/* I1522-YTNAME: a source key (youtube:<id>, any path not starting with '/') shows its catalogue title, as the song rows do; a miss or a pending
+ * read shows the file name and a landed read repaints (desk_queue_text_follow). Local files keep the file name. */
+static void queue_title_show(desk* d, const sel_state* st, uint32_t i, char* out, size_t cap) {
     char raw[256];
-    queue_title(st, i, raw, sizeof raw);
+    const char* path = st->queue_text + st->queue[i].path_offset;
+    int got = path[0] != '/' ? sel_engine_song_text(d->engine, SEL_SONG_TEXT_TITLE, path, raw, sizeof raw) : 0;
+    if (got < 0 && !d->qt_pending) {
+        d->qt_pending = 1u;
+        d->qt_gen = sel_engine_song_text_generation(d->engine);
+    }
+    if (got != 1 || raw[0] == '\0') {
+        queue_title(st, i, raw, sizeof raw);
+    }
     sel_uim_tidy_title(raw, out, cap);
+}
+
+/* I1522-YTNAME: the engine posts no event when a song text read lands; a queue name that was pending repaints once the generation moves. */
+static void desk_queue_text_follow(desk* d) {
+    if (d->qt_pending && sel_engine_song_text_generation(d->engine) != d->qt_gen) {
+        d->qt_pending = 0u;
+        d->repaint = 1;
+        d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+    }
 }
 
 /* The text sheet (DUI-P2-3): every size in both weights, then each queue name once ellipsized to one narrow line and
@@ -1984,7 +2004,7 @@ static void draw_detail(desk* d) {
     sel_gui_rect body = rect_of(mn.x, songs_top(d), mn.w, mn.y + mn.h - songs_top(d));
     sel_gui_fill_rect(d->canvas, body, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]));
     if (big != NULL && d->open_tile >= 1 && (uint32_t)d->open_tile <= st->queue_count) {
-        queue_title_show(st, (uint32_t)d->open_tile - 1u, name, sizeof name);
+        queue_title_show(d, st, (uint32_t)d->open_tile - 1u, name, sizeof name);
         sel_gui_clip_push(d->canvas, body);
         sel_gui_text_wrap(d->canvas, big, rect_of(mn.x + sp, body.y, mn.w - 2 * sp, 3 * big->line_height), name,
                           ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), 3, &d->text);
@@ -2583,7 +2603,7 @@ static void draw_songs(desk* d) {
         }
         rink = row_ink(d, r, text);
         song_row_reg(d, r, st->queue_text + st->queue[q].path_offset, st->queue[q].id, 1, 0);
-        queue_title_show(st, q, name, sizeof name);
+        queue_title_show(d, st, q, name, sizeof name);
         queue_format(st, q, format, sizeof format);
         sel_gui_text_wrap(d->canvas, semi, rect_of(r.x + pad, r.y + lpx(d, 8), songs_header_col(d, 0).w - 2 * pad, semi->line_height),
                           name, rink, 1, &d->text);
@@ -5442,7 +5462,7 @@ static void draw_queue(desk* d) {
         if (divider) { /* a group header: its name in the muted bold face, nothing to play next */
             draw_text(d, rect_of(r.x, r.y, nx.x - r.x, r.h), st->queue_text + st->queue[i].path_offset, 1, 13, muted);
         } else {
-            queue_title_show(st, i, buf, sizeof buf);
+            queue_title_show(d, st, i, buf, sizeof buf);
             if (playing) {
                 sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_PLAY, rect_of(r.x, r.y + (r.h - ic) / 2, ic, ic), ic, accent);
             }
@@ -5462,7 +5482,7 @@ static void draw_queue(desk* d) {
             sel_gui_fill_rect(d->canvas, rect_of(gr.x, ly - lpx(d, 1), gr.w, lpx(d, 2)), accent);
         }
         sel_gui_fill_rect(d->canvas, lift, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_HOVER]));
-        queue_title_show(st, f, buf, sizeof buf);
+        queue_title_show(d, st, f, buf, sizeof buf);
         draw_text(d, rect_of(lift.x + ic + lpx(d, 12), lift.y, lift.w - ic - lpx(d, 12), lift.h), buf, 1, 14, text);
         d->qdrag_paints++;
     }
@@ -8781,7 +8801,7 @@ static void draw_tvpage(desk* d) {
         const char* path = st->queue_text + st->queue[nx].path_offset;
         sel_gui_rect card = tv_r(&L, 96, 796, 600, 112);
         sel_gui_round_rect(d->canvas, card, rad, surf);
-        queue_title_show(st, nx, buf, sizeof buf);
+        queue_title_show(d, st, nx, buf, sizeof buf);
         tv_cover(d, tv_r(&L, 108, 808, 88, 88), path, buf, sel_tv_px(&L, 8), &d->tv_pc[0]);
         tv_text(d, &L, tv_r(&L, 216, 812, 464, 32), "Up Next", 0, 24, muted, 0);
         tv_text(d, &L, tv_r(&L, 216, 846, 464, 44), buf, 1, 32, text, 0);
@@ -8869,7 +8889,7 @@ static void tv_queue(desk* d, const sel_tv_layout* L) {
         }
         snprintf(buf, sizeof buf, "%u", (unsigned)(r + 1u));
         tv_text(d, L, tv_r(L, 656, y, 48, SEL_TV_QUEUE_ROW - 4), buf, 0, 28, muted, 1);
-        queue_title_show(st, i, buf, sizeof buf);
+        queue_title_show(d, st, i, buf, sizeof buf);
         tv_cover(d, tv_r(L, 728, y + 12, 72, 72), path, buf, sel_tv_px(L, 8), &d->tv_pc[r % (DESK_TV_COVERS - 1)]);
         tv_text(d, L, tv_r(L, 824, y + 10, 1000, 44), buf, 1, 36, hi, 0);
         queue_format(st, i, fmt, sizeof fmt);
@@ -8922,7 +8942,7 @@ static void tv_browse(desk* d, const sel_tv_layout* L) {
     tv_text(d, L, tv_r(L, 96, y, 1728, 44), "Jump Back In", 1, 36, text, 0);
     for (i = 0; i < st->queue_count && i < 5u; i++) {
         int32_t x = 96 + (int32_t)i * 352;
-        queue_title_show(st, i, buf, sizeof buf);
+        queue_title_show(d, st, i, buf, sizeof buf);
         queue_format(st, i, fmt, sizeof fmt);
         tv_cover(d, tv_r(L, x, y + 64, 320, 320), st->queue_text + st->queue[i].path_offset, buf, rad, &d->tv_pc[i]);
         tv_tile_text(d, L, x, y + 64, buf, fmt, 0);
@@ -10158,6 +10178,9 @@ static const char* library_dump_build(desk* d) {
                                   (st->queue[i].flags & SEL_QUEUE_FLAG_DIVIDER) != 0u ? "divider" : "song", (unsigned)i, (int)nx.x,
                                   (int)nx.y, (int)nx.w, (int)nx.h, (unsigned)i, (int)dl.x, (int)dl.y, (int)dl.w, (int)dl.h,
                                   (unsigned)i, st->queue_text + st->queue[i].path_offset);
+            char qn[256];
+            queue_title_show(d, st, i, qn, sizeof qn); /* I1522-YTNAME: the shown name, title for youtube: rows */
+            o = dump_put(d, o, "qname %u %s\n", (unsigned)i, qn);
         }
     }
     if (d->si_page && o + 100u < sizeof d->library_dump) {
@@ -12661,7 +12684,7 @@ static void draw_home_content(desk* d) {
         int hovered = d->hover_tile > 0 && (uint32_t)d->hover_tile - 1u == i;
         uint32_t panel = ARGB(d->theme.token[SEL_GUI_TOKEN_PANEL]);
         uint32_t pc_slot = 0; /* I691b: family + 1 of the platform cover this tile drew, 0 = real art */
-        queue_title_show(st, i, name, sizeof name);
+        queue_title_show(d, st, i, name, sizeof name);
         queue_format(st, i, format, sizeof format);
         sel_gui_fill_rect(d->canvas, t, panel); /* the corners blend with the panel, not with the last frame's card */
         sel_gui_round_rect(d->canvas, t, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]),
@@ -15668,6 +15691,7 @@ static void desk_advance(desk* d, uint32_t ms) {
         sel_gui_timeline_advance(&d->tl, d->now_ms);
         desk_side_step(d);
         sel_uim_update(&d->uim, sel_engine_state(d->engine));
+        desk_queue_text_follow(d);
         desk_timers_tick(d);
         if (d->slide_live_until > d->now_ms && d->art != NULL) { /* I1384b: the still a switch asked for lands before the next virtual second, as on a live clock */
             uint32_t spins = 0u;
@@ -19872,6 +19896,7 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
         }
     }
     sel_uim_update(&d->uim, sel_engine_state(d->engine));
+    desk_queue_text_follow(d);
     if (d->ticks > 0u && d->uim.dirty == 0u) { /* --ticks N: the mem backend has no clock, so it replays N seconds */
         d->ticks--;
         d->uim.dirty |= SEL_UIM_DIRTY_PROGRESS;
