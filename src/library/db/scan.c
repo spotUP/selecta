@@ -65,6 +65,7 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
     sqlite3_stmt* so = NULL; /* the song's album and artist before the upsert (I687b) */
     sqlite3_stmt* sd = NULL; /* drops the artwork of the album a retag emptied */
     sqlite3_stmt* sd2 = NULL; /* then the albums row itself (second statement of SEL_SQL_ALBUM_DROP) */
+    sqlite3_stmt* sc = NULL; /* drops the row's chip.* stickers (I1521a-CHIPSTALE) */
     const char* drop_tail = NULL;
     sel_dup_stmts dup = {0}; /* I1094b: prepared once for the whole batch */
     int rc;
@@ -82,6 +83,9 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
     }
     if (rc == SQLITE_OK) {
         rc = sqlite3_prepare_v2(lib->db, "SELECT album, artist FROM songs WHERE key=?1", -1, &so, NULL);
+    }
+    if (rc == SQLITE_OK) {
+        rc = sqlite3_prepare_v2(lib->db, "DELETE FROM stickers WHERE key=?1 AND name>='chip.' AND name<'chip/'", -1, &sc, NULL);
     }
 
     for (i = 0; rc == SQLITE_OK && i < b->count; i++) {
@@ -136,6 +140,14 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
         bind_text(ss, 13, r->publisher);
         bind_text(ss, 14, r->chip);
         rc = sqlite3_step(ss);
+        if (rc != SQLITE_DONE) {
+            break;
+        }
+        /* I1521a-CHIPSTALE: chip.* stickers are this scan's own measurement; the scan's annotate (local.c annotate_chips) writes the
+         * new set after the batch, so a file that changed or lost chips keeps none of the old ones. */
+        sqlite3_reset(sc);
+        sqlite3_bind_text(sc, 1, key, -1, SQLITE_STATIC);
+        rc = sqlite3_step(sc);
         if (rc != SQLITE_DONE) {
             break;
         }
@@ -197,6 +209,7 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
     sqlite3_finalize(sf);
     sqlite3_finalize(ss);
     sqlite3_finalize(so);
+    sqlite3_finalize(sc);
     sel_dup_stmts_close(&dup);
     sqlite3_finalize(sd);
     sqlite3_finalize(sd2);
