@@ -21,3 +21,6 @@ Files: tests/net/youtube_save_merge.cmake.
 Checks: the edited script run by `cmake -P` against build/host (184c426f) binaries, all 4 cases (merge, conflict, restart, soundcloud)
 print youtube_save_merge_ok, rc 0; saved_merged log seen in merge, conflict, soundcloud. Before: ctest youtube-save-merge-restart failed
 "online songs row left: got '1', want '0'". No C file changed, so no cc -fsyntax-only run.
+
+Ledger line:
+[CODED 2026-11-25 branch worktree-agent-aad43c6dfc382d43a 1bdc4ad8, report agent-reports/I285n2c-fix.md; root cause was the test: CLI @sleep never pumps, so scan_collect never queued the merge; 4/4 cases pass via cmake -P against 184c426f binaries (youtube_save_merge_ok, saved_merged log seen); test-only change, no C touched, syntax check n/a; not built, needs combined build ctest save-merge*]
