@@ -36,12 +36,14 @@ int main(void) {
     }
     CHECK(has(SEL_UIM_MACH_HOST, "mix.loudness") && has(SEL_UIM_MACH_AMIGA, "mix.loudness"));
     CHECK(has(SEL_UIM_MACH_HOST, "view.status_format") && has(SEL_UIM_MACH_AMIGA, "view.status_format"));
-    CHECK(sel_uim_pref_row_count_for(SEL_UIM_MACH_HOST) == 19u && sel_uim_pref_row_count_for(SEL_UIM_MACH_AMIGA) == 13u);
-    CHECK(sel_uim_pref_row_count_for(SEL_UIM_MACH_ALL) == 25u && sel_uim_pref_row_count_for(SEL_UIM_MACH_ALL) <= SEL_UIM_PREF_ROWS_MAX);
-    CHECK(sel_uim_pref_row_at_for(SEL_UIM_MACH_HOST, 19u) == NULL);
+    CHECK(sel_uim_pref_row_count_for(SEL_UIM_MACH_HOST) == 28u && sel_uim_pref_row_count_for(SEL_UIM_MACH_AMIGA) == 22u);
+    CHECK(sel_uim_pref_row_count_for(SEL_UIM_MACH_ALL) == 34u && sel_uim_pref_row_count_for(SEL_UIM_MACH_ALL) <= SEL_UIM_PREF_ROWS_MAX);
+    CHECK(sel_uim_pref_row_at_for(SEL_UIM_MACH_HOST, 28u) == NULL);
     /* I1390b3: the TV screen window is SDL only (desktop_ui.c SELECTA_DESKTOP_SDL); the Amiga TV twin waits on I1390bM measures. */
     CHECK(has(SEL_UIM_MACH_HOST, "tv.screen") && !has(SEL_UIM_MACH_AMIGA, "tv.screen"));
     CHECK(has(SEL_UIM_MACH_HOST, "tv.resolution") && has(SEL_UIM_MACH_HOST, "tv.fps"));
+    /* I1530c: the Raspberry Pi helper group is on every machine. */
+    CHECK(has(SEL_UIM_MACH_HOST, "pi.address") && has(SEL_UIM_MACH_AMIGA, "pi.address") && has(SEL_UIM_MACH_AMIGA, "pi.scrobble"));
     /* The unsuffixed iterator is the one both UIs call: it is the filtered list of this build's machine. */
     CHECK(sel_uim_pref_row_count() == sel_uim_pref_row_count_for(sel_uim_machine_here()));
     CHECK(sel_uim_pref_row_at(0) == sel_uim_pref_row_at_for(sel_uim_machine_here(), 0));

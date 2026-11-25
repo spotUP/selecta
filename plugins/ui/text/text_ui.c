@@ -561,6 +561,11 @@ static void tui_support_press(tui* u) {
     }
 }
 
+/* I1530c: the Raspberry Pi helper row, after the Support Files row. */
+static int tui_pi_row(uint32_t i) {
+    return i == sel_uim_pref_row_count() + 1u;
+}
+
 static void tui_settings_open(tui* u) {
     if (!u->sup_asked) {
         u->sup_asked = 1;
@@ -569,13 +574,13 @@ static void tui_settings_open(tui* u) {
     u->overlay = 3;
     u->set_edit = 0;
     u->set_opens++;
-    if (u->set_focus > sel_uim_pref_row_count()) {
+    if (u->set_focus > sel_uim_pref_row_count() + 1u) {
         u->set_focus = 0;
     }
 }
 
 static void tui_settings_key(tui* u, const txt_key* k) {
-    uint32_t n = sel_uim_pref_row_count() + 1u; /* + the Support Files row */
+    uint32_t n = sel_uim_pref_row_count() + 2u; /* + the Support Files and Raspberry Pi helper rows */
     const sel_uim_pref_row* r = sel_uim_pref_row_at(u->set_focus);
     size_t len = strlen(u->set_buf);
     if (u->set_edit) {
@@ -602,6 +607,8 @@ static void tui_settings_key(tui* u, const txt_key* k) {
         u->set_focus = 0;
     } else if (k->code == TXT_KEY_END && n > 0) {
         u->set_focus = n - 1u;
+    } else if (r == NULL && tui_pi_row(u->set_focus) && (k->code == TXT_KEY_RIGHT || k->code == 'l' || k->code == 13u || k->code == ' ')) {
+        tui_send(u, "PI_FIND");
     } else if (r == NULL && (k->code == TXT_KEY_RIGHT || k->code == 'l' || k->code == 13u || k->code == ' ')) {
         tui_support_press(u);
     } else if (r != NULL && (k->code == TXT_KEY_LEFT || k->code == 'h')) {
@@ -2639,7 +2646,7 @@ static void tui_overlay(tui* u) {
 /* I1188: the Settings screen, one row per shared table row: the label, then the value. */
 static void tui_settings(tui* u) {
     const uint32_t ox = u->ov_x, oy = u->ov_y;
-    uint32_t n = sel_uim_pref_row_count() + 1u, cols = u->ov_w, rows = u->ov_h > 2u ? u->ov_h - 2u : 1u;
+    uint32_t n = sel_uim_pref_row_count() + 2u, cols = u->ov_w, rows = u->ov_h > 2u ? u->ov_h - 2u : 1u;
     uint32_t i, first = 0, y = 2, lw = 26;
     txt_style nrm = tui_style(u, TXT_ROLE_NORMAL), dim = tui_style(u, TXT_ROLE_DIM), cur = tui_style(u, TXT_ROLE_CURSOR);
     char line[160];
@@ -2655,7 +2662,9 @@ static void tui_settings(tui* u) {
         const char* v = r != NULL ? tui_pref(u, r->key) : "";
         txt_style st = i == u->set_focus ? cur : nrm;
         char shown[64];
-        if (r == NULL) {
+        if (r == NULL && tui_pi_row(i)) {
+            snprintf(line, sizeof line, "[%s]  %s", SEL_UIM_PI_FIND_LABEL, sel_uim_pi_status(sel_engine_state(u->engine)->pi_status, tui_pref(u, "pi.address")));
+        } else if (r == NULL) {
             const sel_state* ss = sel_engine_state(u->engine);
             int consent = tui_support_consent(u);
             char status[96];
@@ -2688,7 +2697,7 @@ static void tui_settings(tui* u) {
             snprintf(line, sizeof line, "%s", v[0] != '\0' ? v : "(default)");
         }
         txt_grid_fill(&u->grid, ox + 0, oy + (y) - 1u, cols, 1, ' ', st);
-        txt_grid_text(&u->grid, ox + 2, oy + (y) - 1u, r != NULL ? r->label : "Support Files", lw, st);
+        txt_grid_text(&u->grid, ox + 2, oy + (y) - 1u, r != NULL ? r->label : tui_pi_row(i) ? SEL_UIM_PI_ROW_LABEL : "Support Files", lw, st);
         txt_grid_text(&u->grid, ox + 2u + lw + 2u, oy + (y) - 1u, line, cols > lw + 6u ? cols - lw - 6u : 1u, st);
     }
     txt_grid_text(&u->grid, ox + 2, oy + (rows + 1u) - 1u, "Up Down move   Left Right change   Enter edit text   Esc close", cols - 4u, dim);

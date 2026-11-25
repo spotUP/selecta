@@ -156,3 +156,15 @@ SEL_PREF(TV_VIDEO_LATENCY_MS,     "tv.video_latency_ms",     "0",               
 SEL_PREF(TV_SCREEN,               "tv.screen",               "on",                                SEL_PREF_PLAIN)
 SEL_PREF(TV_RESOLUTION,           "tv.resolution",           "1920x1080",                         SEL_PREF_PLAIN)
 SEL_PREF(TV_FPS,                  "tv.fps",                  "30",                                SEL_PREF_PLAIN)
+/* I1530c: the optional Raspberry Pi helper (plan 2026-11-25-pi-offload.md section 1). An empty address means no Pi;
+ * the Find button of Settings fills address and port. The key is sent like sources.youtube_relay_key. Every feature
+ * toggle starts off, so a Pi does nothing until it is switched on per feature. */
+SEL_PREF(PI_ADDRESS,              "pi.address",              "",                                  SEL_PREF_PLAIN)
+SEL_PREF(PI_PORT,                 "pi.port",                 "8731",                              SEL_PREF_PLAIN)
+SEL_PREF(PI_KEY,                  "pi.key",                  "",                                  SEL_PREF_PLAIN)
+SEL_PREF(PI_DECODE,               "pi.decode",               "off",                               SEL_PREF_PLAIN)
+SEL_PREF(PI_CATALOGUE,            "pi.catalogue",            "off",                               SEL_PREF_PLAIN)
+SEL_PREF(PI_COVERS,               "pi.covers",               "off",                               SEL_PREF_PLAIN)
+SEL_PREF(PI_SOURCES,              "pi.sources",              "off",                               SEL_PREF_PLAIN)
+SEL_PREF(PI_RECORD,               "pi.record",               "off",                               SEL_PREF_PLAIN)
+SEL_PREF(PI_SCROBBLE,             "pi.scrobble",             "off",                               SEL_PREF_PLAIN)
