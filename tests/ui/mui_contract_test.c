@@ -3383,7 +3383,7 @@ static void test_metadata_panel(void) {
     st.ctx_name = ""; /* engine contract: "" when no context, never NULL */
     st.panel = k_panel;
     st.song.path = "modland:pub/modules/RealSID/Chris Huelsbeck/the great giana sisters.rsid";
-    n = sel_uim_np_lines(&m, &st, l, SEL_UIM_NP_LINES_MAX);
+    n = sel_uim_np_lines(&m, &st, NULL, l, SEL_UIM_NP_LINES_MAX);
     for (i = 0; i < n; i++) {
         pairs += l[i].kind == SEL_UIM_NP_PAIR && strcmp(l[i].key, "YouTube capture") == 0 && strstr(l[i].val, "abcdefghijk") != NULL;
     }

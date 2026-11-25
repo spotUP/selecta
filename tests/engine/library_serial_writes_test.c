@@ -124,6 +124,34 @@ int main(void) {
     CHECK(sel_engine_state(e)->library_serial == lib0);
     CHECK(sel_engine_state(e)->sources_serial == src0);
 
+    /* c. I1522-YTNAME3: the live order of a queued search hit. The queue asks the title before the hit's pin batch wrote its songs row (a miss
+     * the text cache keeps), then the pin lands: the next ask must give the title, not the miss. Same pin path as a youtube:<id> hit; a local
+     * key keeps the test free of the youtube plugin. */
+    {
+        char t[256];
+        uint32_t rows0 = sel_library_pin_rows(lib), gen0;
+        int got = -1;
+
+        for (i = 0; i < 1500 && got < 0; i++) {
+            got = sel_engine_song_text(e, SEL_SONG_TEXT_TITLE, "local:pinned.mod", t, sizeof t);
+            sel_engine_pump(e, sink, NULL);
+            usleep(2000);
+        }
+        CHECK(got == 0); /* no row yet: a cached miss */
+        gen0 = sel_engine_song_text_generation(e);
+        sel_library_pin(lib, "local", "pinned.mod", "Pinned Title", "", "mod");
+        for (i = 0; i < 1500 && sel_library_pin_rows(lib) == rows0; i++) usleep(2000);
+        CHECK(sel_library_pin_rows(lib) == rows0 + 1u);
+        for (i = 0; i < 1500; i++) {
+            sel_engine_pump(e, sink, NULL);
+            got = sel_engine_song_text(e, SEL_SONG_TEXT_TITLE, "local:pinned.mod", t, sizeof t);
+            if (got == 1) break;
+            usleep(2000);
+        }
+        CHECK(got == 1 && strcmp(t, "Pinned Title") == 0);
+        CHECK(sel_engine_song_text_generation(e) != gen0); /* the UI repaint signal moved (desk_queue_text_follow) */
+    }
+
     sel_engine_destroy(e);
     sel_library_close(lib);
     if (g_fail == 0) printf("library_serial_writes_ok\n");
