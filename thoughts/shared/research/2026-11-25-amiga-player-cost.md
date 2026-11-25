@@ -35,6 +35,8 @@ The batch ran end to end on rig 2 (first boot timed out on wasabid, the retry ca
 
 **Rerun 2026-11-25 (later).** Root cause of the empty output: `ami.py exec` returns only the command's stdout through wasabid, and `pump_ms` is printed on stderr, so the old `type RAM:o.txt` step never saw it; the rc 1 rows were the PollyTracker fixture (no Amiga replayer, see ledger I1530a-r). Batch now writes stdout to RAM:o.txt and stderr to RAM:e.txt (`*>`) and reads both back with `ami.py get`; the first row (hively) checks that `*>` works. Rerun launched detached; rig 2 staging was queued behind other sessions' builds. Numbers pending: scratchpad `i1530a-cpu020.txt`.
 
+**Rerun result (I1530a-r2, 2026-11-25).** Still no numbers. The log says `== NOTE no pump_ms with *> on first row` and has 1 pump_ms match: the AmigaDOS `*>` redirection did not put stderr in RAM:e.txt, so every row also logged `ERR: cannot open for reading (Error 205)` from the get of e.txt. The klystron fixture (ringmod.kt) hung for the full 900 s and ignored Ctrl-C. Fix coded instead of another redirection guess: `selecta-cli render --timing stdout` prints the pump_ms line on stdout (default stays stderr), commit 25fd25ca. The batch script now passes `--timing stdout >RAM:o.txt` and no longer reads e.txt. Next: Amiga 020 selecta-cli rebuild (main thread, ask Johan first), rerun the batch on rig 2, then run `i1530a-gen.py` to fill the table. Skip or time-box klystron until its hang is understood.
+
 ## Verdict rule
 
 Johan 2026-11-25: a format struggles on a tier if it needs more than about 70 percent CPU, goes over the RAM budget, or has no native Amiga port yet.

@@ -128,6 +128,7 @@ int sel_cli_render(int argc, char** argv) {
     unsigned long rate = 0, seconds = 10; /* 0: the output's preferred rate */
     uint32_t resampler = SEL_MIX_RESAMPLE_LINEAR;
     uint32_t led_on = 0, width = 100, stage_flag = 0;
+    FILE* timing = stderr; /* --timing stdout: rigs whose exec captures only stdout (I1530a-r2) */
     sel_engine* e;
     void* out;
     uint32_t total, pumped = 0, pump_t0;
@@ -157,6 +158,12 @@ int sel_cli_render(int argc, char** argv) {
             }
         } else if (strcmp(argv[i], "--seconds") == 0) {
             seconds = strtoul(argv[i + 1], NULL, 10);
+        } else if (strcmp(argv[i], "--timing") == 0) {
+            if (strcmp(argv[i + 1], "stdout") != 0 && strcmp(argv[i + 1], "stderr") != 0) {
+                fputs("render: --timing takes stdout or stderr\n", stderr);
+                return 2;
+            }
+            timing = strcmp(argv[i + 1], "stdout") == 0 ? stdout : stderr;
         } else if (strcmp(argv[i], "--viz-dump") == 0) {
             viz_dump = argv[i + 1];
         } else if (strcmp(argv[i], "--script") == 0) {
@@ -349,8 +356,8 @@ int sel_cli_render(int argc, char** argv) {
     }
     fputs("SEL_ALLOC_THAW\n", stderr);
     /* Wall time of the pump loop, on stderr: stdout carries only deterministic counters (render_check.cmake) (I124). */
-    fprintf(stderr, "pump_ms=%u frames=%u\n", (unsigned)(host.clock_ms(&host) - pump_t0), (unsigned)pumped);
-    fflush(stderr);
+    fprintf(timing, "pump_ms=%u frames=%u\n", (unsigned)(host.clock_ms(&host) - pump_t0), (unsigned)pumped);
+    fflush(timing);
 
     sel_engine_pump(e, render_sink, &ctx);
     sel_engine_stats_get(e, &stats);
