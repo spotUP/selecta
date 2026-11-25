@@ -9236,10 +9236,11 @@ static void tv_queue(desk* d, const sel_tv_layout* L) {
     }
 }
 
-/* A shelf tile: art 320, caption 30 semibold, sub-line 26 muted. sel draws the focus outline (4 px, 6 px off). */
+/* A shelf tile: art 320, caption 30 semibold, sub-line 26 muted. sel draws the focus outline (4 px, 6 px off) around the
+ * selected tile's art, which the caller draws at the mockup's scale 1.045 (334 px, centred on the 320 slot). */
 static void tv_tile_text(desk* d, const sel_tv_layout* L, int32_t x, int32_t y, const char* cap, const char* sub, int sel) {
     if (sel) {
-        sel_gui_rect o = tv_r(L, x - 10, y - 10, 340, 340);
+        sel_gui_rect o = tv_r(L, x - 17, y - 17, 354, 354);
         tv_outline(d, o, sel_tv_px(L, 4) > 0 ? sel_tv_px(L, 4) : 1, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]));
     }
     tv_text(d, L, tv_r(L, x, y + 338, 320, 38), cap, 1, 30, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), 0);
@@ -9269,9 +9270,14 @@ static void tv_browse(desk* d, const sel_tv_layout* L) {
     tv_text(d, L, tv_r(L, 96, 260, 1728, 44), "Sources", 1, 36, text, 0);
     for (i = 0; i < 5u; i++) {
         int32_t x = 96 + (int32_t)i * 352;
-        sel_gui_rect t = tv_r(L, x, y, 320, 320), ic = tv_r(L, x + 96, y + 96, 128, 128);
+        /* I1522-LOOK7: the selected tile at scale 1.045 with the cover shadow. shortcut: the circles and the icon keep their
+         * size (6 px smaller than the mockup's scaled ones); scale them too if the difference shows. */
+        sel_gui_rect t = i == 0u ? tv_r(L, x - 7, y - 7, 334, 334) : tv_r(L, x, y, 320, 320), ic = tv_r(L, x + 96, y + 96, 128, 128);
         uint32_t kc = ARGB(d->theme.token[src[i].tok]);
         sel_gui_rect c1 = tv_r(L, x + 164, y + 16, 140, 140), c2 = tv_r(L, x + 16, y + 176, 128, 128);
+        if (i == 0u) {
+            tv_cover_shadow(d, t, rad);
+        }
         sel_gui_round_rect(d->canvas, t, rad, kc);
         /* mockup .kind tile: two soft circles over the kind colour, light 10% and dark 22% */
         sel_gui_round_rect(d->canvas, c1, c1.w / 2, desk_mix(kc, ARGB(d->theme.token[SEL_GUI_TOKEN_COVER_TEXT]), 65536 * 10 / 100));
@@ -9302,13 +9308,13 @@ static void tv_search(desk* d, const sel_tv_layout* L) {
     const sel_gui_atlas* at = tv_font(d, L, 0, 32);
     sel_gui_rect ic = tv_r(L, 96, 150, 64, 64), row = tv_r(L, 188, 136, 1600, 92), kb = tv_r(L, 96, 296, 40, 40), caret = tv_r(L, 0, 144, 4, 76);
     int k;
-    tv_topbar(d, L, SEL_TV_SEARCH, SEL_GUI_ICON_SEARCH, 1);
+    tv_topbar(d, L, SEL_TV_SEARCH, SEL_GUI_ICON_KEYBOARD, 1);
     sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_SEARCH, ic, ic.h, muted);
     /* mockup: the caret follows the text of the row, 8 px after it */
     caret.x = row.x + tv_text(d, L, row, "Search songs, composers, groups, chips", 1, 80, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_DISABLED]), 0) + sel_tv_px(L, 8);
     sel_gui_fill_rect(d->canvas, caret, ARGB(d->theme.token[SEL_GUI_TOKEN_FOCUS_RING]));
     sel_gui_fill_rect(d->canvas, tv_r(L, 96, 252, 1728, 2), ARGB(d->theme.token[SEL_GUI_TOKEN_DIVIDER]));
-    sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_SEARCH, kb, kb.h, muted); /* shortcut: the icon set has no keyboard icon; swap it in when one is added */
+    sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_KEYBOARD, kb, kb.h, muted);
     tv_text(d, L, tv_r(L, 152, 296, 1672, 40), "Type on your Mac. Results land here a moment later.", 0, 32, muted, 0);
     tv_text(d, L, tv_r(L, 96, 376, 1728, 40), "Try", 1, 32, muted, 0);
     for (k = 0; k < 7 && at != NULL; k++) { /* chips: 32 px text, padding 16/28, 20 between; the width rounds up so no label ellipsizes */
