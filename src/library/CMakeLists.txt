@@ -176,3 +176,4 @@ if(LIBTEMPLATE_CMD)
 else()
   message(STATUS "Library template database skipped: pass -DSELECTA_TEMPLATEBAKE_EXE=<host library_template_bake> on the Amiga build")
 endif()
+target_sources(selecta_library PRIVATE sid_chips.c) # I1521a-HVSCCHIP
