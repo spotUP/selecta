@@ -5,7 +5,7 @@ include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}")
 set(db "${WORK}/library.db")
-set(common --db "${db}" --ui desktop --backend mem --view queue --canvas 1280x800 --clock fixed)
+set(common --db "${db}" --ui desktop --backend mem --view queue --canvas 1280x800 --clock fixed --stats)
 dui_run(init ${common})
 execute_process(COMMAND "${SQLITE3}" -cmd "PRAGMA trusted_schema=ON" "${db}" INPUT_FILE "${HERE}/fixture_library.sql"
   RESULT_VARIABLE rc ERROR_VARIABLE err)
