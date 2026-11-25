@@ -36,7 +36,12 @@ function(run_script text)
   if("${o}${e}" MATCHES "save_failed|not_a_stream|library_busy")
     message(FATAL_ERROR "I285n2c ${CASE}: the run reported an error\n${o}${e}")
   endif()
+  set(run_out "${o}${e}" PARENT_SCOPE)
 endfunction()
+
+# The CLI pumps the engine only on a command line, never during @sleep: @scan_stats pumps until the scan ends (scan_collect queues
+# the merge) and STATUS pumps until the write queue is empty (the merge ran, the queue keys moved, the saved_merged log went out).
+set(settle "@scan_stats\nSTATUS\n")
 
 if(CASE STREQUAL "soundcloud")
   set(online "soundcloud:soundcloud.com/some-user/tune")
@@ -58,17 +63,20 @@ if(CASE STREQUAL "restart")
   # the save ran earlier and the app quit before the scan: the sticker and the file exist, no scan merged yet
   file(COPY_FILE "${SONG}" "${dir}/lib/${stem}.mod")
   sql(x "INSERT INTO stickers(key,name,value) VALUES('${fkey}','origin','${online}');")
-  run_script("LIBRARY_SCAN ${dir}/lib\n@sleep 3000\n")
+  run_script("LIBRARY_SCAN ${dir}/lib\n${settle}")
 else()
   if(CASE STREQUAL "conflict")
     # the file row is already known and rated 5 with one play: the file value stays, plays add up
     file(COPY_FILE "${SONG}" "${dir}/lib/${stem}.mod")
-    run_script("LIBRARY_SCAN ${dir}/lib\n@sleep 3000\n")
+    run_script("LIBRARY_SCAN ${dir}/lib\n${settle}")
     sql(x "INSERT INTO ratings(key,rating) VALUES('${fkey}',5); INSERT INTO history(key,played_at) VALUES('${fkey}',3);")
     file(REMOVE "${dir}/lib/${stem}.mod")
     sql(x "DELETE FROM songs WHERE key='${fkey}';")
   endif()
-  run_script("SOURCE_SAVE ${online} ${dir}/lib\n@sleep 3000\n")
+  run_script("SOURCE_SAVE ${online} ${dir}/lib\n${settle}")
+  if(NOT run_out MATCHES "saved_merged local:")
+    message(FATAL_ERROR "I285n2c ${CASE}: no saved_merged log line (the shells' toast)")
+  endif()
 endif()
 
 sql(n "SELECT count(*) FROM songs WHERE key='${online}'")
