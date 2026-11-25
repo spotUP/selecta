@@ -52,6 +52,21 @@ static inline void sel_tv_layout_make(sel_tv_layout* L, int32_t w, int32_t h) {
 
 /* Columns col .. col + span - 1 of the 12-column grid: x and w in canvas pixels. Both edges are scaled from the frame so
  * neighbouring spans never overlap or leave a rounding gap. */
+/* I1522-LOOK: a box given in 1920x1080 frame pixels (the mockup's CSS numbers), in canvas pixels: out = x, y, w, h. */
+static inline void sel_tv_box(const sel_tv_layout* L, int32_t x, int32_t y, int32_t w, int32_t h, int32_t out[4]) {
+    out[0] = L->fx + sel_tv_px(L, x);
+    out[1] = L->fy + sel_tv_px(L, y);
+    out[2] = L->fx + sel_tv_px(L, x + w) - out[0];
+    out[3] = L->fy + sel_tv_px(L, y + h) - out[1];
+}
+
+/* I1522-LOOK, design section 5.3: the Queue scene's rows, 100 frame px tall from y 276 down to the safe bottom. */
+#define SEL_TV_QUEUE_TOP 276
+#define SEL_TV_QUEUE_ROW 100
+static inline int sel_tv_queue_rows(void) {
+    return (SEL_TV_FRAME_H - SEL_TV_SAFE_Y - SEL_TV_QUEUE_TOP) / SEL_TV_QUEUE_ROW;
+}
+
 static inline void sel_tv_cols(const sel_tv_layout* L, int col, int span, int32_t* x, int32_t* w) {
     int32_t a = SEL_TV_SAFE_X + col * (SEL_TV_COL_W + SEL_TV_GUTTER);
     int32_t b = a + span * (SEL_TV_COL_W + SEL_TV_GUTTER) - SEL_TV_GUTTER;

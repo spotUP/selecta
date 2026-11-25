@@ -34,6 +34,21 @@ int main(void) {
     sel_tv_cols(&L, 3, 6, &x, &w);
     CHECK(x == 2 * (96 + 3 * 146) && w == 2 * (6 * 146 - 24));
     CHECK(sel_tv_font(&L, 26, 2 * 65536, sizes, 10) == 24); /* 4K on a Retina scale of 2 */
+    { /* I1522-LOOK: mockup boxes map to the canvas; Now Playing art 600 at 96,156, the progress bar spans 96..1824 */
+        int32_t b[4];
+        sel_tv_box(&L, 96, 156, 600, 600, b);
+        CHECK(b[0] == 192 && b[1] == 312 && b[2] == 1200 && b[3] == 1200);
+        sel_tv_layout_make(&L, 2560, 1080);
+        sel_tv_box(&L, 96, 944, 1728, 8, b);
+        CHECK(b[0] == 320 + 96 && b[1] == 944 && b[2] == 1728 && b[3] == 8);
+        sel_tv_layout_make(&L, 1366, 768); /* a non-integer scale: edges round on both sides, so boxes tile without gaps */
+        sel_tv_box(&L, 96, 0, 600, 1, b);
+        x = b[0] + b[2];
+        sel_tv_box(&L, 696, 0, 64, 1, b);
+        CHECK(b[0] == x);
+        CHECK(sel_tv_queue_rows() == 7); /* rows 276 + 7 x 100 = 976, inside the safe bottom 1020 */
+        CHECK(SEL_TV_QUEUE_TOP + sel_tv_queue_rows() * SEL_TV_QUEUE_ROW <= SEL_TV_FRAME_H - SEL_TV_SAFE_Y);
+    }
     for (k = 0; k < SEL_TV_SCENES; k++) {
         CHECK(sel_tv_key('1' + (uint32_t)k, &scene) == SEL_TV_KEY_SCENE && scene == k);
     }
