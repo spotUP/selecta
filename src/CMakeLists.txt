@@ -36,6 +36,7 @@ add_library(selecta_core ${SEL_CORE_KIND}
   engine/collorder.c
   engine/view.c
   uimodel/title.c
+  uimodel/sitekey.c
   engine/prefs.c
   engine/options.c
   engine/format.c

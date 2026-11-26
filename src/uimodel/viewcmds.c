@@ -82,14 +82,6 @@ uint32_t sel_uim_plremove_line(uint32_t playlist_id, uint32_t index, char* out, 
     return playlist_id == 0u ? 0u : done(snprintf(out, cap, "PLAYLIST_REMOVE_SONG %u %u", (unsigned)playlist_id, (unsigned)index), cap);
 }
 
-/* I285n2i: the online sites whose songs SOURCE_SAVE keeps as local files (I285p, I285n2c); the engine and every UI menu ask here. */
-int sel_uim_key_saveable(const char* key) {
-    return key != NULL && (strncmp(key, "youtube:", 8) == 0 || strncmp(key, "soundcloud:", 11) == 0 || strncmp(key, "bandcamp:", 9) == 0 ||
-                           strncmp(key, "mixcloud:", 9) == 0 || strncmp(key, "vimeo:", 6) == 0);
-}
-
-int sel_uim_key_local(const char* key) { return key != NULL && strncmp(key, "local:", 6) == 0; }
-
 /* I285n2i (design section 8): local song rows link to or unlink from an online origin (engine SOURCE_LINK / SOURCE_UNLINK). */
 const char* sel_uim_link_label(uint32_t k) { return k == 0u ? "Add Online Link..." : k == 1u ? "Remove Online Link" : NULL; }
 
