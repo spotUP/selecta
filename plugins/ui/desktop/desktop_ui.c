@@ -17517,6 +17517,10 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
     if (d->dlg_open) { /* the confirm dialog owns the keyboard */
         return dlg_key(d, ev);
     }
+    if (ev->mods == TXT_MOD_ALT && ev->code == 13u) { /* Johan 2026-11-26: Alt+Enter toggles TV fullscreen, as in games and players */
+        (void)desk_send(d, d->tv_mode ? "PREF_SET tv.mode off" : "PREF_SET tv.mode on");
+        return 1;
+    }
     if (d->tv_mode) { /* I1522 T20: TV mode owns the keyboard: 1-6 scenes, G grid, Escape leaves */
         /* LOOK6: Shift-Tab is the one key with a modifier the TV mode takes (previous scene) */
         uint32_t tv_code = ev->mods == TXT_MOD_SHIFT && ev->code == 9u ? SEL_TV_CODE_BACK_TAB : ev->code;
