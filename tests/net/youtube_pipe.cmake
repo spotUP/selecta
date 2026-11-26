@@ -118,11 +118,12 @@ endif()
 #    yt_chapters, the state names chapter 1), and CHAPTER_NEXT is a seek to chapter 2 (314 s): no info JSON flags on that run.
 file(MAKE_DIRECTORY "${dir}/bin5")
 file(MAKE_DIRECTORY "${dir}/tmp5")
-file(REMOVE "${dir}/argv.log")
+# One argv file per run: the I285j3 description fetch runs beside the chapter seek, and shared per-arg appends interleave.
+file(REMOVE_RECURSE "${dir}/argv5")
+file(MAKE_DIRECTORY "${dir}/argv5")
 file(WRITE "${dir}/bin5/yt-dlp" "#!/bin/sh
-for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/argv.log\"; done
+printf '%s\\n' \"$@\" RUN > \"${dir}/argv5/$$\"
 for a in \"$@\"; do case \"$a\" in infojson:*) cp '${CMAKE_CURRENT_LIST_DIR}/../fixtures/youtube/chapters-info.json' \"\${a#infojson:}.info.json\";; esac; done
-printf 'RUN\\n' >> \"${dir}/argv.log\"
 cat '${SONG}'
 ")
 file(CHMOD "${dir}/bin5/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
@@ -136,7 +137,12 @@ need("chapters state" "${o}${e}" "CHAPTERS yt_chapters=7 chapter_count=7 chapter
 need("decoder title wins" "${o}${e}" "RESULT \"title=seleambient ")
 need("extras uploader" "${o}${e}" "RESULT \"composer=Free To Use\"")
 need("extras duration" "${o}${e}" "RESULT \"duration_ms=1862000\"")
-file(READ "${dir}/argv.log" argv)
+file(GLOB runs "${dir}/argv5/*")
+set(argv "")
+foreach(r IN LISTS runs)
+  file(READ "${r}" one)
+  string(APPEND argv "${one}")
+endforeach()
 need("first play info json" "${argv}" "--write-info-json\n-o\ninfojson:[^\n]*/youtube-[^\n]*\n")
 need("chapter seek argv" "${argv}" "--download-sections\n\\*314-\n")
 string(REGEX MATCHALL "--write-info-json" hits "${argv}")
