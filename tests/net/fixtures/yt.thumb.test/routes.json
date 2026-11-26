@@ -1,5 +1,6 @@
 {
   "/vi/AAAAAAAAAAA/maxresdefault.jpg": {"status": 404, "body": "not found\n"},
   "/vi/AAAAAAAAAAA/hqdefault.jpg": {"file": "front.png"},
-  "/vi/BBBBBBBBBBB/maxresdefault.jpg": {"file": "front.png"}
+  "/vi/BBBBBBBBBBB/maxresdefault.jpg": {"file": "front.png"},
+  "/site/cover.jpg": {"file": "front.png"}
 }

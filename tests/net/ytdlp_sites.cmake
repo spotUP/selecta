@@ -16,7 +16,7 @@ for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/argv.log\"; done
 case \" $* \" in *\" -o - \"*) exit 1;; esac
 case \" $* \" in
 *vimeo.com*) echo '{\"entries\":[{\"id\":\"111\",\"title\":\"Vim A\",\"uploader\":\"vu\",\"url\":\"https://vimeo.com/111\",\"duration\":61},{\"id\":\"222\",\"title\":\"Vim B\",\"url\":\"https://vimeo.com/222\"}]}';;
-*) echo '{\"entries\":[{\"id\":\"1\",\"title\":\"Full Title\",\"track\":\"Tune One\",\"artist\":\"Real Artist\",\"album\":\"Album X\",\"uploader\":\"up\",\"duration\":308.6,\"thumbnails\":[{\"url\":\"http://yt.thumb.test/small.jpg\",\"height\":90},{\"height\":720,\"url\":\"http://yt.thumb.test/vi/BBBBBBBBBBB/maxresdefault.jpg\"}],\"webpage_url\":\"https://soundcloud.com/some-user/tune-one?in=x\"},{\"id\":\"2\",\"title\":\"Plain\",\"uploader\":\"upl\",\"url\":\"https://soundcloud.com/user2/plain\"},{\"id\":\"3\",\"title\":\"Bad\",\"webpage_url\":\"https://soundcloud.com/u/a'\\''b\"},{\"id\":\"4\",\"title\":\"Other host\",\"webpage_url\":\"https://evil.example/u/t\"}]}';;
+*) echo '{\"entries\":[{\"id\":\"1\",\"title\":\"Full Title\",\"track\":\"Tune One\",\"artist\":\"Real Artist\",\"album\":\"Album X\",\"uploader\":\"up\",\"duration\":308.6,\"thumbnails\":[{\"url\":\"http://yt.thumb.test/small.jpg\",\"height\":90},{\"height\":720,\"url\":\"http://yt.thumb.test/site/cover.jpg\"}],\"webpage_url\":\"https://soundcloud.com/some-user/tune-one?in=x\"},{\"id\":\"2\",\"title\":\"Plain\",\"uploader\":\"upl\",\"url\":\"https://soundcloud.com/user2/plain\"},{\"id\":\"3\",\"title\":\"Bad\",\"webpage_url\":\"https://soundcloud.com/u/a'\\''b\"},{\"id\":\"4\",\"title\":\"Other host\",\"webpage_url\":\"https://evil.example/u/t\"}]}';;
 esac
 ")
 file(CHMOD "${dir}/bin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
@@ -58,6 +58,7 @@ file(READ "${dir}/argv.log" argv)
 need("helper command" "${argv}" "--dump-single-json\n--flat-playlist\nscsearch25:chip tune\n")
 
 # 4. the cover URL the search stored is fetched by the art step (local fixture, no Demozoo)
+#    (its own /site/cover.jpg: youtube-thumb counts the /vi/<id>/ requests in the shared fixture log)
 file(READ "${WORK}/port" port)
 string(STRIP "${port}" port)
 set(ENV{SELECTA_NET_ALLOW} "127.0.0.1")
