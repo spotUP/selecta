@@ -127,7 +127,7 @@ int main(void) {
     for (;;) {
         sel_engine_pump(e, sink, NULL);
         sel_engine_stats_get(e, &s1);
-        if (st->formats != NULL && st->composers != NULL && st->composer_page != NULL) break;
+        if (st->formats != NULL && st->composers != NULL && st->composer_page != NULL && st->top_composers != NULL) break;
         if (ms_since(&t0) > 5000) break;
         usleep(2000);
     }
@@ -138,6 +138,12 @@ int main(void) {
     CHECK(st->formats != NULL && strcmp(st->formats, "mod") == 0 && strcmp(st->formats + 4, "2") == 0);
     CHECK(st->composers != NULL && strcmp(st->composers, "x") == 0);
     CHECK(st->composer_page != NULL && strcmp(st->composer_page, "x") == 0);
+    /* I1522-SHELVES: the top composers, most songs first, read by the engine itself with no view asking */
+    CHECK(st->top_composers != NULL && strcmp(st->top_composers, "x") == 0 && strcmp(st->top_composers + 4, "2") == 0);
+    CHECK(st->top_composers != NULL && strcmp(st->top_composers + 6, "y") == 0);
+    CHECK(sel_engine_send_line(e, "COMPOSERS_HIDE", pool, sizeof pool) == 0);
+    sel_engine_pump(e, sink, NULL);
+    CHECK(st->composers == NULL && st->top_composers != NULL); /* the TV shelf keeps its rows with the Library page closed */
     CHECK(sel_library_watched_waits() - waits0 == 0u);
     sel_library_watch(was);
 

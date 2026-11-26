@@ -286,6 +286,8 @@ typedef struct sel_state {
     uint32_t library_songs;     /* DUI-P4-18: songs in the catalogue, re-counted when library_serial changes (the Clear Library dialog names it) */
     const char* stats;          /* I192: the stats screen is open: "label\0value\0" pairs read from the stats SQL views, then "\0"; NULL: closed */
     const char* composers;      /* DUI-P4-3: the Library page is open: "canon\0display\0songs\0" per composer (decimal count), then "\0"; NULL: closed */
+    const char* top_composers;  /* I1522-SHELVES: the composers with the most songs, never waiting on a page: "canon\0display\0songs\0" per row, at most
+                                 * SEL_TOP_COMPOSERS, then "\0"; read at the start and after a scan, NULL before the first read and on inline hosts (Amiga) */
     const char* formats;        /* I615c: the song formats of the catalogue after FORMATS_SHOW: "format\0songs\0" per format (decimal count, most songs first), then "\0"; NULL before the first FORMATS_SHOW */
     const char* composer_page;  /* the composer drilled into: "canon\0display\0songs\0", then "key\0name\0" per song, then "\0"; NULL: none */
     const sel_collection_page* collection; /* I678f: the page the last COLLECTION_OPEN of an album, artist or composer built; NULL before the first */
@@ -353,6 +355,9 @@ void sel_engine_scan_info(const sel_engine* e, sel_scan_info* out);
  * scanned, `done` the files started so far, `total` the files the folder holds (counted first). `active` is 1 while
  * a scan runs; the last values stay after it ends. */
 #define SEL_SCAN_FILE_MAX 160u
+
+/* I1522-SHELVES: rows kept in sel_state.top_composers. */
+#define SEL_TOP_COMPOSERS 20u
 
 /* I488: longest composer name or canonical key a library row carries, NUL included. Public so a UI plugin sizes a
  * COMPOSERS_SHOW request from it; src/library/composer.h includes this header and adds no second value. */
