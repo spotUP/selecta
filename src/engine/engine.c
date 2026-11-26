@@ -14,6 +14,7 @@
 #include <selecta/catalogue.h>
 #include <selecta/uimodel/browse.h>
 #include <selecta/uimodel/siinfo.h>
+#include <selecta/uimodel/viewcmds.h>
 #include <selecta/uimodel.h> /* I1481: the SEL_UIM_SEARCH_ACT_* row keys */
 #include <selecta/engine.h>
 #include <selecta/format_label.h>
@@ -6499,10 +6500,7 @@ static void wq_merge_origin_done(sel_engine* e, sel_wq_op* op) {
 }
 
 /* An online song key of a site that saves and links as a file (YouTube and the I285p sites, I285n2c/g). */
-static int origin_site_key(const char* key) {
-    return key != NULL && (strncmp(key, "youtube:", 8) == 0 || strncmp(key, "soundcloud:", 11) == 0 || strncmp(key, "bandcamp:", 9) == 0 ||
-                           strncmp(key, "mixcloud:", 9) == 0 || strncmp(key, "vimeo:", 6) == 0);
-}
+static int origin_site_key(const char* key) { return sel_uim_key_saveable(key); /* I285n2i: one site list, shared with the UI menus */ }
 
 static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
 #if defined(__amigaos__) || defined(AMIGA)

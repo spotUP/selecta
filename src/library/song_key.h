@@ -21,6 +21,8 @@ int sel_song_key_of(const char* ref, char* out, size_t n);
 int sel_song_key_of_url(const char* ref, char* out, size_t n);
 /* Splits a key into source id and path (also declared in source.h). 0 when it has no source. */
 int sel_song_key_split(const char* key, char* source, size_t source_n, char* path, size_t path_n);
+/* I285n2h: the public URL of a song key ("<source>:<path>") through its source's url hook (the origin sticker's Online Link); 1 done, 0 none. */
+int sel_song_url_of_key(const char* key, char* out, size_t n);
 
 /* Calls `fn` once per registered source in registration order: id, display name, home URL (may be NULL) and 1 when its
  * songs live off the machine (the SOURCES command, DUI-P4-3). Returns the rows. Split from source.h for the same reason. */

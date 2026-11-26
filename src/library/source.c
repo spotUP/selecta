@@ -177,6 +177,19 @@ static size_t url_host_prefix(const char* ref, const char** rest, const char** k
     return 0;
 }
 
+int sel_song_url_of_key(const char* key, char* out, size_t n) {
+    char src[64], path[SEL_SONG_KEY_MAX];
+    const sel_source* s;
+
+    if (out == NULL || n == 0 || key == NULL || !sel_song_key_split(key, src, sizeof src, path, sizeof path)) {
+        return 0;
+    }
+    sel_source_register_builtin();
+    s = sel_source_find(src);
+    out[0] = '\0';
+    return s != NULL && s->url != NULL && s->url(path, out, n) && out[0] != '\0';
+}
+
 int sel_song_key_of_url(const char* ref, char* out, size_t n) {
     const char* p;
     const char* kp;
