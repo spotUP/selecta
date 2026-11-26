@@ -951,11 +951,13 @@ static int parse(const char* path, char* scratch, size_t n, sel_tag* out) {
 static const sel_source g_dlna = {
     "dlna", "DLNA", DLNA_HOME,
     "Music from a UPnP / DLNA media server on your network (Synology Media Server, Minidlna, ...).",
-    g_tags, NULL, parse, NULL, NULL, NULL, NULL, NULL, dl_sync,
+    g_tags, parse, NULL, NULL, NULL, NULL, NULL, dl_sync,
     SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_STREAMS | SEL_SOURCE_SEEKABLE, DLNA_HOME, dl_play_url,
     NULL, /* search (I406) */
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* video_url (I285g-2) */
+    NULL, /* extras (I285o3) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

@@ -47,11 +47,16 @@ typedef struct sel_view_src {
     int (*art_artist)(void* ctx, uint32_t album, char* out, uint32_t cap);
     void* art_ctx;
     uint32_t art_generation; /* moves when the albums or their artwork change; the view reads art_id again for every row */
+    /* I1522-YTNAME2: the shown name of a queue path (sel_engine_queue_name: catalogue title of a source key, else the file name). NULL: the
+     * file name. name_generation moves when a pending title lands, so the rows are formatted again. */
+    int (*name)(void* ctx, const char* path, char* out, size_t cap);
+    void* name_ctx;
+    uint32_t name_generation;
 } sel_view_src;
 
 typedef struct sel_view_sig {
     uint32_t source, style, row_count, cursor, window_start, window_rows, queue_version, browse_generation, playing, prefs_generation;
-    uint32_t group_key, drill_n, folder_generation, votes_generation, art_generation;
+    uint32_t group_key, drill_n, folder_generation, votes_generation, art_generation, name_generation;
 } sel_view_sig;
 
 /* Tree and drilldown group table (design doc section 3, VIEW_GROUP): the

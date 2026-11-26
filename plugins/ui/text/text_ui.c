@@ -62,7 +62,7 @@ enum { TUI_INFO_NONE = 0, TUI_INFO_NOWPLAYING = 1, TUI_INFO_SONGINFO = 2 };
 #define TUI_MENU_MAX 10u
 
 /* Menu items (I1190): the song menu in sel_uim_song_menu_label order, the playlist menu, and the playlist picker. */
-enum { MN_PLAY, MN_NEXT, MN_QUEUE, MN_ADDPL, MN_REMOVE, MN_RENAME, MN_DELETE, MN_NEWFOLDER, MN_NEWPL, MN_PLPICK, MN_SRCPICK, MN_QUIT, MN_LOGOUT };
+enum { MN_PLAY, MN_NEXT, MN_QUEUE, MN_ADDPL, MN_REMOVE, MN_RENAME, MN_DELETE, MN_NEWFOLDER, MN_NEWPL, MN_PLPICK, MN_SRCPICK, MN_QUIT, MN_LOGOUT, MN_LINK, MN_UNLINK, MN_SAVE };
 
 typedef struct tui {
     sel_engine* engine;
@@ -129,6 +129,7 @@ typedef struct tui {
     uint32_t cmdline_runs, palette_opens; /* T28 sentinels */
     uint32_t lib_opens, lib_searches;      /* T98 sentinels */
     uint32_t sfacets, ssrc;                /* I1456: search chips on, bit sets (facets Songs 1 Albums 2 Artists 4; one bit per From section in order); 0 = All */
+    uint32_t expand_seen;                  /* I285v: engine expand_runs the page was opened for */
     uint32_t folder_opens;                 /* T83 sentinel: openings of the playlist folder tree */
     uint32_t table_actions;                /* I1184 sentinel: keys that fired a line of the shared action table */
     char table_log[192];                   /* I1184: those lines in order, '|' separated (the tail is kept) */
@@ -560,6 +561,11 @@ static void tui_support_press(tui* u) {
     }
 }
 
+/* I1530c: the Raspberry Pi helper row, after the Support Files row. */
+static int tui_pi_row(uint32_t i) {
+    return i == sel_uim_pref_row_count() + 1u;
+}
+
 static void tui_settings_open(tui* u) {
     if (!u->sup_asked) {
         u->sup_asked = 1;
@@ -568,13 +574,13 @@ static void tui_settings_open(tui* u) {
     u->overlay = 3;
     u->set_edit = 0;
     u->set_opens++;
-    if (u->set_focus > sel_uim_pref_row_count()) {
+    if (u->set_focus > sel_uim_pref_row_count() + 1u) {
         u->set_focus = 0;
     }
 }
 
 static void tui_settings_key(tui* u, const txt_key* k) {
-    uint32_t n = sel_uim_pref_row_count() + 1u; /* + the Support Files row */
+    uint32_t n = sel_uim_pref_row_count() + 2u; /* + the Support Files and Raspberry Pi helper rows */
     const sel_uim_pref_row* r = sel_uim_pref_row_at(u->set_focus);
     size_t len = strlen(u->set_buf);
     if (u->set_edit) {
@@ -601,6 +607,8 @@ static void tui_settings_key(tui* u, const txt_key* k) {
         u->set_focus = 0;
     } else if (k->code == TXT_KEY_END && n > 0) {
         u->set_focus = n - 1u;
+    } else if (r == NULL && tui_pi_row(u->set_focus) && (k->code == TXT_KEY_RIGHT || k->code == 'l' || k->code == 13u || k->code == ' ')) {
+        tui_send(u, "PI_FIND");
     } else if (r == NULL && (k->code == TXT_KEY_RIGHT || k->code == 'l' || k->code == 13u || k->code == ' ')) {
         tui_support_press(u);
     } else if (r != NULL && (k->code == TXT_KEY_LEFT || k->code == 'h')) {
@@ -896,6 +904,16 @@ static int tui_page_key(tui* u, const txt_key* k) {
     } else if (k->code == '/' && u->pg == TUI_PAGE_COLLECTION && tui_drill_filterable(sel_engine_state(u->engine)->collection)) { /* I1442b: filter this source level */
         txt_cmdline_open(&u->cmd);
         u->cmd_mode = 6;
+    } else if (k->code == 'R' && u->pg == TUI_PAGE_COLLECTION && sel_engine_state(u->engine)->collection != NULL &&
+               sel_engine_state(u->engine)->collection->kind == (uint32_t)SEL_LIB_ITEM_SOURCE &&
+               sel_engine_state(u->engine)->collection->drill != (uint32_t)SEL_DRILL_PAGE_NONE) { /* I1521c: Play Random from this browse level */
+        const sel_collection_page* pg = sel_engine_state(u->engine)->collection;
+        char line[420];
+        sel_uim_drill_radio_line(pg->key, pg->drill_path, line, sizeof line);
+        if (line[0] != '\0') {
+            tui_send(u, line);
+            snprintf(u->cmd.status, sizeof u->cmd.status, "Playing random songs from here");
+        }
     } else if ((k->code == 't' || k->code == 'x') && u->pg == TUI_PAGE_COLLECTION) { /* I1440n3: t = next tag (All Tags after the last), x = All Tags */
         const sel_collection_page* pg = sel_engine_state(u->engine)->collection;
         char tag[64], line[128];
@@ -1284,6 +1302,12 @@ static void tui_menu_open(tui* u) {
         for (k = 0; k < (uint32_t)SEL_UIM_SONG_MENU_ITEMS; k++) {
             tui_menu_add(u, k, sel_uim_song_menu_label(k, on_queue), 0);
         }
+        if (sel_uim_key_local(key)) { /* I285n2i (design section 8): a local file links to its online origin */
+            tui_menu_add(u, MN_LINK, sel_uim_link_label(0), 0);
+            tui_menu_add(u, MN_UNLINK, sel_uim_link_label(1), 0); /* shortcut: shown on every local row, the menu does not read the origin sticker */
+        } else if (sel_uim_key_saveable(key)) {
+            tui_menu_add(u, MN_SAVE, "Save to Library", 0);
+        }
         u->mn_pending = (uint32_t)on_queue;
     } else {
         snprintf(u->cmd.status, sizeof u->cmd.status, "No song or playlist under the cursor");
@@ -1345,6 +1369,14 @@ static void tui_menu_sources(tui* u) {
 static void tui_menu_name(tui* u, const char* name) {
     char line[256];
     u->mn_answers++;
+    if (u->mn_pending == (uint32_t)MN_LINK) { /* I285n2i: the typed URL links the song; no folder refresh */
+        if (sel_uim_link_line(0u, u->mn_key, name, line, sizeof line) > 0u) {
+            tui_menu_send(u, line);
+        } else {
+            snprintf(u->cmd.status, sizeof u->cmd.status, "Not an online link");
+        }
+        return;
+    }
     if (u->mn_pending == (uint32_t)MN_RENAME) {
         if (sel_uim_plrename_line(u->mn_id, name, line, sizeof line) > 0u) {
             tui_menu_send(u, line);
@@ -1433,6 +1465,20 @@ static void tui_acct_key(tui* u, uint32_t code) {
 }
 
 /* Takes the request's answer: logged in, or the server's error text on the status line. */
+/* I285v: a playlist search hit became a playlist; open its page so the songs are listed (same trigger as the desktop UI). */
+static void tui_expand_follow(tui* u) {
+    sel_engine_stats es;
+    char key[16];
+    sel_engine_stats_get(u->engine, &es);
+    if (es.expand_runs == u->expand_seen) {
+        return;
+    }
+    u->expand_seen = es.expand_runs;
+    snprintf(key, sizeof key, "%u", (unsigned)es.expand_id);
+    (void)tui_route(u, SEL_ROUTE_HOME_TILE, (uint32_t)SEL_LIB_ITEM_PLAYLIST, es.expand_id, key, "Playlist", "");
+    u->dirty = 1;
+}
+
 static void tui_acct_follow(tui* u) {
     int ok = 0;
     char err[160];
@@ -1495,6 +1541,13 @@ static void tui_menu_pick(tui* u) {
         tui_menu_send(u, "VIEW_ACTIVATE");
     } else if (act == (uint32_t)MN_NEXT || act == (uint32_t)MN_QUEUE) {
         snprintf(line, sizeof line, "%s \"%s\"", act == (uint32_t)MN_NEXT ? "QUEUE_PLAY_NEXT" : "QUEUE_ADD", u->mn_key);
+        tui_menu_send(u, line);
+    } else if (act == (uint32_t)MN_UNLINK) {
+        if (sel_uim_link_line(1u, u->mn_key, NULL, line, sizeof line) > 0u) {
+            tui_menu_send(u, line);
+        }
+    } else if (act == (uint32_t)MN_SAVE) { /* I285n2i: the desktop Save to Library line */
+        snprintf(line, sizeof line, "SOURCE_SAVE \"%s\"", u->mn_key);
         tui_menu_send(u, line);
     } else if (act == (uint32_t)MN_ADDPL) {
         tui_menu_playlists(u);
@@ -2525,9 +2578,9 @@ static void tui_nowplaying_page(tui* u, const sel_state* s) {
     for (k = 0; k < s->queue_count && s->queue[k].id != s->queue_playing; k++) {
     }
     for (first = ++k; k < s->queue_count && k - first < 8u && y + 1u < (u->pv_rows + 2u); k++, y++) {
-        const char* path = s->queue_text + s->queue[k].path_offset;
-        const char* slash = strrchr(path, '/');
-        sel_uim_tidy_title(slash != NULL ? slash + 1 : path, buf, sizeof buf); /* I1387 */
+        char name[256];
+        (void)sel_engine_queue_name(u->engine, s->queue_text + s->queue[k].path_offset, name, sizeof name); /* I1522-YTNAME2 */
+        sel_uim_tidy_title(name, buf, sizeof buf); /* I1387 */
         tui_ptext(u, 1, y, buf, u->pv_w - 2u, tui_style(u, TXT_ROLE_NORMAL));
     }
     /* I1313c: players this machine cannot run, each line as the registry filter wrote it (never derived here). */
@@ -2624,7 +2677,7 @@ static void tui_overlay(tui* u) {
 /* I1188: the Settings screen, one row per shared table row: the label, then the value. */
 static void tui_settings(tui* u) {
     const uint32_t ox = u->ov_x, oy = u->ov_y;
-    uint32_t n = sel_uim_pref_row_count() + 1u, cols = u->ov_w, rows = u->ov_h > 2u ? u->ov_h - 2u : 1u;
+    uint32_t n = sel_uim_pref_row_count() + 2u, cols = u->ov_w, rows = u->ov_h > 2u ? u->ov_h - 2u : 1u;
     uint32_t i, first = 0, y = 2, lw = 26;
     txt_style nrm = tui_style(u, TXT_ROLE_NORMAL), dim = tui_style(u, TXT_ROLE_DIM), cur = tui_style(u, TXT_ROLE_CURSOR);
     char line[160];
@@ -2640,7 +2693,9 @@ static void tui_settings(tui* u) {
         const char* v = r != NULL ? tui_pref(u, r->key) : "";
         txt_style st = i == u->set_focus ? cur : nrm;
         char shown[64];
-        if (r == NULL) {
+        if (r == NULL && tui_pi_row(i)) {
+            snprintf(line, sizeof line, "[%s]  %s", SEL_UIM_PI_FIND_LABEL, sel_uim_pi_status(sel_engine_state(u->engine)->pi_status, tui_pref(u, "pi.address")));
+        } else if (r == NULL) {
             const sel_state* ss = sel_engine_state(u->engine);
             int consent = tui_support_consent(u);
             char status[96];
@@ -2673,7 +2728,7 @@ static void tui_settings(tui* u) {
             snprintf(line, sizeof line, "%s", v[0] != '\0' ? v : "(default)");
         }
         txt_grid_fill(&u->grid, ox + 0, oy + (y) - 1u, cols, 1, ' ', st);
-        txt_grid_text(&u->grid, ox + 2, oy + (y) - 1u, r != NULL ? r->label : "Support Files", lw, st);
+        txt_grid_text(&u->grid, ox + 2, oy + (y) - 1u, r != NULL ? r->label : tui_pi_row(i) ? SEL_UIM_PI_ROW_LABEL : "Support Files", lw, st);
         txt_grid_text(&u->grid, ox + 2u + lw + 2u, oy + (y) - 1u, line, cols > lw + 6u ? cols - lw - 6u : 1u, st);
     }
     txt_grid_text(&u->grid, ox + 2, oy + (rows + 1u) - 1u, "Up Down move   Left Right change   Enter edit text   Esc close", cols - 4u, dim);
@@ -3075,7 +3130,7 @@ static void tui_stills(tui* u, const char* path) {
 
 static void tui_detail(tui* u, const sel_state* s, const sel_uim_region* r) {
     sel_uim_np_line ln[SEL_UIM_NP_LINES_MAX];
-    uint32_t n = sel_uim_np_lines(&u->uim, s, ln, SEL_UIM_NP_LINES_MAX), i, y = (uint32_t)r->y, x = (uint32_t)r->x + 2u;
+    uint32_t n = sel_uim_np_lines(&u->uim, s, u->engine, ln, SEL_UIM_NP_LINES_MAX), i, y = (uint32_t)r->y, x = (uint32_t)r->x + 2u;
     uint32_t w = r->w > 3u ? r->w - 3u : 1u, bottom = (uint32_t)r->y + r->h;
     txt_style lab = tui_style(u, TXT_ROLE_LABEL), val = tui_style(u, TXT_ROLE_VALUE), dim = tui_style(u, TXT_ROLE_DIM);
     for (i = 0; i < r->h; i++) {
@@ -3238,7 +3293,7 @@ static void tui_draw(tui* u) {
             } else if (u->cmd_mode == 5) {
                 snprintf(line, sizeof line, "Note: %s%s%s", txt_cmdline_text(&u->cmd), u->cmd.status[0] ? "   " : "", u->cmd.status);
             } else if (u->cmd_mode == 3) {
-                snprintf(line, sizeof line, "%s name: %s", u->mn_pending == (uint32_t)MN_RENAME ? "Rename" : u->mn_pending == (uint32_t)MN_NEWFOLDER ? "New Folder" : "New Playlist", txt_cmdline_text(&u->cmd));
+                snprintf(line, sizeof line, "%s%s: %s", u->mn_pending == (uint32_t)MN_LINK ? "Online Link URL" : u->mn_pending == (uint32_t)MN_RENAME ? "Rename" : u->mn_pending == (uint32_t)MN_NEWFOLDER ? "New Folder" : "New Playlist", u->mn_pending == (uint32_t)MN_LINK ? "" : " name", txt_cmdline_text(&u->cmd));
             } else {
                 snprintf(line, sizeof line, "%c%s%s%s", u->cmd_mode == 2 || u->cmd_mode == 6 ? '/' : ':', txt_cmdline_text(&u->cmd), u->cmd.status[0] ? "   " : "", u->cmd.status);
             }
@@ -3494,6 +3549,9 @@ static void tui_on_event(void* state, const sel_message* evt) {
             u->src_hint[0] = '\0';
         }
     }
+    if (evt->id == SEL_EVT_LOG && evt->argc > 0 && evt->args[0].type == SEL_ARG_STR && sel_uim_log_toast_text(evt->args[0].v.s) != NULL) {
+        snprintf(u->cmd.status, sizeof u->cmd.status, "%s", sel_uim_log_toast_text(evt->args[0].v.s)); /* I285n2j2: same words as the desktop toast */
+    }
     if (evt->id == SEL_EVT_ERROR && evt->argc > 0) {
         /* I195g: an engine error (for example "open_failed http_status=404 <url>") shows on the status line. */
         char text[96];
@@ -3531,6 +3589,7 @@ static int tui_wait(void* state, uint32_t timeout_ms) {
     tui_briefs_follow(u);
     tui_menu_playlists_follow(u);
     tui_acct_follow(u);
+    tui_expand_follow(u);
     {
         sel_open_progress op;
         if (tui_loading(u, &op)) {

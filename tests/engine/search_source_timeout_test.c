@@ -38,7 +38,7 @@ static int slow_search(const sel_host* host, const char* q, sel_search_sink* out
 }
 
 static const sel_source g_slow = {
-    "i1400slow", "I1400 slow", "", "Stays silent.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, slow_search, NULL, NULL,
+    "i1400slow", "I1400 slow", "", "Stays silent.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, slow_search, NULL, NULL, NULL, NULL,
 };
 
 /* I285d: a SEL_SOURCE_SLOW_SEARCH source (yt-dlp) answers after 1 s, past the 300 ms fan-out cap but inside its own cap. */
@@ -54,7 +54,7 @@ static int flag_search(const sel_host* host, const char* q, sel_search_sink* out
 }
 
 static const sel_source g_flag = {
-    "i285slow", "I285 slow", "", "Slow but allowed.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, SEL_SOURCE_SLOW_SEARCH, NULL, NULL, flag_search, NULL, NULL,
+    "i285slow", "I285 slow", "", "Slow but allowed.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, SEL_SOURCE_SLOW_SEARCH, NULL, NULL, flag_search, NULL, NULL, NULL, NULL,
 };
 
 static unsigned g_done_events;

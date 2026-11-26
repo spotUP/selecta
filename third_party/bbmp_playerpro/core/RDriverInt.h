@@ -40,6 +40,13 @@
 //#define NUMBER_FINETUNES 16
 #define AMIGA_CLOCKFREQ2 14317456
 
+/* I1503A: on AmigaOS (m68k) long double is a 96-bit software or FPU extended type: use double there; the host keeps long double. */
+#ifdef __amigaos__
+#define PP_LDOUBLE double
+#else
+#define PP_LDOUBLE long double
+#endif
+
 #ifdef __GNUC__
 #define HAS_LONG_LONG 1
 #define HAS_LONG_DOUBLE 1

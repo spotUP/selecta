@@ -58,6 +58,9 @@ set(CMAKE_EXE_LINKER_FLAGS_INIT "-m68020 -mcrt=nix20")
 set(CMAKE_C_STANDARD_LIBRARIES "-lm")
 set(CMAKE_CXX_STANDARD_LIBRARIES "-lm")
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+# I1503A: m68k-amigaos-as rejects the @PLTPC/@GOTPC forms -fPIC emits, and Amiga plugins link statically into LoadSeg
+# hunks anyway. CMake applies this override after Compiler/GNU.cmake sets -fPIC, so POSITION_INDEPENDENT_CODE ON is a no-op here.
+set(CMAKE_USER_MAKE_RULES_OVERRIDE "${CMAKE_CURRENT_LIST_DIR}/amiga_no_pic.cmake")
 
 set(CMAKE_FIND_ROOT_PATH "${AMIGA_GCC_ROOT}/m68k-amigaos")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)

@@ -780,12 +780,15 @@ static uint32_t row_art(sel_view* v, const sel_view_src* s, uint32_t slot, uint3
 static void queue_row_text(char* out, const sel_view_src* s, uint32_t idx, const char* votes) {
     const char* path = sel_queue_path(s->queue, idx);
     const char* base = sel_browse_basename(path);
-    char ext[16], label[SEL_FORMAT_LABEL_MAX], label_meta[SEL_FORMAT_LABEL_MAX], tidy[SEL_VIEW_TEXT_MAX];
+    char ext[16], label[SEL_FORMAT_LABEL_MAX], label_meta[SEL_FORMAT_LABEL_MAX], tidy[SEL_VIEW_TEXT_MAX], name[SEL_VIEW_TEXT_MAX];
     sel_format_values fv;
     memset(&fv, 0, sizeof fv);
     lower_ext(base, ext, sizeof ext);
     sel_format_label(ext, label, sizeof label); /* I819: the format field reads "Protracker (mod)" */
     fv.field[SEL_FMT_TITLE] = base;
+    if (s->name != NULL && s->name(s->name_ctx, path, name, sizeof name) == 1) { /* I1522-YTNAME2: youtube:<id> shows its title */
+        fv.field[SEL_FMT_TITLE] = name;
+    }
     fv.field[SEL_FMT_FILE] = base;
     fv.field[SEL_FMT_PATH] = path;
     fv.field[SEL_FMT_FORMAT] = label;
@@ -905,6 +908,7 @@ int sel_view_changed(sel_view* v, const sel_view_src* s, int* structure) {
     now.folder_generation = v->fgen;
     now.votes_generation = s->votes_generation;
     now.art_generation = s->art_generation;
+    now.name_generation = s->name_generation;
     changed = memcmp(&now, &v->last, sizeof now) != 0;
     *structure = v->force_changed || now.source != v->last.source || now.style != v->last.style ||
                  now.window_rows != v->last.window_rows || now.group_key != v->last.group_key;

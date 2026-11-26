@@ -5,6 +5,8 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,12 +35,6 @@ static int ext_is_pac(const char* name) {
     size_t nl = name != NULL ? strlen(name) : 0u;
     return nl >= 5u && name[nl - 4u] == '.' && (name[nl - 3u] | 0x20) == 'p' && (name[nl - 2u] | 0x20) == 'a' &&
            (name[nl - 1u] | 0x20) == 'c';
-}
-
-/* Content probe: the file starts with "PACG" (the extension alone is not enough, ".pac" is used by other formats). */
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    (void)name;
-    return size >= 16u && memcmp(data, "PACG", 4) == 0 ? SEL_PROBE_YES : SEL_PROBE_NO;
 }
 
 static void drop_module(bbsbs_state* s) {
@@ -90,7 +86,7 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
     bbsbs_state* s;
     size_t n;
     if (src->stream != NULL || src->data == NULL || src->path == NULL || strlen(src->path) >= sizeof s->path || src->size < 16u ||
-        !rp_probe(src->data, src->size, src->path) || !ext_is_pac(src->path)) {
+        !bbmp_sbstudio_probe(src->data, src->size, src->path) || !ext_is_pac(src->path)) {
         return NULL;
     }
     s = (bbsbs_state*)host->mem_alloc(host, sizeof *s, SEL_MEM_FAST);
@@ -223,36 +219,27 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[13];
+static sel_tag g_hooks[20];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
-
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t k;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "bbmp_sbstudio");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "pac");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_PRIORITY, 10);
-    set(&g_hooks[12], SEL_TAG_END, 0);
+    k = bbmp_sbstudio_static_hooks(g_hooks); /* NAME..PRIORITY, shared with the Amiga manifest (probe.c) */
+    bbmp_sbstudio_set_tag(&g_hooks[k++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    bbmp_sbstudio_set_tag(&g_hooks[k++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    bbmp_sbstudio_set_tag(&g_hooks[k++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    bbmp_sbstudio_set_tag(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    bbmp_sbstudio_set_tag(&g_hooks[k++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    bbmp_sbstudio_set_tag(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    bbmp_sbstudio_set_tag(&g_hooks[k], SEL_TAG_END, 0);
 
-    set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
-    set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_sbstudio");
-    set(&g_desc[2], SEL_PLUGIN_VERSION, 1);
-    set(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
-    set(&g_desc[4], SEL_TAG_END, 0);
+    bbmp_sbstudio_set_tag(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
+    bbmp_sbstudio_set_tag(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_sbstudio");
+    bbmp_sbstudio_set_tag(&g_desc[2], SEL_PLUGIN_VERSION, 1);
+    bbmp_sbstudio_set_tag(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
+    bbmp_sbstudio_set_tag(&g_desc[4], SEL_TAG_END, 0);
     return g_desc;
 }

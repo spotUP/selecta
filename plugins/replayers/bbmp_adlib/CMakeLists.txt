@@ -7,6 +7,15 @@ set(BBADLIB_ENGINES
   "${BBADLIB_DIR}/ppf_cr.cpp" "${BBADLIB_DIR}/sig_cr.cpp" "${BBADLIB_DIR}/lem_cr.cpp"
   "${BBADLIB_DIR}/mus_cr.cpp" "${BBADLIB_DIR}/cal_cr.cpp" "${BBADLIB_DIR}/vib_cr.cpp" "${BBADLIB_DIR}/fmt_cr.cpp"
   "${BBADLIB_DIR}/misc/edl_cr.cpp")
+if(SEL_AMIGA) # I1503A: LoadSeg module Players/sel_bbmp_adlib, the registry links manifest.c only
+  sel_add_plugin(bbmp_adlib 1 adapter.c shim.cpp ${BBADLIB_ENGINES} "${BBADLIB_DIR}/misc/blast.c" AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBADLIB_DIR}")
+  target_compile_options(sel_seg_bbmp_adlib PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
+  set_target_properties(sel_seg_bbmp_adlib PROPERTIES CXX_STANDARD 17)
+  target_include_directories(sel_seg_bbmp_adlib PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+  target_link_libraries(sel_seg_bbmp_adlib PRIVATE adplug_engine)
+  target_link_libraries(sel_seg_bbmp_adlib PRIVATE stdc++ m)
+  return()
+endif()
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 sel_add_plugin(bbmp_adlib 1 MODULE adapter.c shim.cpp ${BBADLIB_ENGINES} "${BBADLIB_DIR}/misc/blast.c" THIRD_PARTY_INCLUDES "${BBADLIB_DIR}")
 # misc/blast.c is zlib 1.3.1 contrib (zlib licence), which unpacks EdLib's PKWARE implode.

@@ -132,6 +132,16 @@ uint32_t sel_uim_slide_period_ms(const char* pref_value) {
     return ms < 1000u ? 6000u : ms;
 }
 
+int sel_uim_art_video_cover(const sel_ui_art* art, int64_t album) {
+    uint8_t key[64];
+    uint32_t n;
+    if (art == NULL || art->get == NULL || album >= 0) { /* only dz ids (negative, no albums row) carry a dz_key */
+        return 0;
+    }
+    n = art->get(art->ctx, album, "dz_key", key, sizeof key);
+    return n >= 8u && n <= sizeof key && memcmp(key, "youtube:", 8) == 0;
+}
+
 uint32_t sel_uim_art_frames(uint32_t kinds) {
     uint32_t k, n = 0u;
     for (k = 0; k < 8u; k++) {
@@ -338,8 +348,24 @@ static const sel_uim_pref_row g_pref_rows[] = {
     {"sid.rom.basic", "C64 BASIC ROM", SEL_UIM_PREF_ROM, "basic", SEL_UIM_MACH_HOST},
     {"sid.rom.chargen", "C64 Character ROM", SEL_UIM_PREF_ROM, "chargen", SEL_UIM_MACH_HOST},
     {"sources.youtube_login", "YouTube Login (Google may flag heavy use)", SEL_UIM_PREF_CYCLE, "none,safari,chrome,firefox", SEL_UIM_MACH_HOST},
+    {"sources.ytdlp_relay", "Source Relay (http://host:port)", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_AMIGA},
+    {"sources.youtube_relay_key", "Source Relay Key", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_AMIGA},
     {"view.title_format", "Title Format", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_ALL},
     {"view.status_format", "Status Format", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_ALL},
+    {"tv.screen", "TV Screen", SEL_UIM_PREF_CYCLE, "display,airplay,off", SEL_UIM_MACH_HOST}, /* I1390b3 window, I1390d AirPlay stream; Amiga TV after the 060 measures (I1390c) */
+    {"tv.resolution", "TV Resolution", SEL_UIM_PREF_CYCLE, "1280x720,1920x1080,3840x2160", SEL_UIM_MACH_HOST},
+    {"tv.fps", "TV Frame Rate", SEL_UIM_PREF_CYCLE, "24,30,50,60", SEL_UIM_MACH_HOST},
+    /* I1530c: the Raspberry Pi helper group (plan 2026-11-25-pi-offload.md B1); the Find button sits below the rows. */
+    {"pi.address", "Raspberry Pi Helper Address", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_ALL},
+    {"pi.port", "Raspberry Pi Helper Port", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_ALL},
+    {"pi.key", "Raspberry Pi Helper Key", SEL_UIM_PREF_STRING, "", SEL_UIM_MACH_ALL},
+    {"pi.decode", "Raspberry Pi Decodes Hard Formats", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
+    {"pi.catalogue", "Raspberry Pi Catalogue Search", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
+    {"pi.covers", "Raspberry Pi Covers", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
+    {"pi.sources", "Raspberry Pi Online Sources", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
+    {"pi.record", "Raspberry Pi Recording", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
+    {"pi.scrobble", "Raspberry Pi Scrobbling", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
+    {"pi.tls", "Secure Web Through Pi Helper", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL}, /* I1530e, plan B-T4 */
 };
 
 typedef char sel_uim_pref_rows_fit[(sizeof g_pref_rows / sizeof g_pref_rows[0]) <= SEL_UIM_PREF_ROWS_MAX ? 1 : -1];

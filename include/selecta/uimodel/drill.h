@@ -22,6 +22,18 @@ void sel_uim_drill_key(const char* source, const char* path, uint32_t skip, cons
 /* The path one level up from `path`; "" is the first level (also the answer for a first-level path). */
 void sel_uim_drill_up(const char* path, char* out, size_t cap);
 
+/* I1521c: the browse facets (design 2026-11-25-i1521-source-browse.md section 4): list kind ("years"), one-value kind ("year"), label,
+ * and whether the value opens an artist level first (1) or its songs directly (0). Returns the table row for either spelling, or 0. */
+typedef struct {
+    const char* list;
+    const char* one;
+    const char* label;
+    int artists;
+} sel_uim_drill_facet;
+const sel_uim_drill_facet* sel_uim_drill_facet_of(const char* kind);
+/* The DRILL_RADIO ("Play random from here") request line for the open level of `source` and `path`, "" when the level has no scope. */
+void sel_uim_drill_radio_line(const char* source, const char* path, char* out, size_t cap);
+
 /* 1 when the engine filters this level's whole list before windowing (formats, artists, format US name). */
 int sel_uim_drill_engine_find(const char* path);
 /* 1 when the find field shows on this level: engine-find levels while groups are loaded or a find is active; other group levels

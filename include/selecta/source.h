@@ -13,12 +13,6 @@ SEL_EXTERN_C_BEGIN
 #define SEL_SOURCE_ID_MAX 16u   /* longest source id incl. NUL */
 #define SEL_SOURCE_MAX 32u      /* most sources the registry holds; every per-source array (engine SOURCES rows, sync queue, Sources page) is sized by it (I738) */
 
-/* Receives one catalogue row of a full listing (path, size, md5 or NULL, format, artist). */
-typedef struct sel_listing_sink {
-    void* ctx;
-    int (*row)(void* ctx, const char* path, int64_t size, const char* md5, const char* format, const char* artist);
-} sel_listing_sink;
-
 /* Progress of a long listing; `cancel` is polled by the source. */
 typedef struct sel_progress {
     void* ctx;
@@ -55,14 +49,29 @@ typedef struct sel_search_sink {
                    uint32_t duration);
 } sel_search_sink;
 
+/* I285o3: the chapters a source hands the engine; same caps as SEL_CHAPTERS_MAX in engine.h. */
+#define SEL_EXTRAS_CHAPTERS_MAX 64u
+#define SEL_EXTRAS_TITLE_MAX 64u
+#define SEL_EXTRAS_TEXT_MAX 160u
+typedef struct sel_song_extras {
+    uint32_t chapter_count;
+    struct {
+        uint32_t start_ms;
+        char title[SEL_EXTRAS_TITLE_MAX];
+    } chapters[SEL_EXTRAS_CHAPTERS_MAX];
+    /* I285-finish-2: the song's own title, artist (uploader) and length, for sources whose stream carries no tags (yt-dlp pipe) */
+    char title[SEL_EXTRAS_TEXT_MAX];
+    char artist[SEL_EXTRAS_TEXT_MAX];
+    uint32_t duration_ms;
+} sel_song_extras;
+
 typedef struct sel_source {
     const char* id; /* "modland", "hvsc", "asma", "aminet", "sndh", "zxart", "keygenmusic", "local", "hippo", "radio" */
     const char* name;
     const char* home;
     const char* about;
     const sel_tag* tags; /* SEL_SRC_HAS_LISTS, SEL_SRC_HOSTED_BY, SEL_SRC_HAS_MD5, SEL_SRC_TRANSPORTS */
-    int (*listing)(void* st, sel_listing_sink* out, sel_progress* p);
-    /* Format / artist / name from a path: fills out[0..3] (SRC_FORMAT, SRC_ARTIST, SRC_NAME, END); the
+    /* Format / artist / name from a path: fills out[0..4] (SRC_FORMAT, SRC_ARTIST, SRC_NAME, optional SRC_ALBUM, END); the
      * strings are copied into `scratch` (n bytes). 0 when the path has no such structure. */
     int (*parse)(const char* path, char* scratch, size_t n, sel_tag* out);
     const sel_transport* (*transport)(void* st);
@@ -91,6 +100,14 @@ typedef struct sel_source {
     /* I285k step 2: NULL or the rows of a search hit that stands for a list of songs (a YouTube playlist, format "<Source> playlist").
      * `path` is the hit's key part; rows go to `out` like a search. Returns the rows delivered, -1 on failure. May block: worker only. */
     int (*expand)(const sel_host* host, const char* path, sel_search_sink* out);
+    /* I285g-2: NULL or the URL of a video track for the song (Mac desktop video next to the audio), written to `out`. `quality` is the
+     * wanted picture height (a ladder 360/480/720/1080; the source snaps it). 1 resolved, 0 when none (a pref off, no video). May block: the engine
+     * video thread only, never the audio open (I285g-5). A NULL `path` is the cancel, from any thread: it ends the running lookup (kills its
+     * helper) or the one about to start; the hook returns 0 at once. */
+    int (*video_url)(const sel_host* host, const char* path, uint32_t quality, char* out, size_t n);
+    /* I285o3: NULL or the side data of a playing song (chapters). Returns 1 once `out` is filled, 0 while the data is not there
+     * yet (the play pipe writes it before the first audio byte). The engine asks about once a second for 30 s. Must not block. */
+    int (*extras)(const sel_host* host, const char* path, sel_song_extras* out);
 } sel_source;
 enum {
     SEL_SOURCE_REMOTE = 1u,        /* songs live off the machine: fetched through the cache */

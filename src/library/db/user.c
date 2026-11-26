@@ -315,6 +315,17 @@ static int meta_twin(sqlite3* db, const char* key, const char* name, const char*
     return hits == 1;
 }
 
+/* I285n2e (design 4): the online key a saved file was linked to by sticker origin (index stickers_origin leads by value, key lookup is the PK). */
+static int meta_origin(sqlite3* db, const char* key, char* out, size_t cap) {
+    sqlite3_stmt* st = NULL;
+
+    if (sqlite3_prepare_v2(db, "SELECT value FROM stickers WHERE key = ?1 AND name = 'origin' AND value <> '' AND value <> ?1", -1, &st, NULL) != SQLITE_OK) return 0;
+    sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
+    if (sqlite3_step(st) == SQLITE_ROW) snprintf(out, cap, "%s", (const char*)sqlite3_column_text(st, 0));
+    sqlite3_finalize(st);
+    return out[0] != '\0';
+}
+
 int sel_meta_key(sqlite3* db, const char* key, char* out, size_t cap) {
     char src[64], path[1024], md5[64], name[256], artist[256];
     const char* colon;
@@ -350,6 +361,8 @@ int sel_meta_key(sqlite3* db, const char* key, char* out, size_t cap) {
     }
     if (sel_deepsid_key(db, src, path, md5, out, cap) != SEL_DEEPSID_NONE) {
         route = SEL_META_SID;
+    } else if (meta_origin(db, key, out, cap)) {
+        route = SEL_META_ORIGIN;
     } else if (md5[0] != '\0' && sqlite3_prepare_v2(db, "SELECT key FROM songs WHERE md5 = ?1 AND md5 <> '' ORDER BY (source = 'hvsc') DESC, (source = 'amp') DESC, key LIMIT 1",
                                                     -1, &st, NULL) == SQLITE_OK) {
         sqlite3_bind_text(st, 1, md5, -1, SQLITE_STATIC);
@@ -970,6 +983,7 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
         rc = user_exec(lib->db, "INSERT OR REPLACE INTO kept(key, at) VALUES(?1, ?2)", op, 2);
     } else if (op->op == SEL_USER_STICKER_SET && op->name != NULL && op->value != NULL) {
         rc = user_exec(lib->db, "INSERT OR REPLACE INTO stickers(key, name, value) VALUES(?1, ?2, ?3)", op, 3);
+        if (rc == SQLITE_OK && strcmp(op->name, "origin") == 0) rc = user_exec(lib->db, "DELETE FROM song_meta_key WHERE key = ?1", op, 0); /* I285n2g: the meta route follows the link */
     } else if (op->op == SEL_USER_STICKER_GET && op->name != NULL && op->out != NULL && op->out_cap > 0) {
         sqlite3_stmt* st = NULL;
         op->out[0] = '\0';
@@ -990,6 +1004,7 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
     } else if (op->op == SEL_USER_STICKER_DEL && op->name != NULL) {
         rc = user_exec(lib->db, "DELETE FROM stickers WHERE key = ?1 AND name = ?2", op, 4);
         found = rc == SQLITE_OK && sqlite3_changes(lib->db) > 0;
+        if (found && strcmp(op->name, "origin") == 0) rc = user_exec(lib->db, "DELETE FROM song_meta_key WHERE key = ?1", op, 0); /* I285n2g */
     } else if (op->op == SEL_USER_STICKER_LIST && op->out != NULL && op->out_cap > 0) {
         sqlite3_stmt* st = NULL;
         uint32_t used = 0;
@@ -1029,7 +1044,8 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
             " (SELECT group_concat(display, ', ') FROM (SELECT display FROM song_composers WHERE song_key = ?1"
             "  ORDER BY display)),"
             " s.album, s.year, s.genre, (SELECT rating FROM ratings WHERE key = ?1),"
-            " (SELECT COUNT(*) FROM history WHERE key = ?1 AND skipped = 0)" /* I1474: no Liked row, the Rating row already says it */
+            " (SELECT COUNT(*) FROM history WHERE key = ?1 AND skipped = 0)," /* I1474: no Liked row, the Rating row already says it */
+            " (SELECT value FROM stickers WHERE key = ?1 AND name = 'origin')" /* I285n2h: the online key a saved file came from */
             " FROM (SELECT ?1 AS k) q LEFT JOIN songs s ON s.key = q.k",
             -1, &st, NULL);
         if (rc == SQLITE_OK) {
@@ -1042,6 +1058,13 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
                 for (c = 0; c < 9; c++) {
                     rows += (int64_t)panel_put(op->out, op->out_cap, &used, labels[c],
                                                (const char*)sqlite3_column_text(st, c));
+                }
+                { /* I285n2h (design D2): one "Online Link" row with the origin's public URL; the UIs open https rows */
+                    const char* origin = (const char*)sqlite3_column_text(st, 9);
+                    char url[1024];
+                    if (origin != NULL && sel_song_url_of_key(origin, url, sizeof url)) {
+                        rows += (int64_t)panel_put(op->out, op->out_cap, &used, "Online Link", url);
+                    }
                 }
             }
             sqlite3_finalize(st);

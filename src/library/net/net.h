@@ -77,6 +77,14 @@ const char* sel_net_ca_file(void);
  * (the Amiga). The caller frees it. *len is the text length without the NUL. */
 char* sel_net_os_ca_bundle(size_t* len);
 
+/* UDP on the same table (sel_net_close closes it), both back ends (I1004 Amiga, I1530c POSIX). Addresses are dotted
+ * quads. open returns a handle; broadcast enables SO_BROADCAST; send returns 0; recv returns the datagram length or
+ * SEL_NET_E_TIMEOUT after timeout_ms (`from` / `from_port` may be NULL). The environment guard does not apply. */
+int sel_net_udp_open(void);
+int sel_net_udp_broadcast(int h);
+int sel_net_udp_send(int h, const char* ip, unsigned port, const void* data, size_t len);
+int sel_net_udp_recv(int h, void* buf, size_t cap, unsigned timeout_ms, char* from, size_t from_cap, unsigned* from_port);
+
 /* Pure helpers shared by both back ends (src/library/net/netpolicy.c). */
 /* 1 when host is allowed by the allow list (list NULL or empty allows all). */
 int sel_net_allowed(const char* allow_list, const char* host);

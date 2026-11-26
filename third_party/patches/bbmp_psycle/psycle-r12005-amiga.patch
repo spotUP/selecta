@@ -1,0 +1,150 @@
+diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=psycle-plugins w0/diversalis/src/diversalis/stdlib.hpp w/diversalis/src/diversalis/stdlib.hpp
+--- w0/diversalis/src/diversalis/stdlib.hpp	2026-11-24 17:07:12
++++ w/diversalis/src/diversalis/stdlib.hpp	2026-11-24 17:07:53
+@@ -7,7 +7,7 @@
+ #include "compiler.hpp"
+ #include "os.hpp"
+ 
+-#if __cplusplus >= 201103L || __STDC__VERSION__ >= 199901L
++#if (__cplusplus >= 201103L || __STDC__VERSION__ >= 199901L) && !defined SEL_AMIGA // I1503A: libnix libm has no C99 extras
+ 	#define DIVERSALIS__STDLIB__MATH 199901L
+ #endif
+ 
+diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=psycle-plugins w0/psycle/src/psycle/host/FileIO.hpp w/psycle/src/psycle/host/FileIO.hpp
+--- w0/psycle/src/psycle/host/FileIO.hpp	2026-11-24 17:07:13
++++ w/psycle/src/psycle/host/FileIO.hpp	2026-11-24 17:08:38
+@@ -172,6 +172,10 @@
+ 			}
+ 
+ 			bool Read(int32_t & x) { return Read(reinterpret_cast<uint32_t&>(x)); }
++#ifdef SEL_AMIGA // I1503A: int32_t is long here, so int and unsigned (UINT) are their own types
++			bool Read(int & x) { return Read(reinterpret_cast<uint32_t&>(x)); }
++			bool Read(unsigned int & x) { return Read(reinterpret_cast<uint32_t&>(x)); }
++#endif
+ 
+ 			bool ReadBE(uint32_t & x) {
+ 				uint8_t data[4];
+@@ -188,6 +192,10 @@
+ 			}
+ 
+ 			bool Write(int32_t x) { return Write(reinterpret_cast<uint32_t&>(x)); }
++#ifdef SEL_AMIGA // I1503A
++			bool Write(int x) { return Write(static_cast<uint32_t>(x)); }
++			bool Write(unsigned int x) { return Write(static_cast<uint32_t>(x)); }
++#endif
+ 		///\}
+ 
+ 		///\name 64 bits
+diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=psycle-plugins w0/psycle/src/psycle/host/NewMachine.hpp w/psycle/src/psycle/host/NewMachine.hpp
+--- w0/psycle/src/psycle/host/NewMachine.hpp	2026-11-24 17:07:13
++++ w/psycle/src/psycle/host/NewMachine.hpp	2026-11-24 17:09:21
+@@ -40,7 +40,7 @@
+ 		public:
+ 			int Outputmachine;
+ 			std::string psOutputDll;
+-			int32_t shellIdx;
++			int  shellIdx;
+ 			static int pluginOrder;
+ 			static bool pluginName;
+ 			static int selectedClass;
+diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=psycle-plugins w0/psycle/src/psycle/host/Player.cpp w/psycle/src/psycle/host/Player.cpp
+--- w0/psycle/src/psycle/host/Player.cpp	2026-11-24 17:07:13
++++ w/psycle/src/psycle/host/Player.cpp	2026-11-24 17:08:38
+@@ -103,7 +103,11 @@
+ 	try {
+ 		// start the scheduling threads
+ 		for(std::size_t i(0); i < thread_count; ++i)
++#ifndef SEL_AMIGA // I1503A: no threads on AmigaOS, the helper runs with one
+ 			threads_.push_back(new thread(boost::bind(&Player::thread_function, this, i)));
++#else
++			(void)i;
++#endif
+ 	} catch(...) {
+ 		{ scoped_lock lock(mutex_);
+ 			stop_requested_ = true;
+diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=psycle-plugins w0/psycle/src/psycle/host/Song.cpp w/psycle/src/psycle/host/Song.cpp
+--- w0/psycle/src/psycle/host/Song.cpp	2026-11-24 17:07:13
++++ w/psycle/src/psycle/host/Song.cpp	2026-11-24 17:09:21
+@@ -56,7 +56,7 @@
+ 		{
+ 			defaultPatLines = lines;
+ 		}
+-		bool Song::CreateMachine(MachineType type, int x, int y, char const* psPluginDll, int songIdx,int32_t shellIdx)
++		bool Song::CreateMachine(MachineType type, int x, int y, char const* psPluginDll, int songIdx,int  shellIdx)
+ 		{
+ 			Machine* pMachine = CreateMachine(type, psPluginDll, songIdx, shellIdx);
+ 			if (pMachine) {
+@@ -70,7 +70,7 @@
+ 				return false;
+ 			}
+ 		}
+-		Machine* Song::CreateMachine(MachineType type, char const* psPluginDll,int songIdx,int32_t shellIdx)
++		Machine* Song::CreateMachine(MachineType type, char const* psPluginDll,int songIdx,int  shellIdx)
+ 		{
+ 			Machine* pMachine(0);
+ 			Plugin* pPlugin(0);
+@@ -233,7 +233,7 @@
+ 			DeleteAllPatterns();
+ 		}
+ 
+-		bool Song::ReplaceMachine(Machine* origmac, MachineType type, int x, int y, char const* psPluginDll, int songIdx,int32_t shellIdx)
++		bool Song::ReplaceMachine(Machine* origmac, MachineType type, int x, int y, char const* psPluginDll, int songIdx,int  shellIdx)
+ 		{
+ 			CExclusiveLock lock(&semaphore, 2, true);
+ 			assert(origmac);
+@@ -2277,7 +2277,7 @@
+ 								pTempMac->PreLoad(pFile,program,instance);
+ 								assert(instance < OLD_MAX_PLUGINS);
+ 								if(instance < 0 || instance >= OLD_MAX_PLUGINS) RiffFile::Damaged("a VST machine"); // modland: the assert is not in a release build
+-								int32_t shellIdx=0;
++								int  shellIdx=0;
+ 								if((!vstL[instance].valid) || (!Global::machineload().lookupDllName(vstL[instance].dllName,temp,MACH_VST,shellIdx)))
+ 								{
+ 									berror=true;
+diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=psycle-plugins w0/psycle/src/psycle/host/Song.hpp w/psycle/src/psycle/host/Song.hpp
+--- w0/psycle/src/psycle/host/Song.hpp	2026-11-24 17:07:13
++++ w/psycle/src/psycle/host/Song.hpp	2026-11-24 17:09:21
+@@ -183,12 +183,12 @@
+ 			int GetFreeMachine() const ;
+ 			/// creates a new machine in this song.
+ 		public:
+-			Machine* CreateMachine(MachineType type, char const* psPluginDll,int songIdx,int32_t shellIdx);
++			Machine* CreateMachine(MachineType type, char const* psPluginDll,int songIdx,int  shellIdx);
+ 		public:
+ 			/// creates a new machine in this song.
+-			bool CreateMachine(MachineType type, int x, int y, char const* psPluginDll, int songIdx,int32_t shellIdx=0);
++			bool CreateMachine(MachineType type, int x, int y, char const* psPluginDll, int songIdx,int  shellIdx=0);
+ 			/// Creates a new machine, replacing an existing one.
+-			bool ReplaceMachine(Machine* origmac, MachineType type, int x, int y, char const* psPluginDll, int songIdx,int32_t shellIdx=0);
++			bool ReplaceMachine(Machine* origmac, MachineType type, int x, int y, char const* psPluginDll, int songIdx,int  shellIdx=0);
+ 			/// exchanges the position of two machines.
+ 			bool ExchangeMachines(int one, int two);
+ 			/// destroy a machine of this song.
+diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=psycle-plugins w0/psycle/src/psycle/host/machineloader.hpp w/psycle/src/psycle/host/machineloader.hpp
+--- w0/psycle/src/psycle/host/machineloader.hpp	2026-11-24 17:07:13
++++ w/psycle/src/psycle/host/machineloader.hpp	2026-11-24 17:09:21
+@@ -11,8 +11,8 @@
+ 	public:
+ 		MachineLoader(){};
+ 		virtual ~MachineLoader(){};
+-		virtual bool lookupDllName(const std::string & name, std::string & result, MachineType type, int32_t& shellIdx) = 0;
+-		virtual bool TestFilename(const std::string & name,const int32_t shellIdx) = 0;
++		virtual bool lookupDllName(const std::string & name, std::string & result, MachineType type, int & shellIdx) = 0;
++		virtual bool TestFilename(const std::string & name,const int  shellIdx) = 0;
+ 
+ 		virtual void LoadPluginInfo(bool verify=true) = 0;
+ 		virtual void ReScan(bool regenerate=true) = 0;
+diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=psycle-plugins w0/psycle/src/psycle/host/plugincatcher.hpp w/psycle/src/psycle/host/plugincatcher.hpp
+--- w0/psycle/src/psycle/host/plugincatcher.hpp	2026-11-24 17:07:13
++++ w/psycle/src/psycle/host/plugincatcher.hpp	2026-11-24 17:09:21
+@@ -33,8 +33,8 @@
+ 		public:
+ 			PluginCatcher();
+ 			virtual ~PluginCatcher();
+-			/*override*/ bool lookupDllName(const std::string& name, std::string & result, MachineType tye,int32_t& shellIdx);
+-			/*override*/ bool TestFilename(const std::string & name,const int32_t shellIdx);
++			/*override*/ bool lookupDllName(const std::string& name, std::string & result, MachineType tye,int & shellIdx);
++			/*override*/ bool TestFilename(const std::string & name,const int  shellIdx);
+ 			/*override*/ void LoadPluginInfo(bool verify=true);
+ 			/*override*/ void ReScan(bool regenerate=true);
+ 			/*override*/ bool IsLoaded(){ return _numPlugins>0; }

@@ -302,6 +302,18 @@ static void make_parent_drawer(const char* path) {
     (void)sel_config_mkdir(dir);
 }
 
+/* 1 when the meta table holds `key` (a one-time pass already ran). */
+static int meta_has(sqlite3* db, const char* key) {
+    sqlite3_stmt* st = NULL;
+    int has = 0;
+    if (sqlite3_prepare_v2(db, "SELECT 1 FROM meta WHERE key=?1", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
+        has = sqlite3_step(st) == SQLITE_ROW;
+    }
+    sqlite3_finalize(st);
+    return has;
+}
+
 sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint32_t account, const char* path) {
     sel_library* lib = host->mem_alloc(host, sizeof *lib, SEL_MEM_FAST);
     char sql[80];
@@ -344,11 +356,25 @@ sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint
     sqlite3_busy_handler(lib->db, busy_wait, lib);
     /* I625a8f: one trace line per statement between open_v2 and "migrate begin", so the log says which one pays for the first
      * sqlite_master parse. */
+    /* A :memory: database lives wholly in the heap and cannot evict, and every table and index is at least one page: the 79
+     * pages of a V30 scan outgrow the 59 page slots of the small tier, and each extra 4 KiB page (4096 + header) takes an
+     * 8 KiB memsys5 block. V28-V30 added five indexes (five more pages, 40 KiB) and the :memory: scan ran out at peak 400640
+     * of the 430 KiB heap part. 1 KiB pages make each overflow page a 2 KiB block; must run before the first table. File
+     * databases keep 4 KiB pages: their cache is capped at the slots and never overflows. */
+    if (g_heap_bytes <= HEAP_SMALL_BYTES && strcmp(path, ":memory:") == 0 &&
+        sqlite3_exec(lib->db, "PRAGMA main.page_size=1024", NULL, NULL, NULL) != SQLITE_OK) {
+        goto fail;
+    }
     sel_library_trace(host, "first statement begin PRAGMA cache_size", 0);
     if (!set_cache_size(lib->db)) {
         goto fail;
     }
     sel_library_trace(host, "PRAGMA cache_size done", 0);
+#ifdef __EMSCRIPTEN__
+    /* I694b: WASMFS OPFS unlink() reports success but keeps the file, so a deleted rollback journal would come back as a hot
+     * journal and roll back the last commit on the next open. TRUNCATE empties the journal instead of deleting it. */
+    sqlite3_exec(lib->db, "PRAGMA journal_mode=TRUNCATE", NULL, NULL, NULL);
+#endif
     if (!sel_schema_migrate(lib->db, host) || !sel_library_register_regexp(lib->db)) {
         goto fail;
     }
@@ -356,6 +382,13 @@ sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint
     if (sqlite3_exec(lib->db, "INSERT INTO meta(key, value) SELECT 'cover_photo_backfill', '1' WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = 'cover_photo_backfill')", NULL, NULL, NULL) == SQLITE_OK &&
         sqlite3_changes(lib->db) == 1) {
         sel_art_photo_backfill(lib->db); /* I1488c: one-off over covers scraped before the marker; new photo covers are marked by composer_art */
+    }
+    if (!meta_has(lib->db, "origin_backfill")) { /* I285n2l (design 2026-11-25-i285n2 D6a): once; a failed pass retries on the next open */
+        int merged = 0;
+        if (sel_library_origin_backfill(lib->db, &merged) == SQLITE_OK) {
+            sqlite3_exec(lib->db, "INSERT OR REPLACE INTO meta(key, value) VALUES('origin_backfill', '1')", NULL, NULL, NULL);
+        }
+        sel_library_trace(host, "origin backfill merged", merged);
     }
     sqlite3_snprintf((int)sizeof sql, sql, "INSERT OR REPLACE INTO meta(key, value) VALUES('account', '%u')", account);
     sel_user_rating_pending_refresh(lib);
@@ -500,6 +533,8 @@ static void handle_request(sel_library* lib, const sel_message* req, sel_message
         sel_library_remove(lib, (const sel_remove_batch*)req->args[0].v.s, reply);
     } else if (req->id == SEL_LIB_REQ_MOVE && req->argc == 1) {
         sel_library_move(lib, (const sel_move*)req->args[0].v.s, reply);
+    } else if (req->id == SEL_LIB_REQ_MERGE_ORIGIN) {
+        sel_library_merge_origin(lib, req->argc == 1 ? (const sel_merge_origin_out*)req->args[0].v.s : NULL, reply);
     } else if (req->id == SEL_LIB_REQ_META && req->argc == 1) {
         sel_library_meta(lib, (const sel_meta_op*)req->args[0].v.s, reply);
     } else if (req->id == SEL_LIB_REQ_ANNOTATE && req->argc == 1) {
@@ -607,6 +642,23 @@ int sel_library_sticker_get(sel_library* lib, const char* key, const char* name,
     op.out = out;
     op.out_cap = cap;
     return user_call(lib, &op) == 2;
+}
+
+/* I1521a-HVSCONLINE: see db.h. */
+int sel_library_chip_fill(sel_library* lib, const char* key, const char* chip1, const char* chip2, uint32_t clock_hz) {
+    const char* chips[2] = {chip1, chip2};
+    char name[40], value[12], have[12];
+    int i, rc = 1;
+
+    snprintf(value, sizeof value, "%lu", (unsigned long)clock_hz);
+    for (i = 0; i < 2; i++) {
+        if (chips[i] == NULL || chips[i][0] == '\0') continue;
+        snprintf(name, sizeof name, "chip.%s", chips[i]);
+        if (sel_library_sticker_get(lib, key, name, have, sizeof have) && strcmp(have, value) == 0) continue;
+        if (!sel_library_sticker_set(lib, key, name, value)) return 0;
+        rc = 2;
+    }
+    return rc;
 }
 
 int sel_library_sticker_get_many(sel_library* lib, const char* name, const char* keys, char* out, uint32_t cap, uint32_t* done) {

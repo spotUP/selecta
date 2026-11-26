@@ -3,7 +3,7 @@
 # I710u: builds bbmp's Psycle helper and Psycle's native plugins from the vendored sources. Adapted from bbmp tools/build-psycle.sh
 # (bbmp 19d87098, GPL-3.0-or-later): no svn (the Psycle r12005 tree is in src/), the patches come from third_party/patches/bbmp_psycle,
 # sed is portable (macOS and GNU). Needs a C++14 g++/clang++, python3, patch, tar, bzip2.
-#   build.sh <out dir> <work dir>      out: bin/bbmp-psycle, lib/psycle-plugins/*.dylib|so, COPYING.psycle
+#   [SEL_AMIGA=1 PREPARE_ONLY=1] build.sh <out dir> <work dir>      out: bin/bbmp-psycle, lib/psycle-plugins/*.dylib|so, COPYING.psycle
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PATCHES="$HERE/../patches/bbmp_psycle"
@@ -38,6 +38,10 @@ sedi 's/inline void WaveDataController::Work(/inline void Work(/' "$H/Sampler.hp
 sedi 's/process_cputime_supported = false;/process_cpu_time_supported = false;/' "$W/universalis/src/universalis/os/clocks.cpp"
 sedi '/^ *template void XMInstrument::WaveData<short>::Init();/d' "$H/XMInstrument.cpp"
 sedi 's/#elif defined __arm__$/#elif defined __arm__ || defined __aarch64__/' "$W/diversalis/src/diversalis/cpu.hpp"
+# Amiga (I1503A): m68k patch (no threads, no dlopen, no 3dnow); PREPARE_ONLY=1 stops here, for the Amiga CMake build, which compiles
+# the prepared tree itself into the LoadSeg module sel_bbmp_psycle.
+if [ -n "${SEL_AMIGA:-}" ]; then patch -s -d "$W" -p1 < "$PATCHES/psycle-r12005-amiga.patch"; sedi "s/changeValue(0)/changeValue(0L)/" "$W/psycle-helpers/src/psycle/helpers/amigasvx.cpp"; fi
+if [ -n "${PREPARE_ONLY:-}" ]; then exit 0; fi
 UNIQUE=-fno-gnu-unique
 if [ "$(uname -s)" = Darwin ]; then CXX="$CXX -Wno-c++11-narrowing -include $MY/compat/darwin.h"; UNIQUE=; LIBDL=; else LIBDL=-ldl; fi
 U="$W/universalis/src/universalis"

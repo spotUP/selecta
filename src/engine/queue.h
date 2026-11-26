@@ -42,6 +42,9 @@ int sel_queue_insert(sel_queue* q, uint32_t at, const char* path, uint32_t* id_o
  * SEL_QUEUE_NONE when there is no such id. Bumps the version. */
 uint32_t sel_queue_remove(sel_queue* q, uint32_t id);
 
+/* Replaces the path of entry `id` in place; 0 when the id is unknown or the arena is full. Bumps the version. */
+int sel_queue_retarget(sel_queue* q, uint32_t id, const char* path);
+
 /* Drops every entry; ids keep counting. Bumps the version. */
 void sel_queue_clear(sel_queue* q);
 
