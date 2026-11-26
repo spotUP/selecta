@@ -49,7 +49,16 @@ int sel_pi_url(char* out, size_t n, const char* addr, unsigned port, const char*
                const char* value);
 /* Plan A5 route rule: 1 when a song goes to the Pi decode stream, that is Pi decode is on in Settings, no native player
  * can take the song on this CPU tier (native_ok 0), and the helper at addr:port is healthy. A native player always
- * wins (Johan: only formats the Amiga struggles with). Engine caller waits on the A4 PCM stream player (I1530d). */
+ * wins (Johan: only formats the Amiga struggles with). The engine calls it in prepare_slot when no player took the song (I1530d). */
 int sel_pi_route_decode(int pi_decode_on, int native_ok, const char* addr, unsigned port, sel_pi_probe_fn probe);
+
+/* I1530d (plan A4): POSTs the song to http://addr:port/pcm?key=&name=&rate=&ch=2 and writes the reply to `out_path`
+ * behind the 16-byte pipcm header ("SELPCM16", rate and channels as big-endian u32; plugins/replayers/pipcm/probe.h),
+ * the file the pipcm player opens. The Pi renders the whole song before the first byte, so the first-byte limit is
+ * long (two minutes). 1 on a 200 audio/L16 reply with samples; on any failure the file is removed and 0 returned. */
+#define SEL_PI_PCM_HEADER 16u
+void sel_pi_pcm_header(unsigned char out[SEL_PI_PCM_HEADER], unsigned long rate, unsigned long channels);
+int sel_pi_decode_file(const char* addr, unsigned port, const char* key, const char* name, unsigned rate,
+                       const void* song, size_t size, const char* out_path);
 
 #endif

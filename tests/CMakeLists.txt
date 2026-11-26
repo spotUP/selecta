@@ -1444,6 +1444,14 @@ if(NOT SEL_AMIGA)
   target_include_directories(pi_helper_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
   target_link_libraries(pi_helper_test PRIVATE selecta_library selecta_core)
   add_test(NAME pi-helper COMMAND pi_helper_test)
+  # I1530d: the Pi PCM header (pi_helper.c) and the pipcm player (plugins/replayers/pipcm) agree; the player renders it.
+  add_executable(pipcm_test net/pipcm_test.c "${PROJECT_SOURCE_DIR}/plugins/replayers/pipcm/adapter.c"
+    "${PROJECT_SOURCE_DIR}/plugins/replayers/pipcm/probe.c")
+  target_include_directories(pipcm_test PRIVATE "${PROJECT_SOURCE_DIR}/src/library" "${PROJECT_SOURCE_DIR}/plugins/replayers/pipcm")
+  target_compile_definitions(pipcm_test PRIVATE SEL_PLUGIN_KIND_BUILD=1)
+  target_link_libraries(pipcm_test PRIVATE selecta_library selecta_core selecta_plugin_shared)
+  add_test(NAME pipcm COMMAND pipcm_test)
+  set_tests_properties(pipcm PROPERTIES TIMEOUT 30 PASS_REGULAR_EXPRESSION "pipcm_ok")
   # I706d: the About view model holds the module credits (the SunVox credit text from plugins/replayers/sunvox_lib/CREDITS.txt).
   add_executable(uim_about_test uimodel/about_test.c)
   target_link_libraries(uim_about_test PRIVATE selecta_uimodel selecta_core)

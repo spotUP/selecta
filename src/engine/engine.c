@@ -3290,6 +3290,41 @@ static void no_replayer_detail(char* out, size_t cap, const char* path, const ch
 /* Prepares the idle slot `idx` with the song at `path` (all allocation, file
  * read, RP_OPEN and RP_START happen here) and publishes it through the swap
  * ring. On failure the slot stays free and the error is reported. */
+/* I1530d (plan 2026-11-25-pi-offload.md section 2 A4/A5): no player on this machine took the song. With Pi decode on
+ * in Settings and the helper healthy, the Pi renders it to PCM; the reply lands in <config dir>/pi_pcm_<slot>.tmp
+ * (one file per slot, so a playing slot's file is never rewritten) and opens as a file stream for the pipcm player.
+ * NULL on any Pi failure: the caller keeps today's no_replayer path. Blocks the command thread for the upload and
+ * the Pi render (there is no download thread on the Amiga). */
+static uint8_t* pi_decode_song(sel_engine* e, uint32_t idx, const char* path, const uint8_t* data, size_t size,
+                               sel_file_stream** fs, size_t* headn) {
+    const char* addr = e->prefs.value[SEL_PREF_PI_ADDRESS];
+    unsigned port = (unsigned)strtoul(e->prefs.value[SEL_PREF_PI_PORT], NULL, 10);
+    const char* base = path;
+    const char* p;
+    char tmp[SEL_BROWSE_PATH_MAX];
+    uint8_t* head = NULL;
+#if defined(__amigaos__) || defined(AMIGA)
+    const unsigned rate = 22050u; /* Paula plays below 28 kHz; half the bytes over the Amiga's slow network */
+#else
+    const unsigned rate = 44100u;
+#endif
+    if (e->config_dir[0] == '\0' ||
+        !sel_pi_route_decode(strcmp(e->prefs.value[SEL_PREF_PI_DECODE], "on") == 0, 0, addr, port, NULL)) {
+        return NULL;
+    }
+    for (p = path; *p != '\0'; p++) {
+        if (*p == '/' || *p == ':') {
+            base = p + 1;
+        }
+    }
+    if (snprintf(tmp, sizeof tmp, "%s/pi_pcm_%u.tmp", e->config_dir, (unsigned)idx) >= (int)sizeof tmp ||
+        !sel_pi_decode_file(addr, port, e->prefs.value[SEL_PREF_PI_KEY], base, rate, data, size, tmp)) {
+        return NULL;
+    }
+    *fs = sel_file_stream_open(e->host, tmp, &head, headn);
+    return *fs != NULL ? head : NULL;
+}
+
 static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t subsong,
                         uint32_t skip_ms, const char* err_detail, uint32_t queued) {
     sel_slot* sl = &e->slot[idx];
@@ -3349,6 +3384,16 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
         const sel_tag* inner = unpack_archived_module(e, path, &data, &size);
         if (inner != NULL) {
             hooks = inner;
+        }
+    }
+    if (hooks == NULL && live == NULL && fs == NULL && data != NULL && size > 0) {
+        size_t pcm_n = 0;
+        uint8_t* pcm = pi_decode_song(e, idx, path, data, size, &fs, &pcm_n);
+        if (pcm != NULL) {
+            e->host->mem_free(e->host, data);
+            data = pcm;
+            size = pcm_n;
+            hooks = find_replayer(e, data, size, path); /* pipcm claims the header */
         }
     }
     if (hooks == NULL) {
