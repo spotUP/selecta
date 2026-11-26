@@ -2509,6 +2509,7 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
         snprintf(e->dup_played, sizeof e->dup_played, "%s", best);
         e->dup_redirects++;
         path = best;
+        if (pm->has_best == 2) emit_log(e, "file_missing_online", best); /* I285n2j: the shells' toast "File missing, playing online" */
     }
     memset(&inl, 0, sizeof inl);
     if (pm != NULL && pm->net_done) {
@@ -3544,7 +3545,7 @@ static void play_meta_run(sel_engine* e) {
     char key[SEL_DEFERRED_PATH_MAX + 8];
     memset(m, 0, sizeof *m);
     snprintf(m->path, sizeof m->path, "%s", e->pm_want);
-    m->has_best = sel_library_best_source(e->lib, m->path, m->best, sizeof m->best) != 0;
+    m->has_best = sel_library_best_source(e->lib, m->path, m->best, sizeof m->best); /* 2: the file is gone, best = its origin (I285n2j) */
     sel_library_song_config_get(e->lib, m->path, m->cfg, sizeof m->cfg);
     song_key(m->path, key, sizeof key);
     if (key[0] != '\0') m->loud_ok = sel_library_loudness_get_ex(e->lib, key, &m->cdb, &m->provisional) != 0;
@@ -6429,6 +6430,8 @@ static void wq_save_done(sel_engine* e, sel_wq_op* op) {
     scan_request(e, op->s[1]);
 }
 
+#endif
+
 /* Writer side of the merge: folds every online row that has a saved file into the file row (I285n2b), idempotent. rc: 0 failed, 1 nothing merged, 1+n merged. */
 static void wq_merge_origin_run(sel_library* lib, sel_wq_op* op) {
     sel_message reply;
@@ -6451,8 +6454,6 @@ static void wq_merge_origin_done(sel_engine* e, sel_wq_op* op) {
     if (e->save_pairs > 0u) emit_queue_changed(e);
     e->save_pairs = 0u;
 }
-#endif
-
 static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
 #if defined(__amigaos__) || defined(AMIGA)
     (void)m;
@@ -6513,14 +6514,11 @@ static void scan_start_next(sel_engine* e) {
 static void sync_start_next(sel_engine* e);
 static void search_start_next(sel_engine* e);
 
-/* I285n2c: after a scan every saved file merges with its online row (the sticker `origin` is the persistent link). */
+/* I285n2c: after a scan every saved file merges with its online row (the sticker `origin` is the persistent link). Runs on Amiga too:
+ * a saved row whose file is gone re-keys to its origin there as well (I285n2j). */
 static void merge_origin_submit(sel_engine* e) {
-#if !defined(__amigaos__) && !defined(AMIGA)
     sel_wq_op* op = wq_new(e, wq_merge_origin_run, wq_merge_origin_done, NULL, NULL, NULL);
     if (op != NULL) wq_submit(e);
-#else
-    (void)e;
-#endif
 }
 
 static void scan_collect(sel_engine* e) {
