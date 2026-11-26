@@ -46,7 +46,7 @@ fi
 
 # tv: pyatv gives atvremote (AirPlay play_url); pair once by hand: atvremote --id <atv> --protocol airplay pair
 case ",$(sed -n 's/^features=//p' "$CONF")," in *,tv,*)
-    PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install pyatv || echo "pyatv install failed; tv needs it" >&2 ;;
+    (umask 022; PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install pyatv) || echo "pyatv install failed; tv needs it" >&2 ;;
 esac
 
 # sources (plan C1): the yt-dlp relay is selecta-cli ytrelay on port 8285 with the same shared key. It needs a

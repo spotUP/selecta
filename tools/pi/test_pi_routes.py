@@ -166,6 +166,20 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(tv(Req(), "tv.m3u8"), (200, "application/vnd.apple.mpegurl", b"#EXTM3U"))
         self.assertEqual(tv(Req(), "../../etc/passwd")[0], 404)
 
+    def test_missing_helper_binary_answers_http_error(self):
+        def gone(a, **k):
+            raise FileNotFoundError(2, "No such file", a[0])
+
+        pr.run = gone
+        routes, open_ = {}, {}
+        pr.register({"features": "decode,covers"}, routes, open_)
+        self.assertEqual(routes["/pcm"](Req(b"MOD"), q())[0], 415)
+        self.assertEqual(routes["/cover"](Req(b"jpeg"), q(w=64))[0], 503)
+        pr.popen = gone
+        routes, open_ = {}, {}
+        pr.register({"features": "record"}, routes, open_)
+        self.assertEqual(routes["/record/start"](Req(), q(name="a"))[0], 503)
+
     def test_register_only_enabled_features(self):
         routes, open_ = {}, {}
         pr.register({"features": "covers,scrobble"}, routes, open_)

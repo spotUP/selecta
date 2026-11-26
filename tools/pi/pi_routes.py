@@ -390,20 +390,36 @@ def make_tv(cfg):
     return tv
 
 
+def guarded(path, handler):
+    """A missing helper binary (selecta-cli, ffmpeg, atvremote: FileNotFoundError from run/popen) answers a clear
+    HTTP error instead of killing the request with an empty reply: 415 for /pcm (no decoder on this Pi), else 503."""
+    def wrapped(*a):
+        try:
+            return handler(*a)
+        except FileNotFoundError as e:
+            tool = os.path.basename(str(e.filename or "helper"))
+            if path == "/pcm":
+                return _err(415, "no decoder on this Pi (%s missing)" % tool)
+            return _err(503, "helper %s missing on this Pi" % tool)
+    return wrapped
+
+
 def register(cfg, routes, open_prefixes):
     feats = set(f for f in cfg.get("features", "").split(",") if f)
     if "decode" in feats:
-        routes["/pcm"] = make_pcm(cfg)
+        routes["/pcm"] = guarded("/pcm", make_pcm(cfg))
     if "tls" in feats:
-        routes["/fetch"] = fetch
+        routes["/fetch"] = guarded("/fetch", fetch)
     if "covers" in feats:
-        routes["/cover"] = cover
+        routes["/cover"] = guarded("/cover", cover)
     if "catalogue" in feats:
-        routes["/search"] = make_search(cfg)
-        routes["/parse"] = make_parse(cfg)
+        routes["/search"] = guarded("/search", make_search(cfg))
+        routes["/parse"] = guarded("/parse", make_parse(cfg))
     if "record" in feats:
-        routes["/record/start"], routes["/record/stop"] = make_record(cfg)
+        start, stop = make_record(cfg)
+        routes["/record/start"] = guarded("/record/start", start)
+        routes["/record/stop"] = guarded("/record/stop", stop)
     if "scrobble" in feats:
-        routes["/scrobble"] = make_scrobble(cfg)
+        routes["/scrobble"] = guarded("/scrobble", make_scrobble(cfg))
     if "tv" in feats:
-        open_prefixes["/tv/"] = make_tv(cfg)
+        open_prefixes["/tv/"] = guarded("/tv/", make_tv(cfg))
