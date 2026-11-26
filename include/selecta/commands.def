@@ -80,8 +80,6 @@ SEL_CMD(SOURCE_SAVE, "ss?", "playlists", "key [dir]", "Save to Library as File")
 /* I285n2g: links a local song with its online song by URL (sticker origin, merges an existing online row, file wins); UNLINK drops it */
 SEL_CMD(SOURCE_LINK, "ss", "playlists", "key url", "Add Online Link")
 SEL_CMD(SOURCE_UNLINK, "s", "playlists", "key", "Remove Online Link")
-/* I285v: lists the tracks of a playlist hit (its song key `source:path`) as the search view's hits; ERROR not_a_playlist for any other key. */
-SEL_CMD(SOURCE_DRILL, "s", "playlists", "key", "Open Playlist Hit")
 /* DUI-P4-3 Sources tab: one LIBRARY_RESULT per registered source (SRC_KEY id, SRC_KIND, SRC_NAME, SRC_PATH home, SRC_ENABLED, SRC_COUNT songs, SRC_SEARCHABLE 1 when the source has a search hook and can be named in SOURCE_SEARCH, I406a) */
 SEL_CMD(SOURCES, "", "playlists", "", "List Sources")
 SEL_CMD(STATS_SHOW, "", "view", "", "Show Statistics")

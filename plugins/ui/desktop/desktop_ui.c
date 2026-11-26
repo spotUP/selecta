@@ -519,7 +519,6 @@ typedef struct desk {
     uint32_t open_waits;     /* I1460: scripted naps spent before a `wait` for a song open in flight */
     uint32_t src_waits;      /* I889: headless naps spent waiting for the final SOURCES answer */
     uint32_t sync_waits;     /* I1077d: headless naps spent waiting for a running LIBRARY_SYNC to end */
-    int on_drilled;          /* I285v: the rows are a playlist hit's tracks (SOURCE_DRILL); Escape re-sends the kept query */
     uint32_t on_state;       /* online search: 0 none, 1 waiting for the answer, 2 answered */
     uint32_t on_n, on_count, on_searches, on_drawn, on_plays, on_radio_plays, on_saves; /* rows kept, the engine's hit count, SOURCE_SEARCH lines sent, rows drawn, hits played, radio entries played from the source page */
     struct { char key[128], title[72], artist[40], format[12]; sel_gui_rect rect; int drawn; } on_row[120]; /* the SOURCE_SEARCH hits (the engine caps at 120) */
@@ -12466,7 +12465,6 @@ static void online_fire(desk* d) {
     desk_send(d, line);
     d->on_state = 1u;
     d->on_n = 0u;
-    d->on_drilled = 0;
     d->on_searches++;
     d->searches++;
     d->search_on = 1;
@@ -12636,17 +12634,6 @@ static int online_click(desk* d, sel_gui_rect pm, int32_t x, int32_t y) {
     }
     for (k = 0; k < d->on_n; k++) {
         if (d->on_row[k].drawn && in_rect(d->on_row[k].rect, x, y)) {
-            if (strcmp(d->on_row[k].format, "YouTube playlist") == 0) { /* I285v: a playlist hit opens its tracks; Escape returns to the search */
-                char line[160];
-                snprintf(line, sizeof line, "SOURCE_DRILL \"%s\"", d->on_row[k].key);
-                desk_send(d, line);
-                d->on_state = 1u;
-                d->on_n = 0u;
-                d->on_drilled = 1;
-                d->repaint = 1;
-                d->uim.dirty |= SEL_UIM_DIRTY_ALL;
-                return 1;
-            }
             /* I994e (D6): the hit plays inside the hit list, so the next hits follow; k is the engine's hit index (both cap at 120) */
             desk_play_context(d, (uint32_t)SEL_UIM_LIST_HITS, 0u, sel_engine_state(d->engine)->search_serial, k, "Search");
             d->on_plays++;
@@ -17711,10 +17698,6 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
         if (a != NULL && desk_send(d, a->line)) {
             d->actions_fired++;
         }
-        return 1;
-    }
-    if (d->on_drilled && d->page == SEL_UIM_PG_SEARCH && ev->code == 27u && ev->mods == 0u) { /* I285v: back from a playlist's tracks to the search */
-        online_fire(d);
         return 1;
     }
     if (d->stats_open && ev->code == 27u) { /* Escape collapses the Library statistics panel (I455) */
