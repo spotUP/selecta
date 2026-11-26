@@ -20,6 +20,10 @@
 #include <cstring>
 #include <string>
 #include <unistd.h>
+#include <strings.h>
+#ifndef M_PI /* m68k libnix math.h: no M_PI (I1503A) */
+#define M_PI 3.14159265358979323846
+#endif
 #include <vector>
 
 using namespace mline;
