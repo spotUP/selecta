@@ -45,7 +45,7 @@ sql(x "INSERT INTO songs(key,source,path) VALUES('${fkey}','local','${dir}/lib/m
 
 # a URL of no online site: link_failed, nothing linked
 run_script("SOURCE_LINK \"${fkey}\" https://example.com/x\nSOURCE_LINK \"${fkey}\" radio:foo\nSTATUS\n")
-string(REGEX MATCHALL "link_failed" fails "${run_out}")
+string(REGEX MATCHALL "ERROR link_failed" fails "${run_out}")
 list(LENGTH fails nf)
 expect("link_failed answers" "${nf}" "2")
 sql(n "SELECT count(*) FROM stickers WHERE key='${fkey}' AND name='origin'")

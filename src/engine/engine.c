@@ -6438,7 +6438,9 @@ static void wq_save_done(sel_engine* e, sel_wq_op* op) {
 
         if (song_extras_of(e, op->s[3], &ex) && ex.chapter_count > 0u) {
             for (i = 0; i < ex.chapter_count && i < SEL_EXTRAS_CHAPTERS_MAX; i++) {
-                char* t = text + n + (size_t)snprintf(text + n, sizeof text - n, "%lu\t", (unsigned long)ex.chapters[i].start_ms);
+                size_t pre = (size_t)snprintf(text + n, sizeof text - n, "%lu\t", (unsigned long)ex.chapters[i].start_ms);
+                char* t = text + n + pre;
+                n += pre; /* keep the start_ms prefix; the title goes after it */
                 n += (size_t)snprintf(text + n, sizeof text - n, "%s\n", ex.chapters[i].title);
                 for (; *t != '\0'; t++) {
                     if (*t == '\t' || (*t == '\n' && t[1] != '\0')) *t = ' '; /* a title tab or newline would break the line format */
