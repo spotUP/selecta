@@ -1491,7 +1491,7 @@ void DivSample::render(unsigned int formatMask) {
   }
   if (NOT_IN_FORMAT(DIV_SAMPLE_DEPTH_IMA_ADPCM)) { // IMA ADPCM
     if (!initInternal(DIV_SAMPLE_DEPTH_IMA_ADPCM,samples)) return;
-    int delta[2];
+    int32_t delta[2]; // m68k int32_t is long: adpcm_create_context takes int32_t*
     delta[0]=0;
     delta[1]=0;
 

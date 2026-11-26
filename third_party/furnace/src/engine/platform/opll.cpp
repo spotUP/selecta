@@ -44,7 +44,7 @@ const unsigned char visMapOPLL[9]={
 };
 
 void DivPlatformOPLL::acquire_nuked(short** buf, size_t len) {
-  thread_local int o[2];
+  thread_local int32_t o[2]; // m68k int32_t is long: the chip cores take int32_t*
   thread_local int os;
 
   for (int i=0; i<11; i++) {
