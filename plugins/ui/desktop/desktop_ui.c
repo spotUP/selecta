@@ -162,7 +162,7 @@ typedef struct song_row {
 enum { PT_CANVAS = 0, PT_SONG, PT_SIDEBAR, PT_MAIN, PT_TRANSPORT, PT_PROGRESS, PT_VOLUME, PT_STATUS, PT_FOCUS, PT_TIP,
        PT_OVERLAY, PT_VISUAL, PT_COUNT };
 
-enum { SIDE_CHIPS = 6 }; /* I610, I678b: the kind chips of the Your Library sidebar */
+enum { SIDE_CHIPS = SEL_UIM_SIDE_CHIPS }; /* I610, I678b: the kind chips of the Your Library sidebar (the shared table's count; I1394 added Formats) */
 #define SIDE_LIB_MAX 64u /* I608: playlists the sidebar list holds */
 
 /* I678h3: the artist, album and album id of one collection page song, read from the db row once per reload (sel_engine_song_meta). */
@@ -6253,6 +6253,7 @@ static const char* col_kind_label(const desk* d) {
     return d->col_kind == (uint32_t)SEL_LIB_ITEM_ALBUM      ? "Album"
            : d->col_kind == (uint32_t)SEL_LIB_ITEM_ARTIST   ? "Artist"
            : d->col_kind == (uint32_t)SEL_LIB_ITEM_COMPOSER ? "Composer"
+           : d->col_kind == (uint32_t)SEL_LIB_ITEM_FORMAT   ? "Format"
            : d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE   ? "Source"
            : d->col_kind == (uint32_t)SEL_LIB_ITEM_LOCAL    ? "Source"
                                                             : "Playlist";
@@ -10832,7 +10833,7 @@ static const char* library_dump_build(desk* d) {
             sel_engine_stats cst;
             sel_engine_stats_get(d->engine, &cst);
             o = dump_put(d, o, "collection kind=%s opens=%u dominants=%u cover=%d color=%08x top=%08x tag=[%s] sort=%u q=[%s] shown=%u of=%u search=%d sortbtn=%d,%d,%d,%d find=%d,%d,%d,%d header_art_px=%d flat=%u views=%u orders=%u eshown=%u\n",
-                         d->col_kind == 0u ? "playlist" : d->col_kind == (uint32_t)SEL_LIB_ITEM_ALBUM ? "album" : d->col_kind == (uint32_t)SEL_LIB_ITEM_ARTIST ? "artist" : d->col_kind == (uint32_t)SEL_LIB_ITEM_COMPOSER ? "composer" : d->col_kind == COL_LIKED ? "liked" : d->col_kind == (uint32_t)SEL_LIB_ITEM_RECENT ? "recent" : d->col_kind == (uint32_t)SEL_LIB_ITEM_LOCAL ? "local" : "source",
+                         d->col_kind == 0u ? "playlist" : d->col_kind == (uint32_t)SEL_LIB_ITEM_ALBUM ? "album" : d->col_kind == (uint32_t)SEL_LIB_ITEM_ARTIST ? "artist" : d->col_kind == (uint32_t)SEL_LIB_ITEM_COMPOSER ? "composer" : d->col_kind == COL_LIKED ? "liked" : d->col_kind == (uint32_t)SEL_LIB_ITEM_RECENT ? "recent" : d->col_kind == (uint32_t)SEL_LIB_ITEM_LOCAL ? "local" : d->col_kind == (uint32_t)SEL_LIB_ITEM_FORMAT ? "format" : "source",
                          (unsigned)cst.collection_opens, (unsigned)art_dominants(d->art), d->col_cover, (unsigned)d->col_color, (unsigned)d->col_top,
                          d->col_tag, (unsigned)d->col_sort, d->col_q, (unsigned)d->pls_vn, (unsigned)d->pls_n, d->col_search, (int)cs.x, (int)cs.y, (int)cs.w, (int)cs.h,
                          (int)cf.x, (int)cf.y, (int)cf.w, (int)cf.h, (int)pls_cover_rect(d, pmn).w, (unsigned)d->col_flat_draws,

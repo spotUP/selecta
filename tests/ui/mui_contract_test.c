@@ -2902,12 +2902,12 @@ static void test_newfolder(void) {
  * the function mui_control_fire calls for CTL_LIB_PREV and CTL_LIB_NEXT; it steps with the desktop chips' clamp and runs the
  * desktop's filter pass. The sentinel is sel_uim_lfilter_passes (one pass per press), so a press that skipped the shared pass fails. */
 static void test_libfilter(void) {
-    static const char* const want[SEL_UIM_LFILTERS] = {"All", "Playlists", "Albums", "Artists", "Composers", "Sources", "Local Files"};
+    static const char* const want[SEL_UIM_LFILTERS] = {"All", "Playlists", "Albums", "Artists", "Composers", "Sources", "Local Files", "Formats"};
     sel_engine_library_item items[4];
     char label[32];
     uint32_t f = 0u, rows = 9u, i, passes = sel_uim_lfilter_passes(), presses = mui_libfilter_presses();
     const char* src = ui_source();
-    CHECK(SEL_UIM_LFILTERS == 7u, "filter count %u", (unsigned)SEL_UIM_LFILTERS);
+    CHECK(SEL_UIM_LFILTERS == 8u, "filter count %u", (unsigned)SEL_UIM_LFILTERS);
     f = mui_libfilter_press(f, -1, NULL, items, 4, &rows, label, sizeof label);
     CHECK(f == 0u && strcmp(label, "All") == 0 && rows == 0u, "previous at All stays: filter %u label '%s'", (unsigned)f, label);
     for (i = 1u; i < SEL_UIM_LFILTERS; i++) {
@@ -2915,7 +2915,7 @@ static void test_libfilter(void) {
         CHECK(f == i && strcmp(label, want[i]) == 0, "next press %u gives filter %u label '%s'", (unsigned)i, (unsigned)f, label);
     }
     f = mui_libfilter_press(f, 1, NULL, items, 4, &rows, label, sizeof label);
-    CHECK(f == SEL_UIM_LFILTERS - 1u && strcmp(label, "Local Files") == 0, "next at the last filter stays: %u '%s'", (unsigned)f, label);
+    CHECK(f == SEL_UIM_LFILTERS - 1u && strcmp(label, "Formats") == 0, "next at the last filter stays: %u '%s'", (unsigned)f, label);
     f = mui_libfilter_press(f, -1, NULL, items, 4, &rows, label, sizeof label); /* I831: the left button is the x with a filter in force */
     CHECK(f == 0u && strcmp(label, "All") == 0, "the left button with a filter in force clears to All: %u '%s'", (unsigned)f, label);
     CHECK(mui_libfilter_presses() == presses + SEL_UIM_LFILTERS + 2u, "press counter %u", (unsigned)(mui_libfilter_presses() - presses));

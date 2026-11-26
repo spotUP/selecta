@@ -807,7 +807,7 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
 #define CTL_DOOR_BASE 0x2200L /* MUI-P4-0: one button per sidebar door */
 #define MUI_DOOR_MAX 8u
 #define CTL_SIDE_BASE 0x2900L /* I793: the Your Library sidebar presses, CTL_SIDE_BASE + MUI_SIDE_* */
-enum { MUI_SIDE_TITLE = 0, MUI_SIDE_CREATE, MUI_SIDE_EXPAND, MUI_SIDE_CARD, MUI_SIDE_CHIP, MUI_SIDE_ROW = MUI_SIDE_CHIP + 6,
+enum { MUI_SIDE_TITLE = 0, MUI_SIDE_CREATE, MUI_SIDE_EXPAND, MUI_SIDE_CARD, MUI_SIDE_CHIP, MUI_SIDE_ROW = MUI_SIDE_CHIP + SEL_UIM_SIDE_CHIPS,
        MUI_SIDE_COUNT = MUI_SIDE_ROW + MUI_SIDEBAR_ROWS }; /* I1480: the S6 rows, 26 ids, inside SPAN_CTL_SIDE_BASE 256 */
 #define CTL_CRUMB_BASE 0x2400L /* MUI-P4-2: one button per breadcrumb piece */
 #define CTL_P4_BASE 0x2300L /* MUI-P4: CTL_P4_BASE + P4_* */

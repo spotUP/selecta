@@ -13,10 +13,14 @@ enum {
     SEL_LIB_ITEM_ARTIST = 5,
     SEL_LIB_ITEM_COMPOSER = 6,
     SEL_LIB_ITEM_SOURCE = 7,
-    SEL_LIB_ITEM_KINDS = 8
+    SEL_LIB_ITEM_FORMAT = 8, /* I1394: one song format of the whole library (key and name = songs.format, songs = its count) */
+    SEL_LIB_ITEM_KINDS = 9
 };
 #define SEL_LIB_ITEM_BIT(kind) (1u << (kind))
-#define SEL_LIB_ITEM_ALL ((1u << SEL_LIB_ITEM_KINDS) - 1u)
+/* The kinds the All chip lists. I1394: Formats is left out (a long list of format rows would bury the playlists); only its own
+ * chip asks for it. SEL_LIB_ITEM_EVERY is every kind the library call can list. */
+#define SEL_LIB_ITEM_ALL ((1u << SEL_LIB_ITEM_FORMAT) - 1u)
+#define SEL_LIB_ITEM_EVERY ((1u << SEL_LIB_ITEM_KINDS) - 1u)
 #define SEL_LIB_ITEM_PINNED_MASK \
     (SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_LIKED) | SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_RECENT) | SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_LOCAL))
 
