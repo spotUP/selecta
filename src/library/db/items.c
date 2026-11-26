@@ -494,11 +494,13 @@ static const char* drill_sql(uint32_t level) {
     case SEL_DRILL_CHIP_SONGS:
         return DRILL_SONG " JOIN stickers k ON k.key=s.key WHERE s.source=?1 AND k.name='chip.'||?2 AND s.artist IS NULLIF(?3,'')"
                           " ORDER BY s.name COLLATE NOCASE, s.id LIMIT ?5 OFFSET ?4";
-    case SEL_DRILL_FACETS: /* one distinct scan of each partial index; an empty index costs one seek */
+    case SEL_DRILL_FACETS: /* one distinct scan of each partial index; an empty index costs one seek. I1521a-DRILLFIX: the chips count
+                            * stops at the first song of the source per chip name (9 ms; the full join was 110 ms on 109k stickers). */
         return "SELECT 'years',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND year>0 GROUP BY year)),NULL,'',''"
                " UNION ALL SELECT 'groups',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND publisher<>'' GROUP BY publisher)),NULL,'',''"
                " UNION ALL SELECT 'albums',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND album<>'' GROUP BY album)),NULL,'',''"
-               " UNION ALL SELECT 'chips',(SELECT COUNT(*) FROM (SELECT 1 FROM stickers k CROSS JOIN songs s ON s.key=k.key WHERE s.source=?1 AND k.name GLOB 'chip.?*' GROUP BY k.name)),NULL,'',''";
+               " UNION ALL SELECT 'chips',(SELECT COUNT(*) FROM (SELECT DISTINCT name FROM stickers WHERE name GLOB 'chip.?*') n"
+               " WHERE EXISTS(SELECT 1 FROM stickers k CROSS JOIN songs s ON s.key=k.key WHERE k.name=n.name AND s.source=?1)),NULL,'',''";
     default: return NULL;
     }
 }
