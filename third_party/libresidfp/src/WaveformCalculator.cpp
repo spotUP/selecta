@@ -24,7 +24,9 @@
 #include "siddefs-fp.h"
 
 #include <map>
+#ifndef SEL_NO_THREADS /* Amiga (I1503A): single task, m68k-amigaos-gcc has no std::mutex */
 #include <mutex>
+#endif
 #include <cmath>
 
 namespace reSIDfp
@@ -49,7 +51,9 @@ using cw_cache_t = std::map<const CombinedWaveformConfig*, rc_matrix_t>;
 
 cw_cache_t PULLDOWN_CACHE;
 
+#ifndef SEL_NO_THREADS
 std::mutex PULLDOWN_CACHE_Lock;
+#endif
 
 WaveformCalculator* WaveformCalculator::getInstance()
 {
@@ -251,7 +255,9 @@ WaveformCalculator::WaveformCalculator() :
 
 rc_matrix_t WaveformCalculator::buildPulldownTable(ChipModel model, CombinedWaveforms cws)
 {
+#ifndef SEL_NO_THREADS
     std::lock_guard<std::mutex> lock(PULLDOWN_CACHE_Lock);
+#endif
 
     const int modelIdx = model == MOS6581 ? 0 : 1;
     const CombinedWaveformConfig* cfgArray;

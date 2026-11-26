@@ -4,6 +4,7 @@
  * plays until the host stops it (the song length database, I605, supplies HVSC lengths). Seek
  * renders and discards, as SID state cannot be jumped. */
 #include "openroms.h"
+#include "probe.h"
 #include "shim.h"
 
 #include <selecta/plugin.h>
@@ -81,53 +82,7 @@ static uint32_t rp_cfg_applied(void* state) {
     return sid_shim_cfg_applied(((sid_state*)state)->shim);
 }
 
-/* Polly Tracker (I710ar, Aleksi Eeben 2005): a .mod that is no Amiga module. The song has no header and no
- * magic: it is the tracker's own save, which its module-to-SID tool puts behind a 962-byte C64 player at $0801.
- * No spec exists; the shape is read off the five Modland songs (all start with the byte 0xAE, 14 KB to 46 KB).
- * Claimed only for the name ".mod", the first byte, a size that fits the C64's memory behind the player and no
- * Amiga module signature at 1080 (M.K., M!K!, FLT4/8, 4CHN/6CHN/8CHN, nnCH, CD81, OCTA, OKTA). */
-#define POLLY_LOAD     0x0801u
-#define POLLY_PLAYER   962u
-#define POLLY_HEADER   0x7Cu /* the RSID v2 header in front of the player */
-#define POLLY_END_HIGH 43u   /* in the player: the high byte of the module's last address */
-#define POLLY_TEXTS    0x16u /* the header's name, author and released texts, 3 x 32 bytes */
-#define POLLY_MIN_SIZE 512u
-#define POLLY_MAX_SIZE (0x10000u - POLLY_LOAD - (POLLY_PLAYER - 2u))
-
-static int polly_has_ext(const char* name) {
-    size_t n = name != NULL ? strlen(name) : 0u;
-    return n >= 4u && name[n - 4u] == '.' && (name[n - 3u] | 0x20) == 'm' && (name[n - 2u] | 0x20) == 'o' &&
-           (name[n - 1u] | 0x20) == 'd';
-}
-
-static int polly_has_amiga_magic(const uint8_t* d, size_t size) {
-    static const char* const magic[] = {"M.K.", "M!K!", "FLT4", "FLT8", "4CHN", "6CHN", "8CHN", "CD81", "OCTA", "OKTA"};
-    size_t i;
-    if (size < 1084u) {
-        return 0;
-    }
-    for (i = 0; i < sizeof magic / sizeof magic[0]; i++) {
-        if (memcmp(d + 1080u, magic[i], 4) == 0) {
-            return 1;
-        }
-    }
-    return (d[1082] == 'C' && d[1083] == 'H' && d[1080] >= '1' && d[1080] <= '3' && d[1081] >= '0' && d[1081] <= '9');
-}
-
-static int polly_shape(const uint8_t* d, size_t size) {
-    return size >= POLLY_MIN_SIZE && size <= POLLY_MAX_SIZE && d[0] == 0xAEu && !polly_has_amiga_magic(d, size);
-}
-
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    if (size >= 0x76u && (memcmp(data, "PSID", 4) == 0 || memcmp(data, "RSID", 4) == 0)) {
-        return SEL_PROBE_YES;
-    }
-    if (size > 0u && polly_has_ext(name) && polly_shape(data, size)) {
-        return SEL_PROBE_YES;
-    }
-    return SEL_PROBE_NO;
-}
-
+/* Polly Tracker (I710ar): the probe lives in probe.c. */
 /* The song as an RSID: header and player, the module behind them, byte 43 of the player set to the high byte of
  * the module's last address, the three header texts cleared and the title set to the file's stem. The caller
  * frees the result with host->mem_free. */
@@ -151,7 +106,7 @@ static uint8_t* polly_tune(const sel_host* host, const uint8_t* mod, size_t size
         }
     }
     n = strlen(stem);
-    if (polly_has_ext(stem)) {
+    if (sid_polly_has_ext(stem)) {
         n -= 4u;
     }
     if (n == 0u) {
@@ -183,7 +138,7 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
     memset(s, 0, sizeof *s);
     s->host = host;
     if (src->size >= 4u && memcmp(src->data, "PSID", 4) != 0 && memcmp(src->data, "RSID", 4) != 0 &&
-        polly_shape(src->data, src->size)) {
+        sid_polly_shape(src->data, src->size)) {
         size_t tune_size = 0;
         uint8_t* tune = polly_tune(host, src->data, src->size, src->path, &tune_size);
         if (tune != NULL) {
@@ -302,7 +257,7 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[15];
+static sel_tag g_hooks[16];
 static sel_tag g_desc[5];
 
 static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
@@ -311,24 +266,21 @@ static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
 }
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t n;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t)"sid");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t)"sid,psid,mod");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_CFG_APPLIED, SEL_TAG_FN(rp_cfg_applied));
-    set(&g_hooks[12], SEL_RP_MUTE, SEL_TAG_FN(rp_mute));
-    set(&g_hooks[13], SEL_RP_VIZ_SID, SEL_TAG_FN(rp_viz_sid));
-    set(&g_hooks[14], SEL_TAG_END, 0);
+    n = sid_static_hooks(g_hooks); /* probe.c: shared with the Amiga manifest (I427e) */
+    set(&g_hooks[n++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    set(&g_hooks[n++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    set(&g_hooks[n++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    set(&g_hooks[n++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    set(&g_hooks[n++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    set(&g_hooks[n++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    set(&g_hooks[n++], SEL_RP_CFG_APPLIED, SEL_TAG_FN(rp_cfg_applied));
+    set(&g_hooks[n++], SEL_RP_MUTE, SEL_TAG_FN(rp_mute));
+    set(&g_hooks[n++], SEL_RP_VIZ_SID, SEL_TAG_FN(rp_viz_sid));
+    set(&g_hooks[n], SEL_TAG_END, 0);
 
     set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
     set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t)"sid");
