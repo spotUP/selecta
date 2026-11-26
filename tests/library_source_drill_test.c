@@ -157,10 +157,12 @@ int main(int argc, char** argv) {
     check(n >= 1 && n <= 27, "letters: at most # plus A-Z");
     n = level(lib, "letter artists", SEL_DRILL_LETTER_ARTISTS, "A", "", 0);
     check(n == WINDOW && strncmp(first, "Artist ", 7) == 0, "letter A lists the Artist names");
-    sqlite3_exec(lib->db, "INSERT INTO stickers(key, name, value) SELECT key, CASE WHEN id % 11 = 0 THEN 'chip.MOS 6581' ELSE 'chip.AY-3-8910' END, '985248'"
+    sqlite3_exec(lib->db, "INSERT INTO stickers(key, name, value) SELECT key, CASE WHEN id % 11 = 1 THEN 'chip.MOS 6581' ELSE 'chip.AY-3-8910' END, '985248'"
                           " FROM songs WHERE source='modland' AND id % 11 IN (0, 1);", NULL, NULL, NULL);
     n = level(lib, "chips", SEL_DRILL_CHIPS, "", "", 0);
     check(n == 2 && strcmp(first, "MOS 6581") == 0, "chips: groups the chip.<Name> stickers, label without the prefix, biggest first");
+    n = level(lib, "facets chips", SEL_DRILL_FACETS, "", "", 0); /* the chips count of the facet row runs the same join, now with stickers */
+    check(n == 4, "facets: still 4 rows, in budget, once the source has chip stickers");
     level(lib, "chip artists", SEL_DRILL_CHIP_ARTISTS, "MOS 6581", "", 0);
     snprintf(artist, sizeof artist, "%s", first);
     n = level(lib, "chip songs", SEL_DRILL_CHIP_SONGS, "MOS 6581", artist, 0);

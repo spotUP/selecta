@@ -483,9 +483,10 @@ static const char* drill_sql(uint32_t level) {
                " UNION ALL SELECT artist,COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND ?2='#' AND artist>='{' GROUP BY artist)"
                " ORDER BY 1 LIMIT ?5 OFFSET ?4";
     /* I1521a-CHIPDRILL: chips are the stickers "chip.<Name>" (value = clock Hz) of local scans; the label is the name minus "chip.".
-     * shortcut: no stickers(name) index, so these walk the stickers of the source's songs; add one if a big local library is slow. */
+     * I1521a-DRILLFIX: CROSS JOIN pins stickers_name (V30) as the outer loop, already in name order. Left to the planner, the chip
+     * list walked every song of the source and grouped in a temp b-tree: 600k songs, 300 ms CPU and SQLITE_NOMEM on the a060 heap. */
     case SEL_DRILL_CHIPS:
-        return "SELECT substr(k.name,6),COUNT(*),SUM(s.size),'','' FROM stickers k JOIN songs s ON s.key=k.key"
+        return "SELECT substr(k.name,6),COUNT(*),SUM(s.size),'','' FROM stickers k CROSS JOIN songs s ON s.key=k.key"
                " WHERE s.source=?1 AND k.name GLOB 'chip.?*' GROUP BY k.name ORDER BY 2 DESC, 1 LIMIT ?5 OFFSET ?4";
     case SEL_DRILL_CHIP_ARTISTS:
         return "SELECT IFNULL(s.artist,''),COUNT(*),SUM(s.size),'','' FROM stickers k JOIN songs s ON s.key=k.key"
@@ -497,7 +498,7 @@ static const char* drill_sql(uint32_t level) {
         return "SELECT 'years',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND year>0 GROUP BY year)),NULL,'',''"
                " UNION ALL SELECT 'groups',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND publisher<>'' GROUP BY publisher)),NULL,'',''"
                " UNION ALL SELECT 'albums',(SELECT COUNT(*) FROM (SELECT 1 FROM songs WHERE source=?1 AND album<>'' GROUP BY album)),NULL,'',''"
-               " UNION ALL SELECT 'chips',(SELECT COUNT(*) FROM (SELECT 1 FROM stickers k JOIN songs s ON s.key=k.key WHERE s.source=?1 AND k.name GLOB 'chip.?*' GROUP BY k.name)),NULL,'',''";
+               " UNION ALL SELECT 'chips',(SELECT COUNT(*) FROM (SELECT 1 FROM stickers k CROSS JOIN songs s ON s.key=k.key WHERE s.source=?1 AND k.name GLOB 'chip.?*' GROUP BY k.name)),NULL,'',''";
     default: return NULL;
     }
 }
