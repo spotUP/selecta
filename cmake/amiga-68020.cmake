@@ -35,6 +35,9 @@ set(CMAKE_C_COMPILER "${AMIGA_GCC_ROOT}/bin/m68k-amigaos-gcc")
 set(CMAKE_CXX_COMPILER "${AMIGA_GCC_ROOT}/bin/m68k-amigaos-c++")
 set(CMAKE_CXX_FLAGS_INIT "-m68020 -mcrt=nix20 -fomit-frame-pointer -fno-exceptions -fno-rtti")
 set(CMAKE_C_FLAGS_INIT "-m68020 -mcrt=nix20 -fomit-frame-pointer")
+# I1503A: m68k-amigaos-as rejects the @PLTPC/@GOTPC forms -fPIC emits, and Amiga plugins link statically into LoadSeg
+# hunks anyway. CMake applies this override after Compiler/GNU.cmake sets -fPIC, so POSITION_INDEPENDENT_CODE ON is a no-op here.
+set(CMAKE_USER_MAKE_RULES_OVERRIDE "${CMAKE_CURRENT_LIST_DIR}/amiga_no_pic.cmake")
 # build/amiga is an optimised Release build (-O2, no -g); build/amiga-dbg passes -DCMAKE_BUILD_TYPE=Debug.
 # Set the cache entries, not *_FLAGS_RELEASE_INIT: CMake's GNU module appends its own " -O3 -DNDEBUG" to the _INIT
 # value, so a fresh configure got "-O2 -DNDEBUG -O3 -DNDEBUG" and gcc honours the last -O. That -O3 binary is ~45%

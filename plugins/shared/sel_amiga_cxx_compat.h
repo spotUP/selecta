@@ -73,6 +73,7 @@ public:
   bool try_lock() { return true; }
   void unlock() {}
 };
+#if __GNUC__ < 7 /* GCC 16's libstdc++ has a single-threaded once_flag/call_once without gthreads */
 struct once_flag {
   bool done = false;
   constexpr once_flag() noexcept {}
@@ -82,6 +83,7 @@ struct once_flag {
 template <class F, class... A> void call_once(once_flag& f, F&& fn, A&&... a) {
   if (!f.done) { f.done = true; fn(static_cast<A&&>(a)...); }
 }
+#endif
 /* shortcut: a "thread" runs its function to completion in the constructor (libresidfp's parallel table builds);
  * join is a no-op. Upgrade to CreateNewProc-backed threads if a module needs real concurrency. */
 class thread {

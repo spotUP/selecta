@@ -138,9 +138,9 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/snsf)
 endif()
 
-# ZXTune via bbmp's patched build (I421): GPL-3 module, loadable module only, opt-in, host only. Needs
+# ZXTune via bbmp's patched build (I421): GPL-3 module, loadable module only, opt-in; on the Amiga a LoadSeg module (I1503). Needs
 # SELECTA_ZXTUNE_SRC (a zxtune checkout); without it the subdirectory prints a notice and builds nothing.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/zxtune)
 endif()
 

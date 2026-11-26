@@ -1,0 +1,73 @@
+Selecta (I1503): ZXTune on m68k-amigaos/libnix. libnix defines _LITTLE_ENDIAN as a value (BSD style),
+which made lzma's CpuArch.h see both endians; and uint32_t is unsigned long there, so locals passed as
+unsigned int* and uint_t/uint32_t overload picks are spelled with the exact type. No change on other hosts.
+--- a/3rdparty/lzma/C/CpuArch.h
++++ b/3rdparty/lzma/C/CpuArch.h
+@@ -247,7 +247,7 @@
+     || defined(MY_CPU_ARM_LE) \
+     || defined(MY_CPU_ARM64_LE) \
+     || defined(MY_CPU_IA64_LE) \
+-    || defined(_LITTLE_ENDIAN) \
++    || (defined(_LITTLE_ENDIAN) && !defined(_BIG_ENDIAN)) \
+     || defined(__LITTLE_ENDIAN__) \
+     || defined(__ARMEL__) \
+     || defined(__THUMBEL__) \
+--- a/src/formats/chiptune/multidevice/sound98.cpp
++++ b/src/formats/chiptune/multidevice/sound98.cpp
+@@ -132,7 +132,7 @@
+         AreaController areas;
+         areas.AddArea(END, Stream.GetRestSize());
+         areas.AddArea(HEADER, 0);
+-        const uint_t sign = Stream.Read<be_uint32_t>();
++        const uint32_t sign = Stream.Read<be_uint32_t>();
+         Require(Math::InRange(sign, VER0, VER3));
+         const uint_t mult = Stream.Read<le_uint32_t>();
+         const uint_t div = Stream.Read<le_uint32_t>();
+--- a/src/math/scale.h
++++ b/src/math/scale.h
+@@ -35,6 +35,14 @@
+     return static_cast<uint32_t>(uint64_t(value) * outRange / inRange);
+   }
+ 
++#ifdef __m68k__
++  // libnix: uint32_t is unsigned long, so uint_t (unsigned int) matches no overload above exactly.
++  inline constexpr unsigned int Scale(unsigned int value, unsigned int inRange, unsigned int outRange)
++  {
++    return static_cast<unsigned int>(uint64_t(value) * outRange / inRange);
++  }
++#endif
++
+   template<class T1, class T2>
+   inline constexpr std::pair<T1, T2> OptimizeRatio(T1 first, T2 second)
+   {
+--- a/src/module/players/xsf/psf.cpp
++++ b/src/module/players/xsf/psf.cpp
+@@ -225,7 +225,7 @@
+       Sound::Chunk result(samples);
+       for (uint32_t doneSamples = 0; doneSamples < samples;)
+       {
+-        uint32_t toRender = samples - doneSamples;
++        unsigned int toRender = samples - doneSamples;
+         const auto res =
+             ::psx_execute(Emu.get(), 0x7fffffff, safe_ptr_cast<short int*>(&result[doneSamples]), &toRender, 0);
+         Require(res >= 0);
+@@ -239,7 +239,7 @@
+     {
+       for (uint32_t skippedSamples = 0; skippedSamples < samples;)
+       {
+-        uint32_t toSkip = samples - skippedSamples;
++        unsigned int toSkip = samples - skippedSamples;
+         const auto res = ::psx_execute(Emu.get(), 0x7fffffff, nullptr, &toSkip, 0);
+         Require(res >= 0);
+         Require(toSkip != 0);
+--- a/src/module/players/xsf/sdsf.cpp
++++ b/src/module/players/xsf/sdsf.cpp
+@@ -146,7 +146,7 @@
+   private:
+     uint32_t Execute(uint32_t samples, short int* output) const
+     {
+-      uint32_t produced = samples;
++      unsigned int produced = samples;
+       const auto res = ::sega_execute(Emu.get(), 0x7fffffff, output, &produced);
+       const auto* action = output ? "render" : "skip";
+       if (res < 0)
