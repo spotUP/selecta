@@ -1,0 +1,1 @@
+DBM0player_v2.16.s is from HippoPlayer-68k (code/pl/), MIT licence (code/LICENSE.md). Copied unmodified. dbm0_shim.s is the project's own entry shim (I1503H-C5).

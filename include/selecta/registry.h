@@ -24,6 +24,7 @@ typedef struct sel_registry_stats {
     uint32_t hidden_needs_fpu;   /* SEL_RP_NEEDS_FPU (68881 code) without an FPU (I1316) */
     uint32_t hidden_memory;      /* SEL_RP_MEMORY above SEL_MACHINE_FREE_RAM (I1313) */
     uint32_t hidden_chip;        /* SEL_OUT_MEM_CHIP above chip RAM */
+    uint32_t hidden_needs_ahi;   /* SEL_RP_NEEDS_AHI without "ahi" in SEL_MACHINE_AUDIO (I1503H-C2) */
     uint32_t dyn_loaded;         /* dynamic modules accepted (I427a) */
     uint32_t dyn_rejected;       /* dynamic modules skipped: no entry symbol, NULL entry, bad descriptor, duplicate id */
     uint32_t builtin_loaded;     /* built-in modules accepted (SELECTA_PLUGIN_LINK=MODULE, I427f); not counted in dyn_loaded */
@@ -38,7 +39,8 @@ typedef enum sel_registry_hidden_reason {
     SEL_REGISTRY_HIDDEN_MIN_CPU = 1, /* needed: SEL_RP_MIN_CPU (68020), available: the machine CPU (68000) */
     SEL_REGISTRY_HIDDEN_NEEDS_FPU,   /* needed: 1, available: 0 (no FPU) */
     SEL_REGISTRY_HIDDEN_MEMORY,      /* needed: SEL_RP_MEMORY bytes, available: SEL_MACHINE_FREE_RAM bytes */
-    SEL_REGISTRY_HIDDEN_CHIP         /* needed: SEL_OUT_MEM_CHIP bytes, available: SEL_MACHINE_CHIP_RAM bytes */
+    SEL_REGISTRY_HIDDEN_CHIP,        /* needed: SEL_OUT_MEM_CHIP bytes, available: SEL_MACHINE_CHIP_RAM bytes */
+    SEL_REGISTRY_HIDDEN_NEEDS_AHI    /* needed: 1, available: 0 (no AHI in the audio list) */
 } sel_registry_hidden_reason;
 typedef struct sel_registry_hidden {
     const char* id; /* the plugin's own SEL_PLUGIN_ID */

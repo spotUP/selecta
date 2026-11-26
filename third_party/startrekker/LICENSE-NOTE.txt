@@ -1,0 +1,1 @@
+StarTrekker_v1.2_AM.s is from HippoPlayer-68k (code/pl/), MIT licence (code/LICENSE.md). Copied unmodified (I1503H-C9).

@@ -1,0 +1,1 @@
+beathoven_shim.s is written for Selecta; its relocation loop follows HippoPlayer-68k code/pl/beathoven.s (MIT, code/LICENSE.md).
