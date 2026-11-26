@@ -20,6 +20,13 @@ target_include_directories(selecta_shared_source PRIVATE "${PROJECT_SOURCE_DIR}/
 add_library(selecta_shared_ytdlp STATIC source/ytdlp.c)
 target_include_directories(selecta_shared_ytdlp PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(selecta_shared_ytdlp PUBLIC selecta_shared_source)
+# YOUTUBE SLOW START: the persistent resolver script ships inside the library as a byte array (no file to install or find at run
+# time). Generated on every target; ytdlp.c includes it only off the Amiga.
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/source/ytdlp_resolver.py ytr_hex HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," ytr_arr "${ytr_hex}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/ytdlp_resolver_py.h "static const unsigned char k_resolver_py[] = {${ytr_arr} 0x00};\n")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/source/ytdlp_resolver.py)
+target_include_directories(selecta_shared_ytdlp PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 add_library(selecta_shared_curlsite STATIC source/curlsite.c)
 target_include_directories(selecta_shared_curlsite PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_link_libraries(selecta_shared_curlsite PUBLIC selecta_shared_ytdlp)

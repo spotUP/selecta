@@ -145,5 +145,41 @@ if(NOT nhits EQUAL 1)
 endif()
 unset(ENV{TMPDIR})
 
+# 6. YOUTUBE SLOW START (design 2026-11-23-i285g-youtube-video section 11): a python yt-dlp (shebang names python) gets the
+#    persistent resolver of the shared yt-dlp layer. The first play may run one-shot while the resolver imports; a later play in
+#    the same app goes through the resolver's socket with the same argv (info JSON included). The resolver exits by itself once
+#    the app is gone (owner pid check every 5 s).
+file(MAKE_DIRECTORY "${dir}/bin6/yt_dlp")
+file(MAKE_DIRECTORY "${dir}/tmp6")
+file(WRITE "${dir}/bin6/yt_dlp/__init__.py" "import sys
+def main(argv, via='resolver'):
+    with open('${dir}/argv6.log', 'a') as f:
+        f.write(via + ' ' + ' '.join(argv) + '\\n')
+    with open('${SONG}', 'rb') as s:
+        sys.stdout.buffer.write(s.read())
+    sys.stdout.buffer.flush()
+")
+file(WRITE "${dir}/bin6/yt-dlp" "#!/usr/bin/env python3
+import sys, yt_dlp
+yt_dlp.main(sys.argv[1:], 'oneshot')
+")
+file(CHMOD "${dir}/bin6/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+set(ENV{PATH} "${dir}/bin6:${realpath}")
+set(ENV{TMPDIR} "${dir}/tmp6")
+file(WRITE "${dir}/r.sel" "OPEN https://youtu.be/rrrrrrrrrr1\nPLAY\n@render 4410\n@sleep 3000\nOPEN https://youtu.be/rrrrrrrrrr2\nPLAY\n@render 4410\n@sleep 100\n")
+execute_process(COMMAND "${CLI}" script "${dir}/r.sel" --db "${dir}/r.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+unset(ENV{TMPDIR})
+if(NOT rc EQUAL 0 OR "${o}${e}" MATCHES "open_failed|http_status")
+  message(FATAL_ERROR "YOUTUBE SLOW START: python helper plays failed rc=${rc}\n${o}${e}")
+endif()
+file(READ "${dir}/argv6.log" argv)
+need("resolver play" "${argv}" "resolver --no-warnings --socket-timeout 15 -f bestaudio\\[ext=webm\\]/bestaudio --no-playlist --write-info-json -o infojson:/[^ ]*/youtube-[0-9a-f]+ -o - rrrrrrrrrr2\n")
+execute_process(COMMAND sleep 7)
+execute_process(COMMAND pgrep -f "${dir}/bin6/yt-dlp" OUTPUT_VARIABLE left RESULT_VARIABLE none)
+if(none EQUAL 0)
+  execute_process(COMMAND pkill -f "${dir}/bin6/yt-dlp")
+  message(FATAL_ERROR "YOUTUBE SLOW START: resolver outlived the app: ${left}")
+endif()
+
 file(REMOVE_RECURSE "${dir}")
 message(STATUS "youtube_pipe_ok")
