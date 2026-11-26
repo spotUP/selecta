@@ -88,6 +88,17 @@ static inline int sel_tv_font(const sel_tv_layout* L, int32_t px1080, int32_t sc
     return best;
 }
 
+/* I1522 LOOK7, design section 6: how far a fade or move of dur_ms is after elapsed_ms, Q16 (0 at the start, 65536 from the
+ * end on), eased in and out (smoothstep). A clock that went backwards reads as a huge elapsed time and so as done. */
+static inline int32_t sel_tv_ease(uint32_t elapsed_ms, uint32_t dur_ms) {
+    int64_t t;
+    if (dur_ms == 0u || elapsed_ms >= dur_ms) {
+        return 65536;
+    }
+    t = ((int64_t)elapsed_ms << 16) / dur_ms;
+    return (int32_t)((((t * t) >> 16) * (3 * 65536 - 2 * t)) >> 16);
+}
+
 #define SEL_TV_CODE_BACK_TAB 0x80000009u /* Shift-Tab: Tab (9) with the top bit, set by the callers, which know the modifiers */
 
 /* What a key does in the TV mode: 1-6 pick a scene (*scene gets 0-5), Tab steps from *scene to the next scene and

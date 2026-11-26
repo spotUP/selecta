@@ -311,12 +311,13 @@ static int song_meta(sqlite3* db, const sel_user_op* op, int64_t* rows) {
     memset(op->out, 0, 4u);
     st = prep(db, "SELECT COALESCE(s.artist,''), COALESCE(s.album,''),"
                   " COALESCE((SELECT CAST(a.id AS TEXT) FROM albums a WHERE a.name = s.album AND a.artist IS s.artist ORDER BY a.id LIMIT 1),''),"
-                  " COALESCE((SELECT c.canon FROM song_composers c WHERE c.song_key = s.key ORDER BY c.canon LIMIT 1),'')"
+                  " COALESCE((SELECT c.canon FROM song_composers c WHERE c.song_key = s.key ORDER BY c.canon LIMIT 1),''),"
+                  " CAST(COALESCE(s.duration_ms, 0) AS TEXT)" /* I1522-LOOK7: the fifth field, for the TV queue durations */
                   " FROM songs s WHERE s.key = ?1");
     if (st == NULL) return SQLITE_ERROR;
     sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
     if (sqlite3_step(st) == SQLITE_ROW) {
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < 5; i++) {
             const char* t = (const char*)sqlite3_column_text(st, i);
             size_t n = t != NULL ? strlen(t) : 0u;
             if (used + n + 2u > op->out_cap) break; /* leaves room for the final NUL */

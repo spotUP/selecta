@@ -59,6 +59,10 @@ int main(void) {
     CHECK(sel_tv_key(SEL_TV_CODE_BACK_TAB, &scene) == SEL_TV_KEY_SCENE && scene == 0);
     CHECK(sel_tv_key(SEL_TV_CODE_BACK_TAB, &scene) == SEL_TV_KEY_SCENE && scene == SEL_TV_SCENES - 1);
     CHECK(sel_tv_key(27u, &scene) == SEL_TV_KEY_EXIT && sel_tv_key('g', &scene) == SEL_TV_KEY_GRID);
+    /* I1522 LOOK7: the fade curve starts at 0, is half way at half time, ends at 1 and stays there; no length = done */
+    CHECK(sel_tv_ease(0u, 700u) == 0 && sel_tv_ease(350u, 700u) == 32768 && sel_tv_ease(700u, 700u) == 65536);
+    CHECK(sel_tv_ease(175u, 700u) < 16384 && sel_tv_ease(525u, 700u) > 49152 && sel_tv_ease(9000u, 700u) == 65536);
+    CHECK(sel_tv_ease(5u, 0u) == 65536);
     printf(fails ? "dui-tv-layout FAIL\n" : "dui-tv-layout OK\n");
     return fails != 0;
 }
