@@ -224,7 +224,7 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[14];
+static sel_tag g_hooks[16]; /* 8 static + 7 runtime hooks + END */
 static sel_tag g_desc[5];
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
