@@ -2,6 +2,8 @@
 # Install selecta-pi on Raspberry Pi OS / Debian. Run as root, from this directory. Safe to rerun.
 # Usage: sudo sh install.sh [--features decode,catalogue,...]   (no flag: ask yes/no per feature)
 set -eu
+# sudo keeps the caller's umask (077 on some setups): installed files must stay readable by selecta-pi.
+umask 022
 
 ALL="decode tls catalogue covers sources record scrobble tv"
 CONF=/etc/selecta-pi.conf
@@ -25,6 +27,9 @@ id selecta-pi >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/
 mkdir -p /opt/selecta-pi
 cp "$HERE/selecta_pi.py" "$HERE/pi_routes.py" "$HERE/amiga_tv.py" /opt/selecta-pi/
 cp "$HERE/selecta-pi.service" /etc/systemd/system/
+# cp keeps the mode of files an earlier run made under umask 077, so set it explicitly.
+chmod 755 /opt/selecta-pi
+chmod 644 /opt/selecta-pi/*.py /etc/systemd/system/selecta-pi.service
 
 # Keep an existing config (and its key) unless --features was given.
 if [ -f "$CONF" ] && [ "$GIVEN" = 0 ]; then
@@ -39,14 +44,14 @@ else
             case $ans in y|Y|yes) FEATURES="${FEATURES:+$FEATURES,}$f" ;; esac
         done
     fi
-    umask 077
-    printf 'name=%s\nkey=%s\nfeatures=%s\n' "$(hostname)" "$KEY" "$FEATURES" >"$CONF"
+    (umask 077; printf 'name=%s\nkey=%s\nfeatures=%s\n' "$(hostname)" "$KEY" "$FEATURES" >"$CONF")
     chown selecta-pi "$CONF"
 fi
 
 # tv: pyatv gives atvremote (AirPlay play_url); pair once by hand: atvremote --id <atv> --protocol airplay pair
 case ",$(sed -n 's/^features=//p' "$CONF")," in *,tv,*)
-    (umask 022; PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install pyatv) || echo "pyatv install failed; tv needs it" >&2 ;;
+    PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install pyatv || echo "pyatv install failed; tv needs it" >&2
+    chmod -R go+rX /opt/pipx 2>/dev/null || true ;;
 esac
 
 # sources (plan C1): the yt-dlp relay is selecta-cli ytrelay on port 8285 with the same shared key. It needs a
