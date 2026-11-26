@@ -705,6 +705,7 @@ int sel_library_song_panel(sel_library* lib, const char* key, char* out, uint32_
     op.out_cap = cap;
     if (user_call_rows(lib, &op, rows) <= 0) return 0;
     sel_library_deepsid_panel(lib, key, out, cap, rows); /* I1440k: SID songs add the DeepSID rows */
+    sel_library_yt_desc_panel(lib, key, out, cap, rows); /* I285j3: YouTube songs add their description */
     return 1;
 }
 

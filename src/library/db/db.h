@@ -683,6 +683,8 @@ int sel_deepsid_gb64_pick(const sel_gb64_entry* e, uint32_t n, const char* title
 int sel_deepsid_gb64_id(const char* file_json);
 /* I1440k: the same rows for the song `ref` from its cached ds_file row; a song with no row yet is kicked (sel_library_deepsid_kick) and shows them on the next read. */
 uint32_t sel_library_deepsid_panel(sel_library* lib, const char* ref, char* out, uint32_t cap, uint32_t* rows);
+/* I285j3: the "Description" row of a YouTube song from its cached yt_desc row; none yet: kicked, shown on the next read. */
+uint32_t sel_library_yt_desc_panel(sel_library* lib, const char* ref, char* out, uint32_t cap, uint32_t* rows);
 /* I1440j: the composer page header rows (label/value pairs, an empty label ends) from the ds_composer row of the folder of the hvsc: song `ref`; none cached kicks the fetcher. */
 uint32_t sel_deepsid_composer_rows(const char* json, char* out, uint32_t cap);
 uint32_t sel_library_deepsid_composer(sel_library* lib, const char* ref, char* out, uint32_t cap);

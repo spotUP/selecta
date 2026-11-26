@@ -18,6 +18,7 @@
 #include "../../core/pal.h"
 #include "../dir.h"
 #include "../song_key.h"
+#include "../../../plugins/shared/source/ytdlp.h" /* YTDLP_PATH_SETUP only: the library links no plugin code */
 #include <selecta/uimodel/csdb.h>
 #include "selecta/platform.h"
 
@@ -600,6 +601,46 @@ static void yt_thumb(sel_library* lib, const char* key, int id, sel_scrape_stats
     free(img.data);
 }
 
+/* I285j3 (design 2026-11-24-i285o section 3, the same dz_step branch as the thumbnail): the video description, asked once from yt-dlp on the
+ * job thread and cached as artwork kind 'yt_desc' (text plus its NUL, so an empty description is a cached answer too). A failed run stores
+ * nothing and the next open asks again. shortcut: no login flag (descriptions are public); the Amiga has no yt-dlp (I285i relay later). */
+#define YT_DESC_MAX 8192u
+static void yt_desc(sel_library* lib, const char* key, int id) {
+#ifdef __amigaos__
+    (void)lib, (void)key, (void)id;
+#else
+    char cmd[1024], *buf;
+    const char* v = key + 8;
+    size_t n = 0, k;
+    FILE* f;
+
+    for (k = 0; v[k] != '\0'; k++) /* the id goes into a shell line: plain id characters only */
+        if (!((v[k] >= 'a' && v[k] <= 'z') || (v[k] >= 'A' && v[k] <= 'Z') || (v[k] >= '0' && v[k] <= '9') || v[k] == '-' || v[k] == '_')) return;
+    if (k == 0 || k > 64 || dz_has(lib, id, "yt_desc", NULL, 0) > 0) return;
+    snprintf(cmd, sizeof cmd,
+             YTDLP_PATH_SETUP "t() { if command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV' 60 \"$@\"; else \"$@\"; fi; }; "
+             "t yt-dlp --no-warnings --socket-timeout 15 --skip-download --no-playlist --print '%%(description)s' 'https://www.youtube.com/watch?v=%s' 2>/dev/null",
+             v);
+    buf = malloc(YT_DESC_MAX);
+    if (buf == NULL) return;
+    f = popen(cmd, "r");
+    if (f != NULL) {
+        char sink[512];
+
+        n = fread(buf, 1, YT_DESC_MAX - 1u, f);
+        while (fread(sink, 1, sizeof sink, f) > 0) {} /* the rest is dropped, the child is not left blocked on a full pipe */
+        if (pclose(f) == 0) {
+            while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) n--;
+            if (n == 2 && memcmp(buf, "NA", 2) == 0) n = 0; /* yt-dlp prints NA for a missing field */
+            buf[n] = '\0';
+            dz_put(lib, id, "yt_desc", buf, n + 1u);
+            if (dz_has(lib, id, "dz_key", NULL, 0) <= 0) dz_put(lib, id, "dz_key", key, strlen(key));
+        }
+    }
+    free(buf);
+#endif
+}
+
 /* I1465a: `own` is the song's key; everything stored or asked (stills, dz_key, misses, DeepSID, the Demozoo query) uses its meta key `key`. */
 static int dz_step(sel_library* lib, const char* own, sel_scrape_stats* st) {
     char key[1100], base[256], url[SCRAPE_URL_MAX], ke[1500], meta[600], shot[SCRAPE_URL_MAX], stamp[24];
@@ -620,6 +661,7 @@ static int dz_step(sel_library* lib, const char* own, sel_scrape_stats* st) {
     id = sel_art_dz_id(key);
     if (strncmp(key, "youtube:", 8) == 0 && key[8] != '\0') {
         yt_thumb(lib, key, id, st);
+        yt_desc(lib, key, id);
         return 1;
     }
     memset(&op, 0, sizeof op);
