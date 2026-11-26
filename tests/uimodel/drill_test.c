@@ -1,5 +1,6 @@
 /* I1442b: the shared drill rules lifted into src/uimodel/drill.c (key round-trip, crumbs, engine-find, filterable, count). */
 #include <selecta/engine.h>
+#include <selecta/uimodel/browse.h>
 #include <selecta/uimodel/drill.h>
 
 #include <stdio.h>
@@ -44,6 +45,32 @@ int main(void) {
     crumb("format\x1f" "Protracker\x1f" "Artist 1", 4u, "Artist 1", "format\x1f" "Protracker\x1f" "Artist 1");
     crumb("platform\x1f" "amiga", 3u, "Amiga", "platform\x1f" "amiga");
     crumb("tags", 2u, "Tags", "tags");
+    { /* I1521c: the browse facets */
+        char ch[160], up[160], lab[96], rl[420];
+        CHECK(sel_uim_drill_child("years", SEL_DRILL_PAGE_GROUPS, "2005", ch, sizeof ch) && strcmp(ch, "year\x1f" "2005") == 0, "years child [%s]", ch);
+        CHECK(sel_uim_drill_child("year\x1f" "2005", SEL_DRILL_PAGE_GROUPS, "Jogeir", ch, sizeof ch) && strcmp(ch, "year\x1f" "2005\x1f" "Jogeir") == 0, "year artist child [%s]", ch);
+        CHECK(sel_uim_drill_child("letters", SEL_DRILL_PAGE_GROUPS, "M", ch, sizeof ch) && strcmp(ch, "letter\x1f" "M") == 0, "letters child [%s]", ch);
+        CHECK(sel_uim_drill_child("chips", SEL_DRILL_PAGE_GROUPS, "6581", ch, sizeof ch) && strcmp(ch, "chip\x1f" "6581") == 0, "chips child [%s]", ch);
+        CHECK(sel_uim_drill_child("albums", SEL_DRILL_PAGE_GROUPS, "Zak", ch, sizeof ch) && strcmp(ch, "album\x1f" "Zak") == 0, "albums child [%s]", ch);
+        sel_uim_drill_up("letter\x1f" "M\x1f" "Mr X", up, sizeof up);
+        CHECK(strcmp(up, "letter\x1f" "M") == 0, "up songs [%s]", up);
+        sel_uim_drill_up("letter\x1f" "M", up, sizeof up);
+        CHECK(strcmp(up, "letters") == 0, "up letter [%s]", up);
+        sel_uim_drill_up("group\x1f" "Fairlight", up, sizeof up);
+        CHECK(strcmp(up, "groups") == 0, "up group [%s]", up);
+        sel_uim_drill_label(SEL_DRILL_PAGE_GROUPS, "letters", "#", lab, sizeof lab);
+        CHECK(strcmp(lab, "# (other)") == 0, "letter hash label [%s]", lab);
+        sel_uim_drill_label(SEL_DRILL_PAGE_GROUPS, "year\x1f" "2005", "", lab, sizeof lab);
+        CHECK(strcmp(lab, "Unknown artist") == 0, "year unknown artist [%s]", lab);
+        crumb("years", 2u, "Years", "years");
+        crumb("year\x1f" "2005\x1f" "Jogeir", 4u, "Jogeir", "year\x1f" "2005\x1f" "Jogeir");
+        CHECK(sel_uim_drill_engine_find("years") && sel_uim_drill_engine_find("letters") && sel_uim_drill_engine_find("letter\x1f" "M") &&
+                  !sel_uim_drill_engine_find("letter\x1f" "M\x1f" "X") && !sel_uim_drill_engine_find("groups") && !sel_uim_drill_engine_find("album\x1f" "X"), "facet engine find");
+        sel_uim_drill_radio_line("modland", "artist\x1f" "A \"B\"", rl, sizeof rl);
+        CHECK(strcmp(rl, "DRILL_RADIO \"modland\x1f" "artist\x1f" "A \\\"B\\\"\"") == 0, "radio line [%s]", rl);
+        sel_uim_drill_radio_line("deepsid", "", rl, sizeof rl);
+        CHECK(rl[0] == '\0', "no radio for deepsid");
+    }
     CHECK(sel_uim_drill_engine_find("formats") && sel_uim_drill_engine_find("artists") && sel_uim_drill_engine_find("format\x1f" "X"), "engine find yes");
     CHECK(!sel_uim_drill_engine_find("platforms") && !sel_uim_drill_engine_find("") && !sel_uim_drill_engine_find("format\x1f" "X\x1f" "Y") &&
               !sel_uim_drill_engine_find("formatsx") && !sel_uim_drill_engine_find("tags"), "engine find no");
