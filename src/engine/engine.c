@@ -385,6 +385,7 @@ static sel_wq_op* wq_new4(sel_engine* e, void (*run)(sel_library*, sel_wq_op*), 
                          const char* s2, const char* s3, const char* s4);
 static void wq_submit(sel_engine* e);
 static void wq_sticker_set_run(sel_library* lib, sel_wq_op* op);
+static int song_extras_of(sel_engine* e, const char* key, sel_song_extras* out);
 static int playlist_key_play(sel_engine* e, const char* key, const char* why, int start);
 static void playlist_play(sel_engine* e, uint32_t id, const char* why);
 static void folders_reload_posted(sel_engine* e);
@@ -6423,6 +6424,26 @@ static void wq_save_done(sel_engine* e, sel_wq_op* op) {
         return;
     }
     e->source_saves++;
+    if (op->res != NULL && ((const char*)op->res)[0] != '\0') {
+        /* I285n2f (design D5): the save pipe wrote yt-dlp's info JSON to the spool like a first play; its chapters stay with the
+         * file as sticker `chapters` (<start_ms>\t<title> lines), since a local key has no extras hook and the spool goes away */
+        static sel_song_extras ex;
+        static char text[SEL_EXTRAS_CHAPTERS_MAX * (SEL_EXTRAS_TITLE_MAX + 12u)];
+        size_t n = 0;
+        uint32_t i;
+        sel_wq_op* st;
+
+        if (song_extras_of(e, op->s[3], &ex) && ex.chapter_count > 0u) {
+            for (i = 0; i < ex.chapter_count && i < SEL_EXTRAS_CHAPTERS_MAX; i++) {
+                char* t = text + n + (size_t)snprintf(text + n, sizeof text - n, "%lu\t", (unsigned long)ex.chapters[i].start_ms);
+                n += (size_t)snprintf(text + n, sizeof text - n, "%s\n", ex.chapters[i].title);
+                for (; *t != '\0'; t++) {
+                    if (*t == '\t' || (*t == '\n' && t[1] != '\0')) *t = ' '; /* a title tab or newline would break the line format */
+                }
+            }
+            if ((st = wq_new(e, wq_sticker_set_run, NULL, (const char*)op->res, "chapters", text)) != NULL) wq_submit(e);
+        }
+    }
     if (op->res != NULL && ((const char*)op->res)[0] != '\0' && e->save_pairs < 4u) {
         snprintf(e->save_origin[e->save_pairs], sizeof e->save_origin[0], "%s", op->s[3]);
         snprintf(e->save_file[e->save_pairs], sizeof e->save_file[0], "%s", (const char*)op->res);
@@ -13497,9 +13518,56 @@ static void lyrics_open(sel_engine* e, const sel_slot* sl, const sel_tag* meta) 
 /* Takes a finished DEViLBOX answer for the open song, once per answer. */
 /* I285o3 (design section 5): asks the playing song's source for its extras about once a second until they arrive or 30 s pass.
  * The youtube hook only opens a small spool file, so this runs on the pump. */
-static void chapters_poll(sel_engine* e) {
+/* The extras of song key `key` through its source's hook (I285o3), on the pump; 1 when `out` is filled. */
+static int song_extras_of(sel_engine* e, const char* key, sel_song_extras* out) {
     sel_sync_ctx sctx;
     sel_host shost;
+
+    memset(&sctx, 0, sizeof sctx);
+    sctx.scfg.host = &e->pl_host;
+    sctx.scfg.lib = e->lib;
+    sel_sync_host_bind(&shost, &e->pl_host, &sctx);
+    memset(out, 0, sizeof *out);
+    return sel_source_extras(&shost, key, out) == 1;
+}
+
+/* I285n2f: a saved file's chapters from its `chapters` sticker into chap_ex. 1 read (found or not), 0 when the library was busy. */
+static int chapters_sticker(sel_engine* e) {
+    static char v[SEL_EXTRAS_CHAPTERS_MAX * (SEL_EXTRAS_TITLE_MAX + 12u)];
+    char key[SEL_DEFERRED_PATH_MAX + 8];
+    const char *p, *site;
+    uint32_t d0;
+    int was, got;
+
+    song_key(e->chap_for, key, sizeof key);
+    if (e->lib == NULL || key[0] == '\0') return 1;
+    d0 = sel_library_deferred();
+    was = sel_library_nowait(1);
+    site = sel_library_site("chapters_sticker_read");
+    got = sel_library_sticker_get(e->lib, key, "chapters", v, sizeof v);
+    sel_library_site(site);
+    sel_library_nowait(was);
+    if (sel_library_deferred() != d0) return 0;
+    for (p = got ? v : ""; *p != '\0' && e->chap_ex.chapter_count < SEL_EXTRAS_CHAPTERS_MAX;) {
+        const char* tab = strchr(p, '\t');
+        const char* nl = strchr(p, '\n');
+        size_t tn;
+
+        if (nl == NULL) nl = p + strlen(p);
+        if (tab != NULL && tab < nl) {
+            e->chap_ex.chapters[e->chap_ex.chapter_count].start_ms = (uint32_t)strtoul(p, NULL, 10);
+            tn = (size_t)(nl - tab - 1);
+            if (tn >= SEL_EXTRAS_TITLE_MAX) tn = SEL_EXTRAS_TITLE_MAX - 1u;
+            memcpy(e->chap_ex.chapters[e->chap_ex.chapter_count].title, tab + 1, tn);
+            e->chap_ex.chapters[e->chap_ex.chapter_count].title[tn] = '\0';
+            e->chap_ex.chapter_count++;
+        }
+        p = *nl != '\0' ? nl + 1 : nl;
+    }
+    return 1;
+}
+
+static void chapters_poll(sel_engine* e) {
     uint64_t now;
     uint32_t i;
 
@@ -13511,13 +13579,12 @@ static void chapters_poll(sel_engine* e) {
         return;
     }
     e->chap_next_ms = now + 1000u < e->chap_until_ms ? now + 1000u : 0;
-    memset(&sctx, 0, sizeof sctx);
-    sctx.scfg.host = &e->pl_host;
-    sctx.scfg.lib = e->lib;
-    sel_sync_host_bind(&shost, &e->pl_host, &sctx);
-    memset(&e->chap_ex, 0, sizeof e->chap_ex);
-    if (sel_source_extras(&shost, e->chap_for, &e->chap_ex) != 1) {
-        return;
+    if (!song_extras_of(e, e->chap_for, &e->chap_ex)) {
+        if (sel_source_key_pipe_seek(e->chap_for)) return; /* a pipe source: its info JSON is still on the way */
+        if (!chapters_sticker(e)) { /* busy library: ask again in a second */
+            e->chap_next_ms = now + 1000u;
+            return;
+        }
     }
     e->chap_next_ms = 0;
     e->chap_count = e->chap_ex.chapter_count < SEL_CHAPTERS_MAX ? e->chap_ex.chapter_count : SEL_CHAPTERS_MAX;
@@ -13726,8 +13793,9 @@ static void refresh_snapshot(sel_engine* e) {
             snprintf(e->chap_for, sizeof e->chap_for, "%s", sl->path);
             e->chap_count = 0;
             memset(&e->chap_ex, 0, sizeof e->chap_ex); /* the last song's title must not shadow this one */
-            e->chap_next_ms = sel_source_key_pipe_seek(sl->path) ? e->host->clock_ms(e->host) : 0; /* only pipe sources have extras */
-            e->chap_until_ms = e->chap_next_ms + 30000u;
+            /* pipe sources poll their extras for 30 s; any other song reads its `chapters` sticker once (I285n2f, a saved file) */
+            e->chap_next_ms = e->host->clock_ms(e->host) | 1u;
+            e->chap_until_ms = sel_source_key_pipe_seek(sl->path) ? e->chap_next_ms + 30000u : e->chap_next_ms;
         }
         chapters_poll(e);
         song->chapter_count = e->chap_count;

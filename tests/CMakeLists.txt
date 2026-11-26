@@ -4775,6 +4775,12 @@ if(NOT SEL_AMIGA)
     set_tests_properties(${sel_merge_name} PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
       TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_save_merge_ok")
   endforeach()
+  # I285n2f: the save keeps the info JSON chapters as sticker `chapters` on the file; a play of the file shows them.
+  add_test(NAME youtube-save-chapters
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod"
+      "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" -P "${SEL_NET_DIR}/youtube_save_chapters.cmake")
+  set_tests_properties(youtube-save-chapters PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_save_chapters_ok")
   # I285n2d: a pin of an online key that a saved file owns by sticker origin adds no online songs row (re-pin guard).
   add_test(NAME youtube-repin-local
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" -P "${SEL_NET_DIR}/youtube_repin_local.cmake")
