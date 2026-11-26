@@ -5,6 +5,8 @@
 set(dir "${WORK}/origin-link")
 file(REMOVE_RECURSE "${dir}")
 file(MAKE_DIRECTORY "${dir}")
+# the file exists: a saved row whose file is gone re-keys to its origin on the merge (I285n2j) and would drop the link
+file(WRITE "${dir}/lib/my tune.mod" "M.K.")
 set(ENV{SELECTA_CACHE_DIR} "${dir}/cache")
 set(db "${dir}/a.db")
 set(online "youtube:aaaaaaaaaaa")
