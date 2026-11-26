@@ -373,6 +373,9 @@ uint32_t desk_sdl_tv_key(desk_sdl* b) {
 void desk_sdl_set_fullscreen(desk_sdl* b, int on) {
     if (b != NULL && b->window != NULL) {
         (void)SDL_SetWindowFullscreen(b->window, on != 0);
+        if (b->renderer != NULL) {
+            (void)SDL_SetRenderVSync(b->renderer, on != 0 ? 1 : 0); /* I1522-FPS: TV mode presents on the display refresh, no tearing */
+        }
     }
 }
 

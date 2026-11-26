@@ -810,6 +810,8 @@ typedef struct desk {
     int viz_page;                /* --view viz: the main region shows the Visualizer page */
     int tv_page;                 /* --view tv (I1390b1): the fixed 16:9 TV page over the whole canvas */
     uint32_t tv_draws;           /* TV page frames drawn */
+    uint32_t tv_next_ms, tv_fk;  /* I1522-FPS: when the next TV mode frame is due; frame counter for the 17,17,16 ms cadence */
+    uint32_t tv_fr_n, tv_fr_t0, tv_gap_sum, tv_gap_max, tv_cost_sum, tv_cost_max; /* I1522-FPS: TV mode frames, start-to-start gap and paint+present ms */
     uint32_t tv_parts;           /* parts drawn on the last TV frame: cover, title, bar, viz, pattern */
     struct {
         const sel_gui_atlas* at;
@@ -8400,8 +8402,27 @@ static int viz_direct_frame(desk* d, const sel_state* st) {
 static int viz_tick(desk* d) {
     const sel_state* st = sel_engine_state(d->engine);
     int where = viz_visible(d);
-    if (where == VIZ_NONE || st->viz == NULL || st->viz->seq == 0u || st->viz->seq == d->viz_seq || d->frames == 0u ||
-        d->repaint) {
+    /* I1522-FPS: live TV mode draws on its own 60 Hz clock. Tied to new engine blocks (20 ms) it ran at most 50 fps, beat
+     * against the display, and stood still with nothing playing (paused, Ambient, fades); the scene is a pure function of
+     * the state and the clock, so a frame without a new block only moves the animations. */
+    int tv = d->live && d->tv_mode && d->frames != 0u && !d->repaint;
+    uint32_t tv_t0 = 0u;
+    if (tv) {
+        tv_t0 = desk_prof_clock(d);
+        if ((int32_t)(tv_t0 - d->tv_next_ms) < 0) {
+            return 0;
+        }
+        d->tv_next_ms = (int32_t)(tv_t0 - d->tv_next_ms) > 33 ? tv_t0 : d->tv_next_ms; /* a late frame restarts the cadence */
+        d->tv_next_ms += ++d->tv_fk % 3u != 0u ? 17u : 16u;
+        if (d->tv_fr_n > 0u) {
+            uint32_t gap = tv_t0 - d->tv_fr_t0;
+            d->tv_gap_sum += gap;
+            d->tv_gap_max = gap > d->tv_gap_max ? gap : d->tv_gap_max;
+        }
+        d->tv_fr_t0 = tv_t0;
+        where = VIZ_VISUAL;
+    } else if (where == VIZ_NONE || st->viz == NULL || st->viz->seq == 0u || st->viz->seq == d->viz_seq || d->frames == 0u ||
+               d->repaint) {
         return 0;
     }
     if (!d->live && (!d->ticks_given || (d->ticks == 0u && (d->input == NULL || d->input_done)))) {
@@ -8411,9 +8432,11 @@ static int viz_tick(desk* d) {
      * so the song time of a frame there is its sequence number times 20 ms. */
     desk_frame_begin(d);
     d->viz_frames++;
-    d->viz_seq = st->viz->seq;
-    d->viz_falloff_runs = st->viz->falloff_runs;
-    d->viz_song_ms = st->song.position_ms != 0u ? st->song.position_ms : st->viz->seq * 20u;
+    if (st->viz != NULL) {
+        d->viz_seq = st->viz->seq;
+        d->viz_falloff_runs = st->viz->falloff_runs;
+        d->viz_song_ms = st->song.position_ms != 0u ? st->song.position_ms : st->viz->seq * 20u;
+    }
     if (where == VIZ_VISUAL) {
 #if defined(SELECTA_DESKTOP_AGA)
         if (viz_direct_frame(d, st)) {
@@ -8444,6 +8467,12 @@ static int viz_tick(desk* d) {
     }
     d->dirty_pixels = desk_flush(d); /* a visualizer frame is counted in viz_frames, not in frames: frames count state changes */
     d->dirty_total += d->dirty_pixels;
+    if (tv) {
+        uint32_t cost = desk_prof_clock(d) - tv_t0;
+        d->tv_fr_n++;
+        d->tv_cost_sum += cost;
+        d->tv_cost_max = cost > d->tv_cost_max ? cost : d->tv_cost_max;
+    }
     return 1;
 }
 
@@ -11238,7 +11267,11 @@ static const char* library_dump_build(desk* d) {
                               dlg_button_rect(d, 1u).y, dlg_button_rect(d, 1u).w, dlg_button_rect(d, 1u).h,
                               lib_clear_rect(d, panel_rect(d, "main")).x, lib_clear_rect(d, panel_rect(d, "main")).y,
                               lib_clear_rect(d, panel_rect(d, "main")).w, lib_clear_rect(d, panel_rect(d, "main")).h);
-        o = dump_put(d, o, "tv mode=%d scene=%d visual=%d\n", d->tv_mode, d->tv_scene, d->uim.layout == SEL_UIM_LAYOUT_VISUAL); /* I1522 T20c/d */
+        o = dump_put(d, o, "tv mode=%d scene=%d visual=%d frames=%u gap_avg_ms=%u gap_max_ms=%u cost_avg_ms=%u cost_max_ms=%u size=%dx%d\n", d->tv_mode,
+                     d->tv_scene, d->uim.layout == SEL_UIM_LAYOUT_VISUAL, (unsigned)d->tv_fr_n,
+                     (unsigned)(d->tv_fr_n > 1u ? d->tv_gap_sum / (d->tv_fr_n - 1u) : 0u), (unsigned)d->tv_gap_max,
+                     (unsigned)(d->tv_fr_n > 0u ? d->tv_cost_sum / d->tv_fr_n : 0u), (unsigned)d->tv_cost_max, (int)d->canvas->w,
+                     (int)d->canvas->h); /* I1522 T20c/d; I1522-FPS: frame pacing (60 fps = gap 16-17) and cost per frame */
 #ifdef SELECTA_DESKTOP_SDL
         o = dump_put(d, o, "window raise_count=%u\n", d->sdl != NULL ? (unsigned)desk_sdl_raises(d->sdl) : 0u); /* I501 */
 #endif
@@ -20797,8 +20830,12 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
             wait_ms = 20u;
         }
 #ifdef SELECTA_DESKTOP_SDL
-        if ((d->tv_canvas != NULL || d->tv_mode) && wait_ms > 16u) { /* I1390b3, I1522: the TV screen redraws at its own frame rate, capped in tv_tick */
+        if (d->tv_canvas != NULL && wait_ms > 16u) { /* I1390b3: the TV screen redraws at its own frame rate, capped in tv_tick */
             wait_ms = 16u;
+        }
+        if (d->tv_mode) { /* I1522-FPS: wake for the next TV mode frame (viz_tick); a fixed 16 ms after each frame made every gap 16 ms plus the frame */
+            int32_t due = (int32_t)(d->tv_next_ms - desk_prof_clock(d));
+            wait_ms = due <= 0 ? 0u : (uint32_t)due < wait_ms ? (uint32_t)due : wait_ms;
         }
 #endif
         if (d->side_inflight && wait_ms > 20u) { /* I825: the sidebar list read runs in the library worker and nothing wakes this poll when it ends; waiting for the next second boundary left the old list on screen until an event came */
