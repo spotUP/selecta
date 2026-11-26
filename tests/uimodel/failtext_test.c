@@ -26,6 +26,13 @@ int main(void) {
     expect("open_failed", "", 1, "That song cannot be played");
     expect("open_failed", NULL, 1, "That song cannot be played");
     expect("something_else", "x", 0, "untouched");
+    if (sel_uim_log_toast_text("file_missing_online youtube:abc") == NULL ||
+        strcmp(sel_uim_log_toast_text("file_missing_online youtube:abc"), "File missing, playing online") != 0 ||
+        sel_uim_log_toast_text("saved_merged /x.m4a") != NULL || sel_uim_log_toast_text("file_missing_onlinex") != NULL ||
+        sel_uim_log_toast_text(NULL) != NULL) {
+        g_fail++;
+        printf("FAIL sel_uim_log_toast_text\n"); /* I285n2j2 */
+    }
     if (g_fail == 0) {
         printf("uim_failtext_ok\n");
     }

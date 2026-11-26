@@ -37,7 +37,7 @@ enum {
     SEL_LIB_REQ_SRCSTATE = 14,  /* payload: sel_srcstate_op*; a source's sync state blob (I894a6) */
     SEL_LIB_REQ_SEARCH_SOURCES = 15, /* I1231: one FTS query over several sources' rows, grouped by source (sel_lib_job) */
     SEL_LIB_REQ_SEARCH_CACHE = 16,   /* payload: sel_searchcache_op*; the live search result cache (I1231b) */
-    SEL_LIB_REQ_MERGE_ORIGIN = 17    /* no payload; merges each online row into its saved file row (sticker origin), file wins (I285n2b) */
+    SEL_LIB_REQ_MERGE_ORIGIN = 17    /* payload: sel_merge_origin_out* or NULL; merges each online row into its saved file row (sticker origin), file wins (I285n2b) */
 };
 
 /* One genre_cache operation (SEL_LIB_REQ_GENRE). The reply is INT [0] 1 = done and found/stored, 0 = not found
@@ -306,6 +306,13 @@ typedef struct sel_move {
     const char* from;
     const sel_scan_row* to;
 } sel_move;
+
+/* SEL_LIB_REQ_MERGE_ORIGIN payload (I285n2j3): the worker writes one "<file key>\t<origin key>\n" line per re-keyed missing file into
+ * text (cap bytes, NUL-ended; a line that does not fit is left out), so the engine can retarget queue entries. */
+typedef struct sel_merge_origin_out {
+    char* text;
+    size_t cap;
+} sel_merge_origin_out;
 
 /* Side data for songs that already have a row (HVSC Songlengths.md5 and STIL, I162). `duration_ms` > 0
  * and a non-empty `md5` replace the song's values; every sticker is stored under the song key in the

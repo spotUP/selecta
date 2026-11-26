@@ -375,6 +375,7 @@ typedef struct sel_wq_op {
 
 enum { SEL_WQ_N = 64 };
 enum { SEL_RD_QUERY_MAX = 512, SEL_RD_FOLDERS_MAX = 4096 };
+enum { SEL_MERGE_REKEY_MAX = 4096 }; /* I285n2j3: re-key pairs of one merge pass; more re-keys than fit keep playing via the OPEN fallback */
 static void art_changed(sel_engine* e);
 static void txt_changed(sel_engine* e);
 static void lib_read_post(sel_engine* e, sel_lib_read* r, void (*run)(sel_engine* e));
@@ -6457,14 +6458,34 @@ static void wq_save_done(sel_engine* e, sel_wq_op* op) {
 /* Writer side of the merge: folds every online row that has a saved file into the file row (I285n2b), idempotent. rc: 0 failed, 1 nothing merged, 1+n merged. */
 static void wq_merge_origin_run(sel_library* lib, sel_wq_op* op) {
     sel_message reply;
+    sel_merge_origin_out out;
+    out.text = (char*)op->res; /* I285n2j3: the re-keyed "<file key>\t<origin key>\n" pairs */
+    out.cap = SEL_MERGE_REKEY_MAX;
     memset(&reply, 0, sizeof reply);
-    op->rc = sel_library_request(lib, SEL_LIB_REQ_MERGE_ORIGIN, NULL, &reply) && reply.args[1].v.i == 0 ? 1 + (int)reply.args[0].v.i : 0;
+    op->rc = sel_library_request(lib, SEL_LIB_REQ_MERGE_ORIGIN, &out, &reply) && reply.args[1].v.i == 0 ? 1 + (int)reply.args[0].v.i : 0;
 }
 
 /* Pump side: queue keys that named an online row now name its file, and one log line (the shells' toast) says so. */
 static void wq_merge_origin_done(sel_engine* e, sel_wq_op* op) {
     uint32_t i, k;
+    int moved = 0;
     if (op->rc <= 1) return;
+    if (op->res != NULL) { /* I285n2j3: queue entries naming a re-keyed missing file (its key or plain path) now name the origin key */
+        char* line = (char*)op->res;
+        char* tab;
+        char* nl;
+        while ((tab = strchr(line, '\t')) != NULL && (nl = strchr(tab, '\n')) != NULL) {
+            const char* file = line;
+            const char* plain = strncmp(file, "local:", 6) == 0 ? file + 6 : file;
+            *tab = '\0';
+            *nl = '\0';
+            for (k = 0; k < e->queue.count; k++) {
+                const char* q = sel_queue_path(&e->queue, k);
+                if ((strcmp(q, file) == 0 || strcmp(q, plain) == 0) && sel_queue_retarget(&e->queue, e->queue.entries[k].id, tab + 1)) moved = 1;
+            }
+            line = nl + 1;
+        }
+    }
     for (i = 0; i < e->save_pairs; i++) {
         for (k = 0; k < e->queue.count; k++) {
             if (strcmp(sel_queue_path(&e->queue, k), e->save_origin[i]) == 0) {
@@ -6473,7 +6494,7 @@ static void wq_merge_origin_done(sel_engine* e, sel_wq_op* op) {
         }
         emit_log(e, "saved_merged", e->save_file[i]);
     }
-    if (e->save_pairs > 0u) emit_queue_changed(e);
+    if (e->save_pairs > 0u || moved) emit_queue_changed(e);
     e->save_pairs = 0u;
 }
 
@@ -6544,8 +6565,15 @@ static void search_start_next(sel_engine* e);
 /* I285n2c: after a scan every saved file merges with its online row (the sticker `origin` is the persistent link). Runs on Amiga too:
  * a saved row whose file is gone re-keys to its origin there as well (I285n2j). */
 static void merge_origin_submit(sel_engine* e) {
+    char* res = (char*)e->host->mem_alloc(e->host, SEL_MERGE_REKEY_MAX, SEL_MEM_FAST);
     sel_wq_op* op = wq_new(e, wq_merge_origin_run, wq_merge_origin_done, NULL, NULL, NULL);
-    if (op != NULL) wq_submit(e);
+    if (op == NULL) {
+        if (res != NULL) e->host->mem_free(e->host, res);
+        return;
+    }
+    if (res != NULL) res[0] = '\0'; /* no memory: the merge still runs, only the queue retarget is skipped */
+    op->res = res;
+    wq_submit(e);
 }
 
 static void scan_collect(sel_engine* e) {

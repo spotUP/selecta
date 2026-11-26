@@ -20439,6 +20439,10 @@ static void desk_on_event(void* state, const sel_message* evt) {
     if (evt->id == SEL_EVT_SYSFILE_FAILED && evt->argc > 1 && evt->args[1].type == SEL_ARG_STR) {
         snprintf(d->sysfile_reason, sizeof d->sysfile_reason, "%s", evt->args[1].v.s);
     }
+    if (evt->id == SEL_EVT_LOG && evt->argc > 0 && evt->args[0].type == SEL_ARG_STR && sel_uim_log_toast_text(evt->args[0].v.s) != NULL) {
+        desk_toast(d, sel_uim_log_toast_text(evt->args[0].v.s)); /* I285n2j2: "File missing, playing online" */
+        d->repaint = 1;
+    }
     if (evt->id == SEL_EVT_ERROR && evt->argc > 0 && evt->args[0].type == SEL_ARG_STR) { /* I695b: every failed open, not only a drop */
         const char* code = evt->args[0].v.s;
         const char* detail = evt->argc > 1 && evt->args[1].type == SEL_ARG_STR ? evt->args[1].v.s : "";

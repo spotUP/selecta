@@ -506,7 +506,7 @@ static void handle_request(sel_library* lib, const sel_message* req, sel_message
     } else if (req->id == SEL_LIB_REQ_MOVE && req->argc == 1) {
         sel_library_move(lib, (const sel_move*)req->args[0].v.s, reply);
     } else if (req->id == SEL_LIB_REQ_MERGE_ORIGIN) {
-        sel_library_merge_origin(lib, reply);
+        sel_library_merge_origin(lib, req->argc == 1 ? (const sel_merge_origin_out*)req->args[0].v.s : NULL, reply);
     } else if (req->id == SEL_LIB_REQ_META && req->argc == 1) {
         sel_library_meta(lib, (const sel_meta_op*)req->args[0].v.s, reply);
     } else if (req->id == SEL_LIB_REQ_ANNOTATE && req->argc == 1) {

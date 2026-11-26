@@ -15,6 +15,10 @@ extern "C" {
  * replayer_load_failed). detail may be NULL. */
 int sel_uim_open_fail_text(const char* code, const char* detail, char* out, size_t cap);
 
+/* I285n2j2: the toast words for an engine SEL_EVT_LOG line ("<event> <detail>"), or NULL when the line is not one the
+ * shells show. file_missing_online <origin key>: a saved file is gone and the song plays from its online origin. */
+const char* sel_uim_log_toast_text(const char* line);
+
 #ifdef __cplusplus
 }
 #endif

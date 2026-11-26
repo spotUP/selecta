@@ -446,6 +446,14 @@ static void script_directive(sel_engine* e, const char* line) {
             printf(i ? ",%u" : "%u", (unsigned)st->queue[i].id);
         }
         printf("\n");
+    } else if (strcmp(line, "@queue_keys") == 0) { /* test hook (I285n2j3): the key of every queue entry, in order */
+        uint32_t i;
+        const sel_state* st = sel_engine_state(e);
+        printf("QUEUE_KEYS");
+        for (i = 0; i < st->queue_count; i++) {
+            printf(" %s", st->queue_text + st->queue[i].path_offset);
+        }
+        printf("\n");
     } else if (strcmp(line, "@playlist") == 0) {
         uint32_t i;
         const sel_view_state* vs;
