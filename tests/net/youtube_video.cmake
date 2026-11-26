@@ -1,9 +1,9 @@
 # Row I285g-2: a YouTube song resolves its video URL through `yt-dlp -g` (pref sources.youtube_video) and the engine publishes it as
 # song.video_url (STATUS line video_url=). Fake yt-dlp on PATH, no network:
 #  1. pref on: the helper got -g, the avc1 height<=720 format and the id; STATUS shows video_url=;
-#  2. a second OPEN of the same id spawns no second -g (cache);
+#  2. a second OPEN and a SEEK of the same id spawn no second -g (cache);
 #  3. pref off (set explicitly; the default is on since I285g-4): no -g run, no video_url;
-#  4. -g failing: no video_url, the audio still plays;
+#  4. -g failing: no video_url, the audio still plays; a second OPEN and a SEEK of that id spawn no second -g (YT-RESOLVE-CACHE);
 #  5. a URL line that fills the 2048-byte buffer is rejected;
 #  6. I285g-5: a slow -g (3 s) does not hold the audio open (no video_url yet at the first STATUS) and STOP kills it (no survived file).
 # -DCLI=<selecta-cli> -DWORK=<scratch dir> -DSONG=<a .mod>
@@ -59,7 +59,7 @@ endfunction()
 
 # 1 + 2: pref on, the same id opened twice
 fake(ok)
-run(on "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\n@sleep 500\nSTATUS\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\n@sleep 500\nSTATUS\n@sleep 100\n")
+run(on "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\n@sleep 500\nSTATUS\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\n@sleep 500\nSTATUS\nSEEK 5400\n@render 4410\n@sleep 500\n@sleep 100\n")
 need("video line" "${out}" "video_url=https://rr1.example/videoplayback\\?id=vid&itag=136")
 if("${out}" MATCHES "id=aud")
   message(FATAL_ERROR "I285g-2: the audio URL (second -g line) leaked into video_url\n${out}")
@@ -70,7 +70,7 @@ need("id argv" "${argv}" "vvvvvvvvvvv")
 string(REGEX MATCHALL "\n-g\n" hits "${argv}")
 list(LENGTH hits nhits)
 if(NOT nhits EQUAL 1)
-  message(FATAL_ERROR "I285g-2: expected one -g run for two OPENs of one id (cache), got ${nhits}\n${argv}")
+  message(FATAL_ERROR "I285g-2: expected one -g run for two OPENs and a SEEK of one id (cache), got ${nhits}\n${argv}")
 endif()
 
 # 3: pref off
@@ -82,8 +82,13 @@ endif()
 
 # 4: -g fails
 fake(fail)
-run(fail "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/fffffffffff\nPLAY\n@render 4410\n@sleep 500\nSTATUS\n@sleep 100\n")
+run(fail "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/fffffffffff\nPLAY\n@render 4410\n@sleep 500\nSTATUS\nOPEN https://youtu.be/fffffffffff\nPLAY\n@render 4410\n@sleep 500\nSEEK 5400\n@render 4410\n@sleep 500\nSTATUS\n@sleep 100\n")
 need("failed -g ran" "${argv}" "\n-g\n")
+string(REGEX MATCHALL "\n-g\n" hits "${argv}")
+list(LENGTH hits nhits)
+if(NOT nhits EQUAL 1)
+  message(FATAL_ERROR "YT-RESOLVE-CACHE: a failed -g reran on a later OPEN or SEEK of the same id: ${nhits} runs\n${argv}")
+endif()
 need("audio plays" "${out}" "state=playing")
 if("${out}" MATCHES "video_url=")
   message(FATAL_ERROR "I285g-2: a failed -g gave a video_url\n${out}")

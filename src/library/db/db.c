@@ -616,6 +616,23 @@ int sel_library_sticker_get(sel_library* lib, const char* key, const char* name,
     return user_call(lib, &op) == 2;
 }
 
+/* I1521a-HVSCONLINE: see db.h. */
+int sel_library_chip_fill(sel_library* lib, const char* key, const char* chip1, const char* chip2, uint32_t clock_hz) {
+    const char* chips[2] = {chip1, chip2};
+    char name[40], value[12], have[12];
+    int i, rc = 1;
+
+    snprintf(value, sizeof value, "%lu", (unsigned long)clock_hz);
+    for (i = 0; i < 2; i++) {
+        if (chips[i] == NULL || chips[i][0] == '\0') continue;
+        snprintf(name, sizeof name, "chip.%s", chips[i]);
+        if (sel_library_sticker_get(lib, key, name, have, sizeof have) && strcmp(have, value) == 0) continue;
+        if (!sel_library_sticker_set(lib, key, name, value)) return 0;
+        rc = 2;
+    }
+    return rc;
+}
+
 int sel_library_sticker_get_many(sel_library* lib, const char* name, const char* keys, char* out, uint32_t cap, uint32_t* done) {
     sel_user_op op;
     uint32_t n = 0;

@@ -11,8 +11,8 @@ static const char SQL_FILE[] =
     "INSERT OR REPLACE INTO files(source, path, format, artist, name, md5, size) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)";
 #define SAME_FILE "COALESCE(excluded.md5 = md5, excluded.size = size, 0)"
 static const char SQL_SONG[] =
-    "INSERT INTO songs(key, source, path, name, artist, format, year, duration_ms, md5, size, added, album, publisher, chip)"
-    " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+    "INSERT INTO songs(key, source, path, name, artist, format, year, duration_ms, md5, size, added, album, publisher)"
+    " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"
     " ON CONFLICT(key) DO UPDATE SET name="
     /* I1314a2: the same file scanned again without a title, author or length keeps what a play filled (user.c
      * SEL_USER_META_FILL): the scan had nothing better. Same file = same md5 when both are known (the md5 pass runs later, so
@@ -26,8 +26,8 @@ static const char SQL_SONG[] =
     ", format=excluded.format, year=" SEL_SONG_TAG_KEEP_AT(year, "excluded.key", "excluded.year") ","
     " duration_ms=CASE WHEN " SAME_FILE " AND excluded.duration_ms IS NULL THEN duration_ms ELSE excluded.duration_ms END,"
     " md5=excluded.md5, size=excluded.size,"
-    /* I1521a: a source without group or chip keeps what an earlier sync or the uadedb bake wrote */
-    " publisher=COALESCE(excluded.publisher, publisher), chip=COALESCE(excluded.chip, chip)";
+    /* I1521a: a source without group keeps what an earlier sync or the uadedb bake wrote */
+    " publisher=COALESCE(excluded.publisher, publisher)";
 #undef SAME_FILE
 
 static void bind_text(sqlite3_stmt* st, int i, const char* s) {
@@ -138,7 +138,6 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
         sqlite3_bind_int64(ss, 11, b->now);
         bind_text(ss, 12, r->album);
         bind_text(ss, 13, r->publisher);
-        bind_text(ss, 14, r->chip);
         rc = sqlite3_step(ss);
         if (rc != SQLITE_DONE) {
             break;

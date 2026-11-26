@@ -452,7 +452,7 @@ static const char* drill_sql(uint32_t level) {
         return "SELECT '',COUNT(*),NULL,'','' FROM (SELECT 1 FROM songs WHERE source=?1 AND artist<>'' GROUP BY artist)";
     case SEL_DRILL_NEW:
         return "SELECT day,n,NULL,'','' FROM source_new WHERE source=?1 ORDER BY day DESC LIMIT ?5 OFFSET ?4";
-    /* I1521a: every query repeats its partial index's WHERE (year>0, publisher<>'', album<>'', chip<>'') so the planner can use it */
+    /* I1521a: every query repeats its partial index's WHERE (year>0, publisher<>'', album<>'') so the planner can use it */
     case SEL_DRILL_YEARS:
         return "SELECT year,COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND year>0 GROUP BY year ORDER BY year DESC LIMIT ?5 OFFSET ?4";
     case SEL_DRILL_YEAR_ARTISTS:
