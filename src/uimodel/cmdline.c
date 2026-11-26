@@ -14,8 +14,16 @@ static char upper(char ch) {
     return ch >= 'a' && ch <= 'z' ? (char)(ch - 'a' + 'A') : ch;
 }
 
+/* memmove copy: the source can be another line of the same txt_cmdline */
+static void copy_line(char* dst, size_t cap, const char* s) {
+    size_t n = strlen(s);
+    if (n >= cap) n = cap - 1u;
+    memmove(dst, s, n);
+    dst[n] = '\0';
+}
+
 static void set_text(txt_cmdline* c, const char* s) {
-    snprintf(c->text, sizeof c->text, "%s", s);
+    copy_line(c->text, sizeof c->text, s);
     c->len = (uint32_t)strlen(c->text);
 }
 
@@ -101,7 +109,7 @@ static void push_history(txt_cmdline* c) {
         memmove(c->history[0], c->history[1], (TXT_CMD_HISTORY - 1u) * sizeof c->history[0]);
         c->history_count--;
     }
-    snprintf(c->history[c->history_count++], TXT_CMD_LINE, "%s", c->text);
+    copy_line(c->history[c->history_count++], TXT_CMD_LINE, c->text);
 }
 
 txt_cmd_result txt_cmdline_key(txt_cmdline* c, uint32_t code, uint32_t mods) {

@@ -187,10 +187,9 @@ uint32_t sel_uim_drill_crumbs(const char* source_name, const char* path, char (*
             }
         }
         snprintf(label[n], 96, "%s", tmp);
-        if (k == 1u) {
-            snprintf(cpath[n], 160, "%s\x1f%s", part[0], part[1]);
-        } else {
-            snprintf(cpath[n], 160, "%s\x1f%s\x1f%s", part[0], part[1], part[2]);
+        if ((k == 1u ? snprintf(cpath[n], 160, "%s\x1f%s", part[0], part[1])
+                     : snprintf(cpath[n], 160, "%s\x1f%s\x1f%s", part[0], part[1], part[2])) >= 160) {
+            break; /* a cut path drills somewhere else: drop this crumb and the deeper ones */
         }
         n++;
     }
