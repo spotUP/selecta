@@ -265,6 +265,9 @@ sel_live* sel_live_take_prewarm(const char* url, const volatile unsigned* gen, u
     return NULL;
 }
 void sel_live_prewarm_clear(void) {}
+void sel_live_prewarm_cancel(const char* url) {
+    (void)url;
+}
 sel_live* sel_live_open_seekable(const sel_host* host, const char* url, const volatile unsigned* gen, unsigned start) {
     (void)host;
     (void)url;
@@ -1062,6 +1065,15 @@ sel_live* sel_live_take_prewarm(const char* url, const volatile unsigned* gen, u
 void sel_live_prewarm_clear(void) {
     pthread_mutex_lock(&g_pw_lock);
     pw_drop();
+    pthread_mutex_unlock(&g_pw_lock);
+}
+
+/* I285m: the next queue entry changed (skip, queue edit): stop only the helper parked for `url`, so a search-pin prewarm of another url survives. */
+void sel_live_prewarm_cancel(const char* url) {
+    pthread_mutex_lock(&g_pw_lock);
+    if (g_pw != NULL && url != NULL && strcmp(g_pw->url, url) == 0) {
+        pw_drop();
+    }
     pthread_mutex_unlock(&g_pw_lock);
 }
 #endif

@@ -60,7 +60,7 @@ int main(void) {
     st.queue_count = 5u;
     st.queue_playing = 1u;
 
-    n = sel_uim_np_lines(&m, &st, l, SEL_UIM_NP_LINES_MAX);
+    n = sel_uim_np_lines(&m, &st, NULL, l, SEL_UIM_NP_LINES_MAX);
     CHECK(n <= SEL_UIM_NP_LINES_MAX);
     CHECK(l[0].kind == SEL_UIM_NP_CONTEXT && strcmp(l[0].val, "Road Trip") == 0);
     CHECK(l[1].kind == SEL_UIM_NP_TITLE && strcmp(l[1].val, "Commando") == 0);
@@ -85,15 +85,15 @@ int main(void) {
 
     /* playing the third entry leaves two up next */
     st.queue_playing = 3u;
-    n = sel_uim_np_lines(&m, &st, l, SEL_UIM_NP_LINES_MAX);
+    n = sel_uim_np_lines(&m, &st, NULL, l, SEL_UIM_NP_LINES_MAX);
     CHECK(count_kind(l, n, SEL_UIM_NP_UPNEXT) == 2u);
     /* playing the last entry, or an empty queue: the header only */
     st.queue_playing = 5u;
-    n = sel_uim_np_lines(&m, &st, l, SEL_UIM_NP_LINES_MAX);
+    n = sel_uim_np_lines(&m, &st, NULL, l, SEL_UIM_NP_LINES_MAX);
     CHECK(count_kind(l, n, SEL_UIM_NP_UPNEXT_HDR) == 1u && count_kind(l, n, SEL_UIM_NP_UPNEXT) == 0u);
     st.queue_count = 0u;
     st.queue_playing = 0u;
-    n = sel_uim_np_lines(&m, &st, l, SEL_UIM_NP_LINES_MAX);
+    n = sel_uim_np_lines(&m, &st, NULL, l, SEL_UIM_NP_LINES_MAX);
     CHECK(count_kind(l, n, SEL_UIM_NP_UPNEXT_HDR) == 1u && count_kind(l, n, SEL_UIM_NP_UPNEXT) == 0u);
 
     /* no context name: the Release pair heads the panel; none at all: "Now Playing"; a tracker message replaces the lyrics */
@@ -101,7 +101,7 @@ int main(void) {
     st.panel = "Release\0Some Album\0\0";
     st.lyric_lines = 0u;
     st.lyric_text = "line one\nline two";
-    n = sel_uim_np_lines(&m, &st, l, SEL_UIM_NP_LINES_MAX);
+    n = sel_uim_np_lines(&m, &st, NULL, l, SEL_UIM_NP_LINES_MAX);
     CHECK(strcmp(l[0].val, "Some Album") == 0);
     f = sel_uim_np_find(l, n, SEL_UIM_NP_MESSAGE, 0u);
     CHECK(f != NULL && f->ref == st.lyric_text && count_kind(l, n, SEL_UIM_NP_LYRIC) == 0u);
@@ -110,15 +110,61 @@ int main(void) {
     memset(&m, 0, sizeof m);
     st.panel = NULL;
     st.lyric_text = NULL;
-    n = sel_uim_np_lines(&m, &st, l, SEL_UIM_NP_LINES_MAX);
+    n = sel_uim_np_lines(&m, &st, NULL, l, SEL_UIM_NP_LINES_MAX);
     CHECK(strcmp(l[0].val, "Now Playing") == 0 && l[1].kind == SEL_UIM_NP_TITLE && l[1].val[0] == '\0');
     CHECK(count_kind(l, n, SEL_UIM_NP_ARTIST) == 0u && count_kind(l, n, SEL_UIM_NP_PAIR) == 0u);
     f = sel_uim_np_find(l, n, SEL_UIM_NP_LIKE, 0u);
     CHECK(f != NULL && f->liked == 0 && f->rating == 0);
 
     /* max caps the lines written */
-    n = sel_uim_np_lines(&m, &st, l, 2u);
+    n = sel_uim_np_lines(&m, &st, NULL, l, 2u);
     CHECK(n == 2u);
+
+    /* I285o: the 7 chapters of tests/fixtures/youtube/chapters-info.json (1862 s) */
+    {
+        static const sel_chapter ch[7] = {{0u, "Parc Ranger"}, {314000u, "Andromeda"}, {571000u, "Wrong Move"}, {819000u, "Konami Sound Machine"},
+                                          {1087000u, "Change At Shinjuku"}, {1395000u, "Lament Horizon"}, {1584000u, "Send In The Clones"}};
+        sel_song_state sg;
+        uint16_t mk[16];
+        memset(&sg, 0, sizeof sg);
+        sg.duration_ms = 1862000u;
+        sg.chapter_count = 7u;
+        sg.chapters = ch;
+        sg.chapter_index = 1;
+        n = sel_uim_chapter_marks(&sg, 100u, mk, 16u);
+        CHECK(n == 6u && mk[0] == 16u && mk[1] == 30u && mk[2] == 43u && mk[3] == 58u && mk[4] == 74u && mk[5] == 85u); /* the chapter at 0 is not drawn */
+        n = sel_uim_chapter_marks(&sg, 7u, mk, 16u);
+        CHECK(n == 5u && mk[0] == 1u && mk[1] == 2u && mk[2] == 3u && mk[3] == 4u && mk[4] == 5u); /* 314/1862*7=1, 571->2, 819->3, 1087->4, 1395->5, 1584->5 merged */
+        CHECK(sel_uim_chapter_marks(&sg, 100u, mk, 2u) == 2u);
+        sg.duration_ms = 0u;
+        CHECK(sel_uim_chapter_marks(&sg, 100u, mk, 16u) == 0u);
+        sg.chapter_count = 0u;
+        sg.duration_ms = 1862000u;
+        CHECK(sel_uim_chapter_marks(&sg, 100u, mk, 16u) == 0u);
+
+        memset(&st, 0, sizeof st);
+        st.ctx_name = "";
+        st.song.duration_ms = 1862000u;
+        st.song.chapter_count = 7u;
+        st.song.chapters = ch;
+        st.song.chapter_index = 2;
+        snprintf(m.frame.title, sizeof m.frame.title, "Second Trances");
+        n = sel_uim_np_lines(&m, &st, NULL, l, SEL_UIM_NP_LINES_MAX);
+        f = sel_uim_np_find(l, n, SEL_UIM_NP_CHAPTER, 0u);
+        CHECK(f != NULL && strcmp(f->val, "Chapter 3 of 7: Wrong Move") == 0);
+        st.song.chapter_index = -1;
+        n = sel_uim_np_lines(&m, &st, NULL, l, SEL_UIM_NP_LINES_MAX);
+        CHECK(sel_uim_np_find(l, n, SEL_UIM_NP_CHAPTER, 0u) == NULL);
+    }
+
+    /* I1522-YTNAME2: sel_engine_queue_name without an engine (no library) falls back to the name after the last '/' or ':' */
+    {
+        char nm[32];
+        CHECK(sel_engine_queue_name(NULL, "/a/one.sid", nm, sizeof nm) == 0 && strcmp(nm, "one.sid") == 0);
+        CHECK(sel_engine_queue_name(NULL, "youtube:abcdefghijk", nm, sizeof nm) == 0 && strcmp(nm, "abcdefghijk") == 0);
+        CHECK(sel_engine_queue_name(NULL, "DH0:Mods/x.mod", nm, sizeof nm) == 0 && strcmp(nm, "x.mod") == 0);
+        CHECK(sel_engine_queue_name(NULL, "/a/a-very-long-file-name-that-is-cut.mod", nm, 8u) == 0 && strcmp(nm, "a-very-") == 0);
+    }
 
     printf(g_fail == 0 ? "uim_nppanel_ok\n" : "uim_nppanel_fail %d\n", g_fail);
     return g_fail != 0;

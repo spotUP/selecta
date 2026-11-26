@@ -135,7 +135,8 @@ static int queue_row(sync_state* s, const char* rel, const char* author, const c
     return 1;
 }
 
-/* I1443b: optional <dir>/hvsc_credits.txt, `<path>\t<author>\t<released>` per line (the server's /api/deepsid/credits). Each line
+/* I1443b: optional <dir>/hvsc_credits.txt, `<path>\t<author>\t<released>[\t<chip>]` per line (the server's /api/deepsid/credits;
+ * I1521a: the optional 4th column is the SID model from the header flags, "6581", "8580" or "6581+8580"). Each line
  * queues its song again with the header text; the host splits it into artist, group and year. Runs right after the listing, so
  * the Songlengths pass that follows still fills the durations. A missing file is no credits, not an error. */
 static void sync_credits(sync_state* s, const char* file) {
@@ -148,6 +149,7 @@ static void sync_credits(sync_state* s, const char* file) {
     while (!s->failed && fgets(line, sizeof line, f) != NULL) {
         char* author = strchr(line, '\t');
         char* released;
+        char* chip;
 
         sel_sync_chomp(line);
         if (author == NULL) {
@@ -159,6 +161,10 @@ static void sync_credits(sync_state* s, const char* file) {
             continue;
         }
         *released++ = '\0';
+        chip = strchr(released, '\t');
+        if (chip != NULL) {
+            *chip = '\0'; /* shortcut: the chip column is dropped, not stored; it could feed chip.<Name> stickers at sync later */
+        }
         queue_row(s, rel_path(line), author, released);
     }
     fclose(f);

@@ -231,10 +231,17 @@ inline BOOL CloseHandle(HANDLE h) { return ::close(fd_of(h)) == 0; }
 const GUID KSDATAFORMAT_SUBTYPE_PCM = {1, 0, 0x10, {0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71}};
 const GUID KSDATAFORMAT_SUBTYPE_IEEE_FLOAT = {3, 0, 0x10, {0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71}};
 // libraries
+#ifdef SEL_AMIGA
+// I1503A: no dlopen on AmigaOS; native machines are not loadable yet (follow-up: per-plugin LoadSeg modules), so every one counts as missing.
+inline HMODULE LoadLibrary(const char*) { return nullptr; }
+inline void* GetProcAddress(HMODULE, const char*) { return nullptr; }
+inline BOOL FreeLibrary(HMODULE) { return TRUE; }
+#else
 #include <dlfcn.h>
 inline HMODULE LoadLibrary(const char* path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
 inline void* GetProcAddress(HMODULE lib, const char* name) { return dlsym(lib, name); }
 inline BOOL FreeLibrary(HMODULE lib) { return dlclose(lib) == 0; }
+#endif
 #define IDOK 1
 inline void Sleep(unsigned ms) { usleep(ms * 1000u); }
 #endif

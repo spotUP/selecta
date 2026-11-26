@@ -25,9 +25,13 @@
 
 #include "engine.h"
 
+#ifndef __amigaos__  // AmigaOS has no fork, pipe or getrusage: the scan runs in this process (I1503A)
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#else
+#include <ctime>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -480,6 +484,9 @@ class WsrEngine : public Engine {
   }
 
   static double cpu_seconds() {
+#ifdef __amigaos__
+    return static_cast<double>(std::clock()) / CLOCKS_PER_SEC;
+#else
     double sum = 0;
     for (int who : {RUSAGE_SELF, RUSAGE_CHILDREN}) {
       struct rusage u;
@@ -487,6 +494,7 @@ class WsrEngine : public Engine {
         sum += u.ru_utime.tv_sec + u.ru_stime.tv_sec + (u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6;
     }
     return sum;
+#endif
   }
 
   static bool loud(const int16_t* buf, size_t frames) {
@@ -528,14 +536,19 @@ class WsrEngine : public Engine {
 
   // Which song numbers are there? Several processes share the work.
   void scan() {
+#ifdef __amigaos__
+    const int kWorkers = 1;
+#else
     const int kWorkers = std::max(1, std::min(16, static_cast<int>(sysconf(_SC_NPROCESSORS_ONLN))));
+#endif
     struct Message { int song; Heard heard; };
     std::vector<Heard> all(256, Heard{0, 0});
     std::vector<bool> done(256, false);
     std::vector<int> fds(kWorkers, -1);
-    std::vector<pid_t> pids(kWorkers, -1);
+    std::vector<int> pids(kWorkers, -1);
     std::fflush(stdout);
     std::fflush(stderr);
+#ifndef __amigaos__
     for (int w = 0; kWorkers > 1 && w < kWorkers; ++w) {
       int p[2];
       if (pipe(p)) break;
@@ -557,6 +570,8 @@ class WsrEngine : public Engine {
       fds[w] = p[0];
       pids[w] = pid;
     }
+#endif
+#ifndef __amigaos__
     for (int w = 0; w < kWorkers; ++w) {
       if (fds[w] < 0) continue;
       for (;;) {
@@ -574,6 +589,7 @@ class WsrEngine : public Engine {
       int status;
       waitpid(pids[w], &status, 0);
     }
+#endif
     for (int s = 0; s < 256; ++s)  // what no worker has done
       if (!done[s]) all[s] = listen(s);
     std::vector<uint64_t> seen;

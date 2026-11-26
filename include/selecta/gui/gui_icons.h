@@ -50,7 +50,8 @@
     X(GLOBE, "globe") \
     X(AUDIO_LINES, "audio-lines") \
     X(PIANO, "piano") \
-    X(ROTATE_CCW, "rotate-ccw")
+    X(ROTATE_CCW, "rotate-ccw") \
+    X(KEYBOARD, "keyboard")
 
 typedef enum sel_gui_icon {
 #define X(id, file) SEL_GUI_ICON_##id,

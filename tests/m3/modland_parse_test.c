@@ -33,6 +33,24 @@ static void expect(const char* path, const char* format, const char* artist) {
     }
 }
 
+/* I1521a: album = the folder between artist and file; "" when the file sits in the artist folder (or HVSC). */
+static void expect_album(const char* path, const char* album) {
+    char scratch[512];
+    sel_tag tags[8];
+    const sel_source* src = sel_source_modland();
+    const char* al = "";
+    unsigned i;
+    int ok = src != NULL && src->parse(path, scratch, sizeof scratch, tags);
+
+    for (i = 0; ok && tags[i].tag != SEL_TAG_END; i++) {
+        if (tags[i].tag == SEL_SRC_ALBUM) al = (const char*)tags[i].value;
+    }
+    if (!ok || strcmp(al, album) != 0) {
+        printf("FAIL %s album %s (want %s)\n", path, al, album);
+        g_bad++;
+    }
+}
+
 int main(void) {
     expect("pub/modules/Ad Lib/Surprise! AdLib Tracker 2.0/Hydra/virgill.sa2", "Ad Lib", "Hydra");
     expect("pub/modules/Spectrum/Pro Tracker 3/Some Artist/x.pt3", "Spectrum", "Some Artist");
@@ -44,6 +62,11 @@ int main(void) {
     expect("pub/modules/Nintendo SPC/Koji Kondo/Some Game/x.spc", "Nintendo SPC", "Koji Kondo");
     expect("pub/other/Protracker/Virgill/x.mod", NULL, NULL);
     expect("pub/modules/Protracker/x.mod", NULL, NULL);
+    expect_album("pub/modules/FM sound driver (FMP)/175/Digital Devil Story/PCM03.PVI", "Digital Devil Story");
+    expect_album("pub/modules/Video Game Music/Sega Megadrive/Some Artist/Some Game/x.vgz", "Some Game");
+    expect_album("pub/modules/Protracker/Virgill/1000-baud.mod", "");
+    expect_album("pub/modules/Ad Lib/Lonely/file.ext", "");
+    expect_album("pub/modules/HVSC/MUSICIANS/M/Mortimer_Twang/x.sid", "");
     if (g_bad == 0) printf("modland_parse_ok\n");
     return g_bad != 0;
 }

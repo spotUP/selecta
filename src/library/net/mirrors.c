@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "pi_helper.h"
 #include "tls.h"
 
 /* https wherever TLS is usable (always on desktop; on the Amiga once AmiSSL opened, I899g); the login sends a password. */
@@ -21,7 +22,7 @@
 const char* sel_devilbox_base(void) {
     const char* dev = getenv("SELECTA_DEVILBOX_URL");
 
-    return dev != NULL && dev[0] != '\0' ? dev : sel_tls_available() ? DEVILBOX_HTTPS : DEVILBOX_HTTP;
+    return dev != NULL && dev[0] != '\0' ? dev : sel_tls_available() || sel_pi_tls_usable() ? DEVILBOX_HTTPS : DEVILBOX_HTTP;
 }
 
 /* Built-in lists (research 2026-10-25-m3-external-endpoints.md). HTTP mirrors first, FTP last. Each base is the root
@@ -50,7 +51,7 @@ static int add_base(sel_mirror_set* s, const char* base, size_t n) {
     }
     /* I899g: without a usable TLS library (Amiga without AmiSSL) an https base is skipped, never tried and never
      * downgraded to http. */
-    if (n >= 8 && strncmp(base, "https://", 8) == 0 && !sel_tls_available()) {
+    if (n >= 8 && strncmp(base, "https://", 8) == 0 && !sel_tls_available() && !sel_pi_tls_usable()) { /* I1530e: or via the Pi */
         return 0;
     }
     dst = s->base[s->count];

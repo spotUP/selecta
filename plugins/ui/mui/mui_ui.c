@@ -128,6 +128,7 @@ static void mui_requester(const char* text); /* I1352b */
 #define MUI_STATS_MAX 24u /* rows of the Statistics window; the engine's stats buffer holds far fewer */
 #define CTL_STATS_MORE 0x280AL /* I1181: the Statistics window's More / Less button */
 #define CTL_SUPPORT_GET 0x281BL /* I1223f: the Download Support Files button of Settings */
+#define CTL_PI_FIND 0x281CL     /* I1530c: the Find Raspberry Pi Helper button of Settings */
 #define CTL_OFFER_NOTNOW 0x280BL /* I1182: the first-start sync offer, Not now */
 #define CTL_OFFER_SYNC 0x280CL   /* its Sync now button */
 #define CTL_OFFER_NEVER 0x280DL  /* I1308c: its Never button */
@@ -274,7 +275,8 @@ typedef struct mui_state {
     Object* str_cmd;                /* MUI-P4-13; I1337: lives in cmd_win, built on the first ':' */
     Object* name_win;               /* I1337b: the name prompt window */
     Object* str_name;
-    uint32_t name_for;              /* the P4 action waiting for the name */
+    uint32_t name_for;              /* the P4 action waiting for the name (MUI_NAME_LINK: the Add Online Link URL) */
+    char link_key[512];             /* I285n2i: the local song key the Add Online Link prompt links */
     int name_go;                    /* set while the prompt's Return replays the action */
     Object* cmd_win;              /* I1337: the command line popup (the desktop OV_CMDLINE) */
     Object* cyc_rating;             /* MUI-P4-7 */
@@ -308,6 +310,7 @@ typedef struct mui_state {
     Object* set_ctl[MUI_PREF_MAX];
     Object* sup_status;             /* I1223f: the Support Files row status text and button */
     Object* sup_btn;
+    Object* pi_status; /* I1530c: the Raspberry Pi helper row status text */
     char set_choice[MUI_PREF_MAX][80];
     const char* set_entry[MUI_PREF_MAX][10];
     const sel_ui_art* art;          /* I1440q3: the library cover source, NULL without a library */
@@ -428,6 +431,7 @@ typedef struct mui_state {
     Object* cyc_scope;
     const char* scope_ent[MUI_SCOPE_COUNT + 1u];
     uint32_t scope_seen;            /* the scope index the Cycle shows, from st->options[SEL_OPT_SCOPE] */
+    uint32_t expand_seen;           /* I285v: engine expand_runs the UI has opened a playlist page for */
     sel_uim_sync_all sync_all;      /* I1486: the Sync Sources ask, waits for the whole SOURCES answer (shared with the text UI) */
     mui_srcs srcs;                  /* I1175: the Sources page rows (map/mui_sources.c), filled by mui_on_event on the engine pump */
     Object* src_page;               /* I1175: the Sources page: row list, Switch and Sync */
@@ -491,6 +495,7 @@ static const uint32_t g_tool_which[MUI_TOOL_BTNS] = {P4_LIKE, P4_QREMOVE, P4_QCL
 #define MENU_ID_BASE 0x1000L
 #define CTL_KEY_BASE 0x2B00L /* I1171: window action keys (Space, Enter, Home, End, M-*, C-*), CTL_KEY_BASE + mui_key_row index */
 #define CTL_SM_BASE 0x2500L /* MUI-P4-6: Song menu items, CTL_SM_BASE + item */
+#define MUI_NAME_LINK 0xFFFFu /* I285n2i: name_for value of the Add Online Link URL prompt (no P4 action uses it) */
 #define CTL_PREF_BASE 0x2600L /* MUI-P4-10: Settings gadgets, CTL_PREF_BASE + pref row */
 #define CTL_ADD_FOLDER 0x2121L /* Library > Add Folder... (I1473h), outside the MENU_ID_BASE + row range */
 #define CTL_CLIP_COPY 0x2120L /* Edit > Copy Song Title (MUI-P5-6), outside the MENU_ID_BASE + row range */
@@ -535,6 +540,15 @@ static Object* mui_song_context_menu(void) {
     }
     DoMethod(strip, OM_ADDMEMBER, menu);
     mui_song_menu_items(menu, 1u);
+    for (k = 0; k < 3u; k++) { /* I285n2i (design section 8): Add / Remove Online Link on local rows, Save to Library on online rows */
+        Object* it = MUI_NewObject((char*)MUIC_Menuitem, MUIA_Menuitem_Title,
+                                   (ULONG)(k < 2u ? sel_uim_link_label(k) : "Save to Library"), TAG_DONE);
+        if (it != NULL) {
+            DoMethod(menu, OM_ADDMEMBER, it);
+            DoMethod(it, MUIM_Notify, MUIA_Menuitem_Trigger, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID,
+                     (ULONG)(CTL_SM_BASE + (LONG)SEL_UIM_SONG_MENU_ITEMS + (LONG)k));
+        }
+    }
     for (k = 0; k < 2u; k++) {
         uint32_t act = sel_uim_plmenu_action(0u, k);
         Object* it = MUI_NewObject((char*)MUIC_Menuitem, MUIA_Menuitem_Title, (ULONG)sel_uim_plmenu_label(act), MUIA_Menuitem_Enabled,
@@ -2039,6 +2053,20 @@ static int mui_playlist_page(mui_state* s, const sel_view_row* row, const char* 
     return mui_route_click(&s->route, SEL_ROUTE_SIDEBAR_ROW, (uint32_t)SEL_LIB_ITEM_PLAYLIST, row->id, key, name, "", mui_route_send, s);
 }
 
+/* I285v: a playlist search hit became a playlist; open its page so the songs are listed (desk_expand_follow, tui_expand_follow). */
+static void mui_expand_follow(mui_state* s) {
+    sel_engine_stats es;
+    sel_view_row row;
+    sel_engine_stats_get(s->engine, &es);
+    if (es.expand_runs == s->expand_seen) {
+        return;
+    }
+    s->expand_seen = es.expand_runs;
+    memset(&row, 0, sizeof row);
+    row.id = es.expand_id;
+    (void)mui_playlist_page(s, &row, "Playlist");
+}
+
 /* I1307: a page whose children are all bounded (buttons, Text) or hidden at runtime has a fixed maximum height; the page group takes
  * its pages' smallest maximum and the body row its columns', so the window stops short of the screen bottom. This stretchable
  * filler (weight 1: a visible list keeps nearly all the room) gives such a page an unbounded maximum height. */
@@ -3010,7 +3038,11 @@ static void mui_detail_refresh(mui_state* s, const sel_state* st) {
     }
     for (i = 0; i < 3u; i++) {
         const char* p = n + i < st->queue_count && st->queue != NULL ? st->queue_text + st->queue[n + i].path_offset : NULL;
-        mui_flat(s->np_up_buf[i], sizeof s->np_up_buf[i], p != NULL ? mui_base_name(p) : " ");
+        char name[128];
+        if (p != NULL) {
+            (void)sel_engine_queue_name(s->engine, p, name, sizeof name); /* I1522-YTNAME2: youtube:<id> shows its title */
+        }
+        mui_flat(s->np_up_buf[i], sizeof s->np_up_buf[i], p != NULL ? name : " ");
         mui_text_set(s->np_up[i], s->np_up_buf[i]);
     }
     /* I1313d: the registry's own "why off" lines, as the text UI shows them; rows past the last line stay blank. */
@@ -3576,6 +3608,10 @@ static void mui_on_event(void* state, const sel_message* evt) {
         evt->args[1].type == SEL_ARG_STR && mui_mode_from_pref(evt->args[0].v.s, evt->args[1].v.s, &mode)) {
         s->mode_pending = mode + 1u;
     }
+    if (s != NULL && evt != NULL && evt->id == SEL_EVT_LOG && evt->argc > 0u && evt->args[0].type == SEL_ARG_STR &&
+        sel_uim_log_toast_text(evt->args[0].v.s) != NULL) { /* I285n2j2: same words as the desktop toast, on the status bar */
+        snprintf(s->fail_pending, sizeof s->fail_pending, "%s", sel_uim_log_toast_text(evt->args[0].v.s));
+    }
     if (s != NULL && evt != NULL && evt->id == SEL_EVT_ERROR && evt->argc > 0u && evt->args[0].type == SEL_ARG_STR) {
         const char* code = evt->args[0].v.s;
         const char* detail = evt->argc > 1u && evt->args[1].type == SEL_ARG_STR ? evt->args[1].v.s : "";
@@ -3831,6 +3867,7 @@ static void mui_refresh(mui_state* s) {
         mui_text_set(s->status, s->status_buf);
     }
     mui_acct_follow(s);  /* I1469m */
+    mui_expand_follow(s); /* I285v */
     if (mui_toast_tick(&s->toast, mui_now_ms())) { /* MUI-P4-11: the toast went away after 3 s (6 s for an error) */
         snprintf(s->status_buf, sizeof s->status_buf, "Ready");
         mui_text_set(s->status, s->status_buf);
@@ -4748,6 +4785,20 @@ static void mui_song_menu_fire(mui_state* s, uint32_t item) {
     }
     on_queue = row->kind == (uint32_t)SEL_ROW_QUEUE;
     qid = on_queue ? row->id : 0u;
+    if (item >= (uint32_t)SEL_UIM_SONG_MENU_ITEMS) { /* I285n2i: the link items of the context strip */
+        const char* key = sel_engine_view_cursor_key(s->engine);
+        if (item == (uint32_t)SEL_UIM_SONG_MENU_ITEMS + 2u) { /* design section 11 row 9: the Amiga keeps no saved files */
+            mui_acct_toast(s, sel_uim_key_saveable(key) ? "Saving needs the Mac or Pi" : "Not an online song");
+        } else if (on_queue || !sel_uim_key_local(key)) {
+            mui_acct_toast(s, "Online Links are for local songs");
+        } else if (item == (uint32_t)SEL_UIM_SONG_MENU_ITEMS) {
+            snprintf(s->link_key, sizeof s->link_key, "%s", key);
+            mui_name_prompt(s, MUI_NAME_LINK);
+        } else if (sel_uim_link_line(1u, key, NULL, line, sizeof line) > 0u && mui_engine_line(s, line)) {
+            mui_acct_toast(s, "Online Link removed");
+        }
+        return;
+    }
     if (sel_engine_view_row_path(s->engine, view->cursor - view->window_start, path, sizeof path) <= 0) {
         return;
     }
@@ -4870,6 +4921,10 @@ static void mui_support_sync(mui_state* s) {
     consent = mui_support_consent(s);
     sel_uim_support_status(consent, st->support_have, st->support_total, (int)st->support_result, status, sizeof status);
     mui_text_raw(s->sup_status, status);
+    if (s->pi_status != NULL) {
+        const sel_host* ph = sel_engine_plugin_host(s->engine);
+        mui_text_raw(s->pi_status, sel_uim_pi_status(st->pi_status, ph != NULL && ph->config_get != NULL ? ph->config_get(ph, "pi.address", "") : ""));
+    }
     mui_btn_caption(s->sup_btn, sel_uim_support_label(st->support_have, st->support_total));
     set(s->sup_btn, MUIA_Disabled, sel_uim_support_enabled(consent, st->support_have, st->support_total) ? FALSE : TRUE);
 }
@@ -4904,6 +4959,19 @@ static void mui_settings_open(mui_state* s) {
                 DoMethod(g, OM_ADDMEMBER, s->sup_btn);
                 DoMethod(grid, OM_ADDMEMBER, mui_aatext("Support Files", MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_RIGHT, 0));
                 DoMethod(grid, OM_ADDMEMBER, g);
+            }
+        }
+        { /* I1530c: the Raspberry Pi helper row, the same shape as Support Files */
+            Object* pb = mui_make_button_i(SEL_UIM_PI_FIND_LABEL, "Look for a Raspberry Pi helper on this network", NULL, NULL, CTL_PI_FIND, 0, 0, MUI_AA_ROLE_NORMAL);
+            s->pi_status = mui_aatext_sized("", "No Raspberry Pi helper answered", MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT, 0);
+            if (s->pi_status != NULL && pb != NULL) {
+                Object* g = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, TAG_DONE);
+                if (g != NULL) {
+                    DoMethod(g, OM_ADDMEMBER, s->pi_status);
+                    DoMethod(g, OM_ADDMEMBER, pb);
+                    DoMethod(grid, OM_ADDMEMBER, mui_aatext(SEL_UIM_PI_ROW_LABEL, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_RIGHT, 0));
+                    DoMethod(grid, OM_ADDMEMBER, g);
+                }
             }
         }
         grid = mui_settings_with_about(grid);
@@ -5498,7 +5566,16 @@ static void mui_control_fire(mui_state* s, LONG id) {
         mui_palette_choose(s, (long)active);
     } else if (id == CTL_NAME_STR) {
         uint32_t which = s->name_for;
-        if (s->name_win != NULL) {
+        if (s->name_win != NULL && which == MUI_NAME_LINK) { /* I285n2i: the typed URL links the armed local song */
+            char url[512], line[1200];
+            mui_str_utf8(s->str_name, url, sizeof url);
+            if (sel_uim_link_line(0u, s->link_key, url, line, sizeof line) > 0u && mui_engine_line(s, line)) {
+                mui_acct_toast(s, "Online Link added");
+            } else {
+                mui_acct_toast(s, "Not an online link");
+            }
+            set(s->name_win, MUIA_Window_Open, FALSE);
+        } else if (s->name_win != NULL) {
             s->name_go = 1; /* I1337b: Return replays the waiting action with the typed name, then the prompt closes */
             mui_p4_fire(s, which);
             s->name_go = 0;
@@ -5595,8 +5672,10 @@ static void mui_control_fire(mui_state* s, LONG id) {
                 mui_cmd_popup_show(s); /* I1337: ':' (@command) */
             }
         }
-    } else if (id >= CTL_SM_BASE && id < CTL_SM_BASE + (LONG)SEL_UIM_SONG_MENU_ITEMS) {
+    } else if (id >= CTL_SM_BASE && id < CTL_SM_BASE + (LONG)SEL_UIM_SONG_MENU_ITEMS + 3L) { /* + I285n2i's three link items */
         mui_song_menu_fire(s, (uint32_t)(id - CTL_SM_BASE));
+    } else if (id == CTL_PI_FIND) {
+        mui_engine_line(s, "PI_FIND"); /* I1530c */
     } else if (id == CTL_SUPPORT_GET) {
         const sel_state* sst = sel_engine_state(s->engine);
         if (sel_uim_support_enabled(mui_support_consent(s), sst->support_have, sst->support_total)) { /* disabled otherwise; the desktop also sends nothing */

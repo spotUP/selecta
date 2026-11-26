@@ -40,7 +40,22 @@ enum {
     SEL_DRILL_ARTIST_SONGS,   /* songs of artist a */
     SEL_DRILL_NEW,            /* source_new: day, songs added that day, newest day first */
     SEL_DRILL_FORMAT_SAMPLE,  /* one song path of format a (the Platforms fold resolves its family from it) */
-    SEL_DRILL_ARTIST_COUNT    /* I1244: one row, count = distinct non-empty artists of the source (the root page's Artists value) */
+    SEL_DRILL_ARTIST_COUNT,   /* I1244: one row, count = distinct non-empty artists of the source (the root page's Artists value) */
+    /* I1521a (design 2026-11-25-i1521-source-browse sections 3-5). Source "*" + comma list ("*modland,hvsc") = every listed
+     * source at once (All sources). */
+    SEL_DRILL_YEARS,          /* years with songs, newest first: year, songs, SUM(size) */
+    SEL_DRILL_YEAR_ARTISTS,   /* artists of year a */
+    SEL_DRILL_YEAR_SONGS,     /* songs of artist b in year a */
+    SEL_DRILL_GROUPS,         /* groups (songs.publisher), A-Z */
+    SEL_DRILL_GROUP_SONGS,    /* songs of group a */
+    SEL_DRILL_ALBUMS,         /* albums, A-Z */
+    SEL_DRILL_ALBUM_SONGS,    /* songs of album a */
+    SEL_DRILL_LETTERS,        /* first letters of the artists ("#" = not A-Z, first), count = songs */
+    SEL_DRILL_LETTER_ARTISTS, /* artists starting with letter a (either case; "#" = not A-Z) */
+    SEL_DRILL_CHIPS,          /* sound chips (SID 6581/8580, VGM chips) */
+    SEL_DRILL_CHIP_ARTISTS,   /* artists of chip a */
+    SEL_DRILL_CHIP_SONGS,     /* songs of artist b on chip a */
+    SEL_DRILL_FACETS          /* root page: rows "years", "groups", "albums", "chips" with their distinct value count (0 = hide the entry) */
 };
 
 /* One row of the list. `key` is the stable id a click routes on (playlist id, album id, artist name, composer canon, source id,

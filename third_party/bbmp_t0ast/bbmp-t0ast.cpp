@@ -48,7 +48,16 @@
 
 namespace {
 
+#ifdef __amigaos__
+// m68k libnix has no sinl/cosl/exp2l/expl and soft extended is slow: double stands in (not bit-exact, like any non-x86 CPU)
+typedef double X;
+#define sinl sin
+#define cosl cos
+#define exp2l exp2
+#define expl exp
+#else
 typedef long double X;   // the x87 extended type on x86
+#endif
 
 const int RATE = 44100;
 const int BLOCK = 2048;

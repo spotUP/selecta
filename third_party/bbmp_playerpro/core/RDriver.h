@@ -506,7 +506,7 @@ typedef struct PlugInfo {
 } PlugInfo;
 #endif
 
-#if (defined(__ELF__) && !(defined (_MAC_H) || defined (_BE_H)))
+#if ((defined(__ELF__) || defined(__amigaos__)) && !(defined (_MAC_H) || defined (_BE_H))) /* SELECTA EDIT (I1503A): Amiga hunk objects take the ELF plug-in path */
 typedef MADErr (*MADPLUGFUNC)(MADFourChar, char *, MADMusic *, MADInfoRec *, MADDriverSettings *);
 typedef struct PlugInfo {
 	/// Mode support : Import +/ Export
@@ -580,7 +580,7 @@ typedef struct VSTEffect {
 	bool			ProcessReplacingNotAvailable;
 } VSTEffect;
 
-#elif (defined(__ELF__) && !(defined (_MAC_H) || defined (_BE_H)))
+#elif ((defined(__ELF__) || defined(__amigaos__)) && !(defined (_MAC_H) || defined (_BE_H))) /* SELECTA EDIT (I1503A) */
 
 typedef struct VSTEffect {
 	AEffect			*ce[2];

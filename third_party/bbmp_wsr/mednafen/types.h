@@ -6,7 +6,8 @@
 
 // Make sure this file is included BEFORE a few common standard C header files(stdio.h, errno.h, math.h, AND OTHERS, but this is not an exhaustive check, nor
 // should it be), so that any defines in config.h that change header file behavior will work properly.
-#if defined(EOF) || defined(EACCES) || defined(F_LOCK) || defined(NULL) || defined(O_APPEND) || defined(M_LOG2E)
+// SELECTA EDIT (I1503A): the Amiga build force-includes sel_amiga_cxx_compat.h (<cmath>, <mutex>) first; config.h has no LFS defines there.
+#if !defined(SEL_AMIGA_CXX_COMPAT_H) && (defined(EOF) || defined(EACCES) || defined(F_LOCK) || defined(NULL) || defined(O_APPEND) || defined(M_LOG2E))
  #error "Wrong include order for types.h"
 #endif
 

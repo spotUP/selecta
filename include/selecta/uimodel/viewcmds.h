@@ -51,6 +51,11 @@ uint32_t sel_uim_song_menu_n(int in_playlist);
 /* Remove from Playlist: the label and the PLAYLIST_REMOVE_SONG line (playlist id, entry position). 0 when playlist_id is 0. */
 const char* sel_uim_plremove_label(void);
 uint32_t sel_uim_plremove_line(uint32_t playlist_id, uint32_t index, char* out, uint32_t cap);
+/* I285n2i: k 0 "Add Online Link...", 1 "Remove Online Link", else NULL; the line is SOURCE_LINK "<key>" "<url>" / SOURCE_UNLINK "<key>", 0 when invalid. */
+int sel_uim_key_saveable(const char* key); /* 1 for an online site key SOURCE_SAVE takes (youtube, soundcloud, bandcamp, mixcloud, vimeo) */
+int sel_uim_key_local(const char* key);    /* 1 for a local file key ("local:<path>"), the rows that take an Online Link */
+const char* sel_uim_link_label(uint32_t k);
+uint32_t sel_uim_link_line(uint32_t k, const char* key, const char* url, char* out, uint32_t cap);
 
 /* The question of the Delete confirm dialog. */
 uint32_t sel_uim_pldel_text(uint32_t folder, const char* name, char* out, uint32_t cap);

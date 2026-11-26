@@ -121,8 +121,15 @@ std::string trimmed(const std::string& s) {
 
 int g_out = -1;         // the real stdout; fd 1 is stderr while Psycle's code runs
 
+// In-process (Amiga): g_mem collects the header line and the PCM; otherwise g_out is the pipe.
+std::vector<unsigned char>* g_mem = 0;
+
 bool put(const void* data, size_t bytes) {
 	const char* p = static_cast<const char*>(data);
+	if (g_mem) {
+		g_mem->insert(g_mem->end(), p, p + bytes);
+		return true;
+	}
 	while (bytes) {
 		const ssize_t n = ::write(g_out, p, bytes);
 		if (n <= 0) return false;
@@ -139,6 +146,10 @@ int fail(const std::string& why) {
 }
 
 std::string plugin_dir(const char* argv0) {
+#ifdef SEL_AMIGA
+	(void)argv0;
+	return std::getenv("BBMP_PSYCLE_PLUGINS") ? std::getenv("BBMP_PSYCLE_PLUGINS") : "";   // no native machines here
+#endif
 	if (const char* env = std::getenv("BBMP_PSYCLE_PLUGINS")) return env;
 	char self[4096];
 	const ssize_t n = ::readlink("/proc/self/exe", self, sizeof self - 1);
@@ -316,22 +327,8 @@ int16_t clip(float v) {
 	return static_cast<int16_t>(std::max(-32768L, std::min(32767L, s)));
 }
 
-}  // namespace
-
-int main(int argc, char* argv[]) {
-	if (argc < 4) {
-		std::fprintf(stderr, "usage: %s <file> <track> <samplerate> [start-ms]\n", argv[0]);
-		return 2;
-	}
-	// Whatever Psycle's code or a plugin prints goes to stderr.
-	std::fflush(stdout);
-	g_out = dup(STDOUT_FILENO);
-	dup2(STDERR_FILENO, STDOUT_FILENO);
-
-	const char* path = argv[1];
-	const int track = std::atoi(argv[2]);
-	const int rate = std::atoi(argv[3]);
-	const long long start_ms = argc > 4 ? std::atoll(argv[4]) : 0;
+// One render: the header line, then s16le stereo, through put(). Returns where main() or the in-process entry ends.
+int run(const char* argv0, const char* path, int track, int rate, long long start_ms) {
 	if (rate < 8000 || rate > 192000) return fail("unsupported sample rate");
 	if (track != 0) return fail("a Psycle song has one track");
 
@@ -366,7 +363,7 @@ int main(int argc, char* argv[]) {
 	std::memcpy(&written, head + 8, 4);
 	psycle::host::PluginDir::Before2010(psy2 || written == 0);
 
-	Host host(plugin_dir(argv[0]), rate);
+	Host host(plugin_dir(argv0), rate);
 	const char* newblitz = std::getenv("BBMP_PSYCLE_NEWBLITZ");
 	Global::configuration().LoadNewBlitz(newblitz && *newblitz == '1');
 	Song& song = Global::song();
@@ -433,7 +430,7 @@ int main(int argc, char* argv[]) {
 			}
 		}
 	}
-	if (info && *info == 'x') _exit(0);          // the machines were the question
+	if (info && *info == 'x') return 0;          // the machines were the question
 	const std::string missing = joined(c.generators, c.effects);
 	const char* policy = std::getenv("BBMP_PSYCLE_MISSING");
 	if (!minor(c) && !(policy && std::strcmp(policy, "play") == 0)) {
@@ -559,6 +556,45 @@ int main(int argc, char* argv[]) {
 			if (song._pMachine[m]) std::fprintf(stderr, "level %02x %-16s peak %.0f, after the end %.0f\n", m, song._pMachine[m]->GetEditName(), peak[m], late[m]);
 		}
 	}
+	return 0;
+}
+
+}  // namespace
+
+#ifdef SEL_AMIGA
+// In-process render for the Amiga LoadSeg module (no spawn, no pipe): the header line is copied to header (cap bytes, NUL ended),
+// the PCM (s16le stereo) is returned in *pcm (malloc, *bytes long). 1 on a song of one track, else 0. Psycle's objects stay up
+// (process-wide singletons); the module's unload frees the segment.
+extern "C" int bbpsy_render(const char* path, int rate, unsigned char** pcm, size_t* bytes, char* header, size_t cap) {
+	std::vector<unsigned char> mem;
+	g_mem = &mem;
+	const int rc = run("bbmp-psycle", path, 0, rate, 0);
+	g_mem = 0;
+	const unsigned char* nl = mem.empty() ? 0 : static_cast<const unsigned char*>(std::memchr(&mem[0], '\n', mem.size()));
+	if (!nl || cap == 0) return 0;
+	const size_t hl = static_cast<size_t>(nl - &mem[0]);
+	std::memcpy(header, &mem[0], hl < cap - 1 ? hl : cap - 1);
+	header[hl < cap - 1 ? hl : cap - 1] = '\0';
+	if (rc != 0 || !std::strstr(header, "\"tracks\":1")) return 0;
+	const size_t n = mem.size() - hl - 1;
+	*pcm = static_cast<unsigned char*>(std::malloc(n ? n : 1));
+	if (!*pcm) return 0;
+	std::memcpy(*pcm, &mem[hl + 1], n);
+	*bytes = n;
+	return 1;
+}
+#else
+int main(int argc, char* argv[]) {
+	if (argc < 4) {
+		std::fprintf(stderr, "usage: %s <file> <track> <samplerate> [start-ms]\n", argv[0]);
+		return 2;
+	}
+	// Whatever Psycle's code or a plugin prints goes to stderr.
+	std::fflush(stdout);
+	g_out = dup(STDOUT_FILENO);
+	dup2(STDERR_FILENO, STDOUT_FILENO);
+	run(argv[0], argv[1], std::atoi(argv[2]), std::atoi(argv[3]), argc > 4 ? std::atoll(argv[4]) : 0);
 	// The process ends here, without taking Psycle's objects down.
 	_exit(0);
 }
+#endif

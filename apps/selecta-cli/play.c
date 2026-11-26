@@ -117,8 +117,8 @@ int sel_cli_play(int argc, char** argv) {
     {
         sel_engine_stats es;
         sel_engine_stats_get(e, &es);
-        printf("callbacks=%u frames=%u out_latency_ms=%u viz_delay_blocks=%u\n", (unsigned)callbacks, (unsigned)frames,
-               (unsigned)es.out_latency_ms, (unsigned)es.viz_delay_blocks);
+        printf("callbacks=%u frames=%u out_latency_ms=%u viz_delay_blocks=%u tv_delay_blocks=%u\n", (unsigned)callbacks, (unsigned)frames,
+               (unsigned)es.out_latency_ms, (unsigned)es.viz_delay_blocks, (unsigned)es.tv_delay_blocks);
     }
     o.close(out);
     sel_engine_destroy(e);

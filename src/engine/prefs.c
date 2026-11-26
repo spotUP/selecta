@@ -107,12 +107,20 @@ int sel_prefs_load(sel_prefs* p, const char* dir) {
 /* I1162d: written to prefs.conf.tmp in the same directory, closed, then renamed over prefs.conf, so a
  * second Selecta never reads a half-written file. Last writer wins per key. Where rename() does not
  * replace an existing file (AmigaOS dos.library), the target is removed and the rename retried. */
+/* I694b: WASMFS OPFS keeps every file's access handle open, so rename() fails (EIO) and unlink() leaves the entry; the page
+ * writes prefs.conf in place. shortcut: two tabs saving at once can interleave; upgrade if WASMFS gains a working rename. */
+#ifdef __EMSCRIPTEN__
+#define WEB_IN_PLACE 1
+#else
+#define WEB_IN_PLACE 0
+#endif
+
 int sel_prefs_save(const sel_prefs* p, const char* dir) {
     char path[512], tmp[520];
     FILE* f;
     int i, ok;
     if (!conf_path(path, sizeof path, dir) || !sel_config_mkdir(dir) ||
-        snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp || (f = fopen(tmp, "w")) == NULL) {
+        snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp || (f = fopen(WEB_IN_PLACE ? path : tmp, "w")) == NULL) {
         return 0;
     }
     for (i = 0; i < SEL_PREF_COUNT; i++) {
@@ -120,6 +128,9 @@ int sel_prefs_save(const sel_prefs* p, const char* dir) {
     }
     ok = fflush(f) == 0 && ferror(f) == 0;
     ok = fclose(f) == 0 && ok;
+    if (WEB_IN_PLACE) {
+        return ok;
+    }
     if (ok && rename(tmp, path) != 0) {
         remove(path);
         ok = rename(tmp, path) == 0;

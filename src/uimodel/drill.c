@@ -8,6 +8,37 @@
 #include <selecta/uimodel/browse.h>
 #include <selecta/uimodel/drill.h>
 
+static const sel_uim_drill_facet k_facets[] = {{"years", "year", "Years", 1}, {"groups", "group", "Groups", 0}, {"albums", "album", "Albums", 0},
+                                               {"letters", "letter", "Letters", 1}, {"chips", "chip", "Chips", 1}};
+
+const sel_uim_drill_facet* sel_uim_drill_facet_of(const char* kind) {
+    uint32_t i;
+    for (i = 0u; i < sizeof k_facets / sizeof k_facets[0]; i++) {
+        if (strcmp(kind, k_facets[i].list) == 0 || strcmp(kind, k_facets[i].one) == 0) {
+            return &k_facets[i];
+        }
+    }
+    return NULL;
+}
+
+void sel_uim_drill_radio_line(const char* source, const char* path, char* out, size_t cap) {
+    char key[320], q[360];
+    size_t i, n = 0u;
+    out[0] = '\0';
+    if (source[0] == '\0' || strcmp(source, "deepsid") == 0) {
+        return;
+    }
+    sel_uim_drill_key(source, path, 0u, "", key, sizeof key);
+    for (i = 0u; key[i] != '\0' && n + 2u < sizeof q; i++) { /* the quoted argument: the unit separators travel raw, quotes and backslashes escape */
+        if (key[i] == '"' || key[i] == '\\') {
+            q[n++] = '\\';
+        }
+        q[n++] = key[i];
+    }
+    q[n] = '\0';
+    snprintf(out, cap, "DRILL_RADIO \"%s\"", q);
+}
+
 uint32_t sel_uim_drill_split(const char* path, char (*part)[SEL_UIM_DRILL_PART]) {
     uint32_t n = 0u;
     const char* p = path;
@@ -28,7 +59,8 @@ void sel_uim_drill_label(uint32_t page, const char* path, const char* name, char
     char part[3][SEL_UIM_DRILL_PART];
     uint32_t np = sel_uim_drill_split(path, part);
     snprintf(out, cap, "%s", name);
-    if (name[0] == '\0' && np > 0u && (strcmp(part[0], "artists") == 0 || (np == 2u && strcmp(part[0], "format") == 0))) { /* I911 */
+    if (name[0] == '\0' && np > 0u && (strcmp(part[0], "artists") == 0 || (np == 2u && (strcmp(part[0], "format") == 0 ||
+                                                                                                                            (sel_uim_drill_facet_of(part[0]) != NULL && sel_uim_drill_facet_of(part[0])->artists != 0))))) { /* I911, I1521c */
         snprintf(out, cap, "Unknown artist");
         return;
     }
@@ -38,6 +70,10 @@ void sel_uim_drill_label(uint32_t page, const char* path, const char* name, char
     }
     if (page == (uint32_t)SEL_DRILL_PAGE_ROOT) {
         out[0] = (char)(out[0] >= 'a' && out[0] <= 'z' ? out[0] - 32 : out[0]);
+        return;
+    }
+    if (np > 0u && strcmp(part[0], "letters") == 0 && strcmp(name, "#") == 0) { /* I1521c: the fold of every first character outside A-Z */
+        snprintf(out, cap, "# (other)");
         return;
     }
     if (np > 0u && strcmp(part[0], "platforms") == 0) {
@@ -75,11 +111,23 @@ void sel_uim_drill_up(const char* path, char* out, size_t cap) {
         snprintf(out, cap, "formats");
     } else if (np == 2u && strcmp(part[0], "artist") == 0) {
         snprintf(out, cap, "artists");
+    } else if (np == 2u && sel_uim_drill_facet_of(part[0]) != NULL) { /* I1521c: year, group, album, letter, chip -> its list */
+        snprintf(out, cap, "%s", sel_uim_drill_facet_of(part[0])->list);
     }
 }
 
 int sel_uim_drill_engine_find(const char* path) {
     const char* us = strchr(path, 0x1f); /* I1442: the artist levels too ("artists", "format US name"); a songs level has a second US */
+    const sel_uim_drill_facet* fx;
+    char part[3][SEL_UIM_DRILL_PART];
+    uint32_t np = sel_uim_drill_split(path, part);
+    fx = np > 0u ? sel_uim_drill_facet_of(part[0]) : NULL;
+    if (fx != NULL && strcmp(fx->list, "groups") == 0) { /* the DeepSID group list shares the spelling; its find stays local */
+        return 0;
+    }
+    if (fx != NULL) { /* I1521c: every facet list, and the artist level of a facet that has one (the engine runs both through the find path) */
+        return np == 1u ? strcmp(part[0], fx->list) == 0 : (np == 2u && fx->artists != 0 && strcmp(part[0], fx->one) == 0);
+    }
     return strcmp(path, "formats") == 0 || strcmp(path, "artists") == 0 ||
            (strncmp(path, "format", 6) == 0 && path[6] == 0x1f && strchr(us + 1, 0x1f) == NULL);
 }
@@ -110,7 +158,7 @@ uint32_t sel_uim_drill_crumbs(const char* source_name, const char* path, char (*
     uint32_t np = sel_uim_drill_split(path, part), n, k;
     const char* dsroot;
     const char* dslabel;
-    snprintf(label[0], 96, "%s", source_name);
+    snprintf(label[0], 96, "%s", strcmp(source_name, "*") == 0 ? "All sources" : source_name); /* I1521c */
     cpath[0][0] = '\0';
     if (np == 0u) {
         return 1u;
@@ -119,6 +167,10 @@ uint32_t sel_uim_drill_crumbs(const char* source_name, const char* path, char (*
                                  : strcmp(part[0], "artist") == 0 || strcmp(part[0], "artists") == 0 ? "Artists"
                                  : strcmp(part[0], "platform") == 0 || strcmp(part[0], "platforms") == 0 ? "Platforms" : "New");
     snprintf(cpath[1], 160, "%s", strcmp(part[0], "format") == 0 ? "formats" : strcmp(part[0], "artist") == 0 ? "artists" : strcmp(part[0], "platform") == 0 ? "platforms" : part[0]);
+    if (sel_uim_drill_facet_of(part[0]) != NULL) { /* I1521c */
+        snprintf(label[1], 96, "%s", sel_uim_drill_facet_of(part[0])->label);
+        snprintf(cpath[1], 160, "%s", sel_uim_drill_facet_of(part[0])->list);
+    }
     dslabel = drill_deepsid_kind(part[0], &dsroot);
     if (dslabel != NULL) { /* I1440m */
         snprintf(label[1], 96, "%s", dslabel);
