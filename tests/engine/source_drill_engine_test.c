@@ -111,9 +111,9 @@ int main(void) {
     pg = open_page(e, "modland");
     CHECK(pg != NULL && pg->kind == SEL_LIB_ITEM_SOURCE);
     CHECK(pg->drill == SEL_DRILL_PAGE_ROOT);
-    CHECK(pg->songs == 4u);
+    CHECK(pg->songs == 5u); /* I1521a: Letters joins whenever the source has artists; no years, groups, albums or chips here */
     CHECK(pg != NULL && strcmp(group_name(pg, 0), "formats") == 0 && strcmp(group_name(pg, 1), "platforms") == 0 &&
-          strcmp(group_name(pg, 2), "artists") == 0 && strcmp(group_name(pg, 3), "new") == 0);
+          strcmp(group_name(pg, 2), "artists") == 0 && strcmp(group_name(pg, 3), "new") == 0 && strcmp(group_name(pg, 4), "letters") == 0);
     CHECK(strcmp(group_count(pg, 2), "5000") == 0); /* I1244: the Artists value is the distinct artist count, not blank */
     sel_engine_stats_get(e, &st);
     CHECK(st.drill_rows > 0u); /* sentinel: the library drill ran for this page */
@@ -181,7 +181,7 @@ int main(void) {
         pg = open_page(e, "station");
         CHECK(pg != NULL && pg->drill == SEL_DRILL_PAGE_NONE && pg->songs == 2u); /* other stream sources: the plain song list */
         pg = open_page(e, "modland");
-        CHECK(pg != NULL && pg->drill == SEL_DRILL_PAGE_ROOT && pg->songs == 4u); /* a module archive keeps its categories */
+        CHECK(pg != NULL && pg->drill == SEL_DRILL_PAGE_ROOT && pg->songs == 5u); /* a module archive keeps its categories */
     }
 
     /* Recents keeps the source id, not the drill path. */
