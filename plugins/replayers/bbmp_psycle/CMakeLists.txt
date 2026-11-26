@@ -42,7 +42,7 @@ else()
     COMMENT "bbmp_psycle: building the Psycle helper and its 64 native plugins (a few minutes)" VERBATIM)
   add_custom_target(bbmp_psycle_helper DEPENDS "${BBPSY_STAGE}/bin/bbmp-psycle")
 
-  sel_add_plugin(bbmp_psycle 1 MODULE adapter.c)
+  sel_add_plugin(bbmp_psycle 1 MODULE adapter.c probe.c)
   target_link_libraries(sel_module_bbmp_psycle PRIVATE ${CMAKE_DL_LIBS})
   add_dependencies(sel_module_bbmp_psycle bbmp_psycle_helper)
   # The helper folder travels into Selecta.app/Contents/PlugIns/bbmp_psycle (apps/selecta/CMakeLists.txt).
