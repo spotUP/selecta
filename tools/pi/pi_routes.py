@@ -392,7 +392,8 @@ def make_tv(cfg):
 
 def guarded(path, handler):
     """A missing helper binary (selecta-cli, ffmpeg, atvremote: FileNotFoundError from run/popen) answers a clear
-    HTTP error instead of killing the request with an empty reply: 415 for /pcm (no decoder on this Pi), else 503."""
+    HTTP error instead of killing the request with an empty reply: 415 for /pcm (no decoder on this Pi), else 503;
+    a helper that overruns its timeout answers 504."""
     def wrapped(*a):
         try:
             return handler(*a)
@@ -401,6 +402,8 @@ def guarded(path, handler):
             if path == "/pcm":
                 return _err(415, "no decoder on this Pi (%s missing)" % tool)
             return _err(503, "helper %s missing on this Pi" % tool)
+        except subprocess.TimeoutExpired as e:
+            return _err(504, "helper %s timed out" % os.path.basename(str(e.cmd[0] if e.cmd else "helper")))
     return wrapped
 
 

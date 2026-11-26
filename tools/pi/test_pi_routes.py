@@ -6,6 +6,7 @@ import array
 import hashlib
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 import wave
@@ -179,6 +180,14 @@ class RoutesTest(unittest.TestCase):
         routes, open_ = {}, {}
         pr.register({"features": "record", "record_dir": self.d}, routes, open_)
         self.assertEqual(routes["/record/start"](Req(), q(name="a"))[0], 503)
+
+        def slow(a, **k):
+            raise subprocess.TimeoutExpired(a, k.get("timeout", 0))
+
+        pr.run = slow
+        routes, open_ = {}, {}
+        pr.register({"features": "decode"}, routes, open_)
+        self.assertEqual(routes["/pcm"](Req(b"MOD"), q())[0], 504)
 
     def test_register_only_enabled_features(self):
         routes, open_ = {}, {}
