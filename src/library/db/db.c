@@ -59,6 +59,8 @@ const char* sel_library_sqlite_version(void) {
 
 /* Page size of every database this build creates (SQLITE_DEFAULT_PAGE_SIZE). */
 #define PAGE_BYTES 4096u
+/* Page size of a :memory: database on the small tier (sel_library_open), and of the page slots then (heap_configure). */
+#define SMALL_MEMORY_PAGE_BYTES 1024u
 
 /* memsys5 rounds every allocation up to a power of two, and a page cache entry is a page plus SQLite's
  * header (4096 + 272 bytes on the host), so each page took 8 KB of the heap: the 41 pages of an empty
@@ -69,16 +71,19 @@ const char* sel_library_sqlite_version(void) {
 static uint32_t g_page_slots;
 static uint32_t g_soft_limit; /* nearlyFull threshold of the memsys5 heap part (I787a), applied after sqlite3_initialize */
 
-static uint32_t page_slot_bytes(void) {
+static uint32_t page_slot_bytes(uint32_t page) {
     int hdr = 0;
 
     sqlite3_config(SQLITE_CONFIG_PCACHE_HDRSZ, &hdr);
-    return (PAGE_BYTES + (uint32_t)hdr + 7u) & ~7u;
+    return (page + (uint32_t)hdr + 7u) & ~7u;
 }
 
-/* Splits the granted block into page slots and the memsys5 heap. */
-static int heap_configure(void* block, uint32_t bytes) {
-    uint32_t slot = page_slot_bytes();
+/* Splits the granted block into page slots and the memsys5 heap. A small-tier :memory: library uses 1 KiB pages (sel_library_open),
+ * so its slots are cut for 1 KiB pages: 4 KiB slots left three quarters of each slot unused and the 91 pages of a V30 scan outgrew
+ * the 59 slots into memsys5 (2 KiB blocks) next to the in-memory journal, and the scan ran out of the heap part; 1 KiB slots give
+ * 199 slots, so every page stays out of memsys5. */
+static int heap_configure(void* block, uint32_t bytes, int memory) {
+    uint32_t slot = page_slot_bytes(bytes <= HEAP_SMALL_BYTES && memory ? SMALL_MEMORY_PAGE_BYTES : PAGE_BYTES);
     uint32_t slots = bytes / 8u * 3u / slot;
     uint32_t heap_bytes;
     char* heap = (char*)block + (size_t)slot * slots;
@@ -117,7 +122,10 @@ static int heap_configure(void* block, uint32_t bytes) {
 /* The table size is a ceiling, not a demand: memsys5 needs one contiguous block, and on an Amiga
  * whose fast RAM is fragmented the largest free block can be far below the free total (I227: 50 MB
  * free, 16 MB largest, 32 MB asked). Halve until a block is granted, down to the floor. */
-static int heap_acquire(const sel_host* host, uint32_t bytes) {
+/* memory: the first user is a :memory: database (page slot size, heap_configure).
+ * shortcut: the slots follow the first user only; a file library opened while a small-tier :memory: one holds the heap would put its
+ * 4 KiB pages in memsys5. No caller does that (one library per process); pass the page size per open if one ever does. */
+static int heap_acquire(const sel_host* host, uint32_t bytes, int memory) {
     if (g_heap_users == 0) {
         g_heap = host->mem_alloc(host, bytes, SEL_MEM_FAST);
         while (g_heap == NULL && bytes / 2 >= HEAP_FLOOR_BYTES) {
@@ -131,7 +139,7 @@ static int heap_acquire(const sel_host* host, uint32_t bytes) {
         g_heap_allocs++;
         /* SQLite is compiled with MEMSTATUS=0; switch the counters on so sel_library_heap_peak() has data. */
         sqlite3_config(SQLITE_CONFIG_MEMSTATUS, 1);
-        if (!heap_configure(g_heap, bytes)) {
+        if (!heap_configure(g_heap, bytes, memory)) {
             host->mem_free(host, g_heap);
             g_heap = NULL;
             return 0;
@@ -337,7 +345,7 @@ sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint
         lib->uade_dir[cut] = '\0';
     }
     lib->cache_budget = sel_cache_budget(machine);
-    if (!heap_acquire(host, sel_library_heap_bytes(machine))) {
+    if (!heap_acquire(host, sel_library_heap_bytes(machine), strcmp(path, ":memory:") == 0)) {
         host->mem_free(host, lib);
         return NULL;
     }
@@ -359,10 +367,11 @@ sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint
     /* A :memory: database lives wholly in the heap and cannot evict, and every table and index is at least one page: the 79
      * pages of a V30 scan outgrow the 59 page slots of the small tier, and each extra 4 KiB page (4096 + header) takes an
      * 8 KiB memsys5 block. V28-V30 added five indexes (five more pages, 40 KiB) and the :memory: scan ran out at peak 400640
-     * of the 430 KiB heap part. 1 KiB pages make each overflow page a 2 KiB block; must run before the first table. File
+     * of the 430 KiB heap part. 1 KiB pages fit the 1 KiB page slots heap_configure cuts for this case (199 slots), so no page reaches memsys5;
+     * must run before the first table. File
      * databases keep 4 KiB pages: their cache is capped at the slots and never overflows. */
     if (g_heap_bytes <= HEAP_SMALL_BYTES && strcmp(path, ":memory:") == 0 &&
-        sqlite3_exec(lib->db, "PRAGMA main.page_size=1024", NULL, NULL, NULL) != SQLITE_OK) {
+        sqlite3_exec(lib->db, "PRAGMA main.page_size=1024" /* SMALL_MEMORY_PAGE_BYTES */, NULL, NULL, NULL) != SQLITE_OK) {
         goto fail;
     }
     sel_library_trace(host, "first statement begin PRAGMA cache_size", 0);
