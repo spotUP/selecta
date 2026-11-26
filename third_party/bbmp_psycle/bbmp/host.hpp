@@ -20,8 +20,8 @@ class PluginDir : public MachineLoader {
 	/// For a song of before Psycle's revision of its plugins in 2010: the plugins in
 	/// the folder before-2010 go before the others.
 	static void Before2010(bool on) { before2010_ = on; }
-	virtual bool lookupDllName(const std::string& name, std::string& result, MachineType type, int32_t& shellIdx);
-	virtual bool TestFilename(const std::string& name, const int32_t shellIdx);
+	virtual bool lookupDllName(const std::string& name, std::string& result, MachineType type, int& shellIdx);
+	virtual bool TestFilename(const std::string& name, const int shellIdx);
 	virtual void LoadPluginInfo(bool = true) {}
 	virtual void ReScan(bool = true) {}
 	virtual bool IsLoaded() { return true; }
