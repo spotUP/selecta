@@ -2370,8 +2370,25 @@ static void video_stop(sel_engine* e) {
 #endif
 }
 
-/* I285g-5, pump thread: the lookup for slot idx's song (key = its source key) starts once its audio is open. */
+/* I285g-5, pump thread: 1 while a lookup for `key` is live (running, or answered and not yet taken). */
+static int video_live_for(const sel_engine* e, const char* key) {
+#if defined(SEL_LI_THREAD)
+    return e->vid_live && key != NULL && strcmp(e->vid_key, key) == 0;
+#else
+    (void)e;
+    (void)key;
+    return 0;
+#endif
+}
+
+/* I285g-5, pump thread: the lookup for slot idx's song (key = its source key) starts once its audio is open. A lookup still live for
+ * the same key (a second OPEN of the song, the pipe restart of a SEEK) is kept and only moves to slot idx: killing it there restarted
+ * a 2-5 s yt-dlp run on every such restart, so a song seeked or re-opened within that time never got its video (CTEST4-FIX). */
 static void video_start(sel_engine* e, uint32_t idx, const char* key) {
+    if (video_live_for(e, key)) {
+        e->vid_slot = idx; /* video_take hands the answer to the slot now playing the song */
+        return;
+    }
     video_stop(e);
 #if defined(SEL_LI_THREAD)
     snprintf(e->vid_key, sizeof e->vid_key, "%s", key);
@@ -13980,7 +13997,15 @@ uint32_t sel_engine_pump(sel_engine* e, sel_event_sink sink, void* ctx) {
     while (sel_spsc_pop(&e->cmd_q, &m)) {
         if (m.kind == SEL_MSG_CMD && (m.id == SEL_CMD_STOP || m.id == SEL_CMD_OPEN)) {
             SEL_ATOMIC_INC_REL(&e->cancel_served); /* this canceller is being served: its own fetch starts at this generation and runs */
-            video_stop(e); /* I285g-5: STOP and the next OPEN kill the running video lookup at once */
+            {
+                /* I285g-5: STOP and the next OPEN of another song kill the running video lookup at once; an OPEN of the song the lookup
+                 * is for keeps it (video_start moves it to the new slot), else the re-open killed it and the song never got its video. */
+                char vkey[SEL_DEFERRED_PATH_MAX];
+                const char* okey = m.id == SEL_CMD_OPEN && m.argc >= 1 && m.args[0].type == SEL_ARG_STR && m.args[0].v.s != NULL
+                                       ? stream_key_of_url(m.args[0].v.s, vkey, sizeof vkey)
+                                       : NULL;
+                if (!video_live_for(e, okey)) video_stop(e);
+            }
             sel_net_set_cancel(&e->cancel_gen, SEL_ATOMIC_LOAD_ACQ(&e->cancel_served));
             if (sel_spsc_count(&e->cmd_q) > 0 && SEL_ATOMIC_LOAD_ACQ(&e->cancel_gen) == SEL_ATOMIC_LOAD_ACQ(&e->cancel_served)) {
                 e->net_cancel_lost++; /* a canceller is queued behind this one yet no cancel is pending */
