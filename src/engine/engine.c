@@ -170,6 +170,8 @@
     X(LIBRARY_SYNC)                                                                           \
     X(SOURCE_PIN)                                                                             \
     X(SOURCE_SAVE)                                                                            \
+    X(SOURCE_LINK)                                                                            \
+    X(SOURCE_UNLINK)                                                                          \
     X(SYSFILE_INSTALL)                                                                        \
     X(SYSFILE_RETRY)                                                                          \
     X(SUPPORT_GET)                                                                            \
@@ -6428,6 +6430,7 @@ static void wq_save_done(sel_engine* e, sel_wq_op* op) {
     }
     scan_request(e, op->s[1]);
 }
+#endif
 
 /* Writer side of the merge: folds every online row that has a saved file into the file row (I285n2b), idempotent. rc: 0 failed, 1 nothing merged, 1+n merged. */
 static void wq_merge_origin_run(sel_library* lib, sel_wq_op* op) {
@@ -6451,7 +6454,12 @@ static void wq_merge_origin_done(sel_engine* e, sel_wq_op* op) {
     if (e->save_pairs > 0u) emit_queue_changed(e);
     e->save_pairs = 0u;
 }
-#endif
+
+/* An online song key of a site that saves and links as a file (YouTube and the I285p sites, I285n2c/g). */
+static int origin_site_key(const char* key) {
+    return key != NULL && (strncmp(key, "youtube:", 8) == 0 || strncmp(key, "soundcloud:", 11) == 0 || strncmp(key, "bandcamp:", 9) == 0 ||
+                           strncmp(key, "mixcloud:", 9) == 0 || strncmp(key, "vimeo:", 6) == 0);
+}
 
 static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
 #if defined(__amigaos__) || defined(AMIGA)
@@ -6464,9 +6472,7 @@ static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
     sel_wq_op* op;
     size_t n = 0;
 
-    if (e->lib == NULL || key == NULL ||
-        (strncmp(key, "youtube:", 8) != 0 && strncmp(key, "soundcloud:", 11) != 0 && strncmp(key, "bandcamp:", 9) != 0 &&
-         strncmp(key, "mixcloud:", 9) != 0 && strncmp(key, "vimeo:", 6) != 0)) { /* I285p sites save like YouTube (I285n2c) */
+    if (e->lib == NULL || !origin_site_key(key)) { /* I285p sites save like YouTube (I285n2c) */
         sel_engine_report_error(e, "not_a_stream", "SOURCE_SAVE"); /* a radio station never ends: YouTube songs only */
         return;
     }
@@ -7461,6 +7467,58 @@ static void cmd_STICKER_DEL(sel_engine* e, const sel_message* m) {
         } else {
             wq_submit(e);
         }
+    }
+}
+
+/* I285n2g: SOURCE_LINK <file key> <url> links a local song with its online song (design 2026-11-25-i285n2 section 6): the URL maps
+ * to an online key, sticker `origin` on the file key holds it (the store also drops the cached meta key, so the cover follows the
+ * origin), and the merge op folds an existing online row into the file row (file wins). SOURCE_UNLINK <file key> drops the link. */
+static void wq_link_run(sel_library* lib, sel_wq_op* op) {
+    op->rc = 0;
+    if (sel_library_sticker_set(lib, op->s[0], "origin", op->s[1])) wq_merge_origin_run(lib, op);
+}
+
+static void wq_link_done(sel_engine* e, sel_wq_op* op) {
+    if (op->rc == 0) {
+        sel_engine_report_error(e, "link_failed", "SOURCE_LINK");
+        return;
+    }
+    if (op->rc > 1 && e->save_pairs < 4u) { /* merged: queue keys of the online row move to the file like a save (D7) */
+        snprintf(e->save_origin[e->save_pairs], sizeof e->save_origin[0], "%s", op->s[1]);
+        snprintf(e->save_file[e->save_pairs], sizeof e->save_file[0], "%s", op->s[0]);
+        e->save_pairs++;
+    }
+    wq_merge_origin_done(e, op);
+    emit_log(e, "linked", op->s[0]);
+    panel_reload(e);
+}
+
+static void cmd_SOURCE_LINK(sel_engine* e, const sel_message* m) {
+    char key[SEL_DEFERRED_PATH_MAX + 8];
+    char online[SEL_DEFERRED_PATH_MAX];
+    if (!sticker_ready(e, "SOURCE_LINK") || !sticker_key(e, m, "SOURCE_LINK", key, sizeof key)) return;
+    if (strncmp(key, "local:", 6) != 0) {
+        sel_engine_report_error(e, "link_failed", "not a local song");
+        return;
+    }
+    if (m->args[1].v.s == NULL || !sel_song_key_of_url(m->args[1].v.s, online, sizeof online) || !origin_site_key(online)) {
+        sel_engine_report_error(e, "link_failed", "not an online song URL");
+        return;
+    }
+    if (wq_new(e, wq_link_run, wq_link_done, key, online, NULL) == NULL) {
+        sel_engine_report_error(e, "library_busy", "SOURCE_LINK");
+    } else {
+        wq_submit(e);
+    }
+}
+
+static void cmd_SOURCE_UNLINK(sel_engine* e, const sel_message* m) {
+    char key[SEL_DEFERRED_PATH_MAX + 8];
+    if (!sticker_ready(e, "SOURCE_UNLINK") || !sticker_key(e, m, "SOURCE_UNLINK", key, sizeof key)) return;
+    if (wq_new(e, wq_sticker_del_run, wq_sticker_del_done, key, "origin", NULL) == NULL) {
+        sel_engine_report_error(e, "library_busy", "SOURCE_UNLINK");
+    } else {
+        wq_submit(e);
     }
 }
 

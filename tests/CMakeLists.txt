@@ -4786,6 +4786,11 @@ if(NOT SEL_AMIGA)
       "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" -P "${SEL_NET_DIR}/youtube_open_local.cmake")
   set_tests_properties(youtube-open-local PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_open_local_ok")
+  # I285n2g: SOURCE_LINK links a local row with its online row by URL (merge, file wins), a bad URL answers link_failed, SOURCE_UNLINK drops it.
+  add_test(NAME library-origin-link
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" -P "${SEL_NET_DIR}/library_origin_link.cmake")
+  set_tests_properties(library-origin-link PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 120 PASS_REGULAR_EXPRESSION "library_origin_link_ok")
   # I285i: the host relay serves the youtube play pipe over HTTP at /yt/<id>.mp3 (fake yt-dlp), 404 on a bad path, 502 on a failing helper.
   add_test(NAME youtube-relay
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_relay.cmake")
