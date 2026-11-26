@@ -316,7 +316,8 @@ static int exec_bind2(sqlite3* db, const char* sql, const char* a, const char* b
     v[2] = c;
     v[3] = d;
     v[4] = e;
-    for (i = 0; rc == SQLITE_OK && i < 5 && v[i] != NULL; i++) {
+    /* a statement may name fewer parameters than the caller passes; binding past its count is SQLITE_RANGE (I285n2j) */
+    for (i = 0; rc == SQLITE_OK && i < 5 && i < sqlite3_bind_parameter_count(st) && v[i] != NULL; i++) {
         rc = sqlite3_bind_text(st, i + 1, v[i], -1, SQLITE_STATIC);
     }
     if (rc == SQLITE_OK) {
