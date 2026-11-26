@@ -146,6 +146,8 @@ typedef struct entry {
     char artist[96];
     char album[96];
     char track[160];
+    char thumb[SEL_EXTRAS_URL_MAX];  /* `thumbnail` */
+    char thumbs[SEL_EXTRAS_URL_MAX]; /* the last `thumbnails[].url` (yt-dlp lists them smallest first) */
     uint32_t duration; /* seconds, rounded; 0 = unknown */
 } entry;
 
@@ -186,7 +188,59 @@ static char* field_of(entry* e, const char* key, size_t* n) {
         *n = sizeof e->track;
         return e->track;
     }
+    if (strcmp(key, "thumbnail") == 0) {
+        *n = sizeof e->thumb;
+        return e->thumb;
+    }
     return NULL;
+}
+
+/* I285p-P4: the `thumbnails` array, its '[' consumed: the last entry's `url` lands in out. 0 on malformed JSON. */
+static int read_thumbs(FILE* f, char* out, size_t n) {
+    char key[24], url[SEL_EXTRAS_URL_MAX];
+    int c, end;
+
+    for (;;) {
+        c = sel_json_skip_ws(f);
+        if (c == ']') {
+            return 1;
+        }
+        if (c == ',') {
+            continue;
+        }
+        if (c != '{') {
+            return 0;
+        }
+        for (;;) {
+            c = sel_json_skip_ws(f);
+            if (c == '}') {
+                break;
+            }
+            if (c == ',') {
+                continue;
+            }
+            if (c != '"' || !sel_json_read_string(f, key, sizeof key) || sel_json_skip_ws(f) != ':') {
+                return 0;
+            }
+            c = sel_json_skip_ws(f);
+            if (c == '"') {
+                if (!sel_json_read_string(f, url, sizeof url)) {
+                    return 0;
+                }
+                if (strcmp(key, "url") == 0) {
+                    snprintf(out, n, "%s", url);
+                }
+                continue;
+            }
+            end = 0;
+            if (c == EOF || !sel_json_skip_value(f, c, &end)) {
+                return 0;
+            }
+            if (end == '}') {
+                break;
+            }
+        }
+    }
 }
 
 /* One entry object, its '{' consumed. Strings are kept when named in field_of; every other value is skipped. */
@@ -240,6 +294,10 @@ static int read_entry(FILE* f, entry* e) {
                 return 1;
             }
             if (c != ',') {
+                return 0;
+            }
+        } else if (c == '[' && strcmp(key, "thumbnails") == 0) {
+            if (!read_thumbs(f, e->thumbs, sizeof e->thumbs)) {
                 return 0;
             }
         } else {
@@ -315,6 +373,13 @@ int ytdlp_read_entries(FILE* f, sel_search_sink* out, const ytdlp_site* site) {
                           ? out->row_ext(out->ctx, path, e.title, e.uploader, site->format, e.album, e.duration)
                           : out->row(out->ctx, path, e.title, e.uploader, site->format))) {
                     return rows;
+                }
+                if (out->row_art != NULL && strcmp(site->id, "youtube") != 0) { /* a YouTube cover comes from its id (art_scrape yt_thumb) */
+                    const char* art = e.thumb[0] != '\0' ? e.thumb : e.thumbs;
+
+                    if (art[0] != '\0') {
+                        out->row_art(out->ctx, path, art);
+                    }
                 }
             }
             return rows;
@@ -540,7 +605,7 @@ int ytdlp_extras(const ytdlp_site* site, const char* path, sel_song_extras* out)
         return 0;
     }
     out->chapter_count = 0;
-    out->title[0] = out->artist[0] = '\0';
+    out->title[0] = out->artist[0] = out->cover_url[0] = '\0';
     out->duration_ms = 0;
     if (sel_json_skip_ws(f) == '{') {
         for (;;) {
@@ -565,6 +630,12 @@ int ytdlp_extras(const ytdlp_site* site, const char* path, sel_song_extras* out)
                     break;
                 }
                 utf8_trim(dst);
+                continue;
+            }
+            if (c == '"' && strcmp(key, "thumbnail") == 0) { /* I285p-P4: the cover of a pasted or first-played song */
+                if (!sel_json_read_string(f, out->cover_url, sizeof out->cover_url)) {
+                    break;
+                }
                 continue;
             }
             if (strcmp(key, "duration") == 0 && c >= '0' && c <= '9') {

@@ -521,6 +521,14 @@ static int expand_row(void* ctx, const char* path, const char* title, const char
     return 1;
 }
 
+/* I285p-P4: an imported entry's cover URL is stored like a search hit's. */
+static int expand_art(void* ctx, const char* path, const char* cover_url) {
+    expand_rows* x = ctx;
+
+    sel_library_cover_url_put(x->lib, x->source, path, cover_url);
+    return 1;
+}
+
 int sel_library_import_expand(sel_library* lib, const char* source, const char* path, const char* name, uint32_t* out_id) {
     const sel_host* base = lib != NULL ? lib->host : NULL;
     sel_sync_ctx ctx;
@@ -544,6 +552,7 @@ int sel_library_import_expand(sel_library* lib, const char* source, const char* 
     sink.ctx = &x;
     sink.row = expand_row;
     sink.row_ext = NULL;
+    sink.row_art = expand_art;
     if (sel_source_expand(&host, source, path, &sink) > 0 && x.n > 0u) {
         ok = sel_library_playlist_add(lib, name, 0u, x.keys, out_id) == SEL_FOLDER_OK;
     }

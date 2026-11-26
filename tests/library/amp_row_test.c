@@ -52,7 +52,7 @@ static void eq(int line, const char* what, int got, int want) {
 
 static int one_row(const char* dest, const char* file) {
     rows r;
-    sel_search_sink sink = {&r, take, NULL};
+    sel_search_sink sink = {&r, take, NULL, NULL};
 
     memset(&r, 0, sizeof r);
     return sel_amp_row(&sink, dest, file, "t", "a", "");
@@ -60,7 +60,7 @@ static int one_row(const char* dest, const char* file) {
 
 static void title_of(const char* title, char* out, size_t n) {
     rows r;
-    sel_search_sink sink = {&r, take, NULL};
+    sel_search_sink sink = {&r, take, NULL, NULL};
 
     memset(&r, 0, sizeof r);
     sel_amp_row(&sink, "MOD.flr_deephouse.gz", "downmod.php?index=44259", title, "", "");
@@ -69,7 +69,7 @@ static void title_of(const char* title, char* out, size_t n) {
 
 int main(void) {
     rows r;
-    sel_search_sink sink = {&r, take, NULL};
+    sel_search_sink sink = {&r, take, NULL, NULL};
     FILE* f = fopen(SEL_AMP_FIX, "rb");
     sel_tag tags[4];
     char scratch[256];

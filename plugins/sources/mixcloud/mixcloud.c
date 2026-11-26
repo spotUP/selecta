@@ -123,7 +123,7 @@ static char* next_item(char* p, char* path, size_t n) {
 }
 
 static int mx_rows(char* body, sel_search_sink* out) {
-    char path[200], npath[200], title[160], artist[96], *next;
+    char path[200], npath[200], title[160], artist[96], art[SEL_EXTRAS_URL_MAX], *next;
     char* item = next_item(body, path, sizeof path);
     int rows = 0;
 
@@ -133,6 +133,8 @@ static int mx_rows(char* body, sel_search_sink* out) {
         char* user = strstr(item, "\"user\":{");
         char* un = user != NULL ? strstr(user, "\"name\":\"") : NULL;
         char* al = strstr(item, "\"audio_length\":");
+        char* pics = strstr(item, "\"pictures\":{"); /* the cloudcast's own pictures come before the user's */
+        char* pic = pics != NULL ? strstr(pics, "\"large\":\"") : NULL;
         uint32_t secs;
 
         next = next_item(item, npath, sizeof npath);
@@ -151,6 +153,13 @@ static int mx_rows(char* body, sel_search_sink* out) {
             if (!(out->row_ext != NULL ? out->row_ext(out->ctx, path, title, artist, "Mixcloud", "", secs)
                                        : out->row(out->ctx, path, title, artist, "Mixcloud"))) {
                 break;
+            }
+            art[0] = '\0';
+            if (out->row_art != NULL && pic != NULL && (next == NULL || pic < next)) {
+                curlsite_json_text(pic + 9, art, sizeof art);
+                if (art[0] != '\0') {
+                    out->row_art(out->ctx, path, art);
+                }
             }
         }
         if (next == NULL) {

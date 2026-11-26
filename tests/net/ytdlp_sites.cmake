@@ -4,8 +4,10 @@
 #     (fractional 308.6 -> 309); an entry with a hostile url (quote, other host) is no row;
 #  2. a pasted soundcloud.com set URL imports as a list (the helper gets https://soundcloud.com/<user>/sets/<name> as ONE argument);
 #  3. Vimeo: a search that is no link answers no rows and never runs yt-dlp; a pasted vimeo.com/<id> link is ONE row
-#     vimeo:vimeo.com/<id>; a pasted showcase URL is imported as a list.
-# -DCLI=<selecta-cli> -DWORK=<scratch dir>
+#     vimeo:vimeo.com/<id>; a pasted showcase URL is imported as a list;
+#  4. I285p-P4 (design section 4): the last `thumbnails[].url` of a search entry is stored as the row's cover URL, and the art step
+#     fetches it from the local fixture as the song's cover.
+# -DCLI=<selecta-cli> -DWORK=<net fixture work dir>
 set(dir "${WORK}/ytdlp-sites")
 file(REMOVE_RECURSE "${dir}")
 file(MAKE_DIRECTORY "${dir}/bin")
@@ -14,7 +16,7 @@ for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/argv.log\"; done
 case \" $* \" in *\" -o - \"*) exit 1;; esac
 case \" $* \" in
 *vimeo.com*) echo '{\"entries\":[{\"id\":\"111\",\"title\":\"Vim A\",\"uploader\":\"vu\",\"url\":\"https://vimeo.com/111\",\"duration\":61},{\"id\":\"222\",\"title\":\"Vim B\",\"url\":\"https://vimeo.com/222\"}]}';;
-*) echo '{\"entries\":[{\"id\":\"1\",\"title\":\"Full Title\",\"track\":\"Tune One\",\"artist\":\"Real Artist\",\"album\":\"Album X\",\"uploader\":\"up\",\"duration\":308.6,\"webpage_url\":\"https://soundcloud.com/some-user/tune-one?in=x\"},{\"id\":\"2\",\"title\":\"Plain\",\"uploader\":\"upl\",\"url\":\"https://soundcloud.com/user2/plain\"},{\"id\":\"3\",\"title\":\"Bad\",\"webpage_url\":\"https://soundcloud.com/u/a'\\''b\"},{\"id\":\"4\",\"title\":\"Other host\",\"webpage_url\":\"https://evil.example/u/t\"}]}';;
+*) echo '{\"entries\":[{\"id\":\"1\",\"title\":\"Full Title\",\"track\":\"Tune One\",\"artist\":\"Real Artist\",\"album\":\"Album X\",\"uploader\":\"up\",\"duration\":308.6,\"thumbnails\":[{\"url\":\"http://yt.thumb.test/small.jpg\",\"height\":90},{\"height\":720,\"url\":\"http://yt.thumb.test/vi/BBBBBBBBBBB/maxresdefault.jpg\"}],\"webpage_url\":\"https://soundcloud.com/some-user/tune-one?in=x\"},{\"id\":\"2\",\"title\":\"Plain\",\"uploader\":\"upl\",\"url\":\"https://soundcloud.com/user2/plain\"},{\"id\":\"3\",\"title\":\"Bad\",\"webpage_url\":\"https://soundcloud.com/u/a'\\''b\"},{\"id\":\"4\",\"title\":\"Other host\",\"webpage_url\":\"https://evil.example/u/t\"}]}';;
 esac
 ")
 file(CHMOD "${dir}/bin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
@@ -54,6 +56,21 @@ if(raw MATCHES "evil.example|a'b")
 endif()
 file(READ "${dir}/argv.log" argv)
 need("helper command" "${argv}" "--dump-single-json\n--flat-playlist\nscsearch25:chip tune\n")
+
+# 4. the cover URL the search stored is fetched by the art step (local fixture, no Demozoo)
+file(READ "${WORK}/port" port)
+string(STRIP "${port}" port)
+set(ENV{SELECTA_NET_ALLOW} "127.0.0.1")
+set(ENV{SELECTA_NET_MAP} "yt.thumb.test=http://127.0.0.1:${port},hippoplayer.se=http://127.0.0.1:${port}")
+set(ENV{SELECTA_ART_DZ_URL} "http://hippoplayer.se")
+unset(ENV{SELECTA_ART_SCRAPE})
+file(MAKE_DIRECTORY "${dir}/empty")
+execute_process(COMMAND "${CLI}" library scan --db "${db}" --demozoo "soundcloud:soundcloud.com/some-user/tune-one" "${dir}/empty"
+  OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "I285p-P4: library scan --demozoo rc=${rc}\n${o}${e}")
+endif()
+need("cover from thumbnails" "${o}" "demozoo_shots=1 ")
 
 run_search(soundcloud "https://soundcloud.com/some-user/sets/my-set?si=1" raw)
 file(READ "${dir}/argv.log" argv)

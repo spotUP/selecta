@@ -131,6 +131,24 @@ static void split_sub(char* sub, char* album, size_t an, char* artist, size_t rn
     }
 }
 
+/* I285p-P4 (design 4): the block's `<img src="https://...">` is the row's cover (album art). bc_rows bounds the block with a NUL. */
+static void img_art(const char* blk, const char* path, sel_search_sink* out) {
+    const char* s = strstr(blk, "<img src=\"");
+    char art[SEL_EXTRAS_URL_MAX];
+    size_t l;
+
+    if (out->row_art == NULL || s == NULL) {
+        return;
+    }
+    s += 10;
+    l = strcspn(s, "\"");
+    if (s[l] == '"' && l < sizeof art && strncmp(s, "https://", 8) == 0) {
+        memcpy(art, s, l);
+        art[l] = '\0';
+        out->row_art(out->ctx, path, art);
+    }
+}
+
 /* One result block: heading link, title, subhead. A track is a song row, an album a playlist row. */
 static int bc_rows(char* body, sel_search_sink* out) {
     static const char blk[] = "class=\"searchresult";
@@ -184,6 +202,7 @@ static int bc_rows(char* body, sel_search_sink* out) {
                         if (!more) {
                             return rows;
                         }
+                        img_art(p, path, out);
                     }
                 }
             }

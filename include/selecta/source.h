@@ -47,12 +47,16 @@ typedef struct sel_search_sink {
      * calls it only when set and falls back to `row`. */
     int (*row_ext)(void* ctx, const char* path, const char* title, const char* artist, const char* format, const char* album,
                    uint32_t duration);
+    /* I285p-P4 (yt-dlp sites design 4): optional cover image URL (http/https) of the row just sent; NULL when the host does not
+     * store it. The host keeps it as the song's cover_url (the art path fetches it on display); the return value is ignored. */
+    int (*row_art)(void* ctx, const char* path, const char* cover_url);
 } sel_search_sink;
 
 /* I285o3: the chapters a source hands the engine; same caps as SEL_CHAPTERS_MAX in engine.h. */
 #define SEL_EXTRAS_CHAPTERS_MAX 64u
 #define SEL_EXTRAS_TITLE_MAX 64u
 #define SEL_EXTRAS_TEXT_MAX 160u
+#define SEL_EXTRAS_URL_MAX 512u
 typedef struct sel_song_extras {
     uint32_t chapter_count;
     struct {
@@ -63,6 +67,7 @@ typedef struct sel_song_extras {
     char title[SEL_EXTRAS_TEXT_MAX];
     char artist[SEL_EXTRAS_TEXT_MAX];
     uint32_t duration_ms;
+    char cover_url[SEL_EXTRAS_URL_MAX]; /* I285p-P4: the info JSON's `thumbnail` (paste and first play), "" = none */
 } sel_song_extras;
 
 typedef struct sel_source {
