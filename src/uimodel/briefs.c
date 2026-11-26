@@ -52,16 +52,24 @@ int sel_uim_briefs_post(sel_uim_briefs* b, sel_engine* e, const sel_collection_p
     return 1;
 }
 
-const char* sel_uim_briefs_title(const sel_uim_briefs* b, const sel_collection_page* pg, uint32_t row) {
+const char* sel_uim_briefs_field(const sel_uim_briefs* b, const sel_collection_page* pg, uint32_t row, uint32_t field) {
     const char* t;
     uint32_t k, f;
-    if (b == NULL || b->buf == NULL || b->inflight || pg == NULL || b->serial == 0u || pg->serial != b->serial || row >= b->done) {
+    if (b == NULL || b->buf == NULL || b->inflight || pg == NULL || b->serial == 0u || pg->serial != b->serial || row >= b->done ||
+        field >= (uint32_t)SEL_UIM_BRIEF_FIELDS) {
         return NULL;
     }
     for (t = b->buf, k = 0; k < row; k++) {
-        for (f = 0; f < 4u; f++) {
+        for (f = 0; f < (uint32_t)SEL_UIM_BRIEF_FIELDS; f++) {
             t += strlen(t) + 1u;
         }
     }
+    for (f = 0; f < field; f++) {
+        t += strlen(t) + 1u;
+    }
     return t[0] != '\0' ? t : NULL;
+}
+
+const char* sel_uim_briefs_title(const sel_uim_briefs* b, const sel_collection_page* pg, uint32_t row) {
+    return sel_uim_briefs_field(b, pg, row, (uint32_t)SEL_UIM_BRIEF_TITLE);
 }

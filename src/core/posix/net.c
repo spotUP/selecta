@@ -309,6 +309,70 @@ static int reserve_slot(int fd) {
     return slot < SEL_NET_MAX_CONN ? slot : SEL_NET_E_TABLE;
 }
 
+/* ---- UDP (I1530c: the Raspberry Pi helper Find broadcast). Same slot table; the Amiga twin is src/core/amiga/net.c. ---- */
+
+int sel_net_udp_open(void) {
+    int slot, s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s < 0) {
+        return SEL_NET_E_CONNECT;
+    }
+    slot = reserve_slot(s);
+    if (slot < 0) {
+        close(s);
+    }
+    return slot;
+}
+
+int sel_net_udp_broadcast(int h) {
+    int one = 1;
+    if (h < 0 || h >= SEL_NET_MAX_CONN || g_fd[h] < 0) {
+        return SEL_NET_E_IO;
+    }
+    return setsockopt(g_fd[h], SOL_SOCKET, SO_BROADCAST, &one, sizeof one) == 0 ? 0 : SEL_NET_E_IO;
+}
+
+int sel_net_udp_send(int h, const char* ip, unsigned port, const void* data, size_t len) {
+    struct sockaddr_in sa;
+    if (h < 0 || h >= SEL_NET_MAX_CONN || g_fd[h] < 0) {
+        return SEL_NET_E_IO;
+    }
+    memset(&sa, 0, sizeof sa);
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons((unsigned short)port);
+    if (inet_pton(AF_INET, ip, &sa.sin_addr) != 1) {
+        return SEL_NET_E_IO;
+    }
+    return sendto(g_fd[h], data, len, 0, (struct sockaddr*)&sa, sizeof sa) == (ssize_t)len ? 0 : SEL_NET_E_IO;
+}
+
+int sel_net_udp_recv(int h, void* buf, size_t cap, unsigned timeout_ms, char* from, size_t from_cap, unsigned* from_port) {
+    struct sockaddr_in sa;
+    socklen_t sl = sizeof sa;
+    ssize_t n;
+    int w;
+    if (h < 0 || h >= SEL_NET_MAX_CONN || g_fd[h] < 0) {
+        return SEL_NET_E_IO;
+    }
+    w = wait_fd(g_fd[h], POLLIN, timeout_ms);
+    if (w == 0) {
+        return SEL_NET_E_TIMEOUT;
+    }
+    if (w < 0) {
+        return SEL_NET_E_IO;
+    }
+    n = recvfrom(g_fd[h], buf, cap, 0, (struct sockaddr*)&sa, &sl);
+    if (n < 0) {
+        return SEL_NET_E_IO;
+    }
+    if (from != NULL && from_cap > 0 && inet_ntop(AF_INET, &sa.sin_addr, from, (socklen_t)from_cap) == NULL) {
+        from[0] = '\0';
+    }
+    if (from_port != NULL) {
+        *from_port = ntohs(sa.sin_port);
+    }
+    return (int)n;
+}
+
 int sel_net_listen(unsigned* port) {
     struct sockaddr_in sa;
     socklen_t sl = sizeof sa;

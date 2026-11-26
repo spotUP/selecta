@@ -1,13 +1,27 @@
 # GoatTracker 1 and 2 replayer (I710al): GoatTracker 2.77's own play routine and song loader (third_party/goattracker, GPL-2.0) with reSID (GPL-2.0-or-later)
-# under Selecta's own glue (gt_engine.cpp, GPL-2.0-or-later). GPL, so its own loadable module under SELECTA_GPL_PLUGINS. Host only: C++ reSID, global
-# engine state (exemption in row I710al).
+# under Selecta's own glue (gt_engine.cpp, GPL-2.0-or-later). GPL, so its own loadable module under SELECTA_GPL_PLUGINS. Amiga: LoadSeg module (I1503A), the pthread lock is a no-op there.
 enable_language(CXX)
 set(GT_DIR "${PROJECT_SOURCE_DIR}/third_party/goattracker")
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 file(GLOB GT_RESID "${GT_DIR}/resid/*.cpp")
 set(GT_SRC "${GT_DIR}/gplay.c" "${GT_DIR}/gsong.c" "${GT_DIR}/gtable.c" ${GT_RESID})
 # -ffp-contract=off keeps reSID's arithmetic identical across hosts.
-sel_add_plugin(goattracker 1 MODULE adapter.c gt_engine.cpp ${GT_SRC} THIRD_PARTY_INCLUDES "${GT_DIR}" "${GT_DIR}/resid" "${CMAKE_CURRENT_SOURCE_DIR}")
+# Amiga: LoadSeg module sel_seg_goattracker with the probe.c manifest (I1503A).
+if(SEL_AMIGA)
+  set(GOATTRACKER_T sel_seg_goattracker)
+  set(GOATTRACKER_KIND "")
+  set(GOATTRACKER_MANIFEST AMIGA_MANIFEST probe.c)
+  set(GOATTRACKER_CXXLIBS stdc++ m)
+else()
+  set(GOATTRACKER_T sel_module_goattracker)
+  set(GOATTRACKER_KIND MODULE)
+  set(GOATTRACKER_MANIFEST "")
+  set(GOATTRACKER_CXXLIBS ${CMAKE_CXX_IMPLICIT_LINK_LIBRARIES})
+endif()
+sel_add_plugin(goattracker 1 ${GOATTRACKER_KIND} adapter.c probe.c gt_engine.cpp ${GT_SRC} ${GOATTRACKER_MANIFEST} THIRD_PARTY_INCLUDES "${GT_DIR}" "${GT_DIR}/resid" "${CMAKE_CURRENT_SOURCE_DIR}")
+if(SEL_AMIGA)
+  target_compile_options(${GOATTRACKER_T} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions>)
+endif()
 set_source_files_properties(gt_engine.cpp ${GT_SRC} PROPERTIES COMPILE_OPTIONS "-w;-ffp-contract=off")
-target_link_libraries(sel_module_goattracker PRIVATE ${CMAKE_CXX_IMPLICIT_LINK_LIBRARIES})
-set_target_properties(sel_module_goattracker PROPERTIES CXX_STANDARD 17)
+target_link_libraries(${GOATTRACKER_T} PRIVATE ${GOATTRACKER_CXXLIBS})
+set_target_properties(${GOATTRACKER_T} PROPERTIES CXX_STANDARD 17)

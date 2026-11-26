@@ -59,6 +59,7 @@ enum { SEARCH_DEBOUNCE_MS = 250, SEARCH_ROW_H = 32, SEARCH_FACETS = 4, SEARCH_CH
 #include <selecta/uimodel/theme.h>
 #include <selecta/uimodel/title.h>
 
+#include "tv_layout.h" /* backend-free; every desktop backend draws the TV scenes */
 #if defined(SELECTA_DESKTOP_AGA) && !defined(SELECTA_DESKTOP_SDL)
 #define SELECTA_DESKTOP_SDL 1
 #include "amiga/backend_aga.h"
@@ -77,6 +78,10 @@ enum { SEARCH_DEBOUNCE_MS = 250, SEARCH_ROW_H = 32, SEARCH_FACETS = 4, SEARCH_CH
 #define desk_backend_open(w, h, idx) desk_rtg_open((w), (h), (idx))
 #elif defined(SELECTA_DESKTOP_SDL)
 #include "backend_sdl.h"
+#include "video_sync.h"
+#if !defined(SELECTA_DESKTOP_RTG) && !defined(SELECTA_DESKTOP_AGA) /* AGA/RTG host builds also define SDL */
+#define DESK_VIDEO 1 /* I285g-4: the plain SDL backend has a video shim (AVFoundation on Mac, a stub elsewhere) */
+#endif
 #define DESK_BACKEND_NAME "sdl"
 #define desk_backend_depth(b) ((void)(b), 32)
 #define DESK_BACKEND_INDEX8 0
@@ -102,11 +107,13 @@ static void desk_trace(const sel_host* h, const char* phase) {
 
 /* The text size tokens (plan 2.6) as pixel sizes; each gets one atlas per weight. */
 #define DESK_SIZES DESK_FONT_SIZE_N
+#define DESK_TV_ATLAS 24  /* I1522-LOOK: TV atlases cached at canvas pixel sizes */
+#define DESK_TV_COVERS 16 /* I1522-LOOK: generated-cover slots for TV queue rows and shelf tiles */
 /* The type scale tokens (Main.dc.html): caption 11/12, body 13/14, nav 15, subtitle 16, brand 18, heading 22, 24, 32. */
 static const int g_sizes[DESK_SIZES] = {DESK_FONT_SIZES};
 /* The logical icon sizes (DUI-P3-1); at scale k the icon atlas holds each at k times the size (DUI-P2-8). */
-#define DESK_ICON_SIZES 4
-static const int g_icon_sizes[DESK_ICON_SIZES] = {16, 20, 24, 32};
+#define DESK_ICON_SIZES 6
+static const int g_icon_sizes[DESK_ICON_SIZES] = {16, 20, 24, 32, 64, 128}; /* 64 + 128: TV tiles (I1522) */
 
 /* The pages the sidebar doors and --view reach (I262, I792): the shared table in uimodel/pages.h is the one list; --view names, door clicks,
  * keys and the stats sentinel all use it. */
@@ -161,18 +168,21 @@ enum { SIDE_CHIPS = 6 }; /* I610, I678b: the kind chips of the Your Library side
 /* I678h3: the artist, album and album id of one collection page song, read from the db row once per reload (sel_engine_song_meta). */
 typedef struct pls_meta_row {
     char artist[96], album[96];
+    char group[96];    /* I1521a-DRILLCOL: songs.publisher, for the Group column; "" when unknown */
     uint32_t album_id; /* the albums row of the song's album; 0 when the album is not in the table */
+    uint32_t year;     /* I1521a-DRILLCOL: for the Year column; 0 when unknown */
 } pls_meta_row;
 
 #define SEARCH_SCOPE_LIBRARY "@library" /* I1019f: the scope of the Library source chip (the library alone, no From sections) */
 struct desk;
 static int desk_scope_online(const struct desk* d);
-#define DESK_VIZ_MAX 6u /* I434j3: the visualizer plugins the desktop lists: scope, levels, spectrum, SID PatternScope; I1052: Krakatoa (Mac); I1386: + host-drawn Cover Art */
+#define DESK_VIZ_MAX 7u /* I434j3: the visualizer plugins the desktop lists: scope, levels, spectrum, SID PatternScope; I1052: Krakatoa (Mac); I1386: + host-drawn Cover Art */
 #define DESK_DEV_MAX 16u /* I1039: output devices the picker lists */
 #define DESK_COVER_CACHE 12 /* I845: distinct covers on one screen (queue, shelves, grid) */
 
 typedef struct desk {
     sel_engine* engine;
+    uint32_t qt_pending, qt_gen; /* I1522-YTNAME: a queue name waits on the engine's song text read (generation qt_gen) */
     const sel_host* host;
     sel_uim uim;
     uint32_t frames;
@@ -220,7 +230,14 @@ typedef struct desk {
     char zoom_str[8];       /* the zoom setting for the stats line: fit, 75, 100, 125 or 150 */
 #ifdef SELECTA_DESKTOP_SDL
     desk_sdl* sdl;          /* --backend sdl: the window the canvas is presented in (DUI-P2-7) */
+#ifdef DESK_VIDEO
+    uint32_t* video_px;     /* I285g-4: the latest video frame, BGRA, grown like viz_px */
+    uint32_t video_cap;     /* pixels video_px holds */
+    sel_video_sync video_sync; /* I285g-4: audio clock to video target, seek detection */
 #endif
+#endif
+    uint8_t video_on;       /* I285-finish-2: the Now Playing panel or page drew with a video url; the turn repaints it per video frame (outside DESK_VIDEO: the song card sets it on every backend) */
+    uint32_t video_ms;      /* UI clock of the last video repaint */
     sel_gui_timeline tl;    /* the animation timeline (DUI-P3-5): at most 16 tweens, Q16 values, ms */
     uint32_t now_ms;        /* the UI clock: virtual in the mem backend (--input `wait N`), SDL ticks when live */
     int32_t hover_tile;     /* 1-based tile under the pointer, 0 = none */
@@ -319,6 +336,9 @@ typedef struct desk {
     sel_gui_rect si_composer;/* I678h3: the Song Information composer link, zero width when the page has no composer row */
     struct { sel_gui_rect r; int id; } si_csdb[6]; /* I1440l2: the CSDb release rows drawn this frame (click rect and release id) */
     uint32_t si_csdb_n, si_thumb_tries; /* rows registered; retries of the thumbnail lookup while the screenshots download */
+    sel_gui_rect si_link;               /* I285n2h: the Online Link row drawn this frame, zero width when none */
+    char si_link_url[1024];             /* its URL */
+    char link_key[512];                 /* I285n2i: the local song Add Online Link... armed; the next URL Return in the search field links it */
     uint32_t si_thumb_next;             /* host clock_ms of the next retry */
     char si_composer_key[SEL_COMPOSER_MAX]; /* its composer canon, from the song's db row */
     char si_composer_ref[512]; /* the song path si_composer_key was read for */
@@ -355,6 +375,7 @@ typedef struct desk {
     int imp_wait;            /* I652c: a playlist dialog is open, its answer arrives as a drop: 1 playlist file, 2 folder (I652d) */
     uint32_t addf_sent, addf_seen; /* I652d sentinels: PLAYLIST_ADD_FOLDER lines sent / engine folder adds the UI has shown */
     uint32_t pl_fail_seen; /* I652e: engine import / add-folder failures the UI has shown */
+    uint32_t expand_seen; /* I285v: engine expand_runs the UI has opened a page for */
     uint32_t imp_sent, imp_seen; /* I652c sentinels: PLAYLIST_IMPORT lines sent / engine import runs the UI has shown */
     uint32_t pls_adds;       /* I652a: PLAYLIST_ADD_SONG lines sent from the empty-playlist search */
     uint32_t pls_find_sig;   /* I652a: signature of the search result last drawn under the empty playlist's field */
@@ -410,6 +431,7 @@ typedef struct desk {
     uint32_t font_misses;    /* text draws whose size is not in g_sizes, so nothing was drawn (I361) */
     char np_text_title[96]; /* the title line the Now Playing page last drew (I361) */
     char np_text_artist[96];
+    char np_text_next[96]; /* I1522-YTNAME4: the first "Next in Queue" name the Now Playing page drew (dump line np_page_next) */
     uint32_t lib_bar_draws;  /* the Library scrollbar painter ran (I541 sentinel) */
     int lib_held_frame;      /* I549: a held-button scrollbar move painted since the last present */
     uint32_t lib_held_n, lib_held_px_max; /* I549 sentinels: presents of held-button scrollbar moves, and the most pixels one repainted */
@@ -466,15 +488,17 @@ typedef struct desk {
     int32_t set_focus;       /* I799a: the string row being edited, -1 when none */
     char set_buf[160];       /* I799a: the text of that row */
     sel_gui_rect sup_btn;       /* I1223f: the Download Support Files button of Settings (empty off the page) */
+    sel_gui_rect pi_btn;        /* I1530c: the Find Raspberry Pi Helper button of Settings */
+    uint32_t pi_sends;          /* I1530c sentinel: PI_FIND lines the button sent */
     int sup_asked;              /* I1223f: the "count" request for this Settings visit went out */
     uint32_t sup_sends;         /* I1223f sentinel: "get" requests the button sent */
-    sel_gui_rect set_reset[24]; /* MPS-1c: the Reset to Bundled button of a ROM row (empty on every other row) */
+    sel_gui_rect set_reset[SEL_UIM_PREF_ROWS_MAX]; /* MPS-1c: the Reset to Bundled button of a ROM row (empty on every other row) */
     char rom_err[SEL_UIM_ROM_COUNT][96]; /* MPS-1c: why the last ROM pick of that slot was refused */
     uint32_t rom_loads, rom_resets, rom_refused; /* MPS-1c sentinels: ROM files installed, resets, picks refused for size or read errors */
     int rom_wait;            /* MPS-1c: a ROM file dialog is open for this slot + 1, its answer arrives as a drop */
     sel_uim_about about;     /* I706d: the credits of the bundled modules, read once when the Settings page first draws */
     int about_loaded;
-    sel_gui_rect set_rect[24]; /* I799a: the control rect of every row of the last frame (hit test and the dump) */
+    sel_gui_rect set_rect[SEL_UIM_PREF_ROWS_MAX]; /* I799a: the control rect of every row of the last frame (hit test and the dump) */
     sel_gui_rect browse_rect[48];                  /* I615c: the tile rects of the last frame (hit test and the "browse" input verb) */
     uint32_t search_grid_draws, search_flow_draws; /* I615b: search frames drawn as the tile grid / the cover flow */
     uint32_t home_chip;      /* the Home format chip in force: 0 All, 1 Music, 2 Modules, 3 Chiptunes (I678j) */
@@ -784,6 +808,45 @@ typedef struct desk {
     uint32_t viz_close_paints;   /* close buttons painted (sentinel) */
     uint32_t viz_song_ms;        /* song position at the newest frame drawn */
     int viz_page;                /* --view viz: the main region shows the Visualizer page */
+    int tv_page;                 /* --view tv (I1390b1): the fixed 16:9 TV page over the whole canvas */
+    uint32_t tv_draws;           /* TV page frames drawn */
+    uint32_t tv_next_ms, tv_fk;  /* I1522-FPS: when the next TV mode frame is due; frame counter for the 17,17,16 ms cadence */
+    uint32_t tv_fr_n, tv_fr_t0, tv_gap_sum, tv_gap_max, tv_cost_sum, tv_cost_max; /* I1522-FPS: TV mode frames, start-to-start gap and paint+present ms */
+    uint32_t tv_parts;           /* parts drawn on the last TV frame: cover, title, bar, viz, pattern */
+    struct {
+        const sel_gui_atlas* at;
+        int32_t px;
+        int semibold;
+    } tv_atlas[DESK_TV_ATLAS];   /* I1522-LOOK: TV type at the canvas size of the 1080 frame (titles 104 px, past g_sizes) */
+    uint32_t tv_atlas_n;
+    uint32_t tv_pc[DESK_TV_COVERS]; /* generated cover slots of the TV queue and shelf tiles */
+    char tv_fact[6][2][48];      /* the Now Playing fact grid: label, value */
+    uint32_t tv_fact_n;
+    sel_gui_canvas* tv_canvas;   /* I1390b3: the TV screen window's canvas, drawn by draw_tvpage; NULL when closed */
+    uint32_t tv_toast_key, tv_toast_ms; /* LOOK6: hash of the song the toast card last saw; when its 6 s began, 0 = none */
+    uint32_t tv_toast_slot;
+    int tv_toast_scene;
+    uint32_t tv_last_ms, tv_order, tv_row; /* last TV frame time; last pattern window asked for the TV */
+    int tv_tried, tv_asked;      /* tried to open since the last display change; a TV pattern window was asked for */
+    int tv_scene, tv_grid, tv_mode; /* I1522 T1/T20: the TV scene shown (SEL_TV_*), the G grid overlay, tv.mode is on */
+    uint32_t tv_sent; /* I1522 T20c: tv.mode PREF_SETs sent and applied here whose PREFS_CHANGED echo is still to come */
+    uint32_t* tv_bd;             /* I1522 LOOK2: the blurred cover backdrop at canvas size, rebuilt when tv_bd_key changes */
+    uint32_t tv_bd_key, tv_bd_slot;
+    int32_t tv_bd_w, tv_bd_h;
+    uint32_t* tv_bd_old;         /* I1522 LOOK8: the backdrop being left, mixed out over tv_bd_ms + 1400 ms (same scene and size) */
+    uint32_t tv_bd_ms;
+    int tv_bd_scene;             /* the scene tv_bd was built for */
+    uint32_t tv_song_key, tv_song_ms; /* LOOK8: the song the last TV frame drew; when it changed in a scene (0 = no enter running) */
+    uint32_t tv_q_first, tv_q_ms; /* LOOK8: the first queue row the Queue scene drew; when the list moved up one row */
+    uint32_t tv_eq_ms, tv_eq_last; /* LOOK8: playing time the equalizer bars run on (stops while paused); the clock at the last frame */
+    uint32_t* tv_prev;           /* I1522 LOOK7: the last frame of the scene being left, mixed out over tv_scene_ms + 700 ms */
+    int32_t tv_prev_w, tv_prev_h, tv_rise; /* tv_rise: canvas px the entering scene still sits below its place */
+    int tv_shown;                /* the scene the last TV frame drew */
+    uint32_t tv_scene_ms, tv_wake_ms; /* when the scene changed; when the scene or the song last changed (Visualizer lower third) */
+    int tv_cv_mode;              /* I1390d: the tv.screen mode the TV canvas was made for (tv_mode_of) */
+    int tv_air;                  /* I1390d: AirPlay video stream 0 idle, 1 started, 2 seen on the receiver, -1 fell back */
+    uint32_t tv_air_presents;    /* I1390d: video route menu presentations already turned into the stream pick */
+    char tv_why[64];             /* I1390d: why the stream fell back, shown on the Settings row; "" for none */
     sel_gui_rect np_viz;         /* the strip Now Playing gave the visualizer, w 0 = none */
     sel_gui_rect viz_pane[DESK_VIZ_MAX];    /* the panes of the Visualizer page */
     sel_gui_rect viz_btn[2][DESK_VIZ_MAX];  /* the visualizer switch buttons: [0] under the Now Playing strip, [1] on the Visualizer page; w 0 = not drawn */
@@ -1628,6 +1691,7 @@ static void draw_widget(desk* d, uint32_t bit) {
     sel_gui_rect pl = region_rect(d, "player"), mn = region_rect(d, "main");
     int32_t y0 = footer_y0(d);
     if (bit == SEL_UIM_DIRTY_SONG) {
+        d->video_on = 0; /* set again below while a Now Playing surface shows the video */
         draw_player_left(d);
         if (d->home && !d->songs && !d->queue_page && !d->pl_page && d->open_tile == 0) { /* the Home header replaces the song card */
             if (d->np_page) { /* the Now Playing page follows the song */
@@ -1731,10 +1795,28 @@ static void queue_title(const sel_state* st, uint32_t i, char* out, size_t cap) 
 }
 
 /* I1387: queue_title tidied for drawing ("Page_1_x" -> "Page 1 x"); sort keys (songs_key) keep the raw queue_title. */
-static void queue_title_show(const sel_state* st, uint32_t i, char* out, size_t cap) {
+/* I1522-YTNAME: a source key (youtube:<id>, any path not starting with '/') shows its catalogue title (sel_engine_queue_name, shared with the
+ * text, MUI and view rows, I1522-YTNAME2); a miss or a pending read shows the file name and a landed read repaints (desk_queue_text_follow). */
+static void queue_title_show(desk* d, const sel_state* st, uint32_t i, char* out, size_t cap) {
     char raw[256];
-    queue_title(st, i, raw, sizeof raw);
+    int got = sel_engine_queue_name(d->engine, st->queue_text + st->queue[i].path_offset, raw, sizeof raw);
+    if (got < 0 && !d->qt_pending) {
+        d->qt_pending = 1u;
+        d->qt_gen = sel_engine_song_text_generation(d->engine);
+    }
+    if (got != 1) { /* the file name without its extension, as the sort keys use it */
+        queue_title(st, i, raw, sizeof raw);
+    }
     sel_uim_tidy_title(raw, out, cap);
+}
+
+/* I1522-YTNAME: the engine posts no event when a song text read lands; a queue name that was pending repaints once the generation moves. */
+static void desk_queue_text_follow(desk* d) {
+    if (d->qt_pending && sel_engine_song_text_generation(d->engine) != d->qt_gen) {
+        d->qt_pending = 0u;
+        d->repaint = 1;
+        d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+    }
 }
 
 /* The text sheet (DUI-P2-3): every size in both weights, then each queue name once ellipsized to one narrow line and
@@ -1942,7 +2024,7 @@ static void draw_detail(desk* d) {
     sel_gui_rect body = rect_of(mn.x, songs_top(d), mn.w, mn.y + mn.h - songs_top(d));
     sel_gui_fill_rect(d->canvas, body, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]));
     if (big != NULL && d->open_tile >= 1 && (uint32_t)d->open_tile <= st->queue_count) {
-        queue_title_show(st, (uint32_t)d->open_tile - 1u, name, sizeof name);
+        queue_title_show(d, st, (uint32_t)d->open_tile - 1u, name, sizeof name);
         sel_gui_clip_push(d->canvas, body);
         sel_gui_text_wrap(d->canvas, big, rect_of(mn.x + sp, body.y, mn.w - 2 * sp, 3 * big->line_height), name,
                           ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), 3, &d->text);
@@ -2184,6 +2266,57 @@ static void cover_spinner(desk* d, sel_gui_rect ar) {
     draw_search_spinner(d, ar.x + ar.w / 2, ar.y + ar.h / 2, (ar.w < ar.h ? ar.w : ar.h) / 8);
     d->cover_spins++;
 }
+
+#ifdef DESK_VIDEO
+/* I285g-4: the song's video frame (song.video_url, set only when sources.youtube_video is on), 16:9 letterboxed in ar on
+ * the surface colour, at the audio clock minus the output latency. 0 when there is no url or no frame yet: the caller
+ * draws the cover instead. Opening the same url again is a no-op in the shim, NULL closes it. */
+static int video_draw(desk* d, sel_gui_rect ar, int32_t radius) {
+    const sel_state* st = sel_engine_state(d->engine);
+    sel_engine_stats es;
+    uint32_t target = 0, w, h, need;
+    if (d->sdl == NULL || ar.w < 16 || ar.h < 16) {
+        return 0;
+    }
+    desk_sdl_video_open(d->sdl, st->song.video_url);
+    if (st->song.video_url == NULL) {
+        return 0;
+    }
+    sel_engine_stats_get(d->engine, &es);
+    (void)sel_video_sync_step(&d->video_sync, st->song.position_ms, es.out_latency_ms, st->play == SEL_PLAYING,
+                              d->now_ms, &target);
+    w = (uint32_t)ar.w;
+    h = w * 9u / 16u;
+    if (h > (uint32_t)ar.h) {
+        h = (uint32_t)ar.h;
+        w = h * 16u / 9u;
+    }
+    need = w * h;
+    if (need > d->video_cap) {
+        if (d->video_px != NULL) {
+            d->host->mem_free(d->host, d->video_px);
+        }
+        d->video_px = (uint32_t*)d->host->mem_alloc(d->host, need * 4u, SEL_MEM_FAST);
+        d->video_cap = d->video_px != NULL ? need : 0u;
+        if (d->video_px == NULL) {
+            return 0;
+        }
+    }
+    if (!desk_sdl_video_frame(d->sdl, target, st->play == SEL_PLAYING, w, h, d->video_px)) {
+        return 0;
+    }
+    sel_gui_fill_rect(d->canvas, ar, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]));
+    sel_gui_set_region(d->canvas, SEL_GUI_RGN_TILE);
+    sel_gui_blit_image_round(d->canvas,
+                             rect_of(ar.x + (ar.w - (int32_t)w) / 2, ar.y + (ar.h - (int32_t)h) / 2, (int32_t)w, (int32_t)h),
+                             d->video_px, (int32_t)w, (int32_t)h, (int32_t)w, radius);
+    sel_gui_set_region(d->canvas, SEL_GUI_RGN_UI);
+    sel_gui_dirty_add(d->canvas, ar);
+    return 1;
+}
+#else
+#define video_draw(d, ar, radius) 0
+#endif
 
 static int cover_draw(desk* d, sel_gui_rect ar, const char* key, int32_t radius) {
     const uint32_t* art;
@@ -2490,7 +2623,7 @@ static void draw_songs(desk* d) {
         }
         rink = row_ink(d, r, text);
         song_row_reg(d, r, st->queue_text + st->queue[q].path_offset, st->queue[q].id, 1, 0);
-        queue_title_show(st, q, name, sizeof name);
+        queue_title_show(d, st, q, name, sizeof name);
         queue_format(st, q, format, sizeof format);
         sel_gui_text_wrap(d->canvas, semi, rect_of(r.x + pad, r.y + lpx(d, 8), songs_header_col(d, 0).w - 2 * pad, semi->line_height),
                           name, rink, 1, &d->text);
@@ -3229,11 +3362,22 @@ static int shelf_nav_click(desk* d, int32_t x, int32_t y) {
 /* Every song row offers five items. The last removes the queue entry on the Queue page and the song from the library
  * everywhere else (DUI-P4-18). */
 
+/* I285n2i: a local file row (not online, not a queue entry) also offers Add / Remove Online Link after the shared items. */
+static int song_menu_local(const desk* d) {
+    return !d->sm_ref.online && !d->sm_ref.removable && (d->sm_ref.path[0] == '/' || sel_uim_key_local(d->sm_ref.path));
+}
+
+static int song_menu_link_base(const desk* d) { return (int)sel_uim_song_menu_n(d->sm_ref.pl_id != 0u); }
+
 static int song_menu_count(const desk* d) {
-    return (int)sel_uim_song_menu_n(d->sm_ref.pl_id != 0u); /* I633: a playlist row adds Remove from Playlist (I1179: the count is shared with the MUI) */
+    /* I633: a playlist row adds Remove from Playlist (I1179: the count is shared with the MUI) */
+    return song_menu_link_base(d) + (song_menu_local(d) ? 2 : 0);
 }
 
 static const char* song_menu_label(const desk* d, int32_t k) {
+    if (song_menu_local(d) && k >= song_menu_link_base(d)) {
+        return sel_uim_link_label((uint32_t)(k - song_menu_link_base(d)));
+    }
     if (k == SONG_MENU_ITEMS) {
         return sel_uim_plremove_label();
     }
@@ -3315,6 +3459,11 @@ static void dev_pick_send(desk* d, const char* uid) {
     char line[SEL_OUT_DEVICE_UID_MAX + 40];
     snprintf(line, sizeof line, "PREF_SET output.device \"%s\"", uid);
     desk_send(d, line);
+    if (strcmp(uid, SEL_OUT_DEVICE_AIRPLAY_VIDEO) == 0) { /* I1390d: the device row and Settings > TV Screen pick one mode */
+        desk_send(d, "PREF_SET tv.screen \"airplay\"");
+    } else if (strcmp(desk_pref(d, "tv.screen", "display"), "airplay") == 0) {
+        desk_send(d, "PREF_SET tv.screen \"display\"");
+    }
     snprintf(d->dev_pick, sizeof d->dev_pick, "%s", uid);
     d->dev_picks++;
     d->sm_open = 0;
@@ -3327,12 +3476,14 @@ static void dev_pick_send(desk* d, const char* uid) {
  * so a click there opens macOS's own route menu; the route it picks reaches only the output's AVFoundation path, so a
  * new presentation of that menu is the route pick. Elsewhere (mem backend, headless) the row stays a plain click. */
 static void dev_route_sync(desk* d) {
-    int32_t row = -1;
+    int32_t row = -1, vrow = -1;
     uint32_t k, seen;
     if (d->sm_open && d->sm_step == 5) {
         for (k = 0; k < d->dev_n; k++) {
             if (strcmp(d->dev[k].uid, SEL_OUT_DEVICE_AIRPLAY_ROUTE) == 0) {
                 row = (int32_t)k + 1;
+            } else if (strcmp(d->dev[k].uid, SEL_OUT_DEVICE_AIRPLAY_VIDEO) == 0) {
+                vrow = (int32_t)k + 1;
             }
         }
     }
@@ -3342,10 +3493,21 @@ static void dev_route_sync(desk* d) {
     } else {
         desk_sdl_route_picker(d->sdl, 0, 0, 0, 0, 0);
     }
+    if (vrow >= 0) { /* I1390d: the "Apple TV (TV Screen)" row: a picker whose player carries the TV screen stream */
+        sel_gui_rect m = song_menu_item_rect(d, vrow);
+        desk_sdl_tv_picker(d->sdl, m.x, m.y, m.w, m.h, 1);
+    } else {
+        desk_sdl_tv_picker(d->sdl, 0, 0, 0, 0, 0);
+    }
     seen = desk_sdl_route_picker_presents(d->sdl);
     if (seen != d->dev_route_presents) {
         d->dev_route_presents = seen;
         dev_pick_send(d, SEL_OUT_DEVICE_AIRPLAY_ROUTE);
+    }
+    seen = desk_sdl_tv_picker_presents(d->sdl);
+    if (seen != d->tv_air_presents) {
+        d->tv_air_presents = seen;
+        dev_pick_send(d, SEL_OUT_DEVICE_AIRPLAY_VIDEO);
     }
 }
 #endif
@@ -4246,6 +4408,18 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
                 d->sm_pl_adds++;
                 d->side_stale = 1u; /* a new playlist joins the sidebar list */
                 desk_toast(d, text);
+            } else if (song_menu_local(d) && k >= song_menu_link_base(d)) { /* I285n2i: Add / Remove Online Link */
+                char line[1200];
+                if (k == song_menu_link_base(d)) { /* the search field takes the URL; its Return links it (desk_key search branch) */
+                    snprintf(d->link_key, sizeof d->link_key, "%s", d->sm_ref.path);
+                    d->focus = (int32_t)d->layout.count;
+                    d->qlen = 0u;
+                    d->query[0] = '\0';
+                    desk_toast(d, "Paste the online link in the search field and press Return");
+                } else if (sel_uim_link_line(1u, d->sm_ref.path, NULL, line, sizeof line) > 0u) {
+                    desk_send(d, line);
+                    desk_toast(d, "Online Link removed");
+                }
             } else if (k == SONG_MENU_ITEMS) { /* I633: the playlist page's own item */
                 char line[48];
                 sel_uim_plremove_line(d->sm_ref.pl_id, d->sm_ref.pl_index, line, sizeof line);
@@ -4256,7 +4430,7 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
                 d->uim.dirty |= SEL_UIM_DIRTY_ALL;
                 desk_toast(d, "Removed from playlist");
             } else if (k == 4 && d->sm_ref.online) { /* I406b: Save to Library pins the hit without playing it */
-                desk_send_path(d, "SOURCE_PIN", d->sm_ref.path);
+                desk_send_path(d, strncmp(d->sm_ref.path, "youtube:", 8) == 0 ? "SOURCE_SAVE" : "SOURCE_PIN", d->sm_ref.path); /* I285n: a YouTube song saves as a local file */
                 d->on_saves++;
                 desk_toast(d, "Saved to Library");
             } else if (k == 3) {
@@ -5331,7 +5505,7 @@ static void draw_queue(desk* d) {
         if (divider) { /* a group header: its name in the muted bold face, nothing to play next */
             draw_text(d, rect_of(r.x, r.y, nx.x - r.x, r.h), st->queue_text + st->queue[i].path_offset, 1, 13, muted);
         } else {
-            queue_title_show(st, i, buf, sizeof buf);
+            queue_title_show(d, st, i, buf, sizeof buf);
             if (playing) {
                 sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_PLAY, rect_of(r.x, r.y + (r.h - ic) / 2, ic, ic), ic, accent);
             }
@@ -5351,7 +5525,7 @@ static void draw_queue(desk* d) {
             sel_gui_fill_rect(d->canvas, rect_of(gr.x, ly - lpx(d, 1), gr.w, lpx(d, 2)), accent);
         }
         sel_gui_fill_rect(d->canvas, lift, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_HOVER]));
-        queue_title_show(st, f, buf, sizeof buf);
+        queue_title_show(d, st, f, buf, sizeof buf);
         draw_text(d, rect_of(lift.x + ic + lpx(d, 12), lift.y, lift.w - ic - lpx(d, 12), lift.h), buf, 1, 14, text);
         d->qdrag_paints++;
     }
@@ -5627,13 +5801,17 @@ static void pls_briefs_follow(desk* d) {
                 const char* art = r + strlen(r) + 1u;
                 const char* alb = art + strlen(art) + 1u;
                 const char* aid = alb + strlen(alb) + 1u;
+                const char* yr = aid + strlen(aid) + 1u;
+                const char* grp = yr + strlen(yr) + 1u;
                 if (r[0] != '\0') {
                     sel_uim_tidy_title(r, d->pls_title[i], sizeof d->pls_title[i]);
                 }
                 snprintf(d->pls_meta[i].artist, sizeof d->pls_meta[i].artist, "%s", art); /* I678h3: the links route on these, never on UI name matching */
                 snprintf(d->pls_meta[i].album, sizeof d->pls_meta[i].album, "%s", alb);
                 d->pls_meta[i].album_id = (uint32_t)strtoul(aid, NULL, 10);
-                r = aid + strlen(aid) + 1u;
+                d->pls_meta[i].year = (uint32_t)strtoul(yr, NULL, 10);
+                snprintf(d->pls_meta[i].group, sizeof d->pls_meta[i].group, "%s", grp);
+                r = grp + strlen(grp) + 1u;
             }
             d->pls_briefed = 1u;
             d->pls_cols_ok = 0u;
@@ -6878,7 +7056,7 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
         draw_col_src(d, mn, muted);
     }
     draw_button(d, pb, accent, "Play", 13, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]));
-    draw_button(d, pls_more_rect(d, mn), surf, d->col_kind == 0u ? "More" : "Shuffle", 13, text);
+    draw_button(d, pls_more_rect(d, mn), surf, d->col_kind == 0u ? "More" : crumbs ? "Play Random" : "Shuffle", 13, text); /* I1521c: a drill level plays random songs from its scope */
     if (col_tools_shown(d)) { /* I678e: the sort button and the search field */
         sel_gui_rect fr = col_find_rect(d, mn);
         draw_button(d, col_sort_rect(d, mn), surf, d->col_sort == 1u ? "Sort: Title" : "Sort: Custom Order", 13, text);
@@ -7205,6 +7383,14 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
         sel_gui_rect mr = pls_more_rect(d, mn);
         plmenu_open(d, mr.x, mr.y + mr.h, d->pls_id, 0u, d->pls_name);
         d->repaint = 1;
+        return 1;
+    }
+    if (d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE && d->drl_page != 0u && in_rect(pls_more_rect(d, mn), ev->x, ev->y)) { /* I1521c: Play Random from this browse level */
+        char rl[420];
+        sel_uim_drill_radio_line(d->col_key, d->drl_path, rl, sizeof rl);
+        if (rl[0] != '\0') {
+            desk_send(d, rl);
+        }
         return 1;
     }
     if (d->col_kind != 0u && in_rect(pls_more_rect(d, mn), ev->x, ev->y)) { /* the Shuffle button */
@@ -7698,6 +7884,10 @@ static void si_draw_row(desk* d, const char* label, const char* value, uint32_t 
         d->si_fk[d->si_fk_idx] = rect_of(mn.x + lpx(d, HOME_MARGIN), y, mn.w - 2 * lpx(d, HOME_MARGIN), lpx(d, SI_ROW_H));
     }
     si_composer_rect(d, mn, value, i, y);
+    if (strcmp(label, "Online Link") == 0) { /* I285n2h: the origin link opens in the browser (the CSDb row path) */
+        d->si_link = rect_of(vx, y, si_value_w(d, mn), lpx(d, SI_ROW_H));
+        snprintf(d->si_link_url, sizeof d->si_link_url, "%s", value);
+    }
     draw_text(d, rect_of(mn.x + lpx(d, HOME_MARGIN), y, lw, lpx(d, SI_ROW_H)), label, 0, 12, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]));
     if (sel_csdb_row_id(value) > 0) {
         si_draw_csdb(d, mn, value, vx, y);
@@ -7792,10 +7982,10 @@ static int viz_host_position(void* user, uint32_t* order) {
 }
 
 static void viz_load(desk* d) {
-    static const char* const ids[VIZ_MAX - 1u] = {"viz_scope", "viz_levels", "viz_spectrum", "viz_sidregs", "viz_krakatoa"};
+    static const char* const ids[] = {"viz_scope", "viz_levels", "viz_spectrum", "viz_sidregs", "viz_krakatoa"}; /* I285g-4: sized by its entries, not VIZ_MAX: host-drawn slots (Cover Art, Video) left NULL ids that crashed the lookup */
     uint32_t i;
     d->viz_n = 0u;
-    for (i = 0; d->find_plugin != NULL && i < VIZ_MAX - 1u; i++) {
+    for (i = 0; d->find_plugin != NULL && i < sizeof ids / sizeof ids[0]; i++) {
         const sel_tag* desc = d->find_plugin(SEL_PLUGIN_KIND_VIZ, ids[i]);
         const sel_tag* hooks = desc != NULL ? sel_plugin_resolve((const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0)) : NULL; /* I1193b-M1 */
         uintptr_t fn = hooks != NULL ? sel_tag_find(hooks, SEL_VIZ_FRAME, 0) : 0;
@@ -7825,6 +8015,17 @@ static void viz_load(desk* d) {
         d->viz_key[d->viz_n] = NULL;
         d->viz_indexed[d->viz_n] = NULL;
         d->viz_n++;
+#ifdef DESK_VIDEO
+        if (d->viz_n < DESK_VIZ_MAX) { /* I285g-4: the song's video, host drawn like Cover Art; the cover when there is none */
+            d->viz_fn[d->viz_n] = NULL;
+            d->viz_id[d->viz_n] = "viz_video";
+            d->viz_name[d->viz_n] = "Video";
+            d->viz_stats[d->viz_n] = NULL;
+            d->viz_key[d->viz_n] = NULL;
+            d->viz_indexed[d->viz_n] = NULL;
+            d->viz_n++;
+        }
+#endif
     }
 }
 
@@ -7916,8 +8117,9 @@ static int viz_pen_bind(desk* d, int32_t w, int32_t h) {
     return 1;
 }
 
-/* Renders plugin `idx` for the newest frame into `r` and blits it. */
-static void viz_draw_area(desk* d, sel_gui_rect r, uint32_t idx) {
+/* Renders plugin `idx` for the newest frame into `r` and blits it: on background `bg`, corners rounded to `rad`
+ * (I1522-LOOK5: the TV scenes draw the effect on the dark frame colour and in a rounded strip). */
+static void viz_draw_area_bg(desk* d, sel_gui_rect r, uint32_t idx, uint32_t bg, int32_t rad) {
     const sel_state* st = sel_engine_state(d->engine);
     sel_surface s;
     sel_viz_colors c;
@@ -7931,6 +8133,10 @@ static void viz_draw_area(desk* d, sel_gui_rect r, uint32_t idx) {
         sel_gui_rect ar = rect_of(r.x + (r.w - e) / 2, r.y + (r.h - e) / 2, e, e);
         const char* path = st->song.path;
         sel_gui_fill_rect(d->canvas, r, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]));
+        if (strcmp(d->viz_id[idx], "viz_video") == 0 && video_draw(d, r, 0)) { /* I285g-4: the whole area, 16:9 */
+            sel_gui_dirty_add(d->canvas, r);
+            return;
+        }
         if (!cover_draw(d, ar, path, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]))) {
             song_platform_cover(d, ar, path, d->uim.frame.title, &d->pc_bar);
         }
@@ -7972,7 +8178,7 @@ static void viz_draw_area(desk* d, sel_gui_rect r, uint32_t idx) {
         pen.mix = viz_pen_mix;
         s.pen = &pen;
     }
-    c.background = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]);
+    c.background = bg;
     c.grid = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]);
     c.primary = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]);
     c.secondary = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
@@ -7984,8 +8190,16 @@ static void viz_draw_area(desk* d, sel_gui_rect r, uint32_t idx) {
             d->viz_prims = prims;
         }
     }
-    sel_gui_blit_image(d->canvas, r, d->viz_px, r.w, r.h, r.w, 0);
+    if (rad > 0) {
+        sel_gui_blit_image_round(d->canvas, r, d->viz_px, r.w, r.h, r.w, rad);
+    } else {
+        sel_gui_blit_image(d->canvas, r, d->viz_px, r.w, r.h, r.w, 0);
+    }
     sel_gui_dirty_add(d->canvas, r);
+}
+
+static void viz_draw_area(desk* d, sel_gui_rect r, uint32_t idx) {
+    viz_draw_area_bg(d, r, idx, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]), 0);
 }
 
 /* F38: the signal path as text, from the engine state the song goes through: replayer, mixer or voice output, the
@@ -8037,9 +8251,14 @@ static void viz_close_draw(desk* d, sel_gui_rect all) {
 }
 
 /* The visual layout: the whole canvas, the visualizer above the signal path. */
+static void draw_tvscene(desk* d);
 static void draw_visual(desk* d) {
     int32_t mg = lpx(d, HOME_MARGIN), th = lpx(d, 24);
     sel_gui_rect all = rect_of(0, 0, d->canvas->w, cvh(d));
+    if (d->tv_mode) { /* I1522 T20: TV mode rides the visual layout (full canvas, no hit tests), drawing the TV scenes */
+        draw_tvscene(d);
+        return;
+    }
     sel_gui_fill_rect(d->canvas, all, ARGB(d->theme.token[SEL_GUI_TOKEN_FRAME]));
     viz_draw_area(d, rect_of(mg, mg, all.w - 2 * mg, all.h - 3 * mg - th), d->viz_sel);
     viz_sigpath_draw(d, rect_of(mg, all.h - mg - th, all.w - 2 * mg, th));
@@ -8191,8 +8410,27 @@ static int viz_direct_frame(desk* d, const sel_state* st) {
 static int viz_tick(desk* d) {
     const sel_state* st = sel_engine_state(d->engine);
     int where = viz_visible(d);
-    if (where == VIZ_NONE || st->viz == NULL || st->viz->seq == 0u || st->viz->seq == d->viz_seq || d->frames == 0u ||
-        d->repaint) {
+    /* I1522-FPS: live TV mode draws on its own 60 Hz clock. Tied to new engine blocks (20 ms) it ran at most 50 fps, beat
+     * against the display, and stood still with nothing playing (paused, Ambient, fades); the scene is a pure function of
+     * the state and the clock, so a frame without a new block only moves the animations. */
+    int tv = d->live && d->tv_mode && d->frames != 0u && !d->repaint;
+    uint32_t tv_t0 = 0u;
+    if (tv) {
+        tv_t0 = desk_prof_clock(d);
+        if ((int32_t)(tv_t0 - d->tv_next_ms) < 0) {
+            return 0;
+        }
+        d->tv_next_ms = (int32_t)(tv_t0 - d->tv_next_ms) > 33 ? tv_t0 : d->tv_next_ms; /* a late frame restarts the cadence */
+        d->tv_next_ms += ++d->tv_fk % 3u != 0u ? 17u : 16u;
+        if (d->tv_fr_n > 0u) {
+            uint32_t gap = tv_t0 - d->tv_fr_t0;
+            d->tv_gap_sum += gap;
+            d->tv_gap_max = gap > d->tv_gap_max ? gap : d->tv_gap_max;
+        }
+        d->tv_fr_t0 = tv_t0;
+        where = VIZ_VISUAL;
+    } else if (where == VIZ_NONE || st->viz == NULL || st->viz->seq == 0u || st->viz->seq == d->viz_seq || d->frames == 0u ||
+               d->repaint) {
         return 0;
     }
     if (!d->live && (!d->ticks_given || (d->ticks == 0u && (d->input == NULL || d->input_done)))) {
@@ -8202,9 +8440,11 @@ static int viz_tick(desk* d) {
      * so the song time of a frame there is its sequence number times 20 ms. */
     desk_frame_begin(d);
     d->viz_frames++;
-    d->viz_seq = st->viz->seq;
-    d->viz_falloff_runs = st->viz->falloff_runs;
-    d->viz_song_ms = st->song.position_ms != 0u ? st->song.position_ms : st->viz->seq * 20u;
+    if (st->viz != NULL) {
+        d->viz_seq = st->viz->seq;
+        d->viz_falloff_runs = st->viz->falloff_runs;
+        d->viz_song_ms = st->song.position_ms != 0u ? st->song.position_ms : st->viz->seq * 20u;
+    }
     if (where == VIZ_VISUAL) {
 #if defined(SELECTA_DESKTOP_AGA)
         if (viz_direct_frame(d, st)) {
@@ -8235,6 +8475,12 @@ static int viz_tick(desk* d) {
     }
     d->dirty_pixels = desk_flush(d); /* a visualizer frame is counted in viz_frames, not in frames: frames count state changes */
     d->dirty_total += d->dirty_pixels;
+    if (tv) {
+        uint32_t cost = desk_prof_clock(d) - tv_t0;
+        d->tv_fr_n++;
+        d->tv_cost_sum += cost;
+        d->tv_cost_max = cost > d->tv_cost_max ? cost : d->tv_cost_max;
+    }
     return 1;
 }
 
@@ -8276,8 +8522,1535 @@ static uint32_t tr_sample_count(desk* d) {
     return sel_engine_sample_get(d->engine, 1u, &s) ? s.count : 0u;
 }
 
+/* I1390b1 (design 2026-11-25-i1390b-tv-screen.md 1.3, 4): the fixed 16:9 TV page over the whole canvas, for the second window of
+ * I1390b3. Layout in thirds of the canvas height from the tokens: cover left, title/artist/format and progress right, the visualizer
+ * band below, the pattern rows below that when the song has pattern data. Reuses cover_draw, viz_draw_area and the tracker row
+ * cells; no new renderer. */
+/* I1390b5 ("Follow the sound"): the pattern position of the visual frame on screen, delayed like the scopes so the
+ * highlighted row is the one the speakers play; tv picks the TV screen's frame. Falls back to the live position when the
+ * frame carries none. */
+static sel_rp_position shown_pos(const desk* d, int tv) {
+    const sel_state* st = sel_engine_state(d->engine);
+    const sel_viz_frame* f = tv ? st->tv_viz : st->viz;
+    sel_rp_position p = st->song.pattern_pos;
+    if (f != NULL && f->pos_valid) {
+        p.order = f->pos_order;
+        p.row = f->pos_row;
+        p.pattern = f->pos_pattern;
+    }
+    return p;
+}
+
+/* I1522-LOOK (design 2026-11-25-i1522-tv-ui.md sections 4, 5, 8.1; mockup tools/tv-mockup/index.html): the TV scenes
+ * drawn from the mockup's 1920x1080 numbers. Every box is given in frame pixels and mapped by sel_tv_box, so a 4K
+ * screen gets the same layout at twice the pixels. TV type is built at the canvas size of its frame size (the song
+ * title is 104 frame px, far past the desktop's 32 px atlas); the 68k image has no TrueType and falls back to the
+ * largest desktop size. The mockup's backdrop is tv_backdrop (a tint wash, the blurred cover on Ambient); its
+ * crossfades, the toast and the peek card are not drawn yet (agent-reports/I1522-look5.md, gaps left). */
+static void tv_outline(desk* d, sel_gui_rect r, int32_t t, uint32_t c);
+static int tv_artist_of(desk* d, const char* ref, char* out, size_t cap);
+
+static uint32_t* tv_grab(const sel_gui_canvas* c, sel_gui_rect* r);
+static void tv_mix(sel_gui_canvas* c, sel_gui_rect r, const uint32_t* g, int32_t q16);
+
+static void tv_atlas_reset(desk* d) {
+    uint32_t i;
+    for (i = 0; i < d->tv_atlas_n; i++) {
+        desk_atlas_free(d->tv_atlas[i].at);
+    }
+    d->tv_atlas_n = 0u;
+}
+
+/* semibold: 0 regular, 1 semibold, 2 light (LOOK8, the Ambient clock; regular where no TTF is embedded). */
+static const sel_gui_atlas* tv_font(desk* d, const sel_tv_layout* L, int semibold, int32_t px1080) {
+    int32_t px = sel_tv_px(L, px1080);
+    uint32_t i;
+    px = px < 8 ? 8 : px;
+    for (i = 0; i < d->tv_atlas_n; i++) {
+        if (d->tv_atlas[i].px == px && d->tv_atlas[i].semibold == semibold) {
+            return d->tv_atlas[i].at;
+        }
+    }
+#ifndef SEL_DESKTOP_NO_TTF
+    if (d->tv_atlas_n == DESK_TV_ATLAS) { /* a new screen size: start over rather than grow */
+        tv_atlas_reset(d);
+    }
+    d->tv_atlas[d->tv_atlas_n].at = desk_atlas_build_tall(semibold == 2 ? sel_font_inter_light : semibold ? sel_font_inter_semibold : sel_font_inter_regular, px,
+                                                          d->canvas->ydiv > 1 ? d->canvas->ydiv : 1);
+    if (d->tv_atlas[d->tv_atlas_n].at != NULL) {
+        d->tv_atlas[d->tv_atlas_n].px = px;
+        d->tv_atlas[d->tv_atlas_n].semibold = semibold;
+        d->atlas_builds++;
+        return d->tv_atlas[d->tv_atlas_n++].at;
+    }
+#endif
+    return desk_font(d, semibold == 1, sel_tv_font(L, px1080, d->scale_q16, g_sizes, DESK_SIZES));
+}
+
+static sel_gui_rect tv_r(const sel_tv_layout* L, int32_t x, int32_t y, int32_t w, int32_t h) {
+    int32_t b[4];
+    sel_tv_box(L, x, y, w, h, b);
+    return rect_of(b[0], b[1], b[2], b[3]);
+}
+
+/* One line of TV text, vertically centred in box and ellipsized to its width; right != 0 aligns it to the right edge.
+ * Returns the drawn width in canvas pixels. */
+static int32_t tv_text(desk* d, const sel_tv_layout* L, sel_gui_rect box, const char* s, int semibold, int32_t px1080, uint32_t argb, int right) {
+    const sel_gui_atlas* at = tv_font(d, L, semibold, px1080);
+    int32_t tw;
+    if (at == NULL || s == NULL || *s == '\0') {
+        return 0;
+    }
+    tw = sel_gui_text_width(at, s, strlen(s));
+    tw = tw < box.w ? tw : box.w;
+    sel_gui_clip_push(d->canvas, box);
+    sel_gui_text_draw(d->canvas, at, right ? box.x + box.w - tw : box.x, box.y + (box.h - at->line_height) / 2, s, argb, box.w, &d->text);
+    sel_gui_clip_pop(d->canvas);
+    return tw;
+}
+
+/* Up to two lines in box (line1080 frame px each), broken at the last space that fits; the second line ellipsizes.
+ * Returns the lines drawn. */
+static int tv_text2(desk* d, const sel_tv_layout* L, sel_gui_rect box, int32_t line1080, const char* s, int semibold, int32_t px1080, uint32_t argb) {
+    const sel_gui_atlas* at = tv_font(d, L, semibold, px1080);
+    int32_t lh = sel_tv_px(L, line1080);
+    size_t n = s != NULL ? strlen(s) : 0u, cut = 0u, k;
+    char a[160];
+    if (at == NULL || n == 0u) {
+        return 0;
+    }
+    if (sel_gui_text_width(at, s, n) > box.w) {
+        for (k = 1u; k < n && k < sizeof a; k++) {
+            if (s[k] == ' ' && sel_gui_text_width(at, s, k) <= box.w) {
+                cut = k;
+            }
+        }
+    }
+    if (cut == 0u) {
+        tv_text(d, L, rect_of(box.x, box.y, box.w, lh), s, semibold, px1080, argb, 0);
+        return 1;
+    }
+    snprintf(a, sizeof a, "%.*s", (int)cut, s);
+    tv_text(d, L, rect_of(box.x, box.y, box.w, lh), a, semibold, px1080, argb, 0);
+    tv_text(d, L, rect_of(box.x, box.y + lh, box.w, lh), s + cut + 1, semibold, px1080, argb, 0);
+    return 2;
+}
+
+/* A progress bar: the track, then the share pos/dur of it filled, both with round ends. */
+static void tv_bar(desk* d, sel_gui_rect bar, uint32_t pos, uint32_t dur, uint32_t track, uint32_t fill) {
+    sel_gui_round_rect(d->canvas, bar, bar.h / 2, track);
+    if (dur > 0u) {
+        sel_gui_rect f = bar;
+        f.w = (int32_t)(((uint64_t)bar.w * (pos < dur ? pos : dur)) / dur);
+        if (f.w > 0) {
+            f.w = f.w < bar.h ? bar.h : f.w; /* a few seconds in still shows a round dot, not a sub-pixel sliver */
+            sel_gui_round_rect(d->canvas, f, bar.h / 2, fill);
+        }
+    }
+}
+
+static void tv_mmss(char* out, size_t cap, uint32_t ms) {
+    snprintf(out, cap, "%u:%02u", (unsigned)(ms / 60000u), (unsigned)(ms / 1000u % 60u));
+}
+
+static void tv_clock(char* out, size_t cap, const char* fmt) {
+    time_t now = time(NULL);
+    struct tm tmv;
+    if (localtime_r(&now, &tmv) == NULL || strftime(out, cap, fmt, &tmv) == 0u) {
+        out[0] = '\0';
+    }
+}
+
+/* The file extension of path in capitals ("MOD") into out; 0 when it has none. */
+static int tv_ext(const char* path, char* out, size_t cap) {
+    const char* e = path != NULL ? sel_platform_path_ext(path) : NULL;
+    size_t k;
+    for (k = 0; e != NULL && e[k] != '\0' && k + 1u < cap; k++) {
+        out[k] = e[k] >= 'a' && e[k] <= 'z' ? (char)(e[k] - 32) : e[k];
+    }
+    out[k] = '\0';
+    return k > 0u;
+}
+
+/* The cover of the playing song or of queue entry path, generated art when it has none; slot keeps the generated art.
+ * Mockup generated art: the platform over the extension ("Amiga", "MOD"), not the song title the text beside it shows. */
+static void tv_cover(desk* d, sel_gui_rect ar, const char* path, const char* title, int32_t rad, uint32_t* slot) {
+    char ext[16];
+    if (!cover_draw(d, ar, path, rad)) {
+        song_platform_cover(d, ar, path, tv_ext(path, ext, sizeof ext) ? ext : title, slot);
+    }
+}
+
+/* The mockup's cover shadow (0 24px 64px black at 50%), drawn with the Home cover shadow so it sits the same way. */
+static void tv_cover_shadow(desk* d, sel_gui_rect ar, int32_t rad) {
+    if (d->shadow_ready) {
+        sel_gui_shadow_draw_round(d->canvas, &d->shadow, ar, rad, lpx(d, HOME_COVER_SHADOW_LIFT));
+    }
+}
+
+/* The effect a TV scene draws: the selected one, or the first plugin effect when the selection is host drawn (Cover
+ * Art, Video), since the scene already shows the cover; viz_n when there is none. */
+static uint32_t tv_viz_real(const desk* d, uint32_t want) {
+    uint32_t i;
+    if (want < d->viz_n && d->viz_fn[want] != NULL) {
+        return want;
+    }
+    for (i = 0; i < d->viz_n && d->viz_fn[i] == NULL; i++) {
+    }
+    return i;
+}
+
+/* The queue index of the playing entry, queue_count when none plays. */
+static uint32_t tv_playing(const sel_state* st) {
+    uint32_t k;
+    for (k = 0; k < st->queue_count && st->queue[k].id != st->queue_playing; k++) {
+    }
+    return k;
+}
+
+/* Section 5 top bar: the scene icon and name on the left (28 px muted), the clock on the right (30 px). mini != 0 adds
+ * the playing song left of the clock (cover 56, max 620 px, a 2 px divider), as on Browse and Search. */
+static void tv_topbar(desk* d, const sel_tv_layout* L, int scene, uint32_t icon, int mini) {
+    uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    sel_gui_rect bar = tv_r(L, 96, 60, 1728, 56), ic = tv_r(L, 96, 73, 30, 30);
+    char clk[16];
+    int32_t cw;
+    const sel_state* ps = sel_engine_state(d->engine);
+    /* The mockup's context labels; the scene names of tv_layout.h stay the names of the scenes. */
+    static const char* const label[SEL_TV_SCENES] = {"Now Playing", "Visualizer", "Queue", "Library", "Search, typed on your Mac", "Ambient"};
+    sel_gui_rect lb = tv_r(L, 142, 60, 900, 56);
+    sel_gui_icon_draw(d->canvas, &d->icons, icon, ic, ic.h, muted);
+    if (scene == SEL_TV_NOW_PLAYING && ps->ctx_name != NULL && ps->ctx_name[0] != '\0') { /* section 5.1: "Playing from" muted, the source in the text colour */
+        int32_t lw = tv_text(d, L, lb, "Playing from ", 0, 28, muted, 0) + sel_tv_px(L, 8);
+        tv_text(d, L, rect_of(lb.x + lw, lb.y, lb.w - lw, lb.h), ps->ctx_name, 1, 28, text, 0);
+    } else {
+        tv_text(d, L, lb, label[scene], 0, 28, muted, 0);
+    }
+    tv_clock(clk, sizeof clk, "%H:%M");
+    cw = tv_text(d, L, bar, clk, 0, 30, text, 1);
+    if (mini && d->uim.frame.title[0] != '\0') {
+        const sel_state* st = sel_engine_state(d->engine);
+        /* Mockup #mini: one line "title composer", sized to its content up to 620, 32 before a divider 16 left of the clock. */
+        const sel_gui_atlas* tf = tv_font(d, L, 1, 26);
+        const sel_gui_atlas* af = tv_font(d, L, 0, 26);
+        int32_t div = bar.x + bar.w - cw - sel_tv_px(L, 16) - sel_tv_px(L, 2), gap = sel_tv_px(L, 16), sp = sel_tv_px(L, 8);
+        int32_t tw = tf != NULL ? sel_gui_text_width(tf, d->uim.frame.title, strlen(d->uim.frame.title)) : 0;
+        int32_t aw = af != NULL ? sel_gui_text_width(af, d->uim.frame.artist, strlen(d->uim.frame.artist)) : 0;
+        int32_t maxw = sel_tv_px(L, 620 - 32) - bar.h - gap, txt = tw + (aw > 0 ? sp + aw : 0), x;
+        sel_gui_rect cv;
+        txt = txt < maxw ? txt : maxw;
+        x = div - sel_tv_px(L, 32) - txt - gap - bar.h;
+        cv = rect_of(x, bar.y, bar.h, bar.h);
+        sel_gui_fill_rect(d->canvas, rect_of(div, bar.y + bar.h / 6, sel_tv_px(L, 2), bar.h * 2 / 3), ARGB(d->theme.token[SEL_GUI_TOKEN_DIVIDER]));
+        tv_cover(d, cv, st->song.path, d->uim.frame.title, sel_tv_px(L, 8), &d->tv_pc[DESK_TV_COVERS - 1]);
+        tw = tv_text(d, L, rect_of(cv.x + cv.w + gap, bar.y, txt, bar.h), d->uim.frame.title, 1, 26, text, 0);
+        if (aw > 0 && tw + sp < txt) {
+            tv_text(d, L, rect_of(cv.x + cv.w + gap + tw + sp, bar.y, txt - tw - sp, bar.h), d->uim.frame.artist, 0, 26, muted, 0);
+        }
+    }
+}
+
+/* The fact grid icon per label, as the mockup pairs them; a label it has no icon for gets Info. */
+static uint32_t tv_fact_icon(const char* label) {
+    static const struct {
+        const char* label;
+        uint32_t icon;
+    } map[] = {{"Format", SEL_GUI_ICON_MUSIC},       {"Channels", SEL_GUI_ICON_AUDIO_LINES}, {"Sound Chip", SEL_GUI_ICON_CPU},
+               {"Chip", SEL_GUI_ICON_CPU},           {"Platform", SEL_GUI_ICON_HARD_DRIVE},  {"Source", SEL_GUI_ICON_FOLDER},
+               {"Instruments", SEL_GUI_ICON_PIANO},  {"Samples", SEL_GUI_ICON_AUDIO_LINES},  {"Patterns", SEL_GUI_ICON_LIST},
+               {"Subsongs", SEL_GUI_ICON_LIST_MUSIC}, {"Album", SEL_GUI_ICON_DISC},           {"Composer", SEL_GUI_ICON_USER}};
+    size_t k;
+    for (k = 0; k < sizeof map / sizeof map[0]; k++) {
+        if (strcmp(map[k].label, label) == 0) {
+            return map[k].icon;
+        }
+    }
+    return SEL_GUI_ICON_INFO;
+}
+
+static void tv_fact_emit(desk* d, const char* label, const char* value, uint32_t row) {
+    (void)row;
+    uint32_t k;
+    for (k = 0; k < d->tv_fact_n; k++) { /* the walk repeats Format, which the grid already leads with */
+        if (strcmp(d->tv_fact[k][0], label) == 0) {
+            return;
+        }
+    }
+    if (d->tv_fact_n < 6u && value[0] != '\0' && strncmp(label, "Duration", 8u) != 0 /* the progress bar shows it */ && strcmp(label, "Title") != 0 && strcmp(label, "Author") != 0 && strcmp(label, "Artist") != 0) {
+        snprintf(d->tv_fact[d->tv_fact_n][0], sizeof d->tv_fact[0][0], "%s", label);
+        snprintf(d->tv_fact[d->tv_fact_n][1], sizeof d->tv_fact[0][1], "%s", value);
+        d->tv_fact_n++;
+    }
+}
+
+/* The fact grid rows: Format, Channels, then the song's own tags (Year, Release, ...) as the Song Information walk
+ * gives them. The walk's row bookkeeping belongs to the Song Information panel, so it is put back after. */
+static void tv_facts(desk* d, const sel_state* st) {
+    int32_t comp = d->si_composer_row, fk = d->si_fk_idx;
+    int kind = d->si_kind;
+    d->tv_fact_n = 0u;
+    if (d->uim.frame.format[0] != '\0') {
+        tv_fact_emit(d, "Format", d->uim.frame.format, 0u);
+    }
+    if (st->pattern != NULL && st->pattern->valid && st->pattern->channels > 0u) {
+        char ch[16];
+        snprintf(ch, sizeof ch, "%u", (unsigned)st->pattern->channels);
+        tv_fact_emit(d, "Channels", ch, 0u);
+    }
+    if (st->song.path != NULL && sel_platform_of_name(st->song.path) != 0u) { /* mockup fact set: Platform and Source */
+        tv_fact_emit(d, "Platform", sel_platform_label(sel_platform_of_name(st->song.path)), 0u);
+    }
+    if (st->ctx_name != NULL && st->ctx_name[0] != '\0') {
+        tv_fact_emit(d, "Source", st->ctx_name, 0u);
+    }
+    if (st->song.path != NULL) {
+        (void)si_walk(d, st, tv_fact_emit);
+    }
+    d->si_composer_row = comp;
+    d->si_fk_idx = fk;
+    d->si_kind = kind;
+}
+
+/* Integer square root of v (floor). */
+static uint32_t tv_isqrt(uint64_t v) {
+    uint64_t r = 0u, b = (uint64_t)1u << 62;
+    while (b > v) {
+        b >>= 2;
+    }
+    while (b != 0u) {
+        if (v >= r + b) {
+            v -= r + b;
+            r = (r >> 1) + b;
+        } else {
+            r >>= 1;
+        }
+        b >>= 2;
+    }
+    return (uint32_t)r;
+}
+
+/* The mockup's .bd layer in frame px: a vertical wash (tint 10% over BACKGROUND at the top, BACKGROUND at 62%, FRAME
+ * at the foot) under two tint glows, 46% at 12%/18% (ellipse 1200x900) and 22% at the bottom right (1100x800), each
+ * fading out at 70% of its ellipse; br is the scene's brightness filter, Q16. */
+/* LOOK8: the wash mixes in 8.8 fixed point a channel (desk_mix keeps 8 bits and banded the dark end), then
+ * sel_tv_dither8 brings it to 8 bits. tv_c88 unpacks a colour; tv_lerp88 moves a toward b by q16. */
+static void tv_c88(uint32_t c, int32_t o[3]) {
+    o[0] = (int32_t)((c >> 8) & 0xFF00u);
+    o[1] = (int32_t)(c & 0xFF00u);
+    o[2] = (int32_t)((c & 0xFFu) << 8);
+}
+
+static void tv_lerp88(int32_t a[3], const int32_t b[3], int32_t q16) {
+    int k;
+    for (k = 0; k < 3; k++) {
+        a[k] += (int32_t)(((int64_t)(b[k] - a[k]) * q16) >> 16);
+    }
+}
+
+static void tv_wash(uint32_t* px, int32_t W, int32_t H, uint32_t bg, uint32_t frame, uint32_t tint, int32_t br) {
+    const int32_t stop = 1080 * 62 / 100;
+    int32_t bg88[3], fr88[3], ti88[3], top[3], base[3], c[3];
+    int32_t x, y;
+    tv_c88(bg, bg88);
+    tv_c88(frame, fr88);
+    tv_c88(tint, ti88);
+    memcpy(top, bg88, sizeof top);
+    tv_lerp88(top, ti88, 6554);
+    for (y = 0; y < H; y++) {
+        int32_t fy = (int32_t)(((int64_t)(2 * y + 1) * 1080) / (2 * H));
+        if (fy < stop) {
+            memcpy(base, top, sizeof base);
+            tv_lerp88(base, bg88, (int32_t)(((int64_t)fy << 16) / stop));
+        } else {
+            memcpy(base, bg88, sizeof base);
+            tv_lerp88(base, fr88, (int32_t)(((int64_t)(fy - stop) << 16) / (1080 - stop)));
+        }
+        int64_t v1 = ((int64_t)(fy - 194) << 16) / 900, v2 = ((int64_t)(fy - 1080) << 16) / 800;
+        for (x = 0; x < W; x++) {
+            int32_t fx = (int32_t)(((int64_t)(2 * x + 1) * 1920) / (2 * W));
+            int64_t u1 = ((int64_t)(fx - 230) << 16) / 1200, u2 = ((int64_t)(fx - 1843) << 16) / 1100;
+            uint32_t r1 = tv_isqrt((uint64_t)(u1 * u1 + v1 * v1)), r2 = tv_isqrt((uint64_t)(u2 * u2 + v2 * v2));
+            memcpy(c, base, sizeof c);
+            if (r2 < 45875u) { /* 45875 = 0.7 in Q16 */
+                tv_lerp88(c, ti88, (int32_t)(14418u * (45875u - r2) / 45875u));
+            }
+            if (r1 < 45875u) {
+                tv_lerp88(c, ti88, (int32_t)(30147u * (45875u - r1) / 45875u));
+            }
+            px[(size_t)y * (size_t)W + (size_t)x] = 0xFF000000u | sel_tv_dither8((uint32_t)(((int64_t)c[0] * br) >> 16), x, y) << 16 |
+                                                    sel_tv_dither8((uint32_t)(((int64_t)c[1] * br) >> 16), x, y) << 8 |
+                                                    sel_tv_dither8((uint32_t)(((int64_t)c[2] * br) >> 16), x, y);
+        }
+    }
+}
+
+/* I1522 LOOK4 (design section 5.1, mockup .bd): every scene but Ambient sits on BACKGROUND washed with a tint, the
+ * cover's dominant colour (art_dominant) or else the platform tint of the song (the music tint with nothing playing),
+ * never plain black. Ambient (section 5.6) keeps the cover blurred: drawn once at 64 px, averaged to 8x8, stretched
+ * with bilinear smoothing (fill width, centre crop) and pulled toward the background. Rebuilt only when the song, its
+ * art, the scene or the canvas size changes; every other frame is one blit. */
+#define TV_BLUR_N 64 /* the cover is blurred as TV_BLUR_N x TV_BLUR_N texels */
+
+/* Cubic B-spline weights of a Q16 fraction; the four sum to 65536. The spline has no creases, bilinear has. */
+static void tv_bspline(int32_t t, int32_t w[4]) {
+    int64_t o = 65536 - t, t2 = ((int64_t)t * t) >> 16, t3 = (t2 * t) >> 16;
+    w[0] = (int32_t)(((((o * o) >> 16) * o) >> 16) / 6);
+    w[1] = (int32_t)((3 * t3 - 6 * t2 + 4 * 65536) / 6);
+    w[3] = (int32_t)(t3 / 6);
+    w[2] = 65536 - w[0] - w[1] - w[3];
+}
+
+/* I1522 LOOK6 (design section 8, mockup .amb-bg: the cover 2160 wide behind the 1920 frame, blur 90 px, brightness br):
+ * src is the cover at TV_BLUR_N square. Three box blurs of radius 2 there (sigma about 2.5 texels = 90 frame px), then a
+ * separable cubic B-spline upscale to W x H (fill width, centre crop) with 16 bits a channel until the last step, so
+ * the result is smooth at any canvas size. The old 8x8 grid with bilinear stretch showed its 240 px cells. Runs once a
+ * song; 0 when out of memory. */
+static int tv_blur(const uint32_t* src, uint32_t* px, int32_t W, int32_t H, int32_t br) {
+    enum { N = TV_BLUR_N, R = 2 };
+    const int64_t span = (((int64_t)N * 1920) << 16) / 2160; /* texels across the canvas width, Q16 */
+    int32_t* m = malloc(sizeof(int32_t) * ((size_t)W * 5u + 2u * N * N * 3u)); /* per column: texel + 4 weights; two texel planes */
+    int32_t *a, *b, row[N * 3], wy[4], x, y, i, k, ch, pass;
+    if (m == NULL) {
+        return 0;
+    }
+    a = m + (size_t)W * 5u;
+    b = a + N * N * 3;
+    for (i = 0; i < N * N; i++) {
+        a[i * 3] = (int32_t)((src[i] >> 16) & 0xFFu) << 8;
+        a[i * 3 + 1] = (int32_t)((src[i] >> 8) & 0xFFu) << 8;
+        a[i * 3 + 2] = (int32_t)(src[i] & 0xFFu) << 8;
+    }
+    for (pass = 0; pass < 6; pass++) { /* even passes blur along x from a to b, odd ones along y back to a */
+        const int32_t* s = (pass & 1) ? b : a;
+        int32_t* o = (pass & 1) ? a : b;
+        for (y = 0; y < N; y++) {
+            for (x = 0; x < N; x++) {
+                for (ch = 0; ch < 3; ch++) {
+                    int32_t sum = 0;
+                    for (k = -R; k <= R; k++) {
+                        int32_t q = ((pass & 1) ? y : x) + k;
+                        q = q < 0 ? 0 : q > N - 1 ? N - 1 : q;
+                        sum += s[((pass & 1) ? q * N + x : y * N + q) * 3 + ch];
+                    }
+                    o[(y * N + x) * 3 + ch] = (sum + R) / (2 * R + 1);
+                }
+            }
+        }
+    }
+    for (x = 0; x < W; x++) {
+        int64_t g = (((int64_t)N * 120) << 16) / 2160 + ((int64_t)(2 * x + 1) * span) / (2 * W) - 32768;
+        g = g < 0 ? 0 : g > ((int64_t)(N - 1) << 16) ? ((int64_t)(N - 1) << 16) : g;
+        m[(size_t)x * 5u] = (int32_t)(g >> 16);
+        tv_bspline((int32_t)(g & 0xFFFF), m + (size_t)x * 5u + 1u);
+    }
+    for (y = 0; y < H; y++) {
+        int64_t g = ((int64_t)(N / 2) << 16) + ((int64_t)(2 * y + 1 - H) * span) / (2 * W) - 32768;
+        g = g < 0 ? 0 : g > ((int64_t)(N - 1) << 16) ? ((int64_t)(N - 1) << 16) : g;
+        i = (int32_t)(g >> 16);
+        tv_bspline((int32_t)(g & 0xFFFF), wy);
+        for (x = 0; x < N; x++) { /* this canvas row as N texels */
+            for (ch = 0; ch < 3; ch++) {
+                int64_t v = 0;
+                for (k = 0; k < 4; k++) {
+                    int32_t q = i - 1 + k;
+                    q = q < 0 ? 0 : q > N - 1 ? N - 1 : q;
+                    v += (int64_t)wy[k] * a[(q * N + x) * 3 + ch];
+                }
+                row[x * 3 + ch] = (int32_t)(v >> 16);
+            }
+        }
+        for (x = 0; x < W; x++) {
+            const int32_t* w = m + (size_t)x * 5u;
+            uint32_t out = 0xFF000000u;
+            for (ch = 0; ch < 3; ch++) {
+                int64_t v = 0;
+                for (k = 0; k < 4; k++) {
+                    int32_t q = w[0] - 1 + k;
+                    q = q < 0 ? 0 : q > N - 1 ? N - 1 : q;
+                    v += (int64_t)w[1 + k] * row[q * 3 + ch];
+                }
+                v = ((v >> 16) * br) >> 16; /* LOOK8: 8.8, dithered to 8 bits (it was rounded, which banded) */
+                out |= sel_tv_dither8((uint32_t)(v < 0 ? 0 : v > 65535 ? 65535 : v), x, y) << (16 - 8 * ch);
+            }
+            px[(size_t)y * (size_t)W + (size_t)x] = out;
+        }
+    }
+    free(m);
+    return 1;
+}
+
+static uint32_t* tv_grab(const sel_gui_canvas* c, sel_gui_rect* r) {
+    int32_t x0 = r->x < 0 ? 0 : r->x, y0 = r->y < 0 ? 0 : r->y, y;
+    int32_t x1 = r->x + r->w > c->w ? c->w : r->x + r->w, y1 = r->y + r->h > c->h ? c->h : r->y + r->h;
+    uint32_t* g;
+    *r = rect_of(x0, y0, x1 - x0, y1 - y0);
+    if (c->format != SEL_GUI_RGBA32 || r->w <= 0 || r->h <= 0 || (g = malloc((size_t)r->w * (size_t)r->h * sizeof *g)) == NULL) {
+        return NULL;
+    }
+    for (y = 0; y < r->h; y++) {
+        memcpy(g + (size_t)y * (size_t)r->w, (const uint32_t*)c->pixels + (size_t)(r->y + y) * (size_t)c->w + r->x, (size_t)r->w * sizeof *g);
+    }
+    return g;
+}
+
+static void tv_mix(sel_gui_canvas* c, sel_gui_rect r, const uint32_t* g, int32_t q16) {
+    uint32_t a = q16 <= 0 ? 0u : q16 >= 65536 ? 256u : (uint32_t)q16 >> 8, b = 256u - a;
+    int32_t x, y;
+    if (c->format != SEL_GUI_RGBA32 || a == 0u || r.x < 0 || r.y < 0 || r.x + r.w > c->w || r.y + r.h > c->h) {
+        return;
+    }
+    for (y = 0; y < r.h; y++) {
+        uint32_t* row = (uint32_t*)c->pixels + (size_t)(r.y + y) * (size_t)c->w + r.x;
+        const uint32_t* s = g + (size_t)y * (size_t)r.w;
+        for (x = 0; x < r.w; x++) { /* two channels a multiply: 0x00FF00FF lanes, then the other two shifted down */
+            uint32_t p = row[x], o = s[x];
+            row[x] = ((((o & 0xFF00FFu) * a + (p & 0xFF00FFu) * b) >> 8) & 0xFF00FFu) |
+                     ((((o >> 8) & 0xFF00FFu) * a + ((p >> 8) & 0xFF00FFu) * b) & 0xFF00FF00u);
+        }
+    }
+    sel_gui_dirty_add(c, r);
+}
+
+/* I1522 LOOK8, design section 6: fades in what is drawn between tv_fade_begin and tv_fade_end. begin keeps the pixels
+ * of r as they are now, end mixes them back by the share still missing; the fade starts delay ms into elapsed and takes
+ * dur ms. begin returns how many 1080-frame px the drawing still sits below its place (28 at the start, 0 when in). */
+typedef struct tv_fade {
+    uint32_t* under;
+    sel_gui_rect r;
+    int32_t q;
+} tv_fade;
+
+static int32_t tv_fade_begin(desk* d, tv_fade* f, sel_gui_rect r, uint32_t elapsed, uint32_t delay, uint32_t dur) {
+    f->q = elapsed < delay ? 0 : sel_tv_ease(elapsed - delay, dur);
+    f->r = r;
+    f->under = f->q < 65536 ? tv_grab(d->canvas, &f->r) : NULL;
+    return (int32_t)(((int64_t)28 * (65536 - f->q)) >> 16);
+}
+
+static void tv_fade_end(desk* d, tv_fade* f) {
+    if (f->under != NULL) {
+        tv_mix(d->canvas, f->r, f->under, 65536 - f->q);
+        free(f->under);
+        f->under = NULL;
+    }
+}
+
+/* I1522 LOOK8, design section 6. Shows the built backdrop: Ambient zooms it (mockup ken: scale 1 to 1.18 and a move of
+ * -3 % / 2 %, 60 s each way, eased), and a backdrop that changed within the scene (new song, its cover landed) has the
+ * old one mixed out over 1.4 s (mockup .bd opacity).
+ * shortcut: the zoom samples the nearest pixel and the outgoing backdrop is mixed unzoomed; smooth sampling if the
+ * crawl shows steps on a real TV. */
+static void tv_backdrop_show(desk* d, int scene, uint32_t now) {
+    sel_gui_canvas* c = d->canvas;
+    int32_t W = c->w, H = c->h, x, y;
+    if (scene == SEL_TV_AMBIENT && c->format == SEL_GUI_RGBA32) {
+        uint32_t t = now % 120000u;
+        int64_t e = sel_tv_ease(t < 60000u ? t : 120000u - t, 60000u);
+        int64_t z = 65536 + ((11796 * e) >> 16), step = ((int64_t)65536 << 16) / z; /* 11796 = 0.18 in Q16 */
+        int64_t cx = (int64_t)W * 32768 - (((int64_t)W * 1966 * e) >> 16), cy = (int64_t)H * 32768 + (((int64_t)H * 1311 * e) >> 16); /* the centre moved, Q16 px */
+        for (y = 0; y < H; y++) {
+            int64_t sy = ((int64_t)H * 32768 + ((((int64_t)y << 16) + 32768 - cy) * step >> 16)) >> 16;
+            int64_t sx = (int64_t)W * 32768 + ((32768 - cx) * step >> 16);
+            const uint32_t* src = d->tv_bd + (size_t)(sy < 0 ? 0 : sy > H - 1 ? H - 1 : sy) * (size_t)W;
+            uint32_t* row = (uint32_t*)c->pixels + (size_t)y * (size_t)W;
+            for (x = 0; x < W; x++, sx += step) {
+                int64_t q = sx >> 16;
+                row[x] = src[q < 0 ? 0 : q > W - 1 ? W - 1 : q];
+            }
+        }
+    } else {
+        sel_gui_blit_image_round(c, rect_of(0, 0, W, H), d->tv_bd, W, H, W, 0);
+    }
+    if (d->tv_bd_old != NULL) {
+        int32_t q = sel_tv_ease(now - d->tv_bd_ms, 1400u);
+        if (q < 65536 && d->tv_bd_scene == scene) {
+            tv_mix(c, rect_of(0, 0, W, H), d->tv_bd_old, 65536 - q);
+        } else {
+            free(d->tv_bd_old);
+            d->tv_bd_old = NULL;
+        }
+    }
+}
+
+static void tv_backdrop(desk* d, int scene) {
+    static const int32_t bright[SEL_TV_SCENES] = {65536, 22938, 39322, 39322, 39322, 36045}; /* mockup brightness filter, Q16 */
+    const sel_state* st = sel_engine_state(d->engine);
+    sel_gui_canvas* c = d->canvas;
+    sel_gui_rect all = rect_of(0, 0, c->w, c->h);
+    uint32_t bg = ARGB(d->theme.token[SEL_GUI_TOKEN_BACKGROUND]), key = 2166136261u, tint = 0u, src[TV_BLUR_N * TV_BLUR_N];
+    const char* p;
+    int32_t x, y, W = c->w, H = c->h;
+    uint32_t now = sel_engine_plugin_host(d->engine)->clock_ms(sel_engine_plugin_host(d->engine));
+    /* LOOK5: only a real cover is blurred; blurred generated art left a grey blob (its glyph) mid-screen, so it gets the wash */
+    int blur = scene == SEL_TV_AMBIENT && st->song.path != NULL && d->art != NULL && art_tile(d->art, st->song.path) != NULL;
+    if (W <= 0 || H <= 0) {
+        return;
+    }
+    if (st->song.path == NULL || d->art == NULL || !art_dominant(d->art, st->song.path, &tint)) {
+        tint = ARGB(sel_gui_cover_tone(d->theme.token, st->song.path != NULL ? sel_platform_of_name(st->song.path) : SEL_PLATFORM_FAMILY_MUSIC, 0u));
+    }
+    { /* LOOK6: the mockup washes with a saturated platform colour (strongest channel 180); a dim tint is lifted to
+       * that level, hue kept, so a dark cover does not leave the wash near black */
+        uint32_t m = (tint >> 16) & 0xFFu;
+        m = ((tint >> 8) & 0xFFu) > m ? (tint >> 8) & 0xFFu : m;
+        m = (tint & 0xFFu) > m ? tint & 0xFFu : m;
+        if (m > 0u && m < 180u) {
+            tint = 0xFF000000u | (((tint >> 16) & 0xFFu) * 180u / m) << 16 | (((tint >> 8) & 0xFFu) * 180u / m) << 8 | (tint & 0xFFu) * 180u / m;
+        }
+    }
+    for (p = st->song.path != NULL ? st->song.path : ""; *p != '\0'; p++) {
+        key = (key ^ (uint8_t)*p) * 16777619u;
+    }
+    key = (key ^ (uint32_t)scene) * 16777619u;
+    key = (key ^ tint) * 16777619u;
+    key ^= blur && d->art != NULL && art_tile(d->art, st->song.path) != NULL ? 0x80000000u : 0u; /* the real cover landed */
+    if (d->tv_bd == NULL || d->tv_bd_key != key || d->tv_bd_w != W || d->tv_bd_h != H) {
+        uint32_t* px;
+        free(d->tv_bd_old);
+        d->tv_bd_old = NULL;
+        if (d->tv_bd != NULL && d->tv_bd_w == W && d->tv_bd_h == H && d->tv_bd_scene == scene) { /* LOOK8: keep it to fade out */
+            d->tv_bd_old = d->tv_bd;
+            d->tv_bd = NULL;
+            d->tv_bd_ms = now;
+        }
+        px = realloc(d->tv_bd, (size_t)W * (size_t)H * 4u);
+        if (px == NULL) {
+            if (d->tv_bd == NULL) { /* the old one was moved aside: take it back, try again next frame */
+                d->tv_bd = d->tv_bd_old;
+                d->tv_bd_old = NULL;
+            }
+            sel_gui_fill_rect(c, all, desk_mix(bg, tint, 6554));
+            return;
+        }
+        d->tv_bd = px;
+        d->tv_bd_w = W;
+        d->tv_bd_h = H;
+        d->tv_bd_scene = scene;
+        if (!blur) {
+            tv_wash(px, W, H, bg, ARGB(d->theme.token[SEL_GUI_TOKEN_FRAME]), tint, bright[scene]);
+            d->tv_bd_key = key;
+            tv_backdrop_show(d, scene, now);
+            return;
+        }
+        tv_cover(d, rect_of(0, 0, TV_BLUR_N, TV_BLUR_N), st->song.path, d->uim.frame.title, 0, &d->tv_bd_slot);
+        for (y = 0; y < TV_BLUR_N; y++) {
+            for (x = 0; x < TV_BLUR_N; x++) {
+                src[y * TV_BLUR_N + x] = sel_gui_pixel(c, x, y);
+            }
+        }
+        if (!tv_blur(src, px, W, H, bright[scene])) {
+            tv_wash(px, W, H, bg, ARGB(d->theme.token[SEL_GUI_TOKEN_FRAME]), tint, bright[scene]);
+        }
+        d->tv_bd_key = key;
+        d->tv_bd_w = W;
+        d->tv_bd_h = H;
+    }
+    tv_backdrop_show(d, scene, now);
+}
+
+/* Section 5.1 Now Playing: art 600 at 96,156; the meta block at 760 (kicker 30, title 104/108 on two lines, by-line 48,
+ * the fact grid at its foot); the Up Next card and the voice strip at 796; the progress bar at 944 with elapsed left and
+ * remaining right. */
+/* Mockup color-mix(colour pct%, transparent) for a card over the backdrop.
+ * shortcut: mixes with the one backdrop pixel under the card's centre, not per pixel; the wash changes little across a
+ * card. Upgrade to a per-pixel blend if a card ever sits on a busy backdrop. */
+static uint32_t tv_glass(desk* d, sel_gui_rect r, uint32_t colour, int pct) {
+    return desk_mix(0xFF000000u | sel_gui_pixel(d->canvas, r.x + r.w / 2, r.y + r.h / 2), colour, 65536 * pct / 100);
+}
+
+static void draw_tvpage(desk* d) {
+    const sel_uim_frame* f = &d->uim.frame;
+    const sel_state* st = sel_engine_state(d->engine);
+    sel_tv_layout L;
+    sel_gui_rect all = rect_of(0, 0, d->canvas->w, d->canvas->h), ar, meta;
+    uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    uint32_t hi = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), surf = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]);
+    uint32_t pos = st->song.position_ms, dur = st->song.duration_ms, p = tv_playing(st), i;
+    int32_t rad;
+    int lines;
+    char buf[160], t2[24], ext[16];
+    /* LOOK8 (mockup .artswap 1 s, .enter > * rise 0.9 s, 80 ms apart): after a song change the cover fades in and the
+     * kicker, title, by-line and facts fade in one after the other while rising 28 px into place.
+     * shortcut: the cover fades without the mockup's 0.96 to 1 scale; scale it if the swap looks flat. */
+    uint32_t el = d->tv_song_ms != 0u ? sel_engine_plugin_host(d->engine)->clock_ms(sel_engine_plugin_host(d->engine)) - d->tv_song_ms : 0xFFFFFFFFu;
+    tv_fade fd;
+    int32_t up;
+    sel_tv_layout_make(&L, all.w, all.h);
+    L.fy += d->tv_rise; /* LOOK7: the entering scene rises into place */
+    L.sy += d->tv_rise;
+    rad = sel_tv_token(&L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]);
+    d->tv_parts = 0u;
+    sel_gui_clip_push(d->canvas, all);
+    tv_backdrop(d, SEL_TV_NOW_PLAYING);
+    tv_topbar(d, &L, SEL_TV_NOW_PLAYING, SEL_GUI_ICON_MUSIC, 0);
+    ar = tv_r(&L, 96, 156, 600, 600);
+    tv_cover_shadow(d, ar, rad);
+    (void)tv_fade_begin(d, &fd, ar, el, 0u, 1000u);
+    if (cover_draw(d, ar, st->song.path, rad)) {
+        d->pc_page = 0;
+    } else {
+        song_platform_cover(d, ar, st->song.path, tv_ext(st->song.path, ext, sizeof ext) ? ext : f->title, &d->pc_page);
+    }
+    tv_fade_end(d, &fd);
+    d->tv_parts++;
+    meta = tv_r(&L, 760, 156, 1064, 600);
+    if (st->song.path == NULL) {
+        tv_text(d, &L, tv_r(&L, 760, 156, 1064, 108), "Nothing is playing", 1, 64, muted, 0);
+    } else {
+        { /* section 5.1 kicker: the format icon, then "<platform> music, <format>" ("Amiga music, ProTracker") */
+            uint32_t fam = sel_platform_of_name(st->song.path);
+            sel_gui_rect ic;
+            up = tv_fade_begin(d, &fd, tv_r(&L, 760, 156, 1064, 72), el, 0u, 900u);
+            ic = tv_r(&L, 760, 161 + up, 30, 30);
+            if (fam == 0u) {
+                snprintf(buf, sizeof buf, "%s", f->format[0] != '\0' ? f->format : "Music");
+            } else {
+                snprintf(buf, sizeof buf, f->format[0] != '\0' ? "%s music, %s" : "%s music", sel_platform_label(fam), f->format);
+            }
+            sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_MUSIC, ic, ic.h, muted);
+            tv_text(d, &L, tv_r(&L, 804, 156 + up, 1020, 40), buf, 0, 30, muted, 0);
+            tv_fade_end(d, &fd);
+        }
+        up = tv_fade_begin(d, &fd, tv_r(&L, 760, 212, 1064, 244), el, 80u, 900u);
+        lines = tv_text2(d, &L, tv_r(&L, 760, 212 + up, 1064, 216), 108, f->title, 1, 104, hi);
+        tv_fade_end(d, &fd);
+        up = tv_fade_begin(d, &fd, tv_r(&L, 760, 212 + 108 * (lines > 0 ? lines : 1) + 16, 1064, 88), el, 160u, 900u);
+        tv_text(d, &L, tv_r(&L, 760, 212 + 108 * (lines > 0 ? lines : 1) + 16 + up, 1064, 60), f->artist, 0, 48, text, 0);
+        tv_fade_end(d, &fd);
+        tv_facts(d, st);
+        if (d->tv_fact_n > 0u) {
+            up = tv_fade_begin(d, &fd, tv_r(&L, 760, 540, 1064, 240), el, 240u, 900u);
+            sel_gui_fill_rect(d->canvas, tv_r(&L, 760, 540 + up, 1064, 2), tv_glass(d, tv_r(&L, 760, 540 + up, 1064, 2), ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), 12)); /* mockup: accent-text 12% */
+            for (i = 0; i < d->tv_fact_n; i++) { /* 3 columns 333 wide with 32 between, 2 rows of label 32 + value 42 */
+                int32_t fx = 760 + (int32_t)(i % 3u) * 365, fy = 570 + up + (int32_t)(i / 3u) * 102;
+                sel_gui_rect ic = tv_r(&L, fx, fy + 4, 34, 34);
+                sel_gui_icon_draw(d->canvas, &d->icons, tv_fact_icon(d->tv_fact[i][0]), ic, ic.h, muted);
+                tv_text(d, &L, tv_r(&L, fx + 54, fy, 279, 32), d->tv_fact[i][0], 0, 26, muted, 0);
+                tv_text(d, &L, tv_r(&L, fx + 54, fy + 32, 279, 42), d->tv_fact[i][1], 1, 34, hi, 0);
+            }
+            tv_fade_end(d, &fd);
+        }
+    }
+    (void)meta;
+    d->tv_parts++;
+    if ((p < st->queue_count ? p + 1u : 0u) < st->queue_count) { /* the Up Next card; a song played from outside the
+                                                                   * queue is followed by the queue's first entry, as on Queue */
+        uint32_t nx = p < st->queue_count ? p + 1u : 0u;
+        const char* path = st->queue_text + st->queue[nx].path_offset;
+        sel_gui_rect card = tv_r(&L, 96, 796, 600, 112);
+        sel_gui_round_rect(d->canvas, card, rad, tv_glass(d, card, surf, 72));
+        queue_title_show(d, st, nx, buf, sizeof buf);
+        tv_cover(d, tv_r(&L, 108, 808, 88, 88), path, buf, sel_tv_px(&L, 8), &d->tv_pc[0]);
+        tv_text(d, &L, tv_r(&L, 216, 804, 464, 30), "Up Next", 0, 24, muted, 0);
+        tv_text(d, &L, tv_r(&L, 216, 832, 464, 42), buf, 1, 32, hi, 0);
+        if (!tv_artist_of(d, path, buf, sizeof buf)) { /* mockup by-line: the artist, else the format */
+            queue_format(st, nx, buf, sizeof buf);
+        }
+        tv_text(d, &L, tv_r(&L, 216, 872, 464, 30), buf, 0, 24, muted, 0);
+    }
+    if (st->song.path != NULL && tv_viz_real(d, 0u) < d->viz_n) { /* the voice strip: always a plugin effect, never the cover again */
+        viz_draw_area_bg(d, tv_r(&L, 760, 796, 1064, 112), tv_viz_real(d, 0u), tv_glass(d, tv_r(&L, 760, 796, 1064, 112), surf, 72), rad);
+    }
+    d->tv_parts++;
+    tv_bar(d, tv_r(&L, 96, 944, 1728, 8), pos, dur, ARGB(d->theme.token[SEL_GUI_TOKEN_TRACK]), hi);
+    if (dur > 0u) {
+        tv_mmss(buf, sizeof buf, pos);
+        tv_text(d, &L, tv_r(&L, 96, 964, 600, 40), buf, 0, 30, muted, 0);
+        tv_mmss(t2 + 1, sizeof t2 - 1u, pos < dur ? dur - pos : 0u);
+        t2[0] = '-';
+        tv_text(d, &L, tv_r(&L, 1224, 964, 600, 40), t2, 0, 30, muted, 1);
+    }
+    if (st->song.path != NULL && st->play == SEL_PAUSED) { /* mockup: the state between the two times */
+        sel_gui_rect ic = tv_r(&L, 896, 969, 30, 30);
+        sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_PAUSE, ic, ic.h, muted);
+        tv_text(d, &L, tv_r(&L, 936, 964, 200, 40), "Paused", 0, 30, muted, 0);
+    }
+    d->tv_parts++;
+    sel_gui_clip_pop(d->canvas);
+    sel_gui_dirty_add(d->canvas, all);
+    d->tv_draws++;
+    d->frame_parts++;
+}
+
+/* The bottom hairline of Visualizer and Ambient: 4 px at y, the track a faint accent, the played share stronger. */
+static void tv_hairline(desk* d, const sel_tv_layout* L, int32_t y) {
+    const sel_state* st = sel_engine_state(d->engine);
+    uint32_t bg = ARGB(d->theme.token[SEL_GUI_TOKEN_BACKGROUND]), hi = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]);
+    sel_gui_rect r = tv_r(L, 96, y, 1728, 4);
+    tv_bar(d, r, st->song.position_ms, st->song.duration_ms, desk_mix(bg, hi, 65536 * 14 / 100), desk_mix(bg, hi, 65536 * 70 / 100));
+}
+
+/* Section 5.2 Visualizer: a plugin effect over the whole screen on the frame colour (no letterbox bars, no cover in
+ * a grey box), a lower third (cover 136, title 56, by-line 34, facts 26, the effect's name on the right) straight on
+ * it as in the mockup, the hairline at the foot. */
+static void tv_visualizer(desk* d, const sel_tv_layout* L) {
+    const sel_uim_frame* f = &d->uim.frame;
+    const sel_state* st = sel_engine_state(d->engine);
+    uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    uint32_t vi = tv_viz_real(d, d->viz_sel);
+    int32_t rad = sel_tv_token(L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]), y = 852;
+    sel_gui_rect cv = tv_r(L, 96, 852, 136, 136);
+    char facts[160];
+    size_t o;
+    const sel_host* ch = sel_engine_plugin_host(d->engine);
+    uint32_t idle = ch->clock_ms(ch) - d->tv_wake_ms;
+    int32_t q = idle > 7000u ? 65536 - sel_tv_ease(idle - 7000u, 800u) : 65536; /* mockup #lower: shown 7 s, then an 0.8 s fade */
+    sel_gui_rect low = tv_r(L, 0, 780, 1920, 228);
+    uint32_t* under;
+    if (vi < d->viz_n) {
+        viz_draw_area_bg(d, rect_of(0, 0, d->canvas->w, d->canvas->h), vi, ARGB(d->theme.token[SEL_GUI_TOKEN_FRAME]), 0);
+    }
+    if (st->song.path == NULL) {
+        return;
+    }
+    if (q <= 0) {
+        tv_hairline(d, L, 1016);
+        return;
+    }
+    under = q < 65536 ? tv_grab(d->canvas, &low) : NULL;
+    tv_cover_shadow(d, cv, rad);
+    tv_cover(d, cv, st->song.path, f->title, rad, &d->pc_page);
+    tv_text(d, L, tv_r(L, 264, y, 1100, 64), f->title, 1, 56, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), 0);
+    y += 64;
+    if (f->artist[0] != '\0') {
+        tv_text(d, L, tv_r(L, 264, y, 1100, 44), f->artist, 0, 34, text, 0);
+        y += 44;
+    }
+    o = (size_t)snprintf(facts, sizeof facts, "%s", f->format); /* mockup: "format, N channels, platform" with middle dots */
+    if (st->pattern != NULL && st->pattern->valid && st->pattern->channels > 0u && o < sizeof facts) {
+        o += (size_t)snprintf(facts + o, sizeof facts - o, "%s%u channels", o > 0u ? " \xC2\xB7 " : "", (unsigned)st->pattern->channels);
+    }
+    if (sel_platform_of_name(st->song.path) != 0u && o < sizeof facts) {
+        snprintf(facts + o, sizeof facts - o, "%s%s", o > 0u ? " \xC2\xB7 " : "", sel_platform_label(sel_platform_of_name(st->song.path)));
+    }
+    tv_text(d, L, tv_r(L, 264, y + 4, 1100, 34), facts, 0, 26, muted, 0);
+    if (vi < d->viz_n && d->viz_name[vi] != NULL) {
+        const sel_gui_atlas* at = tv_font(d, L, 0, 28);
+        int32_t nw = tv_text(d, L, tv_r(L, 1384, 952, 440, 36), d->viz_name[vi], 0, 28, muted, 1);
+        sel_gui_rect ic = tv_r(L, 0, 956, 28, 28);
+        ic.x = tv_r(L, 1824, 0, 0, 0).x - nw - sel_tv_px(L, 12) - ic.w;
+        if (at != NULL) {
+            sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_AUDIO_LINES, ic, ic.h, muted);
+        }
+    }
+    if (under != NULL) {
+        tv_mix(d->canvas, low, under, 65536 - q);
+        free(under);
+    }
+    tv_hairline(d, L, 1016);
+}
+
+/* The catalogued artist of `ref` into out (the first of the cached META strings); 0 when none or still pending. */
+static int tv_artist_of(desk* d, const char* ref, char* out, size_t cap) {
+    char m[SEL_COMPOSER_MAX + 224];
+    int got = sel_engine_song_text(d->engine, SEL_SONG_TEXT_META, ref, m, sizeof m);
+    if (got != 1 || m[0] == '\0') {
+        if (ref[0] == '/') {
+            return 0;
+        }
+        /* I1522-YTNAME5: a source key (youtube:<id>, a DLNA URL) shows the artist, else its source name (the group text), else nothing; never its format or key */
+        if (got < 0 && !d->qt_pending) { /* a pending read repaints once it lands (desk_queue_text_follow) */
+            d->qt_pending = 1u;
+            d->qt_gen = sel_engine_song_text_generation(d->engine);
+        }
+        if (sel_engine_song_text(d->engine, SEL_SONG_TEXT_GROUP, ref, m, sizeof m) != 1) {
+            m[0] = '\0';
+        }
+    }
+    snprintf(out, cap, "%s", m);
+    return ref[0] != '/' || m[0] != '\0';
+}
+
+/* I1522-LOOK7, section 5.3: a song's catalogued length in ms from the cached metadata text (its fifth field), 0 when unknown
+ * or not read yet. Never waits (RULES 1a): a pending read is asked again on the next TV frame. */
+static uint32_t tv_len_ms(desk* d, const char* ref) {
+    char m[SEL_COMPOSER_MAX + 224];
+    if (sel_engine_song_text(d->engine, SEL_SONG_TEXT_META, ref, m, sizeof m) != 1) {
+        return 0u;
+    }
+    return sel_tv_meta_len_ms(m, (uint32_t)sizeof m); /* LOOK8: the field walk lives in tv_layout.h, where dui-tv-layout checks it */
+}
+
+/* A queue row badge right-aligned at `right` (mockup .badge: 24 px semibold, padding 4/12, small radius); returns its left edge. */
+static int32_t tv_badge(desk* d, const sel_tv_layout* L, int32_t right, int32_t y, const char* s, uint32_t fill, uint32_t col) {
+    const sel_gui_atlas* at = tv_font(d, L, 1, 24);
+    int32_t w;
+    if (at == NULL || s == NULL || s[0] == '\0') {
+        return right + 16;
+    }
+    /* the text width rounded up plus 2 frame px: the mapped box must never be a pixel short, or the label ellipsizes ("Ami...") */
+    w = (int32_t)((((int64_t)sel_gui_text_width(at, s, strlen(s)) << 16) + L->s_q16 - 1) / L->s_q16) + 2 + 24;
+    sel_gui_round_rect(d->canvas, tv_r(L, right - w, y, w, 40), sel_tv_token(L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_SMALL]), fill);
+    tv_text(d, L, tv_r(L, right - w + 12, y, w - 22, 40), s, 1, 24, col, 0);
+    return right - w;
+}
+
+/* Section 5.3 Queue: the playing song in a side panel (cover 480, label, title 44 on one line, by-line 30, bar), "Up Next"
+ * 64 with a count, then rows of 100 px: number, cover 72, title 36, by-line 28 (the catalogued artist, else the format)
+ * and the extension and platform badges on the right. The first upcoming row carries the selection look (raised fill,
+ * accent bar on the left). I1522-LOOK7: a duration column (30 px, 96 wide) at the right edge and "N songs, M minutes", from
+ * the catalogued song length; a song with no catalogued length shows no duration and drops the total.
+ * shortcut: the total is summed only for up to 256 queued songs (one cache lookup each, every frame); keep a running
+ * total in the model if longer queues need it. */
+static void tv_queue(desk* d, const sel_tv_layout* L) {
+    const sel_uim_frame* f = &d->uim.frame;
+    const sel_state* st = sel_engine_state(d->engine);
+    uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    uint32_t hi = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]);
+    uint32_t p = tv_playing(st), first = p < st->queue_count ? p + 1u : 0u, n = st->queue_count - first, r;
+    int32_t rad = sel_tv_token(L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]);
+    uint32_t raised = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]), hover = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_HOVER]);
+    char buf[160], fmt[64], ext[16];
+    uint64_t total_ms = 0u;
+    int total_ok = n > 0u && n <= 256u;
+    uint32_t now = sel_engine_plugin_host(d->engine)->clock_ms(sel_engine_plugin_host(d->engine));
+    int32_t slide;
+    /* LOOK8 (mockup .list transform 0.7 s): when the playing song steps to the next one, the rows move up one row. */
+    if (first == d->tv_q_first + 1u) {
+        d->tv_q_ms = now != 0u ? now : 1u;
+    }
+    d->tv_q_first = first;
+    slide = d->tv_q_ms != 0u ? (int32_t)(((int64_t)SEL_TV_QUEUE_ROW * (65536 - sel_tv_ease(now - d->tv_q_ms, 700u))) >> 16) : 0;
+    if (st->play != SEL_PAUSED && now - d->tv_eq_last < 1000u) { /* the bars stand still while paused or not drawn */
+        d->tv_eq_ms += now - d->tv_eq_last;
+    }
+    d->tv_eq_last = now;
+    tv_topbar(d, L, SEL_TV_QUEUE, SEL_GUI_ICON_LIST_MUSIC, 0);
+    if (st->song.path != NULL) {
+        tv_cover_shadow(d, tv_r(L, 96, 156, 480, 480), rad);
+        tv_cover(d, tv_r(L, 96, 156, 480, 480), st->song.path, f->title, rad, &d->pc_page);
+        for (r = 0; r < 3u; r++) { /* LOOK8, mockup .eq: 3 bars 6 wide, 4 apart, 6 to 28 high. The mockup has them on the
+                                    * playing row; this list starts after the playing song, so they lead its label. */
+            int32_t h = sel_tv_eq_h(d->tv_eq_ms, (int)r);
+            sel_gui_fill_rect(d->canvas, tv_r(L, 96 + (int32_t)r * 10, 694 - h, 6, h), ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]));
+        }
+        tv_text(d, L, tv_r(L, 136, 664, 440, 32), "Now Playing", 0, 26, muted, 0);
+        tv_text(d, L, tv_r(L, 96, 702, 480, 52), f->title, 1, 44, hi, 0);
+        tv_text(d, L, tv_r(L, 96, 758, 480, 40), f->artist[0] != '\0' ? f->artist : f->format, 0, 30, muted, 0);
+        tv_bar(d, tv_r(L, 96, 826, 480, 8), st->song.position_ms, st->song.duration_ms, ARGB(d->theme.token[SEL_GUI_TOKEN_TRACK]), hi);
+    }
+    (void)text;
+    tv_text(d, L, tv_r(L, 656, 140, 1168, 72), "Up Next", 1, 64, hi, 0);
+    for (r = 0; total_ok && r < n; r++) {
+        uint32_t ms = tv_len_ms(d, st->queue_text + st->queue[first + r].path_offset);
+        total_ok = ms > 0u;
+        total_ms += ms;
+    }
+    if (total_ok) {
+        unsigned mins = (unsigned)((total_ms + 30000u) / 60000u);
+        snprintf(buf, sizeof buf, "%u %s, %u %s", (unsigned)n, n == 1u ? "song" : "songs", mins, mins == 1u ? "minute" : "minutes");
+    } else {
+        snprintf(buf, sizeof buf, n == 1u ? "%u song" : "%u songs", (unsigned)n);
+    }
+    tv_text(d, L, tv_r(L, 656, 216, 1168, 40), n > 0u ? buf : "Nothing queued after this song", 0, 28, muted, 0);
+    sel_gui_clip_push(d->canvas, tv_r(L, 636, SEL_TV_QUEUE_TOP, 1208, sel_tv_queue_rows() * SEL_TV_QUEUE_ROW));
+    for (r = 0; r < n && (int)r < sel_tv_queue_rows(); r++) {
+        uint32_t i = first + r;
+        int32_t y = SEL_TV_QUEUE_TOP + (int32_t)r * SEL_TV_QUEUE_ROW + slide;
+        const char* path = st->queue_text + st->queue[i].path_offset;
+        int32_t bx;
+        uint32_t len_ms = tv_len_ms(d, path);
+        if (r == 0u) {
+            sel_gui_round_rect(d->canvas, tv_r(L, 636, y, 1208, SEL_TV_QUEUE_ROW - 4), rad, raised);
+            sel_gui_fill_rect(d->canvas, tv_r(L, 636, y + 14, 6, SEL_TV_QUEUE_ROW - 32), ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]));
+        }
+        snprintf(buf, sizeof buf, "%u", (unsigned)(r + 1u));
+        tv_text(d, L, tv_r(L, 656, y, 48, SEL_TV_QUEUE_ROW - 4), buf, 0, 28, muted, 1);
+        queue_title_show(d, st, i, buf, sizeof buf);
+        tv_cover(d, tv_r(L, 728, y + 12, 72, 72), path, buf, sel_tv_px(L, 8), &d->tv_pc[r % (DESK_TV_COVERS - 1)]);
+        (void)tv_ext(path, ext, sizeof ext);
+        if (len_ms > 0u) {
+            tv_mmss(fmt, sizeof fmt, len_ms);
+            tv_text(d, L, tv_r(L, 1708, y, 96, SEL_TV_QUEUE_ROW - 4), fmt, 0, 30, muted, 1);
+        }
+        bx = tv_badge(d, L, len_ms > 0u ? 1684 : 1804, y + 28, sel_platform_label(sel_platform_of_name(path)), r == 0u ? hover : raised, hi);
+        bx = tv_badge(d, L, bx - 12, y + 28, ext, r == 0u ? hover : raised, hi);
+        tv_text(d, L, tv_r(L, 824, y + 10, bx - 848, 44), buf, 1, 36, hi, 0);
+        if (!tv_artist_of(d, path, fmt, sizeof fmt)) {
+            queue_format(st, i, fmt, sizeof fmt);
+        }
+        tv_text(d, L, tv_r(L, 824, y + 54, bx - 848, 36), fmt, 0, 28, muted, 0);
+    }
+    sel_gui_clip_pop(d->canvas);
+}
+
+/* A shelf tile: art 320, caption 30 semibold, sub-line 26 muted. sel draws the focus outline (4 px, 6 px off) around the
+ * selected tile's art, which the caller draws at the mockup's scale 1.045 (334 px, centred on the 320 slot). */
+static void tv_tile_text(desk* d, const sel_tv_layout* L, int32_t x, int32_t y, const char* cap, const char* sub, int sel) {
+    if (sel) {
+        sel_gui_rect o = tv_r(L, x - 17, y - 17, 354, 354);
+        tv_outline(d, o, sel_tv_px(L, 4) > 0 ? sel_tv_px(L, 4) : 1, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]));
+    }
+    tv_text(d, L, tv_r(L, x, y + 338, 320, 38), cap, 1, 30, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), 0);
+    tv_text(d, L, tv_r(L, x, y + 376, 320, 34), sub, 0, 26, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]), 0);
+}
+
+/* Section 5.4 Browse: "Library" 64, the "Jump Back In" shelf from the queue (5 tiles of 320 with 32 between), then the
+ * "Sources" shelf peeking from the foot, tiles in the source kind colours with a 128 px icon. */
+static void tv_browse(desk* d, const sel_tv_layout* L) {
+    static const struct {
+        const char* name;
+        const char* sub;
+        uint32_t icon;
+        int tok;
+    } src[5] = {{"This Mac", "Local folders", SEL_GUI_ICON_FOLDER, SEL_GUI_TOKEN_COVER_KIND_LOCAL},
+                {"Playlists", "Your lists", SEL_GUI_ICON_LIST, SEL_GUI_TOKEN_COVER_KIND_PLAYLIST},
+                {"Albums", "By release", SEL_GUI_ICON_DISC, SEL_GUI_TOKEN_COVER_KIND_ALBUM},
+                {"Composers", "By person", SEL_GUI_ICON_USER, SEL_GUI_TOKEN_COVER_KIND_ARTIST},
+                {"Media Servers", "On your network", SEL_GUI_ICON_LIBRARY, SEL_GUI_TOKEN_COVER_KIND_DLNA}};
+    const sel_state* st = sel_engine_state(d->engine);
+    uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), i; /* mockup: headings in accent-text */
+    int32_t rad = sel_tv_token(L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]), y = 324;
+    char buf[160], fmt[64];
+    tv_topbar(d, L, SEL_TV_BROWSE, SEL_GUI_ICON_FOLDER, 1);
+    tv_text(d, L, tv_r(L, 96, 132, 1728, 72), "Library", 1, 64, text, 0);
+    /* Mockup order: Sources first, then Jump Back In from the queue below it. */
+    tv_text(d, L, tv_r(L, 96, 260, 1728, 44), "Sources", 1, 36, text, 0);
+    for (i = 0; i < 5u; i++) {
+        int32_t x = 96 + (int32_t)i * 352;
+        /* I1522-LOOK7: the selected tile at scale 1.045 with the cover shadow. shortcut: the circles and the icon keep their
+         * size (6 px smaller than the mockup's scaled ones); scale them too if the difference shows. */
+        sel_gui_rect t = i == 0u ? tv_r(L, x - 7, y - 7, 334, 334) : tv_r(L, x, y, 320, 320), ic = tv_r(L, x + 96, y + 96, 128, 128);
+        uint32_t kc = ARGB(d->theme.token[src[i].tok]);
+        sel_gui_rect c1 = tv_r(L, x + 164, y + 16, 140, 140), c2 = tv_r(L, x + 16, y + 176, 128, 128);
+        if (i == 0u) {
+            tv_cover_shadow(d, t, rad);
+        }
+        sel_gui_round_rect(d->canvas, t, rad, kc);
+        /* mockup .kind tile: two soft circles over the kind colour, light 10% and dark 22% */
+        sel_gui_round_rect(d->canvas, c1, c1.w / 2, desk_mix(kc, ARGB(d->theme.token[SEL_GUI_TOKEN_COVER_TEXT]), 65536 * 10 / 100));
+        sel_gui_round_rect(d->canvas, c2, c2.w / 2, desk_mix(kc, ARGB(d->theme.token[SEL_GUI_TOKEN_FRAME]), 65536 * 22 / 100));
+        sel_gui_icon_draw(d->canvas, &d->icons, src[i].icon, ic, ic.h, ARGB(d->theme.token[SEL_GUI_TOKEN_COVER_TEXT]));
+        tv_tile_text(d, L, x, y, src[i].name, src[i].sub, i == 0u);
+    }
+    if (st->queue_count == 0u) {
+        return;
+    }
+    y = 792;
+    tv_text(d, L, tv_r(L, 96, y, 1728, 44), "Jump Back In", 1, 36, text, 0);
+    for (i = 0; i < st->queue_count && i < 5u; i++) {
+        int32_t x = 96 + (int32_t)i * 352;
+        queue_title_show(d, st, i, buf, sizeof buf);
+        queue_format(st, i, fmt, sizeof fmt);
+        tv_cover(d, tv_r(L, x, y + 64, 320, 320), st->queue_text + st->queue[i].path_offset, buf, rad, &d->tv_pc[i]);
+        tv_tile_text(d, L, x, y + 64, buf, fmt, 0);
+    }
+}
+
+/* I1522-LOOK7, section 5.5: the results of the query typed on the Mac, read from the search view the desktop Search page
+ * already fills (never waits). Mockup geometry: "Selected" card 560x400 at 96,352 (cover 176, title 48, by-line 30),
+ * "Songs (N)" with up to 4 queue-style rows from 616,352, "Composers" with up to 4 people (round art 112, name 32) at
+ * y 840; no hit at all: one line. Returns 0 while the answer is still on its way and nothing can be drawn.
+ * shortcut: the first song is the selected one and the card has no badges, the TV has no result navigation yet (T20). */
+static int tv_search_results(desk* d, const sel_tv_layout* L) {
+    const sel_view_state* v = sel_engine_state(d->engine)->view;
+    uint32_t muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]), hi = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]);
+    uint32_t raised = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]), hover = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_HOVER]);
+    int32_t rad = sel_tv_token(L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]);
+    const sel_view_row* song[4];
+    const sel_view_row* who[4];
+    uint32_t k, group = 0, songs = 0, people = 0;
+    char buf[200], ext[16];
+    if (v == NULL || v->source != SEL_VIEW_SEARCH) {
+        return 0;
+    }
+    for (k = 0; k < v->row_n; k++) {
+        const sel_view_row* r = &v->rows[k];
+        if (r->kind == SEL_ROW_HEADING) {
+            group = sel_uim_search_group(r->text);
+        } else if ((group == 1u || group == 4u) && !r->album && r->key != NULL) {
+            if (songs < 4u) {
+                song[songs] = r;
+            }
+            songs++;
+        } else if (group == 3u && r->text != NULL && people < 4u) {
+            who[people++] = r;
+        }
+    }
+    if (songs == 0u && people == 0u) {
+        sel_gui_rect ic = tv_r(L, 96, 296, 40, 40);
+        if (d->search_wait) {
+            return 0;
+        }
+        sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_SEARCH, ic, ic.h, muted);
+        snprintf(buf, sizeof buf, "No songs match \"%s\".", d->query);
+        tv_text(d, L, tv_r(L, 152, 296, 1672, 40), buf, 0, 32, muted, 0);
+        return 1;
+    }
+    if (songs > 0u) {
+        const sel_view_row* r = song[0];
+        tv_text(d, L, tv_r(L, 96, 296, 560, 40), "Selected", 1, 32, muted, 0);
+        sel_gui_round_rect(d->canvas, tv_r(L, 96, 352, 560, 400), rad, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]));
+        tv_cover(d, tv_r(L, 128, 384, 176, 176), r->key, r->text != NULL ? r->text : "", rad, &d->tv_pc[4]);
+        tv_text(d, L, tv_r(L, 128, 584, 496, 56), r->text != NULL ? r->text : "", 1, 48, hi, 0);
+        if (r->artist != NULL) {
+            tv_text(d, L, tv_r(L, 128, 644, 496, 40), r->artist, 0, 30, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), 0);
+        }
+        snprintf(buf, sizeof buf, "Songs (%u)", (unsigned)songs);
+        tv_text(d, L, tv_r(L, 616, 296, 1208, 40), buf, 1, 32, muted, 0);
+    }
+    for (k = 0; k < songs && k < 4u; k++) {
+        const sel_view_row* r = song[k];
+        int32_t y = 352 + (int32_t)k * SEL_TV_QUEUE_ROW, bx;
+        uint32_t len_ms = tv_len_ms(d, r->key);
+        if (k == 0u) {
+            sel_gui_round_rect(d->canvas, tv_r(L, 636, y, 1208, SEL_TV_QUEUE_ROW - 4), rad, raised);
+            sel_gui_fill_rect(d->canvas, tv_r(L, 636, y + 14, 6, SEL_TV_QUEUE_ROW - 32), ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]));
+        }
+        snprintf(buf, sizeof buf, "%u", (unsigned)(k + 1u));
+        tv_text(d, L, tv_r(L, 656, y, 48, SEL_TV_QUEUE_ROW - 4), buf, 0, 28, muted, 1);
+        tv_cover(d, tv_r(L, 728, y + 12, 72, 72), r->key, r->text != NULL ? r->text : "", sel_tv_px(L, 8), &d->tv_pc[k]);
+        if (len_ms > 0u) {
+            tv_mmss(buf, sizeof buf, len_ms);
+            tv_text(d, L, tv_r(L, 1708, y, 96, SEL_TV_QUEUE_ROW - 4), buf, 0, 30, muted, 1);
+        }
+        (void)tv_ext(r->key, ext, sizeof ext);
+        bx = tv_badge(d, L, len_ms > 0u ? 1684 : 1804, y + 28, sel_platform_label(sel_platform_of_name(r->key)), k == 0u ? hover : raised, hi);
+        bx = tv_badge(d, L, bx - 12, y + 28, ext, k == 0u ? hover : raised, hi);
+        tv_text(d, L, tv_r(L, 824, y + 10, bx - 848, 44), r->text != NULL ? r->text : "", 1, 36, hi, 0);
+        if (r->artist != NULL) {
+            tv_text(d, L, tv_r(L, 824, y + 54, bx - 848, 36), r->artist, 0, 28, muted, 0);
+        }
+    }
+    if (people > 0u) {
+        tv_text(d, L, tv_r(L, 96, 784, 1728, 40), "Composers", 1, 32, muted, 0);
+    }
+    for (k = 0; k < people; k++) {
+        int32_t x = 96 + (int32_t)k * 440;
+        sel_gui_rect art = tv_r(L, x, 840, 112, 112), ic = tv_r(L, x + 28, 868, 56, 56);
+        sel_gui_round_rect(d->canvas, art, art.w / 2, ARGB(d->theme.token[SEL_GUI_TOKEN_COVER_KIND_ARTIST]));
+        sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_USER, ic, ic.h, ARGB(d->theme.token[SEL_GUI_TOKEN_COVER_TEXT]));
+        tv_text(d, L, tv_r(L, x + 132, who[k]->count > 0u ? 856 : 876, 268, 40), who[k]->text, 1, 32, hi, 0);
+        if (who[k]->count > 0u) {
+            snprintf(buf, sizeof buf, who[k]->count == 1u ? "%u song" : "%u songs", (unsigned)who[k]->count);
+            tv_text(d, L, tv_r(L, x + 132, 898, 268, 34), buf, 0, 26, muted, 0);
+        }
+    }
+    return 1;
+}
+
+/* Section 5.5 Search: the query row (icon 64, text 80, caret, divider), then the empty state: hint, "Try" and chips. */
+static void tv_search(desk* d, const sel_tv_layout* L) {
+    static const char* const chips[7] = {"Rob Hubbard", "ProTracker", "MOS 6581", "Future Crew", "Assembly 1993", "Yamaha", "1991"}; /* the mockup's seven */
+    uint32_t muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]), surf = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]);
+    uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]);
+    int32_t rad = sel_tv_token(L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]), x = 96;
+    const sel_gui_atlas* at = tv_font(d, L, 0, 32);
+    sel_gui_rect ic = tv_r(L, 96, 150, 64, 64), row = tv_r(L, 188, 136, 1600, 92), kb = tv_r(L, 96, 296, 40, 40), caret = tv_r(L, 0, 144, 4, 76);
+    int k, on = d->search_on && d->qlen > 0u; /* a query typed in the Mac window's search field */
+    tv_topbar(d, L, SEL_TV_SEARCH, SEL_GUI_ICON_KEYBOARD, 1);
+    sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_SEARCH, ic, ic.h, muted);
+    /* mockup: the caret follows the text of the row, 8 px after it */
+    caret.x = row.x + tv_text(d, L, row, on ? d->query : "Search songs, composers, groups, chips", 1, 80,
+                              ARGB(d->theme.token[on ? SEL_GUI_TOKEN_ACCENT_TEXT : SEL_GUI_TOKEN_TEXT_DISABLED]), 0) + sel_tv_px(L, 8);
+    sel_gui_fill_rect(d->canvas, caret, ARGB(d->theme.token[SEL_GUI_TOKEN_FOCUS_RING]));
+    sel_gui_fill_rect(d->canvas, tv_r(L, 96, 252, 1728, 2), ARGB(d->theme.token[SEL_GUI_TOKEN_DIVIDER]));
+    if (on) {
+        (void)tv_search_results(d, L);
+        return;
+    }
+    sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_KEYBOARD, kb, kb.h, muted);
+    tv_text(d, L, tv_r(L, 152, 296, 1672, 40), "Type on your Mac. Results land here a moment later.", 0, 32, muted, 0);
+    tv_text(d, L, tv_r(L, 96, 376, 1728, 40), "Try", 1, 32, muted, 0);
+    for (k = 0; k < 7 && at != NULL; k++) { /* chips: 32 px text, padding 16/28, 20 between; the width rounds up so no label ellipsizes */
+        int32_t w = (int32_t)((((int64_t)sel_gui_text_width(at, chips[k], strlen(chips[k])) << 16) + L->s_q16 - 1) / L->s_q16) + 2 + 56;
+        sel_gui_round_rect(d->canvas, tv_r(L, x, 432, w, 72), rad, surf);
+        tv_text(d, L, tv_r(L, x + 28, 432, w - 54, 72), chips[k], 0, 32, text, 0);
+        x += w + 20;
+    }
+}
+
+/* Section 5.6 Ambient: the clock 120 top right with the date, the playing song bottom left (cover 300, title 88,
+ * by-line 44, facts 28), the hairline; both blocks drift up to 48 px over 240 s against burn-in. */
+static void tv_ambient(desk* d, const sel_tv_layout* L) {
+    const sel_uim_frame* f = &d->uim.frame;
+    const sel_state* st = sel_engine_state(d->engine);
+    const sel_host* ch = sel_engine_plugin_host(d->engine);
+    uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    uint32_t hi = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), t = ch->clock_ms(ch) % 240000u;
+    int32_t drift = (int32_t)((t < 120000u ? t : 240000u - t) * 48u / 120000u), dx = drift - 24, dy = drift / 2 - 12;
+    int32_t rad = sel_tv_token(L, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]);
+    char buf[48];
+    tv_clock(buf, sizeof buf, "%H:%M");
+    tv_text(d, L, tv_r(L, 96 + dx, 72 + dy, 1728, 132), buf, 2, 120, hi, 1); /* LOOK8: mockup weight 300 */
+    tv_clock(buf, sizeof buf, "%A %d %B");
+    tv_text(d, L, tv_r(L, 96 + dx, 204 + dy, 1728, 40), buf, 0, 30, muted, 1);
+    if (st->song.path != NULL) {
+        sel_gui_rect cv = tv_r(L, 96 - dx, 668 - dy, 300, 300), ic = tv_r(L, 436 - dx, 672 - dy, 28, 28);
+        const char* plat = sel_platform_label(sel_platform_of_name(st->song.path));
+        char meta[160];
+        int32_t y = 812 - dy;
+        int paused = st->play == SEL_PAUSED;
+        tv_cover_shadow(d, cv, rad);
+        tv_cover(d, cv, st->song.path, f->title, rad, &d->pc_page);
+        sel_gui_icon_draw(d->canvas, &d->icons, paused ? SEL_GUI_ICON_PAUSE : SEL_GUI_ICON_MUSIC, ic, ic.h, muted);
+        tv_text(d, L, tv_r(L, 476 - dx, 668 - dy, 1348, 36), paused ? "Paused" : "Now Playing", 0, 28, muted, 0);
+        tv_text(d, L, tv_r(L, 436 - dx, 712 - dy, 1388, 96), f->title, 1, 88, hi, 0);
+        if (f->artist[0] != '\0') { /* no by-line: the facts close the gap */
+            tv_text(d, L, tv_r(L, 436 - dx, y, 1388, 56), f->artist, 0, 44, text, 0);
+            y += 64;
+        }
+        snprintf(meta, sizeof meta, f->format[0] != '\0' ? "%s \xC2\xB7 %s" : "%.0s%s", f->format, plat);
+        tv_text(d, L, tv_r(L, 436 - dx, y, 1388, 40), meta, 0, 28, muted, 0);
+    }
+    tv_hairline(d, L, 1012);
+}
+
+/* I1522 T1/T20 (design 2026-11-25-i1522-tv-ui.md sections 3, 8.1): the TV scenes on a canvas at the screen's own size, laid
+ * out by tv_layout.h. G outlines the safe area and the 12 columns in the success colour, as the mockup's grid does. */
+static void tv_outline(desk* d, sel_gui_rect r, int32_t t, uint32_t c) {
+    sel_gui_fill_rect(d->canvas, rect_of(r.x, r.y, r.w, t), c);
+    sel_gui_fill_rect(d->canvas, rect_of(r.x, r.y + r.h - t, r.w, t), c);
+    sel_gui_fill_rect(d->canvas, rect_of(r.x, r.y, t, r.h), c);
+    sel_gui_fill_rect(d->canvas, rect_of(r.x + r.w - t, r.y, t, r.h), c);
+}
+
+/* I1522 LOOK7, design section 6: the motion primitives. tv_grab copies canvas rect *r (cut to the canvas; RGBA32 only) into a
+ * new buffer the caller frees, NULL when it cannot. tv_mix blends such a buffer back over the same rect, q16 of 65536 = all
+ * buffer. A fade draws the new picture and mixes the grabbed old one back at 1 - sel_tv_ease.
+ * shortcut: 8 bit weights and one pass over the rect on the UI thread, the cost of a whole 4K canvas is not measured;
+ * fade at half size or in the backend when a frame goes late. */
+/* Mockup .toast / .peek: a raised card 600 wide at the right safe edge with a 96 px cover and three lines. q16 is how far
+ * it is in (65536 = there): below that it sits up to 40 px to the right and is mixed with what is under it. */
+static void tv_card(desk* d, const sel_tv_layout* L, int32_t y, const char* label, const char* path, const char* title, const char* by, int32_t q16) {
+    int32_t dx = (40 * (65536 - q16)) >> 16;
+    sel_gui_rect card = tv_r(L, 1224 + dx, y, 600, 124), area = tv_r(L, 1160, y - 40, 760, 268); /* the card, its slide and its shadow */
+    uint32_t muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    uint32_t* under = q16 < 65536 ? tv_grab(d->canvas, &area) : NULL;
+    tv_cover_shadow(d, card, sel_tv_px(L, 12));
+    sel_gui_round_rect(d->canvas, card, sel_tv_px(L, 12), ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]));
+    tv_cover(d, tv_r(L, 1238 + dx, y + 14, 96, 96), path, title, sel_tv_px(L, 8), &d->tv_toast_slot);
+    tv_text(d, L, tv_r(L, 1354 + dx, y + 10, 446, 30), label, 0, 24, muted, 0);
+    tv_text(d, L, tv_r(L, 1354 + dx, y + 40, 446, 42), title, 1, 34, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), 0);
+    tv_text(d, L, tv_r(L, 1354 + dx, y + 82, 446, 32), by, 0, 26, muted, 0);
+    if (under != NULL) {
+        tv_mix(d->canvas, area, under, 65536 - q16);
+        free(under);
+    }
+}
+
+/* I1522 LOOK6, mockup overlays: on Queue, Browse and Search a "Now Playing" toast for 6 s after the song changes
+ * (dropped on a scene change); on Visualizer and Ambient an "Up Next in N seconds" card over the last 20 s of a
+ * playing song. LOOK7: both fade and slide in over 0.7 s; the toast leaves the same way, the peek goes with the song. */
+static void tv_overlay(desk* d, const sel_tv_layout* L, int scene) {
+    const sel_state* st = sel_engine_state(d->engine);
+    const sel_host* ch = sel_engine_plugin_host(d->engine);
+    uint32_t now = ch->clock_ms(ch), key = 2166136261u, p = tv_playing(st), nx = p < st->queue_count ? p + 1u : 0u;
+    uint32_t pos = st->song.position_ms, dur = st->song.duration_ms;
+    const char* s;
+    char title[160], by[160];
+    for (s = st->song.path != NULL ? st->song.path : ""; *s != '\0'; s++) {
+        key = (key ^ (uint8_t)*s) * 16777619u;
+    }
+    if (key != d->tv_toast_key) {
+        d->tv_wake_ms = now; /* LOOK7: a new song shows the Visualizer lower third again */
+    }
+    if (scene != d->tv_toast_scene) {
+        d->tv_toast_ms = 0u;
+    } else if (key != d->tv_toast_key && d->tv_toast_key != 0u) {
+        d->tv_toast_ms = now != 0u ? now : 1u;
+    }
+    d->tv_toast_key = key;
+    d->tv_toast_scene = scene;
+    if (st->song.path == NULL) {
+        return;
+    }
+    by[0] = '\0';
+    if (scene == SEL_TV_QUEUE || scene == SEL_TV_BROWSE || scene == SEL_TV_SEARCH) {
+        if (d->tv_toast_ms != 0u && now - d->tv_toast_ms < 6000u) {
+            (void)tv_artist_of(d, st->song.path, by, sizeof by);
+            uint32_t up = now - d->tv_toast_ms;
+            tv_card(d, L, 140, "Now Playing", st->song.path, d->uim.frame.title, by, sel_tv_ease(up < 5300u ? up : 6000u - up, 700u));
+        }
+    } else if (st->play != SEL_PAUSED && dur > pos && dur - pos < 20000u && nx < st->queue_count) {
+        const char* path = st->queue_text + st->queue[nx].path_offset;
+        char label[48];
+        uint32_t left = (dur - pos + 999u) / 1000u;
+        snprintf(label, sizeof label, left == 1u ? "Up Next in %u second" : "Up Next in %u seconds", (unsigned)left);
+        queue_title_show(d, st, nx, title, sizeof title);
+        if (!tv_artist_of(d, path, by, sizeof by)) {
+            queue_format(st, nx, by, sizeof by);
+        }
+        tv_card(d, L, 1080 - 132 - 124, label, path, title, by, sel_tv_ease(20000u - (dur - pos), 700u));
+    }
+}
+
+static void draw_tvscene(desk* d) {
+    sel_tv_layout L;
+    sel_gui_rect all = rect_of(0, 0, d->canvas->w, d->canvas->h);
+    int scene = d->tv_scene >= 0 && d->tv_scene < SEL_TV_SCENES ? d->tv_scene : SEL_TV_NOW_PLAYING;
+    const sel_host* ch = sel_engine_plugin_host(d->engine);
+    uint32_t now = ch->clock_ms(ch);
+    int32_t q = 65536;
+    { /* LOOK8: a song change inside a scene starts the Now Playing enter; a scene change has its own fade */
+        const sel_state* st = sel_engine_state(d->engine);
+        uint32_t key = 2166136261u;
+        const char* s;
+        for (s = st->song.path != NULL ? st->song.path : ""; *s != '\0'; s++) {
+            key = (key ^ (uint8_t)*s) * 16777619u;
+        }
+        if (key != d->tv_song_key) {
+            d->tv_song_ms = scene == d->tv_shown && d->tv_song_key != 0u ? (now != 0u ? now : 1u) : 0u;
+            d->tv_song_key = key;
+        }
+    }
+    sel_tv_layout_make(&L, all.w, all.h);
+    /* I1522 LOOK7, design section 6 (mockup .scene): a scene change keeps the frame still on the canvas, draws the new scene
+     * 24 px low and mixes the old frame out over 0.7 s while the new one rises into place.
+     * shortcut: one fade for both TV canvases, the one that draws second after a change cuts; give each its own when the
+     * main window and the TV window both show scenes. */
+    if (scene != d->tv_shown) {
+        sel_gui_rect whole = all;
+        free(d->tv_prev);
+        d->tv_prev = tv_grab(d->canvas, &whole);
+        d->tv_prev_w = all.w;
+        d->tv_prev_h = all.h;
+        d->tv_shown = scene;
+        d->tv_scene_ms = d->tv_wake_ms = now;
+    }
+    if (d->tv_prev != NULL) {
+        q = sel_tv_ease(now - d->tv_scene_ms, 700u);
+        if (q >= 65536 || d->tv_prev_w != all.w || d->tv_prev_h != all.h) {
+            free(d->tv_prev);
+            d->tv_prev = NULL;
+            q = 65536;
+        }
+    }
+    d->tv_rise = (int32_t)(((int64_t)sel_tv_px(&L, 24) * (65536 - q)) >> 16);
+    L.fy += d->tv_rise;
+    L.sy += d->tv_rise;
+    if (scene == SEL_TV_NOW_PLAYING) {
+        draw_tvpage(d);
+    } else {
+        sel_gui_clip_push(d->canvas, all);
+        tv_backdrop(d, scene);
+        if (scene == SEL_TV_VISUALIZER) {
+            tv_visualizer(d, &L);
+        } else if (scene == SEL_TV_QUEUE) {
+            tv_queue(d, &L);
+        } else if (scene == SEL_TV_BROWSE) {
+            tv_browse(d, &L);
+        } else if (scene == SEL_TV_SEARCH) {
+            tv_search(d, &L);
+        } else {
+            tv_ambient(d, &L);
+        }
+        tv_overlay(d, &L, scene);
+        sel_gui_clip_pop(d->canvas);
+        sel_gui_dirty_add(d->canvas, all);
+    }
+    if (d->tv_prev != NULL) {
+        tv_mix(d->canvas, all, d->tv_prev, 65536 - q);
+    }
+    L.fy -= d->tv_rise; /* the grid overlay stays put */
+    L.sy -= d->tv_rise;
+    if (d->tv_grid) {
+        uint32_t c = ARGB(d->theme.token[SEL_GUI_TOKEN_SUCCESS]);
+        int32_t t = sel_tv_px(&L, 2) > 0 ? sel_tv_px(&L, 2) : 1, x, w;
+        int col;
+        tv_outline(d, rect_of(L.sx, L.sy, L.sw, L.sh), t, c);
+        for (col = 0; col < SEL_TV_COLS; col++) {
+            sel_tv_cols(&L, col, 1, &x, &w);
+            tv_outline(d, rect_of(x, L.sy, w, L.sh), t > 1 ? t / 2 : 1, c);
+        }
+    }
+}
+
+/* I1522 T20: a key in TV mode, from the main window or the AirPlay window. Returns SEL_TV_KEY_* after acting on it. */
+static int tv_mode_key(desk* d, uint32_t code) {
+    int scene = d->tv_scene, k = sel_tv_key(code, &scene);
+    if (k == SEL_TV_KEY_SCENE) {
+        d->tv_scene = scene;
+    } else if (k == SEL_TV_KEY_GRID) {
+        d->tv_grid = !d->tv_grid;
+    }
+    d->repaint = 1;
+    d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+    return k;
+}
+
+/* I1522 T20: tv.mode on puts the TV scenes full screen on this display; off returns to the stored layout. */
+static void tv_mode_set(desk* d, const char* v) {
+    d->tv_mode = strcmp(v, "on") == 0;
+    sel_uim_set_layout(&d->uim, d->tv_mode ? "visual" : desk_pref(d, "ui.desktop.mode", "full"));
+#ifdef SELECTA_DESKTOP_SDL
+    if (d->sdl != NULL) {
+        desk_sdl_set_fullscreen(d->sdl, d->tv_mode);
+    }
+#endif
+    d->repaint = 1;
+    d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+}
+
+#ifdef SELECTA_DESKTOP_SDL
+static int desk_make_canvas(desk* d, const char* size, int32_t def_w, int32_t def_h);
+
+static void tv_close(desk* d) {
+    desk_sdl_tv_close(d->sdl);
+    if (d->tv_canvas != NULL) {
+        d->host->mem_free(d->host, d->tv_canvas->pixels);
+        d->host->mem_free(d->host, d->tv_canvas);
+        d->tv_canvas = NULL;
+    }
+}
+
+/* I1390b3 (design 2026-11-25-i1390b-tv-screen.md sections 3 and 4): the TV screen. With Settings > TV Screen on, a
+ * borderless full-screen window opens by itself on a display other than the main window's (the Apple TV as an AirPlay
+ * display) and shows the TV page at TV Resolution, redrawn at most TV Frame Rate times a second. Closing that window
+ * keeps it closed until the displays change or the setting is switched off and on. */
+/* I1390d: tv.screen is display (the I1390b3 window), airplay (the stream) or off. Any other value (the old check row's
+ * "on", "1", "0") reads as display, as the Settings cycle row shows it (choice index 0). */
+enum { TV_OFF = 0, TV_DISPLAY = 1, TV_AIRPLAY = 2 };
+static int tv_mode_of(const desk* d) {
+    const char* v = desk_pref(d, "tv.screen", "display");
+    return strcmp(v, "off") == 0 ? TV_OFF : strcmp(v, "airplay") == 0 ? TV_AIRPLAY : TV_DISPLAY;
+}
+
+static void tv_air_stop(desk* d) {
+    (void)desk_sdl_tv_stream(d->sdl, NULL);
+    (void)sel_engine_tv_frame(d->engine, NULL, 0u, 0u, 0u);
+    if (strcmp(desk_pref(d, "output.device", ""), SEL_OUT_DEVICE_AIRPLAY_VIDEO) == 0) {
+        desk_send(d, "PREF_SET output.device \"" SEL_OUT_DEVICE_AIRPLAY_ROUTE "\"");
+    }
+    d->tv_air = 0;
+}
+
+/* I1390d (design 2026-11-25-i1390d-airplay-video.md section 3): with TV Screen on AirPlay the output encodes the stream
+ * (output.device selecta:airplay-video) and the video picker's player plays its URL; the device menu row's route pick
+ * sends that player to the Apple TV. If the stream fails or leaves the receiver, Selecta falls back to AirPlay audio and
+ * the TV window, and the Settings row says why. Returns the mode tv_tick draws for. */
+static int tv_air_tick(desk* d) {
+    int mode = tv_mode_of(d), st;
+    char url[256];
+    if (mode != TV_AIRPLAY) {
+        if (d->tv_air > 0) {
+            tv_air_stop(d);
+        }
+        d->tv_air = 0;
+        return mode;
+    }
+    if (d->tv_air < 0) {
+        return TV_DISPLAY; /* fell back; the PREF_SET tv.screen "display" is not applied yet */
+    }
+    if (d->tv_air == 0) {
+        d->tv_air = 1;
+        d->tv_why[0] = '\0';
+        if (strcmp(desk_pref(d, "output.device", ""), SEL_OUT_DEVICE_AIRPLAY_VIDEO) != 0) {
+            desk_send(d, "PREF_SET output.device \"" SEL_OUT_DEVICE_AIRPLAY_VIDEO "\"");
+        }
+    }
+    if (!sel_engine_tv_stream_url(d->engine, url, sizeof url)) {
+        return mode; /* the output is still switching */
+    }
+    st = desk_sdl_tv_stream(d->sdl, url);
+    if (st == 2) {
+        d->tv_air = 2;
+    } else if (st < 0 || (d->tv_air == 2 && st == 1)) {
+        snprintf(d->tv_why, sizeof d->tv_why, "%s", st < 0 ? "AirPlay stream failed" : "Apple TV disconnected");
+        tv_air_stop(d);
+        d->tv_air = -1;
+        desk_send(d, "PREF_SET tv.screen \"display\"");
+        d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+        return TV_DISPLAY;
+    }
+    return mode;
+}
+
+static void tv_tick(desk* d) {
+    uint32_t ev = desk_sdl_tv_events(d->sdl), now, fps;
+    sel_rp_position tp;
+    sel_gui_canvas* main_cv;
+    int mode = tv_air_tick(d);
+    if ((ev & DESK_SDL_TV_CLOSE) != 0u || (d->tv_canvas != NULL && d->tv_cv_mode != mode)) {
+        tv_close(d);
+    }
+    if (d->tv_canvas != NULL) { /* I1522 T20: keys on the AirPlay window pick the scene; Escape closes it until the display changes */
+        uint32_t key = desk_sdl_tv_key(d->sdl);
+        int k = key != 0u ? tv_mode_key(d, key) : SEL_TV_KEY_NONE;
+        if (k == SEL_TV_KEY_EXIT) {
+            tv_close(d);
+            return;
+        }
+        if (k != SEL_TV_KEY_NONE) {
+            d->tv_last_ms = 0u;
+        }
+    }
+    if (mode == TV_OFF) {
+        tv_close(d);
+        d->tv_tried = 0;
+        return;
+    }
+    if (mode == TV_AIRPLAY && d->tv_canvas == NULL) { /* the stream takes the TV page; no window */
+        main_cv = d->canvas;
+        d->canvas = NULL;
+        if (desk_make_canvas(d, desk_pref(d, "tv.resolution", "1920x1080"), 1920, 1080)) {
+            d->tv_canvas = d->canvas;
+            d->tv_cv_mode = mode;
+        }
+        d->canvas = main_cv;
+        d->tv_last_ms = 0u;
+        d->tv_asked = 0;
+        d->tv_tried = 0;
+    }
+    if (mode == TV_DISPLAY && (ev & DESK_SDL_TV_DISPLAYS) != 0u) {
+        if (d->tv_canvas != NULL && desk_sdl_tv_display(d->sdl) == 0u) { /* the AirPlay display went away */
+            tv_close(d);
+        }
+        d->tv_tried = 0;
+    }
+    if (mode == TV_DISPLAY && d->tv_canvas == NULL && !d->tv_tried) {
+        uint32_t disp = desk_sdl_tv_display(d->sdl);
+        d->tv_tried = 1;
+        main_cv = d->canvas;
+        d->canvas = NULL;
+        if (disp != 0u && desk_make_canvas(d, desk_pref(d, "tv.resolution", "1920x1080"), 1920, 1080)) {
+            d->tv_canvas = d->canvas;
+            d->tv_cv_mode = mode;
+            if (!desk_sdl_tv_open(d->sdl, disp, d->tv_canvas->w, d->tv_canvas->h)) {
+                d->canvas = main_cv;
+                tv_close(d);
+            }
+        }
+        d->canvas = main_cv;
+        d->tv_last_ms = 0u;
+        d->tv_asked = 0;
+    }
+    if (d->tv_canvas == NULL) {
+        return;
+    }
+    tp = shown_pos(d, 1);
+    if (!d->tr_page && (!d->tv_asked || d->tv_order != tp.order || d->tv_row != tp.row)) { /* the Tracker page asks when it shows */
+        uint32_t n = 33u, lo = tp.row > n / 2u ? tp.row - n / 2u : 0u; /* enough rows for the TV pattern area at 4K */
+        if (sel_engine_pattern_request(d->engine, tp.order, lo, n) != 0u) {
+            d->tv_asked = 1;
+            d->tv_order = tp.order;
+            d->tv_row = tp.row;
+        }
+    }
+    fps = (uint32_t)strtoul(desk_pref(d, "tv.fps", "30"), NULL, 10);
+    fps = fps < 1u ? 1u : fps > 60u ? 60u : fps;
+    now = desk_prof_clock(d);
+    if (d->tv_last_ms != 0u && now - d->tv_last_ms < 1000u / fps) {
+        return;
+    }
+    d->tv_last_ms = now != 0u ? now : 1u;
+    main_cv = d->canvas;
+    d->canvas = d->tv_canvas;
+    draw_tvscene(d);
+    d->canvas = main_cv;
+    if (mode == TV_AIRPLAY) { /* ARGB8888 words are BGRA bytes on the Mac */
+        (void)sel_engine_tv_frame(d->engine, d->tv_canvas->pixels, (uint32_t)d->tv_canvas->w, (uint32_t)d->tv_canvas->h,
+                                  (uint32_t)d->tv_canvas->w * 4u);
+    } else {
+        desk_sdl_tv_present(d->sdl, d->tv_canvas);
+    }
+    (void)sel_gui_present(d->tv_canvas);
+}
+#endif
+
 static void draw_trackerpage(desk* d) {
     const sel_state* st = sel_engine_state(d->engine);
+    const sel_rp_position sp = shown_pos(d, 0); /* I1390b5: the row the speakers play now, not the one just rendered */
     const sel_pattern_view* v = st->pattern;
     sel_gui_rect mn = draw_panel(d, "main");
     int32_t mg = lpx(d, HOME_MARGIN), rad = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]);
@@ -8300,8 +10073,8 @@ static void draw_trackerpage(desk* d) {
             draw_text(d, rect_of(mn.x + mg, mn.y + lpx(d, page_y(d, TR_HEAD_Y)), mn.w - 2 * mg, lpx(d, TR_ROW_H)), "No pattern data", 0, 13, muted);
         } else {
             uint32_t cols = v->channels < tr_cols_fit(d, mn) ? v->channels : tr_cols_fit(d, mn);
-            snprintf(buf, sizeof buf, "Order %u of %u, Pattern %u, Row %u of %u", (unsigned)(st->song.pattern_pos.order + 1u),
-                     (unsigned)v->info.orders, (unsigned)st->song.pattern_pos.pattern, (unsigned)(st->song.pattern_pos.row + 1u),
+            snprintf(buf, sizeof buf, "Order %u of %u, Pattern %u, Row %u of %u", (unsigned)(sp.order + 1u),
+                     (unsigned)v->info.orders, (unsigned)sp.pattern, (unsigned)(sp.row + 1u),
                      (unsigned)v->info.rows);
             draw_text(d, rect_of(mn.x + mg, mn.y + lpx(d, page_y(d, TR_HEAD_Y)), mn.w - 2 * mg, lpx(d, TR_ROW_H)), buf, 0, 13, muted);
             for (c = 0; c < cols; c++) {
@@ -8312,7 +10085,7 @@ static void draw_trackerpage(desk* d) {
             /* The playing row holds the middle slot and the pattern scrolls past it; slots before row 0 or past the last
              * row stay blank, and rows the answered window does not hold (yet) are skipped (I283). */
             for (r = 0; r < fit; r++) {
-                int64_t srow = (int64_t)st->song.pattern_pos.row + (int64_t)r - (int64_t)(fit / 2u);
+                int64_t srow = (int64_t)sp.row + (int64_t)r - (int64_t)(fit / 2u);
                 uint32_t row = (uint32_t)srow;
                 sel_gui_rect rr = tr_row_rect(d, mn, r);
                 int at = r == fit / 2u;
@@ -8320,7 +10093,7 @@ static void draw_trackerpage(desk* d) {
                     sel_gui_round_rect(d->canvas, rr, rad, acc);
                     d->tr_bar = r;
                 }
-                if (srow < 0 || row >= v->info.rows || v->order != st->song.pattern_pos.order || row < v->row_lo ||
+                if (srow < 0 || row >= v->info.rows || v->order != sp.order || row < v->row_lo ||
                     row >= v->row_lo + v->row_n) {
                     continue;
                 }
@@ -8360,7 +10133,7 @@ static void draw_trackerpage(desk* d) {
         }
     }
     if (d->tr_tab == 0u && v != NULL && v->valid) {
-        uint32_t pos = (uint32_t)st->song.pattern_pos.order << 16 | st->song.pattern_pos.row;
+        uint32_t pos = (uint32_t)sp.order << 16 | sp.row;
         if (d->tr_draws > 0u && pos != d->tr_pos) {
             d->tr_moves++;
         }
@@ -8376,7 +10149,7 @@ static void draw_trackerpage(desk* d) {
 static void tr_tick(desk* d) {
     const sel_state* st = sel_engine_state(d->engine);
     sel_gui_rect mn = region_rect(d, "main");
-    uint32_t n = tr_rows_fit(d, mn), row = st->song.pattern_pos.row, order = st->song.pattern_pos.order, sig;
+    uint32_t n = tr_rows_fit(d, mn), row = shown_pos(d, 0).row, order = shown_pos(d, 0).order, sig;
     if (n > 0u && (!d->tr_asked || d->tr_order != order || d->tr_row != row || d->tr_qid != st->song.queue_id)) {
         uint32_t lo = row > n / 2u ? row - n / 2u : 0u;
         if (sel_engine_pattern_request(d->engine, order, lo, n) != 0) {
@@ -8464,6 +10237,7 @@ static void draw_songinfo(desk* d) {
     memset(&d->si_composer, 0, sizeof d->si_composer);
     memset(d->si_fk, 0, sizeof d->si_fk);
     d->si_csdb_n = 0u;
+    d->si_link.w = 0; /* I285n2h */
     si_walk_from_top(d, st, si_draw_row);
     sel_gui_clip_pop(d->canvas);
     if (d->si_rows == 0u) {
@@ -8500,6 +10274,10 @@ static int si_pointer(desk* d, const sel_gui_input* ev) {
             d->uim.dirty |= SEL_UIM_DIRTY_ALL;
             return 1;
         }
+    }
+    if (d->si_link.w > 0 && in_rect(d->si_link, ev->x, ev->y) && strncmp(d->si_link_url, "http", 4) == 0) { /* I285n2h */
+        desk_open_url(d->si_link_url);
+        return 1;
     }
     for (k = 0; k < d->si_csdb_n; k++) { /* I1440l2: a CSDb release opens its csdb.dk page in the browser (the I1384b path) */
         if (in_rect(d->si_csdb[k].r, ev->x, ev->y)) {
@@ -9218,6 +10996,9 @@ static const char* library_dump_build(desk* d) {
                                   (st->queue[i].flags & SEL_QUEUE_FLAG_DIVIDER) != 0u ? "divider" : "song", (unsigned)i, (int)nx.x,
                                   (int)nx.y, (int)nx.w, (int)nx.h, (unsigned)i, (int)dl.x, (int)dl.y, (int)dl.w, (int)dl.h,
                                   (unsigned)i, st->queue_text + st->queue[i].path_offset);
+            char qn[256];
+            queue_title_show(d, st, i, qn, sizeof qn); /* I1522-YTNAME: the shown name, title for youtube: rows */
+            o = dump_put(d, o, "qname %u %s\n", (unsigned)i, qn);
         }
     }
     if (d->si_page && o + 100u < sizeof d->library_dump) {
@@ -9378,6 +11159,7 @@ static const char* library_dump_build(desk* d) {
     }
     if (o + 300u < sizeof d->library_dump) { /* the Now Playing page text (I361) */
         o = dump_put(d, o, "np_page_text title=[%s] artist=[%s] font_misses=%u\n", d->np_text_title, d->np_text_artist, (unsigned)d->font_misses);
+        o = dump_put(d, o, "np_page_next [%s]\n", d->np_text_next);
     }
     if (o + 300u < sizeof d->library_dump) { /* the page title box and what sits below it, every page (I545) */
         sel_gui_rect pm = panel_rect(d, "main");
@@ -9493,6 +11275,11 @@ static const char* library_dump_build(desk* d) {
                               dlg_button_rect(d, 1u).y, dlg_button_rect(d, 1u).w, dlg_button_rect(d, 1u).h,
                               lib_clear_rect(d, panel_rect(d, "main")).x, lib_clear_rect(d, panel_rect(d, "main")).y,
                               lib_clear_rect(d, panel_rect(d, "main")).w, lib_clear_rect(d, panel_rect(d, "main")).h);
+        o = dump_put(d, o, "tv mode=%d scene=%d visual=%d frames=%u gap_avg_ms=%u gap_max_ms=%u cost_avg_ms=%u cost_max_ms=%u size=%dx%d\n", d->tv_mode,
+                     d->tv_scene, d->uim.layout == SEL_UIM_LAYOUT_VISUAL, (unsigned)d->tv_fr_n,
+                     (unsigned)(d->tv_fr_n > 1u ? d->tv_gap_sum / (d->tv_fr_n - 1u) : 0u), (unsigned)d->tv_gap_max,
+                     (unsigned)(d->tv_fr_n > 0u ? d->tv_cost_sum / d->tv_fr_n : 0u), (unsigned)d->tv_cost_max, (int)d->canvas->w,
+                     (int)d->canvas->h); /* I1522 T20c/d; I1522-FPS: frame pacing (60 fps = gap 16-17) and cost per frame */
 #ifdef SELECTA_DESKTOP_SDL
         o = dump_put(d, o, "window raise_count=%u\n", d->sdl != NULL ? (unsigned)desk_sdl_raises(d->sdl) : 0u); /* I501 */
 #endif
@@ -11342,7 +13129,7 @@ static void set_commit(desk* d) {
 static int32_t set_max_q16(const desk* d) {
     sel_gui_rect mn = region_rect(d, "main");
     int32_t over = lpx(d, 16 + SET_HEAD_H) + (int32_t)sel_uim_pref_row_count() * lpx(d, SET_ROW_H) + lpx(d, 16) - mn.h;
-    over += lpx(d, SET_ROW_H); /* I1223f: the support files row */
+    over += 2 * lpx(d, SET_ROW_H); /* I1223f: the support files row; I1530c: the Raspberry Pi helper row */
     over += d->about.count > 0u ? lpx(d, 2 * SET_HEAD_H) + (int32_t)d->about.count * lpx(d, SET_CREDIT_H) : lpx(d, SET_HEAD_H);
     return over > 0 ? (int32_t)(((int64_t)over << 16) / (lpx(d, 1) > 0 ? lpx(d, 1) : 1)) : 0;
 }
@@ -11367,12 +13154,17 @@ static void draw_settings(desk* d) {
     draw_text(d, rect_of(mn.x + margin, y, mn.w - 2 * margin, lpx(d, SET_HEAD_H)), "Settings", 1, 32, text);
     y += lpx(d, SET_HEAD_H);
     d->set_rows = 0u;
-    for (i = 0; i < n && i < 24u; i++) {
+    for (i = 0; i < n && i < SEL_UIM_PREF_ROWS_MAX; i++) {
         const sel_uim_pref_row* r = sel_uim_pref_row_at(i);
         const char* cur = desk_pref(d, r->key, "");
         sel_gui_rect row = rect_of(mn.x + margin, y, mn.w - 2 * margin, rh), c = rect_of(row.x + row.w - cw, y + (rh - lpx(d, 32)) / 2, cw, lpx(d, 32));
         sel_gui_fill_rect(d->canvas, rect_of(row.x, y + rh - 1, row.w, 1), ARGB(d->theme.token[SEL_GUI_TOKEN_DIVIDER]));
         draw_text(d, rect_of(row.x, y, row.w - cw - lpx(d, 16), rh), r->label, 0, 14, text);
+        if (d->tv_why[0] != '\0' && strcmp(r->key, "tv.screen") == 0) { /* I1390d: why the AirPlay stream fell back */
+            const sel_gui_atlas* at = desk_font(d, 0, 14);
+            int32_t lw = (at != NULL ? sel_gui_text_width(at, r->label, strlen(r->label)) : 0) + lpx(d, 12);
+            draw_text(d, rect_of(row.x + lw, y, row.w - cw - lpx(d, 16) - lw, rh), d->tv_why, 0, 13, muted);
+        }
         if (r->ui == (uint32_t)SEL_UIM_PREF_CYCLE) {
             char v[48];
             sel_uim_pref_choice(r->choices, sel_uim_pref_choice_index(r->choices, cur), v, sizeof v);
@@ -11459,6 +13251,18 @@ static void draw_settings(desk* d) {
                     can ? text : muted);
         y += rh;
     }
+    /* I1530c: the Raspberry Pi helper row, the same shape: status on the left, Find on the right. */
+    {
+        const sel_state* st = sel_engine_state(d->engine);
+        sel_gui_rect row = rect_of(mn.x + margin, y, mn.w - 2 * margin, rh);
+        d->pi_btn = rect_of(row.x + row.w - cw, y + (rh - lpx(d, 32)) / 2, cw, lpx(d, 32));
+        sel_gui_fill_rect(d->canvas, rect_of(row.x, y + rh - 1, row.w, 1), ARGB(d->theme.token[SEL_GUI_TOKEN_DIVIDER]));
+        draw_text(d, rect_of(row.x, y, row.w / 3, rh), SEL_UIM_PI_ROW_LABEL, 0, 14, text);
+        draw_text(d, rect_of(row.x + row.w / 3, y, row.w - cw - row.w / 3 - lpx(d, 16), rh), sel_uim_pi_status(st->pi_status, desk_pref(d, "pi.address", "")),
+                  0, 13, muted);
+        draw_button(d, d->pi_btn, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]), SEL_UIM_PI_FIND_LABEL, 13, text);
+        y += rh;
+    }
     /* I706d: About and Credits under the rows, one card per bundled module that credits its upstream (its CREDITS.txt). */
     y += lpx(d, 8);
     draw_text(d, rect_of(mn.x + margin, y, mn.w - 2 * margin, lpx(d, SET_HEAD_H)), sel_uim_about_heading(), 1, 24, text);
@@ -11525,6 +13329,12 @@ static int settings_click(desk* d, int32_t x, int32_t y) {
             d->sup_sends++;
             desk_send(d, "SUPPORT_GET \"beepola\" \"get\"");
         }
+        return 1;
+    }
+    if (in_rect(d->pi_btn, x, y)) { /* I1530c */
+        d->set_clicks++;
+        d->pi_sends++;
+        desk_send(d, "PI_FIND");
         return 1;
     }
     for (i = 0; i < n && i < d->set_rows; i++) {
@@ -11621,6 +13431,10 @@ static void draw_home_content(desk* d) {
         draw_songinfo(d);
         return;
     }
+    if (d->tv_page) {
+        draw_tvpage(d);
+        return;
+    }
     if (d->tr_page) {
         draw_trackerpage(d);
         return;
@@ -11693,7 +13507,7 @@ static void draw_home_content(desk* d) {
         int hovered = d->hover_tile > 0 && (uint32_t)d->hover_tile - 1u == i;
         uint32_t panel = ARGB(d->theme.token[SEL_GUI_TOKEN_PANEL]);
         uint32_t pc_slot = 0; /* I691b: family + 1 of the platform cover this tile drew, 0 = real art */
-        queue_title_show(st, i, name, sizeof name);
+        queue_title_show(d, st, i, name, sizeof name);
         queue_format(st, i, format, sizeof format);
         sel_gui_fill_rect(d->canvas, t, panel); /* the corners blend with the panel, not with the last frame's card */
         sel_gui_round_rect(d->canvas, t, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]),
@@ -12022,6 +13836,7 @@ static void desk_page_flags(desk* d, desk_page pg) {
     d->si_y_q16 = 0; /* I298: the info list starts at the top on every entry */
     d->viz_page = pg == SEL_UIM_PG_VIZ;
     d->tr_page = pg == SEL_UIM_PG_TRACKER;
+    d->tv_page = pg == SEL_UIM_PG_TV;
     d->tr_asked = 0u;
     d->np_page = pg == SEL_UIM_PG_NOWPLAYING;
     d->search_on = 0;
@@ -13765,11 +15580,6 @@ static uint32_t np_art_average(const desk* d, sel_gui_rect ar) {
     return n == 0u ? ARGB(d->theme.token[SEL_GUI_TOKEN_HEADER_TINT]) : 0xFF000000u | ((r / n) << 16) | ((g / n) << 8) | (b / n);
 }
 
-static const char* np_basename(const char* path) {
-    const char* slash = strrchr(path, '/');
-    return slash != NULL ? slash + 1 : path;
-}
-
 static void draw_nowplaying(desk* d) {
     const sel_uim_frame* f = &d->uim.frame;
     const sel_state* st = sel_engine_state(d->engine);
@@ -13793,7 +15603,7 @@ static void draw_nowplaying(desk* d) {
         return;
     }
     draw_panel(d, "detail");
-    ln = sel_uim_np_lines(&d->uim, st, L, SEL_UIM_NP_LINES_MAX);
+    ln = sel_uim_np_lines(&d->uim, st, d->engine, L, SEL_UIM_NP_LINES_MAX);
     ctx = sel_uim_np_find(L, ln, SEL_UIM_NP_CONTEXT, 0u)->val; /* I619: the playlist, else the release, else "Now Playing" */
     tl = sel_uim_np_find(L, ln, SEL_UIM_NP_TITLE, 0u);
     al = sel_uim_np_find(L, ln, SEL_UIM_NP_ARTIST, 0u);
@@ -13812,7 +15622,8 @@ static void draw_nowplaying(desk* d) {
     d->np_art = ar;
     d->np_panel = pn;
     d->cover_square = 1;
-    if (cover_draw(d, ar, st->song.path, 0)) { /* I692: the full-bleed cover; np_art_average below reads the pixels it drew */
+    d->video_on = st->song.video_url != NULL; /* the song card is drawn only on SONG frames: the turn asks for them while video plays */
+    if (video_draw(d, ar, 0) || cover_draw(d, ar, st->song.path, 0)) { /* I692: the full-bleed cover (I285g-4: or the video frame); np_art_average below reads the pixels it drew */
         d->cover_np++;
         d->pc_np = 0;
     } else {
@@ -14101,7 +15912,11 @@ static void draw_nowplaypage(desk* d) {
     sel_gui_clip_push(d->canvas, mn);
     draw_text(d, rect_of(mn.x + mg, mn.y + lpx(d, 12), mn.w - 2 * mg - lpx(d, 80), lpx(d, page_title_h(d))), "Now Playing", 1, 32, text);
     ar = rect_of(mn.x + mg, mn.y + lpx(d, page_y(d, 64)), side, side);
-    if (cover_draw(d, ar, st->song.path, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]))) { /* I692 */
+    d->video_on = sel_engine_state(d->engine)->song.video_url != NULL;
+    if (video_draw(d, ar, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]))) { /* I285g-4: no scrim over video */
+        d->cover_np++;
+        d->pc_page = 0;
+    } else if (cover_draw(d, ar, st->song.path, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]))) { /* I692 */
         d->cover_np++;
         d->pc_page = 0;
         cover_overlay_text(d, ar, st->song.path, f->artist, f->title); /* I1488 */
@@ -14128,11 +15943,16 @@ static void draw_nowplaypage(desk* d) {
     }
     y += lpx(d, 104);
     draw_text(d, rect_of(x, y, mn.x + mn.w - x - mg, lpx(d, 20)), "Next in Queue", 1, 13, muted);
+    d->np_text_next[0] = '\0';
     y += lpx(d, 26);
     for (k = 0; k < st->queue_count && st->queue[k].id != st->queue_playing; k++) {
     }
     for (first = ++k; k < st->queue_count && k - first < 8u && y + lpx(d, 24) < mn.y + mn.h; k++, y += lpx(d, 26) + sp / 4) {
-        draw_text(d, rect_of(x, y, mn.x + mn.w - x - mg, lpx(d, 24)), np_basename(st->queue_text + st->queue[k].path_offset), 0, 14, text);
+        char qn[256];
+
+        queue_title_show(d, st, k, qn, sizeof qn); /* I1522-YTNAME4: the same name as the Queue page and the side panel, not the path's last part */
+        if (k == first) snprintf(d->np_text_next, sizeof d->np_text_next, "%s", qn);
+        draw_text(d, rect_of(x, y, mn.x + mn.w - x - mg, lpx(d, 24)), qn, 0, 14, text);
     }
     sel_gui_clip_pop(d->canvas);
     sel_gui_dirty_add(d->canvas, mn);
@@ -14694,6 +16514,7 @@ static void desk_advance(desk* d, uint32_t ms) {
         sel_gui_timeline_advance(&d->tl, d->now_ms);
         desk_side_step(d);
         sel_uim_update(&d->uim, sel_engine_state(d->engine));
+        desk_queue_text_follow(d);
         desk_timers_tick(d);
         if (d->slide_live_until > d->now_ms && d->art != NULL) { /* I1384b: the still a switch asked for lands before the next virtual second, as on a live clock */
             uint32_t spins = 0u;
@@ -14898,7 +16719,16 @@ static int desk_send(desk* d, const char* line) {
     /* The pool is decode scratch only: the engine copies string arguments into its command slot on send (I1082b). */
     char pool[512];
     d->sends++;
-    return sel_engine_send_line(d->engine, line, pool, sizeof pool) == SEL_CODEC_OK;
+    if (sel_engine_send_line(d->engine, line, pool, sizeof pool) != SEL_CODEC_OK) {
+        return 0;
+    }
+    if (strncmp(line, "PREF_SET tv.mode ", 17) == 0) {
+        /* I1522 T20c: every way in or out of TV mode (key, menu, Escape) applies at once, not on the echo, so the next key
+         * already sees the new mode; the echo of this send is then skipped, else a late "on" echo re-enters TV mode. */
+        tv_mode_set(d, line + 17);
+        d->tv_sent++;
+    }
+    return 1;
 }
 
 /* A click on transport slot i fires the action the button names: its table line, or for the subsong buttons the line
@@ -15383,14 +17213,15 @@ static int overlay_click(desk* d, const sel_gui_input* ev) {
 
 /* A key event (DUI-P3-3). Order: the search field takes printable keys while focused; Tab moves the focus; `/` focuses
  * the search; a bound key fires its action; Up and Down move the list cursor. Returns 1 when the picture changed. */
-/* Ctrl+Plus, Ctrl+Minus and Ctrl+0 step the UI Zoom through 75, 100, 125, 150 and back to the backend default (I458).
- * The change lasts for the session (there is no host pref write path yet, ledger row I459). Returns 1 when the key was
+/* Ctrl+Plus and Ctrl+Minus step the UI Zoom through 75, 100, 125, 150 (I458). Ctrl+0 is not a zoom key: it is TV Mode
+ * (action tv_mode, "C-0", I1522 T20d); eating it here kept Command-0 from ever reaching the keymap. The change lasts
+ * for the session (there is no host pref write path yet, ledger row I459). Returns 1 when the key was
  * a zoom key. */
 static int desk_zoom_key(desk* d, const sel_gui_input* ev) {
     static const int32_t steps[] = {75, 100, 125, 150};
     int32_t cur = d->zoom_pct == 0 ? 100 : d->zoom_pct, next = d->zoom_pct;
     int i, at = 1;
-    if ((ev->mods & TXT_MOD_CTRL) == 0u || (ev->code != '+' && ev->code != '=' && ev->code != '-' && ev->code != '0')) {
+    if ((ev->mods & TXT_MOD_CTRL) == 0u || (ev->code != '+' && ev->code != '=' && ev->code != '-')) {
         return 0;
     }
     for (i = 0; i < 4; i++) {
@@ -15398,9 +17229,7 @@ static int desk_zoom_key(desk* d, const sel_gui_input* ev) {
             at = i;
         }
     }
-    if (ev->code == '0') {
-        next = d->zoom_default;
-    } else if (ev->code == '-') {
+    if (ev->code == '-') {
         next = steps[at > 0 ? at - 1 : 0];
     } else {
         next = steps[at < (d->baked_zoom ? 1 : 3) ? at + 1 : (d->baked_zoom ? 1 : 3)]; /* I587: 75 and 100 are the baked scales */
@@ -15729,6 +17558,18 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
     if (d->dlg_open) { /* the confirm dialog owns the keyboard */
         return dlg_key(d, ev);
     }
+    if (ev->mods == TXT_MOD_ALT && ev->code == 13u) { /* Johan 2026-11-26: Alt+Enter toggles TV fullscreen, as in games and players */
+        (void)desk_send(d, d->tv_mode ? "PREF_SET tv.mode off" : "PREF_SET tv.mode on");
+        return 1;
+    }
+    if (d->tv_mode) { /* I1522 T20: TV mode owns the keyboard: 1-6 scenes, G grid, Escape leaves */
+        /* LOOK6: Shift-Tab is the one key with a modifier the TV mode takes (previous scene) */
+        uint32_t tv_code = ev->mods == TXT_MOD_SHIFT && ev->code == 9u ? SEL_TV_CODE_BACK_TAB : ev->code;
+        if ((ev->mods == 0u || tv_code == SEL_TV_CODE_BACK_TAB) && tv_mode_key(d, tv_code) == SEL_TV_KEY_EXIT) {
+            (void)desk_send(d, "PREF_SET tv.mode off"); /* applied at once in desk_send; the pref keeps it off after a restart */
+        }
+        return 1;
+    }
     if (d->uim.layout == SEL_UIM_LAYOUT_VISUAL && ev->code == 27u && ev->mods == 0u) {
         /* Johan 2026-11-10: "i still cant exit the fullscreen effect". Escape leaves the visual layout through the Full Layout
          * action (C-1); before, it fell through to the quit question (I623), drawn under the visualizer and so invisible. */
@@ -15825,7 +17666,20 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
         }
         if (ev->code == 27u) {
             d->search_pending = 0; /* Escape leaves without a search */
+            d->link_key[0] = '\0'; /* I285n2i: and drops an armed Add Online Link */
             d->focus = -1; /* I1151: no stop keeps the focus, as a click elsewhere in main (stop 0 was the sidebar) */
+        } else if (ev->code == 13u && d->link_key[0] != '\0') { /* I285n2i: the armed Add Online Link takes the typed URL */
+            char line[1200];
+            if (sel_uim_link_line(0u, d->link_key, d->query, line, sizeof line) > 0u) {
+                desk_send(d, line);
+                desk_toast(d, "Online Link added");
+            } else {
+                desk_toast(d, "Not an online link");
+            }
+            d->link_key[0] = '\0';
+            d->qlen = 0u;
+            d->query[0] = '\0';
+            d->focus = -1;
         } else if (ev->code == 13u && (strncmp(d->query, "http://", 7u) == 0 || strncmp(d->query, "https://", 8u) == 0)) {
             /* I725a: a typed or pasted stream URL (a stream, or a .pls / .m3u list of streams) is saved to the
              * "Streams" playlist and played; the ICY title reaches the now-playing bar through the engine. */
@@ -17043,6 +18897,19 @@ static void desk_import_follow(desk* d) {
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;
 }
 
+/* I285v: a playlist search hit became a playlist; open its page so the songs are listed (the name comes from the engine page). */
+static void desk_expand_follow(desk* d) {
+    sel_engine_stats es;
+    sel_engine_stats_get(d->engine, &es);
+    if (es.expand_runs == d->expand_seen) {
+        return;
+    }
+    d->expand_seen = es.expand_runs;
+    desk_page_goto(d, SEL_UIM_PG_COLLECTION);
+    d->side_stale = 1u;
+    pls_open(d, es.expand_id, NULL);
+}
+
 /* Both playlist jobs report through here: a failure toast replaces the count toast of the same run. */
 static void desk_playlist_job_follow(desk* d) {
     sel_engine_stats es;
@@ -17055,6 +18922,7 @@ static void desk_playlist_job_follow(desk* d) {
         return;
     }
     desk_import_follow(d);
+    desk_expand_follow(d);
     desk_addf_follow(d);
 }
 
@@ -17998,17 +19866,27 @@ static void desk_close(void* state) {
         free(d->qg.pool);
         art_close(d->art);
         free(d->slide_mix);
+        free(d->tv_bd);
+        free(d->tv_bd_old);
+        free(d->tv_prev);
         desk_free_icons(d);
         for (i = 0; i < 2 * DESK_SIZES; i++) {
             desk_atlas_free(d->atlas[i / DESK_SIZES][i % DESK_SIZES]);
         }
+        tv_atlas_reset(d);
 #ifdef SELECTA_DESKTOP_SDL
+        tv_close(d);
         desk_sdl_close(d->sdl);
 #endif
         if (d->canvas != NULL) {
             if (d->viz_px != NULL) {
                 d->host->mem_free(d->host, d->viz_px);
             }
+#ifdef DESK_VIDEO
+            if (d->video_px != NULL) {
+                d->host->mem_free(d->host, d->video_px);
+            }
+#endif
             if (d->viz_cv != NULL) {
                 d->host->mem_free(d->host, d->viz_cv);
             }
@@ -18504,7 +20382,10 @@ static void* desk_open(const sel_ui_open_args* a) {
     d->art = art_open(a->art);
     sel_gui_timeline_init(&d->tl);
     sel_uim_init(&d->uim);
-    (void)sel_uim_set_layout(&d->uim, desk_pref(d, "ui.desktop.mode", "full")); /* I1250: the stored mode; PREFS_CHANGED only reports later changes */
+    if (strcmp(desk_pref(d, "tv.mode", "off"), "on") == 0) { /* I1522 T20: left in TV mode last run; Escape leaves it */
+        tv_mode_set(d, "on");
+    }
+    (void)sel_uim_set_layout(&d->uim, d->tv_mode ? "visual" : desk_pref(d, "ui.desktop.mode", "full")); /* I1250: the stored mode; PREFS_CHANGED only reports later changes */
     sel_uim_update(&d->uim, sel_engine_state(d->engine));
     if (d->pl_page || d->songs) { /* the folders source holds the saved playlists: the page lists them, the songs view drops onto them */
         desk_send(d, "VIEW_SOURCE folders");
@@ -18556,6 +20437,13 @@ static void desk_on_event(void* state, const sel_message* evt) {
         uint32_t before = d->uim.layout;
         sel_uim_set_layout(&d->uim, evt->args[1].v.s);
         d->repaint |= before != d->uim.layout; /* a layout change repaints the whole canvas */
+    }
+    if (evt->id == SEL_EVT_PREFS_CHANGED && strcmp(evt->args[0].v.s, "tv.mode") == 0) {
+        if (d->tv_sent > 0u) {
+            d->tv_sent--; /* the echo of our own send, already applied */
+        } else {
+            tv_mode_set(d, evt->args[1].v.s);
+        }
     }
     if (evt->id == SEL_EVT_PREFS_CHANGED && strcmp(evt->args[0].v.s, "ui.desktop.viz") == 0) {
         viz_select(d, evt->args[1].v.s);
@@ -18643,6 +20531,10 @@ static void desk_on_event(void* state, const sel_message* evt) {
     }
     if (evt->id == SEL_EVT_SYSFILE_FAILED && evt->argc > 1 && evt->args[1].type == SEL_ARG_STR) {
         snprintf(d->sysfile_reason, sizeof d->sysfile_reason, "%s", evt->args[1].v.s);
+    }
+    if (evt->id == SEL_EVT_LOG && evt->argc > 0 && evt->args[0].type == SEL_ARG_STR && sel_uim_log_toast_text(evt->args[0].v.s) != NULL) {
+        desk_toast(d, sel_uim_log_toast_text(evt->args[0].v.s)); /* I285n2j2: "File missing, playing online" */
+        d->repaint = 1;
     }
     if (evt->id == SEL_EVT_ERROR && evt->argc > 0 && evt->args[0].type == SEL_ARG_STR) { /* I695b: every failed open, not only a drop */
         const char* code = evt->args[0].v.s;
@@ -18784,6 +20676,11 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
     if (d->tr_page) {
         tr_tick(d);
     }
+#ifdef SELECTA_DESKTOP_SDL
+    if (d->sdl != NULL) {
+        tv_tick(d);
+    }
+#endif
     if (d->si_page) { /* the metadata and panel rows arrive after the song opens: redraw when they change */
         d->si_acc = 2166136261u;
         si_walk_from_top(d, sel_engine_state(d->engine), si_hash_row);
@@ -18847,10 +20744,17 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
         }
     }
     sel_uim_update(&d->uim, sel_engine_state(d->engine));
+    desk_queue_text_follow(d);
     if (d->ticks > 0u && d->uim.dirty == 0u) { /* --ticks N: the mem backend has no clock, so it replays N seconds */
         d->ticks--;
         d->uim.dirty |= SEL_UIM_DIRTY_PROGRESS;
     }
+#ifdef DESK_VIDEO
+    if (d->live && d->video_on && d->now_ms - d->video_ms >= 33u) { /* I285-finish-2: the panel video, about 30 frames a second */
+        d->video_ms = d->now_ms;
+        d->uim.dirty |= SEL_UIM_DIRTY_SONG;
+    }
+#endif
     vz = viz_tick(d); /* one visualizer frame per new engine block; the turn goes on, so ticks and the script still advance */
     {
         uint32_t pend = d->uim.dirty, k;
@@ -18927,9 +20831,21 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
         if (sel_gui_timeline_running(&d->tl) > 0u) { /* a tween runs: the next step is due in 16 ms (the frame itself is drawn at the top of the turn) */
             wait_ms = 16u;
         }
+        if (d->video_on && wait_ms > 33u) { /* I285-finish-2: the Now Playing video wakes the turn for its next frame */
+            wait_ms = 33u;
+        }
         if (viz_visible(d) != 0 && wait_ms > 20u) { /* a visualizer on screen: one frame per engine block */
             wait_ms = 20u;
         }
+#ifdef SELECTA_DESKTOP_SDL
+        if (d->tv_canvas != NULL && wait_ms > 16u) { /* I1390b3: the TV screen redraws at its own frame rate, capped in tv_tick */
+            wait_ms = 16u;
+        }
+        if (d->tv_mode) { /* I1522-FPS: wake for the next TV mode frame (viz_tick); a fixed 16 ms after each frame made every gap 16 ms plus the frame */
+            int32_t due = (int32_t)(d->tv_next_ms - desk_prof_clock(d));
+            wait_ms = due <= 0 ? 0u : (uint32_t)due < wait_ms ? (uint32_t)due : wait_ms;
+        }
+#endif
         if (d->side_inflight && wait_ms > 20u) { /* I825: the sidebar list read runs in the library worker and nothing wakes this poll when it ends; waiting for the next second boundary left the old list on screen until an event came */
             wait_ms = 20u;
         }

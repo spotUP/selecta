@@ -13,6 +13,7 @@ typedef struct {
     char artist[TEXT_MAX];
     char title[TEXT_MAX];
     char format[24];
+    char genre[64]; /* Modules.pl rows only (I1521b) */
 } uhc_row;
 
 /* One row object (the '{' is consumed). */
@@ -48,6 +49,8 @@ static int uhc_read_row(FILE* f, uhc_row* u) {
                 dst = u->title, cap = sizeof u->title;
             } else if (strcmp(key, "format") == 0) {
                 dst = u->format, cap = sizeof u->format;
+            } else if (strcmp(key, "genre") == 0) {
+                dst = u->genre, cap = sizeof u->genre;
             }
             if (!sel_json_read_string(f, dst, cap)) {
                 return 0;
@@ -67,7 +70,7 @@ static int uhc_read_row(FILE* f, uhc_row* u) {
     }
 }
 
-int sel_uhc_parse(FILE* f, sel_uhc_row_fn row, void* ctx) {
+int sel_uhc_parse_ext(FILE* f, sel_uhc_row_fn row, sel_uhc_genre_fn genre, void* ctx) {
     uhc_row u;
     int delivered = 0;
     int c;
@@ -83,6 +86,9 @@ int sel_uhc_parse(FILE* f, sel_uhc_row_fn row, void* ctx) {
         if (c != '{' || !uhc_read_row(f, &u)) {
             return delivered > 0 ? delivered : -1;
         }
+        if (genre != NULL) {
+            genre(ctx, u.genre);
+        }
         r = row(ctx, u.dir, u.file, u.title, u.artist, u.format);
         delivered += r >= 0;
         if (r == 0) {
@@ -90,4 +96,8 @@ int sel_uhc_parse(FILE* f, sel_uhc_row_fn row, void* ctx) {
         }
     }
     return delivered;
+}
+
+int sel_uhc_parse(FILE* f, sel_uhc_row_fn row, void* ctx) {
+    return sel_uhc_parse_ext(f, row, NULL, ctx);
 }

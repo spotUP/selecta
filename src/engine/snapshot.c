@@ -111,6 +111,10 @@ static int copy_core(cur* c, sel_state* dst, const sel_state* src) {
         dst->view = v;
     }
     dst->viz = src->viz != NULL ? (const sel_viz_frame*)put(c, src->viz, sizeof *src->viz) : NULL;
+    /* I1390b2: the TV frame shares the main copy when it is the same frame */
+    dst->tv_viz = src->tv_viz == src->viz      ? dst->viz
+                  : src->tv_viz != NULL ? (const sel_viz_frame*)put(c, src->tv_viz, sizeof *src->tv_viz)
+                                        : NULL;
     dst->pattern = src->pattern != NULL ? (const sel_pattern_view*)put(c, src->pattern, sizeof *src->pattern) : NULL;
     dst->panel = put_list(c, src->panel, src->panel != NULL ? span(src->panel, src->panel_rows, 2u) : 0u);
     dst->stats = put_list(c, src->stats, src->stats != NULL ? span_list(src->stats, 2u) : 0u);

@@ -30,3 +30,10 @@ void sel_uim_support_status(int consent, unsigned have, unsigned total, int resu
         snprintf(out, n, "%u of %u files installed", have, total);
     }
 }
+
+const char* sel_uim_pi_status(const char* last, const char* address) {
+    if (last != NULL && last[0] != '\0') {
+        return last;
+    }
+    return address == NULL || address[0] == '\0' ? "Not set: Selecta plays without it" : "Set by hand";
+}

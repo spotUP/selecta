@@ -12,6 +12,8 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -32,46 +34,8 @@ typedef struct sndh_state {
 
 static int g_lib_ready;
 
-static int has_ext(const char* name, const char* ext) {
-    size_t n, e = strlen(ext);
-    if (name == NULL) {
-        return 0;
-    }
-    n = strlen(name);
-    if (n < e + 1u || name[n - e - 1u] != '.') {
-        return 0;
-    }
-    for (n -= e; *ext != '\0'; ext++, n++) {
-        char c = name[n];
-        if (c >= 'A' && c <= 'Z') {
-            c = (char)(c - 'A' + 'a');
-        }
-        if (c != *ext) {
-            return 0;
-        }
-    }
-    return 1;
-}
 
 /* Plain SNDH carries "SNDH" in its header; the packed form starts with "ICE!" and is only claimed by extension. */
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    size_t i;
-    if (size < 16u) {
-        return SEL_PROBE_NO;
-    }
-    if (memcmp(data, "SC68 Music-file", 15) == 0) {
-        return SEL_PROBE_YES;
-    }
-    if (memcmp(data, "ICE!", 4) == 0) {
-        return has_ext(name, "sndh") || has_ext(name, "sc68") ? SEL_PROBE_YES : SEL_PROBE_NO;
-    }
-    for (i = 0; i + 4u <= size && i < 64u; i++) {
-        if (memcmp(data + i, "SNDH", 4) == 0) {
-            return SEL_PROBE_YES;
-        }
-    }
-    return SEL_PROBE_NO;
-}
 
 static void copy_text(char* dst, const char* src) {
     if (src == NULL) {
@@ -213,34 +177,26 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[11];
+static sel_tag g_hooks[15];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
-
-const sel_tag* sel_plugin_entry(uint32_t host_api) {
+const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t k;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "sc68");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "sndh,sc68");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[10], SEL_TAG_END, 0);
+    k = sndh_static_hooks(g_hooks); /* NAME..PRIORITY, shared with the Amiga manifest (probe.c) */
+    sndh_set_tag(&g_hooks[k++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    sndh_set_tag(&g_hooks[k++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    sndh_set_tag(&g_hooks[k++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    sndh_set_tag(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    sndh_set_tag(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    sndh_set_tag(&g_hooks[k], SEL_TAG_END, 0);
 
-    set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
-    set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "sc68");
-    set(&g_desc[2], SEL_PLUGIN_VERSION, 1);
-    set(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
-    set(&g_desc[4], SEL_TAG_END, 0);
+    sndh_set_tag(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
+    sndh_set_tag(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "sc68");
+    sndh_set_tag(&g_desc[2], SEL_PLUGIN_VERSION, 1);
+    sndh_set_tag(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
+    sndh_set_tag(&g_desc[4], SEL_TAG_END, 0);
     return g_desc;
 }

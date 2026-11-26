@@ -79,12 +79,12 @@ int main(void) {
     e = sel_engine_create(host, &cfg);
     CHECK(e != NULL);
     CHECK(sqlite3_exec(lib->db,
-                       "INSERT INTO songs(key, source, path, name, artist, album, added) VALUES"
-                       "('local:a.mod','local','a.mod','Alpha','Ann','Alb1',100),('local:c.mod','local','c.mod','Gamma','Bob',NULL,300);"
+                       "INSERT INTO songs(key, source, path, name, artist, album, added, year, publisher) VALUES"
+                       "('local:a.mod','local','a.mod','Alpha','Ann','Alb1',100,1994,'Razor'),('local:c.mod','local','c.mod','Gamma','Bob',NULL,300,NULL,NULL);"
                        "INSERT INTO albums(name, artist) VALUES('Alb1','Ann');",
                        NULL, NULL, NULL) == SQLITE_OK);
 
-    /* One request, three keys: Alpha with album id, an unknown key as four empty strings, Gamma without album. */
+    /* One request, three keys: Alpha with album id, year and group, an unknown key as six empty strings, Gamma without album. */
     CHECK(sel_engine_song_briefs(e, keys, out, sizeof out, &done) == 1);
     CHECK(done == 3u);
     p = out;
@@ -96,9 +96,17 @@ int main(void) {
     p += strlen(p) + 1;
     CHECK(atoi(p) > 0);
     p += strlen(p) + 1;
-    CHECK(p[0] == '\0' && p[1] == '\0' && p[2] == '\0' && p[3] == '\0'); /* the unknown key */
-    p += 4;
+    CHECK(strcmp(p, "1994") == 0); /* I1521a-DRILLCOL: year */
+    p += strlen(p) + 1;
+    CHECK(strcmp(p, "Razor") == 0); /* I1521a-DRILLCOL: group = songs.publisher */
+    p += strlen(p) + 1;
+    CHECK(p[0] == '\0' && p[1] == '\0' && p[2] == '\0' && p[3] == '\0' && p[4] == '\0' && p[5] == '\0'); /* the unknown key */
+    p += 6;
     CHECK(strcmp(p, "Gamma") == 0);
+    p += strlen(p) + 1;
+    CHECK(strcmp(p, "Bob") == 0);
+    p += strlen(p) + 1;
+    CHECK(p[0] == '\0' && p[1] == '\0' && p[2] == '\0' && p[3] == '\0'); /* no album, album id, year (NULL) or group */
 
     /* The sync owns the library: a nowait request is refused at once, a normal one would wait for the release. */
     pthread_create(&th, NULL, holder, lib);

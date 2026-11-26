@@ -62,3 +62,4 @@ sel_engine_account_take
 sel_engine_account_user
 sel_engine_account_logout
 sel_engine_account_wanted
+sel_engine_queue_name

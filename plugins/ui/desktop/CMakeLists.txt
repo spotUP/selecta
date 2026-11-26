@@ -16,7 +16,7 @@ set(FONT_SRC "${PROJECT_SOURCE_DIR}/third_party/fonts")
 set(FONT_GEN "")
 # I587: the 68k build embeds no TTF: every Inter atlas it draws is baked (the AGA tests assert atlas_builds=0), and the
 # run-time stb_truetype fallback in desktop_ui.c is compiled out there (SEL_DESKTOP_NO_TTF), 0.82 MB of image.
-set(FONT_EMBED "Inter-Regular:sel_font_inter_regular" "Inter-SemiBold:sel_font_inter_semibold")
+set(FONT_EMBED "Inter-Regular:sel_font_inter_regular" "Inter-SemiBold:sel_font_inter_semibold" "Inter-Light:sel_font_inter_light")
 if(SEL_AMIGA)
   set(FONT_EMBED "")
 endif()
@@ -113,6 +113,11 @@ if(NOT SEL_AMIGA)
   target_include_directories(dui_art_async_unit PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/ui/desktop"
     "${PROJECT_SOURCE_DIR}/third_party/stb")
   target_link_libraries(dui_art_async_unit PRIVATE m selecta_gui selecta_uimodel selecta_archive Threads::Threads)
+  # dui-video-sync (I285g-4): the pure video follow step, header only.
+  add_executable(dui_video_sync_unit "${PROJECT_SOURCE_DIR}/tests/dui/video_sync_unit.c")
+  target_include_directories(dui_video_sync_unit PRIVATE "${PROJECT_SOURCE_DIR}/plugins/ui/desktop")
+  add_executable(dui_tv_layout_unit "${PROJECT_SOURCE_DIR}/tests/dui/tv_layout_unit.c")
+  target_include_directories(dui_tv_layout_unit PRIVATE "${PROJECT_SOURCE_DIR}/plugins/ui/desktop")
   # dui-art-big (I1384d): art_big decodes the full cover at the size a big view draws it.
   add_executable(dui_art_big_unit "${PROJECT_SOURCE_DIR}/tests/dui/art_big_unit.c" art.c posix/art_thread.c stb_impl.c)
   target_include_directories(dui_art_big_unit PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/ui/desktop"
@@ -226,9 +231,11 @@ if(SELECTA_UI_DESKTOP)
   set_source_files_properties(backend_sdl.c PROPERTIES COMPILE_DEFINITIONS _DEFAULT_SOURCE) # strtok_r hidden by -std=c99 on musl/glibc (I694a)
   if(APPLE) # I1039: the system AirPlay picker (AVRoutePickerView) in the window
     enable_language(OBJC)
-    target_sources(selecta_ui_desktop PRIVATE macos/route_picker.m)
+    target_sources(selecta_ui_desktop PRIVATE macos/route_picker.m macos/video_av.m) # video_av.m: I285g-3, song video decode
     target_compile_options(selecta_ui_desktop PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
-    target_link_libraries(selecta_ui_desktop PUBLIC "-framework AVKit" "-framework AppKit")
+    target_link_libraries(selecta_ui_desktop PUBLIC "-framework AVKit" "-framework AppKit" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework QuartzCore" "-framework Accelerate")
+  else()
+    target_sources(selecta_ui_desktop PRIVATE posix/video_none.c)
   endif()
   target_include_directories(selecta_ui_desktop PRIVATE "${PROJECT_SOURCE_DIR}/include")
   target_link_libraries(selecta_ui_desktop PUBLIC SDL3::SDL3 selecta_gui)

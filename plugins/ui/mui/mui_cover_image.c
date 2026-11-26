@@ -50,15 +50,20 @@ uint32_t* mui_cover_image(const sel_ui_art* art, const char* path, int32_t edge,
     uint32_t* full;
     uint32_t* sq;
     int32_t w = 0, h = 0;
+    int64_t album;
+    int video;
     if (art == NULL || art->find == NULL || path == NULL || edge <= 0) {
         return NULL;
     }
-    full = mui_cover_album_image(art, art->find(art->ctx, path), frame, &w, &h);
+    album = art->find(art->ctx, path);
+    full = mui_cover_album_image(art, album, frame, &w, &h);
     if (full == NULL) {
         return NULL;
     }
+    video = frame == 0u && sel_uim_art_video_cover(art, album);
     sq = (uint32_t*)malloc((size_t)edge * (size_t)edge * sizeof *sq);
-    if (sq != NULL && !mui_image_square(full, w, h, sq, edge)) {
+    /* I285o4b: same rule as the Mac (art.c): a video thumbnail fills the square, any other cover keeps the whole picture (I1384c) */
+    if (sq != NULL && !(video ? sel_gui_image_fill_square(full, w, h, sq, edge, 1) : sel_gui_image_fit_square(full, w, h, sq, edge))) {
         free(sq);
         sq = NULL;
     }

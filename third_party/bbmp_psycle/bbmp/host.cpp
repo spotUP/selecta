@@ -97,7 +97,7 @@ std::string PluginDir::Key(const std::string& name) {
 	return key;
 }
 
-bool PluginDir::lookupDllName(const std::string& name, std::string& result, MachineType type, int32_t& shellIdx) {
+bool PluginDir::lookupDllName(const std::string& name, std::string& result, MachineType type, int& shellIdx) {
 	shellIdx = 0;
 	if (type != MACH_PLUGIN) return false;
 	struct stat st;
@@ -108,7 +108,7 @@ bool PluginDir::lookupDllName(const std::string& name, std::string& result, Mach
 	return true;
 }
 
-bool PluginDir::TestFilename(const std::string& name, const int32_t) {
+bool PluginDir::TestFilename(const std::string& name, const int) {
 	struct stat st;
 	return ::stat(name.c_str(), &st) == 0;
 }

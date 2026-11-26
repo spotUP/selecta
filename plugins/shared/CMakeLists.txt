@@ -12,9 +12,17 @@ target_include_directories(selecta_plugin_shared PRIVATE "${PROJECT_SOURCE_DIR}/
 # each, linked by selecta_library and by every plugin that uses them.
 #   source/   json_scan, url_path (incl. sel_url_unquote), latin1 (sel_latin1_to_utf8), sync_text.h (chomp, safe path)
 #   archive/  zip / lha / lzx / pp20 adapters over the vendored miniz and lhasa (selecta_archive)
-add_library(selecta_shared_source STATIC source/json_scan.c source/url_path.c source/latin1.c source/license_name.c source/xml_scan.c source/uhc.c source/uhc_parse.c source/uhc_remix.c)
+add_library(selecta_shared_source STATIC source/json_scan.c source/url_path.c source/latin1.c source/license_name.c source/xml_scan.c source/uhc.c source/uhc_parse.c source/uhc_remix.c source/uhc_sync.c)
 target_include_directories(selecta_shared_source PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(selecta_shared_source PRIVATE "${PROJECT_SOURCE_DIR}/include")
+# I285p-P1: the yt-dlp runner of the yt-dlp sites (spawn, login, entry reader, playlist import, play pipe). Built for the Amiga too
+# (I285i relay), where popen/pclose and the atomics are stubbed out (no child, no libatomic).
+add_library(selecta_shared_ytdlp STATIC source/ytdlp.c)
+target_include_directories(selecta_shared_ytdlp PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(selecta_shared_ytdlp PUBLIC selecta_shared_source)
+add_library(selecta_shared_curlsite STATIC source/curlsite.c)
+target_include_directories(selecta_shared_curlsite PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(selecta_shared_curlsite PUBLIC selecta_shared_ytdlp)
 add_library(selecta_shared_archive STATIC archive/archive.c archive/archive_lzx.c archive/archive_pp20.c)
 target_include_directories(selecta_shared_archive PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(selecta_shared_archive PRIVATE "${PROJECT_SOURCE_DIR}/include")
@@ -64,6 +72,11 @@ add_library(selecta_shared_cast STATIC cast/cast.c cast/cast_session.c cast/cast
 target_include_directories(selecta_shared_cast PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(selecta_shared_cast PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/library")
 target_link_libraries(selecta_shared_cast PUBLIC selecta_shared_source selecta_shared_mdns)
+
+# I1390d2: live HLS playlist + segment ring for the AirPlay video stream (served by cast_http entries mode). Pure C and
+# built on every target: the Amiga TV measure (I1390b design 2.2) serves the same live HLS.
+add_library(selecta_shared_hls STATIC hls/hls_live.c)
+target_include_directories(selecta_shared_hls PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
 # I685b/I685c: MUI custom class package; sel_mcc_static on every target, the .mcc spike targets inside it on the Amiga only.
 add_subdirectory(mcc)

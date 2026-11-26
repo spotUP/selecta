@@ -15,8 +15,8 @@ static int g_fail;
     } while (0)
 
 int main(void) {
-    /* answer: "title\0artist\0album\0album id\0" per song; song 1 has no title */
-    static const char answer[] = "mk tune\0Ann\0Heroes\0" "7\0" "\0Bob\0\0\0" "test tune\0\0\0\0";
+    /* answer: "title\0artist\0album\0album id\0year\0group\0" per song; song 1 has no title */
+    static const char answer[] = "mk tune\0Ann\0Heroes\0" "7\0" "1994\0" "Razor\0" "\0Bob\0\0\0\0\0" "test tune\0\0\0\0\0\0";
     char buf[sizeof answer];
     sel_collection_page pg;
     sel_uim_briefs b;
@@ -37,6 +37,16 @@ int main(void) {
     CHECK(sel_uim_briefs_title(&b, &pg, 1) == NULL);
     t = sel_uim_briefs_title(&b, &pg, 2);
     CHECK(t != NULL && strcmp(t, "test tune") == 0);
+    /* I1521a-DRILLCOL: year and group (songs.publisher) for the Year and Group columns; empty fields and bad field ids give NULL */
+    t = sel_uim_briefs_field(&b, &pg, 0, SEL_UIM_BRIEF_YEAR);
+    CHECK(t != NULL && strcmp(t, "1994") == 0);
+    t = sel_uim_briefs_field(&b, &pg, 0, SEL_UIM_BRIEF_GROUP);
+    CHECK(t != NULL && strcmp(t, "Razor") == 0);
+    t = sel_uim_briefs_field(&b, &pg, 1, SEL_UIM_BRIEF_ARTIST);
+    CHECK(t != NULL && strcmp(t, "Bob") == 0);
+    CHECK(sel_uim_briefs_field(&b, &pg, 1, SEL_UIM_BRIEF_YEAR) == NULL);
+    CHECK(sel_uim_briefs_field(&b, &pg, 2, SEL_UIM_BRIEF_GROUP) == NULL);
+    CHECK(sel_uim_briefs_field(&b, &pg, 0, SEL_UIM_BRIEF_FIELDS) == NULL);
     /* rows past the answer, an answer for another page, and a read still in flight give no title */
     CHECK(sel_uim_briefs_title(&b, &pg, 3) == NULL);
     b.done = 1u;

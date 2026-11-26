@@ -134,6 +134,24 @@ uint32_t sel_queue_remove(sel_queue* q, uint32_t id) {
     return at;
 }
 
+/* Replaces the path of entry `id` in place (id, subsong and flags stay). 0: no such id or the text arena is full (I285n2c). */
+int sel_queue_retarget(sel_queue* q, uint32_t id, const char* path) {
+    uint32_t at = sel_queue_index_of(q, id);
+    uint32_t i, off, oldn, newn = (uint32_t)strlen(path) + 1u;
+    if (at == SEL_QUEUE_NONE) return 0;
+    off = q->entries[at].path_offset;
+    oldn = (uint32_t)strlen(q->text + off) + 1u;
+    if (newn > oldn && newn - oldn > q->text_bytes - q->text_used) return 0;
+    memmove(q->text + off + newn, q->text + off + oldn, q->text_used - off - oldn);
+    memcpy(q->text + off, path, newn);
+    for (i = 0; i < q->count; i++) {
+        if (i != at && q->entries[i].path_offset > off) q->entries[i].path_offset = q->entries[i].path_offset - oldn + newn;
+    }
+    q->text_used = q->text_used - oldn + newn;
+    q->version++;
+    return 1;
+}
+
 void sel_queue_clear(sel_queue* q) {
     q->count = 0;
     q->text_used = 0;

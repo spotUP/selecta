@@ -4,6 +4,8 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,29 +26,6 @@ typedef struct bbts_state {
     sel_tag meta[4];
 } bbts_state;
 
-static int ext_is(const char* name, const char* a, const char* b) {
-    size_t nl = name != NULL ? strlen(name) : 0u;
-    size_t i;
-    if (nl < 5u || name[nl - 4u] != '.') {
-        return 0;
-    }
-    for (i = 0; i < 3u; i++) {
-        char c = (char)(name[nl - 3u + i] | 0x20);
-        if (c != a[i]) {
-            break;
-        }
-    }
-    if (i == 3u) {
-        return 1;
-    }
-    for (i = 0; i < 3u; i++) {
-        if ((char)(name[nl - 3u + i] | 0x20) != b[i]) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 static int is_tsd_data(const uint8_t* d, size_t n) {
     return n > 14u && memcmp(d, "T'SoundSystem", 14) == 0;
 }
@@ -62,13 +41,6 @@ static int is_mml(const uint8_t* d, size_t n) {
         }
     }
     return 0;
-}
-
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    if (!ext_is(name, "tss", "tsd")) {
-        return SEL_PROBE_NO;
-    }
-    return is_tsd_data(data, size) || is_mml(data, size) ? SEL_PROBE_YES : SEL_PROBE_NO;
 }
 
 static void rp_close(void* state) {
@@ -173,33 +145,24 @@ static const sel_tag* rp_metadata(void* state) {
 static sel_tag g_hooks[13];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
-
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t k;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "bbmp_tss");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "tss,tsd");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_PRIORITY, 10);
-    set(&g_hooks[12], SEL_TAG_END, 0);
+    k = bbmp_tss_static_hooks(g_hooks); /* shared with the Amiga manifest (probe.c) */
+    bbmp_tss_set_tag(&g_hooks[k++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    bbmp_tss_set_tag(&g_hooks[k++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    bbmp_tss_set_tag(&g_hooks[k++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    bbmp_tss_set_tag(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    bbmp_tss_set_tag(&g_hooks[k++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    bbmp_tss_set_tag(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    bbmp_tss_set_tag(&g_hooks[k], SEL_TAG_END, 0);
 
-    set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
-    set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_tss");
-    set(&g_desc[2], SEL_PLUGIN_VERSION, 1);
-    set(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
-    set(&g_desc[4], SEL_TAG_END, 0);
+    bbmp_tss_set_tag(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
+    bbmp_tss_set_tag(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_tss");
+    bbmp_tss_set_tag(&g_desc[2], SEL_PLUGIN_VERSION, 1);
+    bbmp_tss_set_tag(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
+    bbmp_tss_set_tag(&g_desc[4], SEL_TAG_END, 0);
     return g_desc;
 }

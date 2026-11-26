@@ -45,3 +45,10 @@ int sel_uim_open_fail_text(const char* code, const char* detail, char* out, size
     }
     return 1;
 }
+
+const char* sel_uim_log_toast_text(const char* line) {
+    if (line != NULL && strncmp(line, "file_missing_online ", 20) == 0) {
+        return "File missing, playing online";
+    }
+    return NULL;
+}

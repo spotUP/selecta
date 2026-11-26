@@ -154,6 +154,10 @@ int sel_uim_slide_step(sel_uim_slide* s, const char* key, uint32_t n, int playin
 uint32_t sel_uim_slide_period_ms(const char* pref_value);
 /* Stills a `kinds` mask holds (bits 0..7: cover, dz1..dz7; the video bit is not a still); 1 when none, since a source without kinds holds the cover. */
 uint32_t sel_uim_art_frames(uint32_t kinds);
+/* I285o4b: 1 when the artwork row `album` is a YouTube video thumbnail (a negative dz id whose 'dz_key' row is a youtube: key, I285o4):
+ * cover views centre-crop it to the square (sel_gui_image_fill_square) where other covers keep the whole picture (I1384c). */
+struct sel_ui_art;
+int sel_uim_art_video_cover(const struct sel_ui_art* art, int64_t album);
 /* Bit index (0 = cover, k = dz<k>) of the n-th still of `kinds`; 0 when the mask is empty. */
 uint32_t sel_uim_art_frame_kind(uint32_t kinds, uint32_t n);
 /* I1488d: 1 when the n-th still of `kinds` is the cover and the cover is an artist/composer photo (SEL_ART_KIND_PHOTO); a screenshot still of the slide show is not. */
@@ -198,7 +202,7 @@ typedef struct sel_uim_pref_row {
 /* Machines a Settings row applies to. The runtime, not the UI kind: the desktop UI also runs on the Amiga. */
 enum { SEL_UIM_MACH_HOST = 1, SEL_UIM_MACH_AMIGA = 2, SEL_UIM_MACH_ALL = 3 };
 /* Capacity UIs size their per-row arrays with; features.c fails to compile when the table outgrows it. */
-#define SEL_UIM_PREF_ROWS_MAX 24u
+#define SEL_UIM_PREF_ROWS_MAX 40u
 /* The machine this build runs on (SEL_UIM_MACH_AMIGA under the 68k build, else SEL_UIM_MACH_HOST). */
 uint32_t sel_uim_machine_here(void);
 /* The visible rows for a machine, in table order. The single filter both the MUI window and the desktop Settings page use. */

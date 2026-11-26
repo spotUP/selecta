@@ -108,7 +108,8 @@ uint32_t sel_viz_set_delay(sel_viz_tap* t, uint32_t blocks) {
     t->q_head = t->q_count = 0;
     t->delay = 0;
     if (blocks > 0) {
-        t->queue = (sel_viz_frame*)calloc((size_t)blocks + 2u, sizeof(sel_viz_frame));
+        /* delay + 1 queued, `shown`, and the TV reader's frame (I1390b2) */
+        t->queue = (sel_viz_frame*)calloc((size_t)blocks + 3u, sizeof(sel_viz_frame));
         if (t->queue != NULL) t->delay = blocks;
     }
     return t->delay;
@@ -116,6 +117,20 @@ uint32_t sel_viz_set_delay(sel_viz_tap* t, uint32_t blocks) {
 
 uint32_t sel_viz_delay(const sel_viz_tap* t) {
     return t->delay;
+}
+
+uint32_t sel_viz_set_tv_delay(sel_viz_tap* t, uint32_t blocks) {
+    t->tv_delay = blocks > SEL_VIZ_MAX_DELAY_BLOCKS ? SEL_VIZ_MAX_DELAY_BLOCKS : blocks;
+    return sel_viz_tv_delay(t);
+}
+
+uint32_t sel_viz_tv_delay(const sel_viz_tap* t) {
+    return t->tv_delay < t->delay ? t->tv_delay : t->delay;
+}
+
+/* 1: the TV reader has a frame of its own (a shorter delay than the main reader). */
+static int tv_own(const sel_viz_tap* t) {
+    return t->queue != NULL && t->tv_delay < t->delay;
 }
 
 void sel_viz_tap_free(sel_viz_tap* t) {
@@ -154,11 +169,31 @@ int sel_viz_acquire(sel_viz_tap* t) {
         t->q_count--;
         got = 1;
     }
+    if (tv_own(t)) {
+        /* I1390b2: the TV reader takes the newest frame at least tv_delay blocks old from the same queue (or `shown`,
+         * which is older still), so both readers see one stream of frames at two offsets. */
+        const sel_viz_frame* pick = shown->seq != 0u ? shown : NULL;
+        sel_viz_frame* tv = &t->queue[t->delay + 2u];
+        uint32_t i;
+        for (i = 0; i < t->q_count; i++) {
+            const sel_viz_frame* f = &t->queue[(t->q_head + i) % (t->delay + 1u)];
+            if (f->seq + t->tv_delay > newest) break;
+            pick = f;
+        }
+        if (pick != NULL && pick->seq != tv->seq) {
+            *tv = *pick;
+            t->tv_fresh = 1;
+        }
+    }
     return got;
 }
 
 const sel_viz_frame* sel_viz_current(const sel_viz_tap* t) {
     return shown_frame((sel_viz_tap*)t);
+}
+
+const sel_viz_frame* sel_viz_tv_current(const sel_viz_tap* t) {
+    return tv_own(t) ? &t->queue[t->delay + 2u] : sel_viz_current(t);
 }
 
 /* Integer square root, rounded down. */
@@ -298,22 +333,36 @@ int sel_viz_falloff(int16_t level[], const int16_t raw[], uint32_t n, uint32_t d
     return 1; /* the step ran: the caller counts it for the sentinel */
 }
 
-void sel_viz_analyse(sel_viz_tap* t, int with_spectrum) {
-    sel_viz_frame* f = shown_frame(t); /* the shown frame, not the newest: with a visual delay they differ (I1042) */
+/* Correlation and spectrum of one reader's frame, with that reader's falloff state. */
+static void analyse_frame(sel_viz_frame* f, int16_t smooth[SEL_VIZ_BANDS], uint32_t* smooth_seq, uint32_t* runs,
+                          int with_spectrum) {
     if (f->seq == 0) return;
     f->correlation = (int16_t)sel_viz_correlation(f->pcm, SEL_VIZ_PCM_FRAMES);
     if (with_spectrum) {
         sel_viz_spectrum(f->pcm, SEL_VIZ_PCM_FRAMES, f->rate, f->band);
         /* Time between shown frames is blocks times 20 ms, so the fall does not depend on how often the UI polls. */
-        if (t->smooth_seq == 0u || f->seq < t->smooth_seq) {
-            memcpy(t->smooth, f->band, sizeof t->smooth);
+        if (*smooth_seq == 0u || f->seq < *smooth_seq) {
+            memcpy(smooth, f->band, SEL_VIZ_BANDS * sizeof smooth[0]);
         } else {
-            t->falloff_runs += (uint32_t)sel_viz_falloff(t->smooth, f->band, SEL_VIZ_BANDS,
-                                                         (f->seq - t->smooth_seq) * (1000u / SEL_VIZ_BLOCKS_PER_SECOND));
+            *runs += (uint32_t)sel_viz_falloff(smooth, f->band, SEL_VIZ_BANDS,
+                                               (f->seq - *smooth_seq) * (1000u / SEL_VIZ_BLOCKS_PER_SECOND));
         }
-        t->smooth_seq = f->seq;
-        memcpy(f->band, t->smooth, sizeof t->smooth);
-        f->falloff_runs = t->falloff_runs;
+        *smooth_seq = f->seq;
+        memcpy(f->band, smooth, SEL_VIZ_BANDS * sizeof smooth[0]);
+        f->falloff_runs = *runs;
         f->spectrum_valid = 1;
+    }
+}
+
+void sel_viz_analyse(sel_viz_tap* t, int with_spectrum) {
+    /* the shown frame, not the newest: with a visual delay they differ (I1042) */
+    analyse_frame(shown_frame(t), t->smooth, &t->smooth_seq, &t->falloff_runs, with_spectrum);
+}
+
+void sel_viz_analyse_tv(sel_viz_tap* t, int with_spectrum) {
+    if (!t->tv_fresh) return;
+    t->tv_fresh = 0;
+    if (tv_own(t)) {
+        analyse_frame(&t->queue[t->delay + 2u], t->tv_smooth, &t->tv_smooth_seq, &t->tv_falloff_runs, with_spectrum);
     }
 }

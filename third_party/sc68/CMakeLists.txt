@@ -17,3 +17,6 @@ target_include_directories(selecta_sc68 PUBLIC
 target_compile_definitions(selecta_sc68 PRIVATE HAVE_CONFIG_H=1)
 target_compile_options(selecta_sc68 PRIVATE -w -fvisibility=hidden)
 set_target_properties(selecta_sc68 PROPERTIES C_STANDARD 99 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+if(SEL_AMIGA) # GCC predefines amiga=1 there, which breaks sc68.h's bitfield of that name.
+  target_compile_options(selecta_sc68 PUBLIC -Uamiga)
+endif()

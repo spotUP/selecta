@@ -36,9 +36,23 @@ int main(void) {
     }
     CHECK(has(SEL_UIM_MACH_HOST, "mix.loudness") && has(SEL_UIM_MACH_AMIGA, "mix.loudness"));
     CHECK(has(SEL_UIM_MACH_HOST, "view.status_format") && has(SEL_UIM_MACH_AMIGA, "view.status_format"));
-    CHECK(sel_uim_pref_row_count_for(SEL_UIM_MACH_HOST) == 16u && sel_uim_pref_row_count_for(SEL_UIM_MACH_AMIGA) == 11u);
-    CHECK(sel_uim_pref_row_count_for(SEL_UIM_MACH_ALL) == 20u && sel_uim_pref_row_count_for(SEL_UIM_MACH_ALL) <= SEL_UIM_PREF_ROWS_MAX);
-    CHECK(sel_uim_pref_row_at_for(SEL_UIM_MACH_HOST, 16u) == NULL);
+    CHECK(sel_uim_pref_row_count_for(SEL_UIM_MACH_HOST) == 29u && sel_uim_pref_row_count_for(SEL_UIM_MACH_AMIGA) == 23u);
+    CHECK(sel_uim_pref_row_count_for(SEL_UIM_MACH_ALL) == 35u && sel_uim_pref_row_count_for(SEL_UIM_MACH_ALL) <= SEL_UIM_PREF_ROWS_MAX);
+    CHECK(sel_uim_pref_row_at_for(SEL_UIM_MACH_HOST, 29u) == NULL);
+    /* I1390b3: the TV screen window is SDL only (desktop_ui.c SELECTA_DESKTOP_SDL); the Amiga TV twin waits on I1390bM measures. */
+    CHECK(has(SEL_UIM_MACH_HOST, "tv.screen") && !has(SEL_UIM_MACH_AMIGA, "tv.screen"));
+    /* I1390d: TV Screen picks the window (index 0, also the old check row's "on"/"1"), the AirPlay stream, or off. */
+    for (i = 0; i < sel_uim_pref_row_count_for(SEL_UIM_MACH_HOST); i++) {
+        const sel_uim_pref_row* r = sel_uim_pref_row_at_for(SEL_UIM_MACH_HOST, i);
+        if (strcmp(r->key, "tv.screen") == 0) {
+            CHECK(r->ui == (uint32_t)SEL_UIM_PREF_CYCLE && sel_uim_pref_choice_index(r->choices, "on") == 0u);
+            CHECK(sel_uim_pref_choice_index(r->choices, "airplay") == 1u && sel_uim_pref_choice_index(r->choices, "off") == 2u);
+        }
+    }
+    CHECK(has(SEL_UIM_MACH_HOST, "tv.resolution") && has(SEL_UIM_MACH_HOST, "tv.fps"));
+    /* I1530c: the Raspberry Pi helper group is on every machine. */
+    CHECK(has(SEL_UIM_MACH_HOST, "pi.address") && has(SEL_UIM_MACH_AMIGA, "pi.address") && has(SEL_UIM_MACH_AMIGA, "pi.scrobble"));
+    CHECK(has(SEL_UIM_MACH_HOST, "pi.tls") && has(SEL_UIM_MACH_AMIGA, "pi.tls")); /* I1530e */
     /* The unsuffixed iterator is the one both UIs call: it is the filtered list of this build's machine. */
     CHECK(sel_uim_pref_row_count() == sel_uim_pref_row_count_for(sel_uim_machine_here()));
     CHECK(sel_uim_pref_row_at(0) == sel_uim_pref_row_at_for(sel_uim_machine_here(), 0));

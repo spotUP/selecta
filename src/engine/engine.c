@@ -14,6 +14,7 @@
 #include <selecta/catalogue.h>
 #include <selecta/uimodel/browse.h>
 #include <selecta/uimodel/siinfo.h>
+#include <selecta/uimodel/viewcmds.h>
 #include <selecta/uimodel.h> /* I1481: the SEL_UIM_SEARCH_ACT_* row keys */
 #include <selecta/engine.h>
 #include <selecta/format_label.h>
@@ -43,6 +44,7 @@
 #include "shuffle.h"
 #include "local.h"
 #include "song_key.h"
+#include "sid_chips.h"
 #include "songlen.h"
 #include "export/export.h"
 #include "sources/hippo_net.h"
@@ -86,6 +88,7 @@
 #include "sources/sync_host.h"
 #include "source.h"
 #include "net/devilbox.h"
+#include "net/pi_helper.h"
 #include "sources/modland_sync.h"
 #include "scheduler.h"
 #include "snapshot.h"
@@ -135,6 +138,8 @@
     X(NEXT)                                                                                   \
     X(PREV)                                                                                   \
     X(SEEK)                                                                                   \
+    X(CHAPTER_NEXT)                                                                           \
+    X(CHAPTER_PREV)                                                                           \
     X(QUEUE_ADD)                                                                              \
     X(QUEUE_REMOVE)                                                                           \
     X(QUEUE_CLEAR)                                                                            \
@@ -165,16 +170,20 @@
     X(LIBRARY_SCAN)                                                                           \
     X(LIBRARY_SYNC)                                                                           \
     X(SOURCE_PIN)                                                                             \
+    X(SOURCE_SAVE)                                                                            \
+    X(SOURCE_LINK)                                                                            \
+    X(SOURCE_UNLINK)                                                                          \
     X(SYSFILE_INSTALL)                                                                        \
     X(SYSFILE_RETRY)                                                                          \
     X(SUPPORT_GET)                                                                            \
+    X(PI_FIND)                                                                                \
     X(SOURCE_SEARCH)                                                                          \
     X(SOURCES)                                                                                \
     X(LIKE)                                                                                   \
     X(FLAG)                                                                                   \
     X(NOTE)                                                                                   \
     X(RATE) X(VOTE) X(ANALYSE) X(CUE_SET) X(CUE_GOTO) X(SHARE) X(RADIO) X(STICKER_SET) X(STICKER_GET) X(STICKER_DEL) X(STICKER_LIST) \
-    X(FOLDER_ADD) X(FOLDER_MOVE) X(FOLDER_DEL) X(PLAYLIST_MOVE) X(PLAYLIST_CREATE) X(STREAM_ADD) X(PLAYLIST_ADD_SONG) X(PLAYLIST_IMPORT) X(PLAYLIST_ADD_FOLDER) X(PLAYLIST_REMOVE_SONG) X(PLAYLIST_PLAY) X(PLAYLIST_RENAME) X(PLAYLIST_DEL) X(LIBRARY_TOUCH) X(COLLECTION_OPEN) X(LIBRARY_REMOVE) X(LIBRARY_CLEAR) \
+    X(FOLDER_ADD) X(FOLDER_MOVE) X(FOLDER_DEL) X(PLAYLIST_MOVE) X(PLAYLIST_CREATE) X(STREAM_ADD) X(PLAYLIST_ADD_SONG) X(PLAYLIST_IMPORT) X(PLAYLIST_ADD_FOLDER) X(PLAYLIST_REMOVE_SONG) X(PLAYLIST_PLAY) X(DRILL_RADIO) X(PLAYLIST_RENAME) X(PLAYLIST_DEL) X(LIBRARY_TOUCH) X(COLLECTION_OPEN) X(LIBRARY_REMOVE) X(LIBRARY_CLEAR) \
     X(SONGS_RANGES) X(SONGS_PLAY) X(SONGS_PLAY_NEXT) X(SONGS_QUEUE_ADD) X(PLAY_CONTEXT) X(SONGS_PLAYLIST_ADD) X(SONGS_REMOVE) \
     X(STATS_SHOW) X(STATS_HIDE) X(COMPOSERS_SHOW) X(FORMATS_SHOW) X(COMPOSERS_HIDE) X(COMPOSERS_VIEW) X(COLLECTION_VIEW) X(COLLECTION_TAG) \
     X(KEEP)                                                                                   \
@@ -302,10 +311,13 @@ typedef struct sel_slot {
     uint32_t rendered_frames; /* frames the RENDER replayer produced this subsong */
     sel_rp_info rp_info;
     uint8_t* song_data;
+    const char* sid_chip[2]; /* I1521a-HVSCONLINE: SID models from the file's PSID/RSID header (static names), sid_chip_n of them */
+    uint32_t sid_chip_n, sid_clock;
     sel_live* stream; /* I195b: live download behind song_data's head, closed after rp_close */
     sel_file_stream* fstream; /* I184d: local file read in pieces behind song_data's head, closed after rp_close */
     uint32_t stream_noted; /* audio side: the first-audio sentinel ran */
     char* path; /* kept for SUBSONG, which reopens the file in the idle slot */
+    char* video; /* I285g-2: the song's video URL (heap), NULL when none; published as song.video_url */
     uint32_t subsong;
     char dbl_key[SEL_UADE_KEY_CHARS + 1u]; /* I605: UADE content key of the file, for the song length database */
     uint32_t dbl_state;   /* 0 key not read yet, 1 key valid, 2 unreadable (stream, archive member, missing) */
@@ -364,6 +376,7 @@ typedef struct sel_wq_op {
 
 enum { SEL_WQ_N = 64 };
 enum { SEL_RD_QUERY_MAX = 512, SEL_RD_FOLDERS_MAX = 4096 };
+enum { SEL_MERGE_REKEY_MAX = 4096 }; /* I285n2j3: re-key pairs of one merge pass; more re-keys than fit keep playing via the OPEN fallback */
 static void art_changed(sel_engine* e);
 static void txt_changed(sel_engine* e);
 static void lib_read_post(sel_engine* e, sel_lib_read* r, void (*run)(sel_engine* e));
@@ -374,6 +387,7 @@ static sel_wq_op* wq_new4(sel_engine* e, void (*run)(sel_library*, sel_wq_op*), 
                          const char* s2, const char* s3, const char* s4);
 static void wq_submit(sel_engine* e);
 static void wq_sticker_set_run(sel_library* lib, sel_wq_op* op);
+static int song_extras_of(sel_engine* e, const char* key, sel_song_extras* out);
 static int playlist_key_play(sel_engine* e, const char* key, const char* why, int start);
 static void playlist_play(sel_engine* e, uint32_t id, const char* why);
 static void folders_reload_posted(sel_engine* e);
@@ -393,6 +407,7 @@ typedef struct sel_net_read {
     int station, seekable, streamed, cancelled; /* streamed: net_stream ran; cancelled: a newer STOP or OPEN ended it */
     uint32_t applied_ms;            /* I285l: the stream was started at this time already (a seek restarted the pipe), 0 = from the start */
 } sel_net_read;
+#define SEL_VIDEO_QUALITY_DEFAULT 720u /* I285g-2: picture height asked of video_url until the Auto mode row (I285g) picks it */
 
 /* I906g: what a song start reads from the library (best source, per-song config, stored loudness), filled by the rd_play read before the
  * pump starts the song. A start that finds no entry posts the read and waits (play_meta_ready); read_song, song_config_load and
@@ -502,6 +517,7 @@ struct sel_engine {
     int lists_check;                           /* I1234: the Playlists view opened; the next folders answer decides which PLAYLISTS_ONLY sources sync */
     uint32_t lists_syncs;                      /* I1234: syncs of PLAYLISTS_ONLY sources the Playlists view queued (sentinel) */
     uint32_t import_runs, import_added, import_missing; /* PLAYLIST_IMPORT sentinel and last result (I652c) */
+    uint32_t expand_runs, expand_id;           /* I285v: playlist hits turned into a Selecta playlist: counter and the last playlist's id */
     uint32_t stream_adds;                      /* STREAM_ADD URLs saved (I725a) */
     uint32_t pl_fail_runs, pl_fail_reason;     /* last failed PLAYLIST_IMPORT / PLAYLIST_ADD_FOLDER: counter and SEL_PLFAIL_* (I652e) */
     uint32_t songs_runs, songs_done, songs_stale, songs_skipped; /* SONGS_* sentinel, songs handled by the last verb, stale refusals (I632b) */
@@ -543,12 +559,22 @@ struct sel_engine {
     char lyr_file[SEL_LRC_TEXT_MAX];           /* scratch: the .lrc file as read */
     uint32_t lyr_source;                       /* SEL_LYRIC_* */
     sel_tag icy_tags[2];                       /* I196a: StreamTitle shadowing the decoder's metadata */
+    sel_tag ex_tags[3];                       /* I285-finish-2: the source extras' title + artist under the decoder's metadata */
     sel_tag state_meta[SEL_META_UTF8_TAGS];    /* I444: song.meta with Latin-1 text converted */
     char state_text[SEL_META_UTF8_TEXT];
+    sel_tag cat_tags[2];                       /* I1522-YTNAME4: the catalogue title over a decoder that reports none */
+    char cat_title[256];
     char icy_title[256];
     char lyr_for[512];                         /* path the lyrics were chosen for; a seek reopens the song, not its lyrics */
     unsigned lyr_seen;                         /* library lyrics sequence already looked at */
     uint32_t lyr_fetches;                      /* DEViLBOX lyrics requests queued (sentinel: stays 0 for lrc / message) */
+    sel_song_extras chap_ex;                   /* I285o3: the source's chapters of chap_for (titles live here) */
+    sel_chapter chap[SEL_CHAPTERS_MAX];        /* song.chapters, pointing into chap_ex */
+    uint32_t chap_count;
+    char chap_for[512];                        /* path the chapters were asked for; a seek keeps them */
+    uint64_t chap_next_ms;                     /* next extras ask (monotonic ms); 0 = done */
+    uint64_t chap_until_ms;                    /* the asking stops here (30 s after the song opened) */
+    uint32_t yt_chapters;                      /* stats: chapters of the last song that had any (sentinel) */
     char radio_seed[SEL_DEFERRED_PATH_MAX]; /* RADIO seed song (queue path or library key), "" radio off (I186) */
     char radio_last[SEL_DEFERRED_PATH_MAX]; /* last song the radio appended, left out of the next draw */
     uint32_t radio_rng;                     /* radio draw state, stepped once per appended song */
@@ -585,6 +611,17 @@ struct sel_engine {
     SEL_THREAD_FIELDS
     uint32_t error_slot;
     int open_failed; /* 1 right after an OPEN whose song failed: the PLAY that follows it must not start the queue (I695e) */
+    char open_video[SEL_STREAM_URL_MAX]; /* I285g-5: source key of the stream song the last read_song resolved, "" when none (prepare_slot starts its video lookup) */
+    /* I285g-5: the video lookup (yt-dlp -g, 2-5 s) runs on its own thread after the audio opened, never on the open path. Pump thread
+     * owns vid_live / vid_slot / vid_key; the job writes vid_url, then vid_done = its vid_gen. STOP, OPEN and destroy kill and join it. */
+#if defined(SEL_LI_THREAD)
+    pthread_t vid_thread;
+#endif
+    int vid_live;
+    uint32_t vid_slot;
+    volatile unsigned vid_gen, vid_done;
+    char vid_key[SEL_STREAM_URL_MAX];
+    char vid_url[SEL_STREAM_URL_MAX];
     int open_bank_missing; /* I1127c: read_song found a companion bank on no mirror (prepare_slot copies it to the slot) */
     const char* open_source; /* I1072c: display name of the streams source whose song the last read_song resolved, NULL when none */
     int open_status; /* HTTP status of the last failed URL read in read_song, 0 when none (I195g) */
@@ -746,6 +783,11 @@ struct sel_engine {
     sel_sync_ctx search_ctx;
     uint32_t source_searches;      /* searches started (STAT_SOURCE_SEARCHES) */
     uint32_t source_pins;          /* I406b: hits handed to the library (search_pin) */
+    uint32_t source_saves;         /* I285n: YouTube songs saved into the library as files (SOURCE_SAVE) */
+    /* I285n2c: saved files whose online row the next merge folds into the file row: queue keys equal to save_origin[i] become save_file[i] */
+    uint32_t save_pairs;
+    char save_origin[4][SEL_DEFERRED_PATH_MAX];
+    char save_file[4][SEL_DEFERRED_PATH_MAX];
     uint32_t write_gen_seen, pin_gen_seen; /* I1077c: sel_library_write_gen / _pin_gen at the last pump pass */
     uint32_t touch_gen_seen;       /* I1130a: sel_library_touch_gen at the last pump pass */
     int gen_pending, gen_flush, gen_pins_only; /* I1077c: a committed write not yet published; flush = a task ended, publish now; pins_only = every commit since was a pin */
@@ -805,6 +847,13 @@ struct sel_engine {
     int sup_result;
 #if defined(SEL_LI_THREAD)
     pthread_t sup_thread;
+#endif
+    /* I1530c: the Find Raspberry Pi Helper action; pi_state like sup_state. */
+    int pi_state;
+    int pi_result;
+    sel_pi_info pi_found;
+#if defined(SEL_LI_THREAD)
+    pthread_t pi_thread;
 #endif
     uint32_t pk_id, pk_n;
     char* pk_out;
@@ -941,6 +990,7 @@ struct sel_engine {
     sel_library* lib;     /* the database of the front end; NULL: no library */
     uint32_t pf_id;       /* queue entry id whose song is being prefetched (I168); 0 = none */
     uint32_t pf_qver;     /* queue version that request was made under */
+    char pw_key[1024];    /* I285m: queue key whose stream prefetch_sync prewarmed; "" = none */
     uint32_t sm_key;      /* smart download plan made for this queue version, playing entry and prefs generation (I169); 0 = none */
     char* res_text;       /* last query result: keys, each NUL terminated */
     uint32_t res_count;
@@ -957,6 +1007,9 @@ struct sel_engine {
     sel_viz_tap viz;       /* visualisation taps; the audio thread writes, the pump reads */
     const sel_tag* out_hooks;        /* hooks of the chosen output (sel_engine_set_output) */
     volatile uint32_t out_latency_ms; /* real latency of the open output, SEL_OUT_LATENCY_QUERY (I1042); 0 when it has none */
+    sel_out_video_frame_fn out_video_frame; /* SEL_OUT_VIDEO_FRAME of the chosen output, NULL when none (I1390d) */
+    sel_out_stream_url_fn out_stream_url;   /* SEL_OUT_STREAM_URL of the chosen output (I1390d) */
+    volatile uint32_t tv_streaming;         /* 1 while the last TV frame went to a live stream: no TV delay */
     uint32_t viz_spectrum; /* capability: the spectrum is computed (CPU 68030 and up) */
     sel_dsp_chain dsp;
     sel_mix_stage stage; /* LED filter and stereo width, before the DSP chain (I127, I128) */
@@ -1635,6 +1688,13 @@ static void apply_stage_prefs(sel_engine* e, int force) {
     }
 }
 
+/* I1530e (plan B-T4): the https route follows pi.tls and the helper address whichever way they were set; the probe
+ * runs only while pi.tls is on, once per address (sel_pi_available cache). Off or down: every fetch stays direct. */
+static void apply_pi_tls_prefs(sel_engine* e) {
+    sel_pi_tls_set(strcmp(e->prefs.value[SEL_PREF_PI_TLS], "on") == 0, e->prefs.value[SEL_PREF_PI_ADDRESS],
+                   (unsigned)strtoul(e->prefs.value[SEL_PREF_PI_PORT], NULL, 10), e->prefs.value[SEL_PREF_PI_KEY], NULL);
+}
+
 static void cmd_PREF_SET(sel_engine* e, const sel_message* m) {
     int rc = sel_prefs_set(&e->prefs, m->args[0].v.s, m->args[1].v.s);
     if (rc == SEL_PREFS_SET_UNKNOWN) {
@@ -1661,6 +1721,7 @@ static void cmd_PREF_SET(sel_engine* e, const sel_message* m) {
         sel_library_demozoo_set_enabled(e->lib, strcmp(e->prefs.value[SEL_PREF_ART_DEMOZOO], "on") == 0);
     }
     apply_stage_prefs(e, 0);
+    apply_pi_tls_prefs(e);
     emit_pref(e, sel_prefs_find(m->args[0].v.s));
 }
 
@@ -1821,6 +1882,10 @@ static void cmd_STATUS(sel_engine* e, const sel_message* m) {
     emit_result(e, line);
     snprintf(line, sizeof line, "path=%s", st->song.path != NULL ? st->song.path : "");
     emit_result(e, line);
+    if (st->song.video_url != NULL) {
+        snprintf(line, sizeof line, "video_url=%.200s", st->song.video_url);
+        emit_result(e, line);
+    }
     snprintf(line, sizeof line, "subsong=%u/%u", (unsigned)st->song.subsong, (unsigned)st->song.subsong_count);
     emit_result(e, line);
     snprintf(line, sizeof line, "position_ms=%u", (unsigned)st->song.position_ms);
@@ -1963,6 +2028,10 @@ static void close_slot(sel_engine* e, sel_slot* sl) {
     if (sl->path != NULL) {
         e->host->mem_free(e->host, sl->path);
         sl->path = NULL;
+    }
+    if (sl->video != NULL) {
+        e->host->mem_free(e->host, sl->video);
+        sl->video = NULL;
     }
     sl->frames_left = 0;
     sl->ended = 0;
@@ -2258,8 +2327,97 @@ static void net_station(sel_engine* e, const char* path, sel_net_read* r, uint32
         r->status = 0;
     } else if (sr > 0) {
         r->source = sel_source_stream_name(path);
-        r->station = 1;
+        r->station = 1; /* I285g-5: the video URL is no longer looked up here: video_start runs it beside the playing audio */
     }
+}
+
+#if defined(SEL_LI_THREAD)
+static void* video_job(void* arg) {
+    sel_engine* e = (sel_engine*)arg;
+    unsigned gen = SEL_ATOMIC_LOAD_ACQ(&e->vid_gen);
+    sel_sync_ctx sctx;
+    sel_host shost;
+
+    memset(&sctx, 0, sizeof sctx);
+    sctx.scfg.host = &e->pl_host;
+    sctx.scfg.lib = e->lib;
+    sel_sync_host_bind(&shost, &e->pl_host, &sctx);
+    if (!sel_source_video_url(&shost, e->vid_key, SEL_VIDEO_QUALITY_DEFAULT, e->vid_url, sizeof e->vid_url)) {
+        e->vid_url[0] = '\0';
+    }
+    __atomic_store_n(&e->vid_done, gen, __ATOMIC_RELEASE);
+    return NULL;
+}
+#endif
+
+/* I285g-5, pump thread: STOP, the next OPEN and destroy end the running lookup (the source kills its helper) and join it. */
+static void video_stop(sel_engine* e) {
+#if defined(SEL_LI_THREAD)
+    if (e->vid_live) {
+        /* only a lookup still in its call is cancelled: the source keeps a cancel nobody consumes for its next lookup, so one sent after
+         * the job answered (vid_done stored, not yet taken) made the next OPEN's lookup give up, cache hit included.
+         * shortcut: a job returning between this load and the cancel still leaves one; close it with a cancel token in the source API if seen. */
+        int running = SEL_ATOMIC_LOAD_ACQ(&e->vid_done) != SEL_ATOMIC_LOAD_ACQ(&e->vid_gen);
+        SEL_ATOMIC_INC_REL(&e->vid_gen); /* a late answer of this job no longer matches */
+        if (running) {
+            sel_source_video_cancel(&e->pl_host, e->vid_key);
+        }
+        (void)pthread_join(e->vid_thread, NULL);
+        e->vid_live = 0;
+    }
+#else
+    (void)e;
+#endif
+}
+
+/* I285g-5, pump thread: 1 while a lookup for `key` is live (running, or answered and not yet taken). */
+static int video_live_for(const sel_engine* e, const char* key) {
+#if defined(SEL_LI_THREAD)
+    return e->vid_live && key != NULL && strcmp(e->vid_key, key) == 0;
+#else
+    (void)e;
+    (void)key;
+    return 0;
+#endif
+}
+
+/* I285g-5, pump thread: the lookup for slot idx's song (key = its source key) starts once its audio is open. A lookup still live for
+ * the same key (a second OPEN of the song, the pipe restart of a SEEK) is kept and only moves to slot idx: killing it there restarted
+ * a 2-5 s yt-dlp run on every such restart, so a song seeked or re-opened within that time never got its video (CTEST4-FIX). */
+static void video_start(sel_engine* e, uint32_t idx, const char* key) {
+    if (video_live_for(e, key)) {
+        e->vid_slot = idx; /* video_take hands the answer to the slot now playing the song */
+        return;
+    }
+    video_stop(e);
+#if defined(SEL_LI_THREAD)
+    snprintf(e->vid_key, sizeof e->vid_key, "%s", key);
+    e->vid_url[0] = '\0';
+    e->vid_slot = idx;
+    SEL_ATOMIC_INC_REL(&e->vid_gen);
+    e->vid_live = pthread_create(&e->vid_thread, NULL, video_job, e) == 0;
+#else
+    (void)idx;
+    (void)key; /* no thread: no video (the Amiga has no video_url hook either) */
+#endif
+}
+
+/* I285g-5, pump thread: a finished lookup's URL reaches its slot (published as song.video_url). */
+static void video_take(sel_engine* e, sel_slot* sl) {
+#if defined(SEL_LI_THREAD)
+    if (!e->vid_live || sl != &e->slot[e->vid_slot] || sl->path == NULL ||
+        SEL_ATOMIC_LOAD_ACQ(&e->vid_done) != SEL_ATOMIC_LOAD_ACQ(&e->vid_gen)) {
+        return;
+    }
+    (void)pthread_join(e->vid_thread, NULL); /* the job has stored vid_done: it is returning */
+    e->vid_live = 0;
+    if (e->vid_url[0] != '\0' && (sl->video = e->host->mem_alloc(e->host, strlen(e->vid_url) + 1u, SEL_MEM_FAST)) != NULL) {
+        memcpy(sl->video, e->vid_url, strlen(e->vid_url) + 1u);
+    }
+#else
+    (void)e;
+    (void)sl;
+#endif
 }
 
 /* `path` is the URL or pipe to read (after the station and file cache steps); `start` is the cancel_served value live streams are
@@ -2365,6 +2523,7 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
     e->open_status = 0;
     e->open_applied_ms = 0;
     e->open_source = NULL;
+    e->open_video[0] = '\0';
     e->open_bank_missing = 0;
     file_path[0] = '\0';
     char cached[SEL_BROWSE_PATH_MAX];
@@ -2380,6 +2539,7 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
         snprintf(e->dup_played, sizeof e->dup_played, "%s", best);
         e->dup_redirects++;
         path = best;
+        if (pm->has_best == 2) emit_log(e, "file_missing_online", best); /* I285n2j: the shells' toast "File missing, playing online" */
     }
     memset(&inl, 0, sizeof inl);
     if (pm != NULL && pm->net_done) {
@@ -2394,6 +2554,7 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
     if (nr->station) {
         e->open_applied_ms = nr->applied_ms;
         e->open_source = nr->source;
+        snprintf(e->open_video, sizeof e->open_video, "%s", path); /* I285g-5: the source key; prepare_slot starts its video lookup */
         snprintf(resolved, sizeof resolved, "%s", nr->path);
         path = resolved;
     }
@@ -2816,6 +2977,27 @@ static void wq_meta_fill_done(sel_engine* e, sel_wq_op* op) {
     }
 }
 
+static void wq_chip_fill_run(sel_library* lib, sel_wq_op* op) {
+    op->rc = sel_library_chip_fill(lib, op->s[0], op->s[1], op->s[2], op->u1);
+}
+
+/* I1521a-HVSCONLINE: an online HVSC song is never scanned as a file, so it has no chip.* stickers until it plays; the play fetched its
+ * bytes anyway, so the header's SID models go in then (the Chip browse level reads them). Queued like the history row: neither the
+ * audio nor the UI thread waits, and the library rewrites nothing that already holds the value. */
+static void chip_fill_writeback(sel_engine* e, const sel_slot* sl) {
+    char key[SEL_DEFERRED_PATH_MAX + 8];
+    sel_wq_op* op;
+
+    if (e->lib == NULL || sl->path == NULL || sl->sid_chip_n == 0) return;
+    song_key(sl->path, key, sizeof key);
+    if (strncmp(key, "hvsc:", 5) != 0) return; /* a local or saved file got its stickers from the scan */
+    op = wq_new4(e, wq_chip_fill_run, NULL, key, sl->sid_chip[0], sl->sid_chip_n > 1 ? sl->sid_chip[1] : "", NULL);
+    if (op != NULL) {
+        op->u1 = sl->sid_clock;
+        wq_submit(e);
+    }
+}
+
 /* I1314a: a scan that described a song by its signature (SEL_RP_SCAN_META) left title, author and length empty; once the song is open its
  * player's metadata fills them. Queued like the history row; the library writes only the fields of the row that are still empty, and
  * the commit moves library_serial, so every view re-reads. */
@@ -2830,6 +3012,7 @@ static void meta_fill_writeback(sel_engine* e, sel_slot* sl) {
     char key[SEL_DEFERRED_PATH_MAX + 8];
     sel_wq_op* op;
 
+    chip_fill_writeback(e, sl);
     if (e->lib == NULL || sl->path == NULL) return;
     meta = slot_meta(sl);
     if (meta == NULL) return;
@@ -3132,6 +3315,41 @@ static void no_replayer_detail(char* out, size_t cap, const char* path, const ch
 /* Prepares the idle slot `idx` with the song at `path` (all allocation, file
  * read, RP_OPEN and RP_START happen here) and publishes it through the swap
  * ring. On failure the slot stays free and the error is reported. */
+/* I1530d (plan 2026-11-25-pi-offload.md section 2 A4/A5): no player on this machine took the song. With Pi decode on
+ * in Settings and the helper healthy, the Pi renders it to PCM; the reply lands in <config dir>/pi_pcm_<slot>.tmp
+ * (one file per slot, so a playing slot's file is never rewritten) and opens as a file stream for the pipcm player.
+ * NULL on any Pi failure: the caller keeps today's no_replayer path. Blocks the command thread for the upload and
+ * the Pi render (there is no download thread on the Amiga). */
+static uint8_t* pi_decode_song(sel_engine* e, uint32_t idx, const char* path, const uint8_t* data, size_t size,
+                               sel_file_stream** fs, size_t* headn) {
+    const char* addr = e->prefs.value[SEL_PREF_PI_ADDRESS];
+    unsigned port = (unsigned)strtoul(e->prefs.value[SEL_PREF_PI_PORT], NULL, 10);
+    const char* base = path;
+    const char* p;
+    char tmp[SEL_BROWSE_PATH_MAX];
+    uint8_t* head = NULL;
+#if defined(__amigaos__) || defined(AMIGA)
+    const unsigned rate = 22050u; /* Paula plays below 28 kHz; half the bytes over the Amiga's slow network */
+#else
+    const unsigned rate = 44100u;
+#endif
+    if (e->config_dir[0] == '\0' ||
+        !sel_pi_route_decode(strcmp(e->prefs.value[SEL_PREF_PI_DECODE], "on") == 0, 0, addr, port, NULL)) {
+        return NULL;
+    }
+    for (p = path; *p != '\0'; p++) {
+        if (*p == '/' || *p == ':') {
+            base = p + 1;
+        }
+    }
+    if (snprintf(tmp, sizeof tmp, "%s/pi_pcm_%u.tmp", e->config_dir, (unsigned)idx) >= (int)sizeof tmp ||
+        !sel_pi_decode_file(addr, port, e->prefs.value[SEL_PREF_PI_KEY], base, rate, data, size, tmp)) {
+        return NULL;
+    }
+    *fs = sel_file_stream_open(e->host, tmp, &head, headn);
+    return *fs != NULL ? head : NULL;
+}
+
 static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t subsong,
                         uint32_t skip_ms, const char* err_detail, uint32_t queued) {
     sel_slot* sl = &e->slot[idx];
@@ -3191,6 +3409,16 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
         const sel_tag* inner = unpack_archived_module(e, path, &data, &size);
         if (inner != NULL) {
             hooks = inner;
+        }
+    }
+    if (hooks == NULL && live == NULL && fs == NULL && data != NULL && size > 0) {
+        size_t pcm_n = 0;
+        uint8_t* pcm = pi_decode_song(e, idx, path, data, size, &fs, &pcm_n);
+        if (pcm != NULL) {
+            e->host->mem_free(e->host, data);
+            data = pcm;
+            size = pcm_n;
+            hooks = find_replayer(e, data, size, path); /* pipcm claims the header */
         }
     }
     if (hooks == NULL) {
@@ -3283,6 +3511,8 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
     sl->rp_hooks = hooks;
     sel_plugin_hold(hooks, 1);
     sl->song_data = data; /* the replayer reads it until close */
+    sl->sid_chip_n = data != NULL ? sel_sid_chips(data, size, sl->sid_chip) : 0u;
+    sl->sid_clock = data != NULL ? sel_sid_clock(data, size) : 0u;
     sl->stream = live;
     sl->fstream = fs;
     sl->stream_noted = 0;
@@ -3296,6 +3526,10 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
     sl->path = e->host->mem_alloc(e->host, strlen(path) + 1u, SEL_MEM_FAST);
     if (sl->path != NULL) {
         memcpy(sl->path, path, strlen(path) + 1u);
+    }
+    sl->video = NULL; /* I285g-5: video_take sets it when the lookup started below answers */
+    if (e->open_video[0] != '\0') {
+        video_start(e, idx, e->open_video);
     }
     if (sl->path == NULL ||
         !start_subsong(e, sl, subsong == SEL_SUBSONG_DEFAULT ? sl->rp_info.default_subsong : subsong)) {
@@ -3386,7 +3620,7 @@ static void play_meta_run(sel_engine* e) {
     char key[SEL_DEFERRED_PATH_MAX + 8];
     memset(m, 0, sizeof *m);
     snprintf(m->path, sizeof m->path, "%s", e->pm_want);
-    m->has_best = sel_library_best_source(e->lib, m->path, m->best, sizeof m->best) != 0;
+    m->has_best = sel_library_best_source(e->lib, m->path, m->best, sizeof m->best); /* 2: the file is gone, best = its origin (I285n2j) */
     sel_library_song_config_get(e->lib, m->path, m->cfg, sizeof m->cfg);
     song_key(m->path, key, sizeof key);
     if (key[0] != '\0') m->loud_ok = sel_library_loudness_get_ex(e->lib, key, &m->cdb, &m->provisional) != 0;
@@ -3726,6 +3960,8 @@ static void wq_expand_done(sel_engine* e, sel_wq_op* op) {
         return;
     }
     folders_reload_posted(e);
+    e->expand_id = op->u1; /* I285v: the UIs open the new playlist so its songs are listed */
+    e->expand_runs++;
     if (op->u2) playlist_play(e, op->u1, "PLAYLIST_IMPORT");
 }
 
@@ -3953,17 +4189,73 @@ static void support_take(sel_engine* e) {
     __atomic_store_n(&e->sup_state, 0, __ATOMIC_RELEASE);
 }
 
+static void pi_find_run(sel_engine* e) {
+    memset(&e->pi_found, 0, sizeof e->pi_found);
+    e->pi_result = sel_pi_find(&e->pi_found, SEL_PI_FIND_WAIT_MS);
+    __atomic_store_n(&e->pi_state, 2, __ATOMIC_RELEASE);
+}
+
+#if defined(SEL_LI_THREAD)
+static void* pi_find_job(void* arg) {
+    pi_find_run((sel_engine*)arg);
+    return NULL;
+}
+#endif
+
+/* I1530c (plan 2026-11-25-pi-offload.md B2): one broadcast and a 1 s window. A found helper fills pi.address and pi.port.
+ * shortcut: the Amiga has no thread here, so the pump blocks up to 1 s on a Find the user asked for; move it to a task
+ * if that pause is heard. */
+static void cmd_PI_FIND(sel_engine* e, const sel_message* m) {
+    (void)m;
+    if (__atomic_load_n(&e->pi_state, __ATOMIC_ACQUIRE) != 0) return;
+#if defined(SEL_LI_THREAD)
+    __atomic_store_n(&e->pi_state, 1, __ATOMIC_RELEASE);
+    if (pthread_create(&e->pi_thread, NULL, pi_find_job, e) == 0) return;
+#endif
+    pi_find_run(e);
+}
+
+static void pi_find_take(sel_engine* e) {
+    char port[8];
+    if (__atomic_load_n(&e->pi_state, __ATOMIC_ACQUIRE) != 2) return;
+#if defined(SEL_LI_THREAD)
+    (void)pthread_join(e->pi_thread, NULL);
+#endif
+    if (e->pi_result == SEL_PI_FIND_FOUND) {
+        snprintf(port, sizeof port, "%u", e->pi_found.port);
+        (void)sel_prefs_set(&e->prefs, "pi.address", e->pi_found.addr);
+        (void)sel_prefs_set(&e->prefs, "pi.port", port);
+        if (e->config_dir[0] != '\0' && !sel_prefs_save(&e->prefs, e->config_dir)) {
+            sel_engine_report_error(e, "prefs_save_failed", e->config_dir);
+        }
+        sel_pi_health_reset();
+        apply_pi_tls_prefs(e); /* I1530e: the found address takes the https route when pi.tls is on */
+        snprintf(e->state.pi_status, sizeof e->state.pi_status, "Found %s at %s:%u", e->pi_found.name, e->pi_found.addr, e->pi_found.port);
+    } else {
+        snprintf(e->state.pi_status, sizeof e->state.pi_status, "%s",
+                 e->pi_result == SEL_PI_FIND_NONE ? "No Raspberry Pi helper answered" : "Find failed: no network");
+    }
+    e->state.pi_serial++;
+    __atomic_store_n(&e->pi_state, 0, __ATOMIC_RELEASE);
+}
+
+/* I285b: a pasted youtube.com link becomes youtube:<id> (written to buf); only a streams source's key replaces the URL (a modland
+ * URL still streams as given). Returns buf or ref. OPEN and the queue adders share it. */
+static const char* stream_key_of_url(const char* ref, char* buf, size_t n) {
+    char src[SEL_SOURCE_ID_MAX], path[SEL_DEFERRED_PATH_MAX];
+
+    return sel_song_key_of_url(ref, buf, n) && sel_song_key_split(buf, src, sizeof src, path, sizeof path) && sel_source_is_stream(src) ? buf
+                                                                                                                                  : ref;
+}
+
 static void cmd_OPEN(sel_engine* e, const sel_message* m) {
     if (sel_share_is_link(m->args[0].v.s)) {
         open_share_link(e, m->args[0].v.s);
         return;
     }
     if (playlist_key_play(e, m->args[0].v.s, "OPEN", 1)) return; /* I1389: never hand a .prg playlist to the replayer lookup */
-    char url_key[SEL_DEFERRED_PATH_MAX], url_src[SEL_SOURCE_ID_MAX], url_path[SEL_DEFERRED_PATH_MAX];
-    /* I285b: a pasted youtube.com link becomes youtube:<id>; only a streams source's key replaces the URL (a modland URL still streams as given) */
-    int from_url = sel_song_key_of_url(m->args[0].v.s, url_key, sizeof url_key) && sel_song_key_split(url_key, url_src, sizeof url_src, url_path, sizeof url_path) &&
-                   sel_source_is_stream(url_src);
-    const char* arg = from_url ? url_key : m->args[0].v.s;
+    char url_key[SEL_DEFERRED_PATH_MAX];
+    const char* arg = stream_key_of_url(m->args[0].v.s, url_key, sizeof url_key);
 
     if (expand_hit(e, arg, 1)) return; /* I285k step 2: a playlist hit imports and starts at track 1 */
     search_pin(e, arg);
@@ -4037,6 +4329,47 @@ static void cmd_SEEK(sel_engine* e, const sel_message* m) {
         ms = 4000000;
     }
     reopen_current(e, SEL_BEGIN_SEEK, SEL_SUBSONG_DEFAULT, (uint32_t)ms, "SEEK");
+}
+
+/* I285o3 (design 2026-11-24-i285o section 2): chapter moves are plain seeks to a chapter start. NEXT goes to the first chapter
+ * after the position; PREV to the current chapter's start when more than 3 s in, else to the chapter before it. */
+static void chapter_seek(sel_engine* e, int next, const char* who) {
+    const sel_slot* cur = e->cur == SEL_SLOT_NONE ? NULL : &e->slot[e->cur];
+    uint32_t now, i, at = 0;
+
+    if (cur == NULL || cur->rp_state == NULL) {
+        sel_engine_report_error(e, "no_song", who);
+        return;
+    }
+    if (e->chap_count == 0) {
+        sel_engine_report_error(e, "no_chapters", who);
+        return;
+    }
+    now = (uint32_t)((uint64_t)cur->song_frames * 1000u / e->rate);
+    for (i = 0; i + 1u < e->chap_count && e->chap[i + 1u].start_ms <= now; i++) {
+    }
+    if (e->chap[i].start_ms > now) { /* before the first chapter */
+        at = next ? e->chap[i].start_ms : 0u;
+    } else if (next) {
+        if (i + 1u >= e->chap_count) {
+            sel_engine_report_error(e, "range", who);
+            return;
+        }
+        at = e->chap[i + 1u].start_ms;
+    } else {
+        at = now - e->chap[i].start_ms > 3000u || i == 0 ? e->chap[i].start_ms : e->chap[i - 1u].start_ms;
+    }
+    reopen_current(e, SEL_BEGIN_SEEK, SEL_SUBSONG_DEFAULT, at, who);
+}
+
+static void cmd_CHAPTER_NEXT(sel_engine* e, const sel_message* m) {
+    (void)m;
+    chapter_seek(e, 1, "CHAPTER_NEXT");
+}
+
+static void cmd_CHAPTER_PREV(sel_engine* e, const sel_message* m) {
+    (void)m;
+    chapter_seek(e, 0, "CHAPTER_PREV");
 }
 
 /* ---- queue ----------------------------------------------------------- */
@@ -4540,6 +4873,39 @@ static void smart_sync(sel_engine* e, int allowed) {
     }
 }
 
+/* I285m: the next queue entry's stream (YouTube: yt-dlp resolve plus first bytes) is opened once, PREWARM_LEAD_MS before the
+ * current song ends (at once when the end is unknown), and its parked helper is stopped when the next entry changes (skip,
+ * queue edit). The lead stays under the 150 s park limit in stream_open.c, so the parked stream is still fresh at the switch.
+ * shortcut: a pause longer than 150 s lets the parked stream age out and it is not reopened (cold start); reopen on resume if that matters. */
+#define PREWARM_LEAD_MS 90000u
+static void pw_sync(sel_engine* e, uint32_t next) {
+    const char* want;
+    uint32_t end;
+    /* e->deferred: an OPEN waits a pump (I906g library read, I1415 Starting) with q_playing already on the new entry, so `next`
+     * is the entry after it; syncing now would stop the parked stream that very OPEN is about to adopt. */
+    if (e->state.play != SEL_PLAYING || e->cur == SEL_SLOT_NONE || e->deferred) {
+        return; /* paused, stopped or opening: leave the parked stream for the OPEN that adopts it */
+    }
+    want = next < e->queue.count ? sel_queue_path(&e->queue, next) : NULL;
+    if (e->pw_key[0] != '\0' && (want == NULL || strcmp(e->pw_key, want) != 0)) {
+        sel_net_read r;
+        memset(&r, 0, sizeof r);
+        net_station(e, e->pw_key, &r, 0u);
+        if (!r.fail && r.station) sel_live_prewarm_cancel(r.path);
+        e->pw_key[0] = '\0';
+    }
+    if (want == NULL || e->pw_key[0] != '\0') {
+        return;
+    }
+    end = e->state.song.duration_ms;
+    if (e->max_song_ms != 0u && (end == 0u || e->max_song_ms < end)) end = e->max_song_ms;
+    if (end != 0u && e->state.song.position_ms + PREWARM_LEAD_MS < end) {
+        return;
+    }
+    stream_prewarm(e, want); /* a non-stream key is a no-op there; pw_key still records it so the call is made once */
+    snprintf(e->pw_key, sizeof e->pw_key, "%s", want);
+}
+
 static void prefetch_sync(sel_engine* e) {
     uint32_t next = SEL_QUEUE_NONE;
     int allowed;
@@ -4559,7 +4925,7 @@ static void prefetch_sync(sel_engine* e) {
     if (e->state.play == SEL_PLAYING && e->cur != SEL_SLOT_NONE && e->q_playing != 0 && e->repeat != 1u) {
         next = queue_next_index(e);
     }
-    if (next < e->queue.count) stream_prewarm(e, sel_queue_path(&e->queue, next));
+    pw_sync(e, next);
     if (next < e->queue.count && sel_cache_is_remote(sel_queue_path(&e->queue, next))) {
         if (e->pf_id != e->queue.entries[next].id || e->pf_qver != e->queue.version) {
             char rules[512];
@@ -4770,6 +5136,8 @@ static int engine_queue_insert(sel_engine* e, sel_queue* q, uint32_t at, const c
 
 static void queue_insert(sel_engine* e, uint32_t at, const char* path, const char* who) {
     uint32_t id;
+    char url_key[SEL_DEFERRED_PATH_MAX];
+    path = stream_key_of_url(path, url_key, sizeof url_key); /* a queued youtu.be link plays as youtube:<id>, as OPEN does */
     /* I1389: a playlist row expands to its songs on the worker; the activating callers start the first one, the adders do not.
      * shortcut: the songs are appended at the end, not at `at`; upgrade when a play-next of a HippoPlayer row must keep its place. */
     if (playlist_key_play(e, path, who, strcmp(who, "VIEW_ACTIVATE") == 0 || strcmp(who, "PLAY_QUERY") == 0)) return;
@@ -6029,6 +6397,20 @@ static void scan_start(sel_engine* e, const char* root) {
     }
 }
 
+/* Starts a scan of root now, or queues it behind the running scan or sync (I506; shared with SOURCE_SAVE, I285n). */
+static void scan_request(sel_engine* e, const char* root) {
+    if (!e->scan_running && !e->sync_running) {
+        scan_start(e, root);
+        return;
+    }
+    if (e->scan_next_n >= SEL_SCAN_QUEUE) {
+        sel_engine_report_error(e, "scan_busy", root);
+        return;
+    }
+    snprintf(e->scan_next[e->scan_next_n], sizeof e->scan_next[0], "%s", root);
+    e->scan_next_n++;
+}
+
 /* LIBRARY_SCAN <dir>: scans the directory tree (and the archives in it) on the library job thread (I158, I158a, I159,
  * I336). The shell loop never waits for it: scan_collect answers with a LIBRARY_RESULT carrying the scanned path and the
  * file count once the task ended. A LIBRARY_SCAN while one runs waits in scan_next and starts when the running one ends,
@@ -6038,16 +6420,201 @@ static void cmd_LIBRARY_SCAN(sel_engine* e, const sel_message* m) {
         sel_engine_report_error(e, "no_library", "LIBRARY_SCAN");
         return;
     }
-    if (!e->scan_running && !e->sync_running) {
-        scan_start(e, m->args[0].v.s);
+    scan_request(e, m->args[0].v.s);
+}
+
+/* I285n: SOURCE_SAVE <key> [dir] saves a YouTube song into the library as a local file. The key resolves through
+ * net_station to the same `pipe:` yt-dlp command playback uses (I285h); the record sink of the live download
+ * (sel_live_open_record, as `selecta-cli record`) writes the bytes to <dir>/<id>.part, the file is renamed after its
+ * magic, and dir is scanned (scan_request) so the song shows as a normal local library row. dir defaults to
+ * $HOME/Music/Selecta. Amiga: no pipe/fork source there (YouTube reaches it through the host relay), so the command
+ * answers save_failed. */
+#if !defined(__amigaos__) && !defined(AMIGA)
+#include <sys/stat.h>
+#include <unistd.h>
+
+/* The file extension the saved bytes need for the scan to pick a replayer. */
+static const char* save_ext(const char* path) {
+    unsigned char h[1084];
+    size_t n = 0;
+    FILE* f = fopen(path, "rb");
+
+    memset(h, 0, sizeof h);
+    if (f != NULL) {
+        n = fread(h, 1, sizeof h, f);
+        fclose(f);
+    }
+    if (n >= 4 && memcmp(h, "fLaC", 4) == 0) return "flac"; /* ffmpeg present: the pipe transcodes to FLAC */
+    if (n >= 8 && memcmp(h + 4, "ftyp", 4) == 0) return "m4a";
+    if (n >= 3 && (memcmp(h, "ID3", 3) == 0 || (h[0] == 0xFFu && (h[1] & 0xE0u) == 0xE0u))) return "mp3";
+    if (n >= 1084 && memcmp(h + 1080, "M.K.", 4) == 0) return "mod";
+    if (n >= 12 && memcmp(h, "FORM", 4) == 0 && memcmp(h + 8, "MODL", 4) == 0) return "mod"; /* ProTracker 3.6 IFF (the test fixture) */
+    /* shortcut: raw yt-dlp output without ffmpeg is webm/opus and Selecta has no Opus decoder, so that row will not play;
+     * upgrade when an Opus replayer lands or when the save pipe forces ffmpeg. */
+    return "webm";
+}
+
+/* Writer thread: drains the pipe into the record file until yt-dlp ends (the loop of apps/selecta-cli/record.c).
+ * shortcut: one long op holds other library writes back for the download time; move it to its own thread if saving a
+ * long mix makes library edits lag. */
+static void wq_save_run(sel_library* lib, sel_wq_op* op) {
+    char part[1024], fin[1024];
+    sel_live* live;
+    int failed;
+    unsigned long bytes;
+
+    op->rc = 0;
+    (void)mkdir(op->s[1], 0755); /* one level: the parent ($HOME/Music) exists on a desktop */
+    snprintf(part, sizeof part, "%s/%s.part", op->s[1], op->s[2]);
+    live = sel_live_open_record(sel_host_default(), op->s[0], NULL, 0, part, 0);
+    if (live == NULL) return;
+    for (;;) {
+        sel_live_discard(live, 65536u); /* no decoder reads the ring: keep the pipe flowing */
+        if (sel_live_finished(live)) break;
+        usleep(2000);
+    }
+    failed = sel_live_failed(live);
+    bytes = sel_live_recorded(live);
+    sel_live_close(live);
+    if (failed || bytes == 0) {
+        remove(part);
         return;
     }
-    if (e->scan_next_n >= SEL_SCAN_QUEUE) {
-        sel_engine_report_error(e, "scan_busy", m->args[0].v.s);
+    snprintf(fin, sizeof fin, "%s/%s.%s", op->s[1], op->s[2], save_ext(part));
+    op->rc = rename(part, fin) == 0;
+    if (op->rc) {
+        char key[sizeof fin + 8];
+        snprintf(key, sizeof key, "local:%s", fin);
+        /* the persistent link (I285n2c): a sticker needs no songs row, so it is safe before the scan adds the file; a failed write only skips the merge */
+        (void)sel_library_sticker_set(lib, key, "origin", op->s[3]);
+        if (op->res != NULL) snprintf((char*)op->res, SEL_OPEN_PATH_MAX, "%s", key);
+    }
+}
+
+/* Pump: count the save and scan its folder so the file becomes a library row. */
+static void wq_save_done(sel_engine* e, sel_wq_op* op) {
+    if (!op->rc) {
+        sel_engine_report_error(e, "save_failed", "SOURCE_SAVE");
         return;
     }
-    snprintf(e->scan_next[e->scan_next_n], sizeof e->scan_next[0], "%s", m->args[0].v.s);
-    e->scan_next_n++;
+    e->source_saves++;
+    if (op->res != NULL && ((const char*)op->res)[0] != '\0') {
+        /* I285n2f (design D5): the save pipe wrote yt-dlp's info JSON to the spool like a first play; its chapters stay with the
+         * file as sticker `chapters` (<start_ms>\t<title> lines), since a local key has no extras hook and the spool goes away */
+        static sel_song_extras ex;
+        static char text[SEL_EXTRAS_CHAPTERS_MAX * (SEL_EXTRAS_TITLE_MAX + 12u)];
+        size_t n = 0;
+        uint32_t i;
+        sel_wq_op* st;
+
+        if (song_extras_of(e, op->s[3], &ex) && ex.chapter_count > 0u) {
+            for (i = 0; i < ex.chapter_count && i < SEL_EXTRAS_CHAPTERS_MAX; i++) {
+                size_t pre = (size_t)snprintf(text + n, sizeof text - n, "%lu\t", (unsigned long)ex.chapters[i].start_ms);
+                char* t = text + n + pre;
+                n += pre; /* keep the start_ms prefix; the title goes after it */
+                n += (size_t)snprintf(text + n, sizeof text - n, "%s\n", ex.chapters[i].title);
+                for (; *t != '\0'; t++) {
+                    if (*t == '\t' || (*t == '\n' && t[1] != '\0')) *t = ' '; /* a title tab or newline would break the line format */
+                }
+            }
+            if ((st = wq_new(e, wq_sticker_set_run, NULL, (const char*)op->res, "chapters", text)) != NULL) wq_submit(e);
+        }
+    }
+    if (op->res != NULL && ((const char*)op->res)[0] != '\0' && e->save_pairs < 4u) {
+        snprintf(e->save_origin[e->save_pairs], sizeof e->save_origin[0], "%s", op->s[3]);
+        snprintf(e->save_file[e->save_pairs], sizeof e->save_file[0], "%s", (const char*)op->res);
+        e->save_pairs++;
+    }
+    scan_request(e, op->s[1]);
+}
+#endif
+
+/* Writer side of the merge: folds every online row that has a saved file into the file row (I285n2b), idempotent. rc: 0 failed, 1 nothing merged, 1+n merged. */
+static void wq_merge_origin_run(sel_library* lib, sel_wq_op* op) {
+    sel_message reply;
+    sel_merge_origin_out out;
+    out.text = (char*)op->res; /* I285n2j3: the re-keyed "<file key>\t<origin key>\n" pairs */
+    out.cap = SEL_MERGE_REKEY_MAX;
+    memset(&reply, 0, sizeof reply);
+    op->rc = sel_library_request(lib, SEL_LIB_REQ_MERGE_ORIGIN, &out, &reply) && reply.args[1].v.i == 0 ? 1 + (int)reply.args[0].v.i : 0;
+}
+
+/* Pump side: queue keys that named an online row now name its file, and one log line (the shells' toast) says so. */
+static void wq_merge_origin_done(sel_engine* e, sel_wq_op* op) {
+    uint32_t i, k;
+    int moved = 0;
+    if (op->rc <= 1) return;
+    if (op->res != NULL) { /* I285n2j3: queue entries naming a re-keyed missing file (its key or plain path) now name the origin key */
+        char* line = (char*)op->res;
+        char* tab;
+        char* nl;
+        while ((tab = strchr(line, '\t')) != NULL && (nl = strchr(tab, '\n')) != NULL) {
+            const char* file = line;
+            const char* plain = strncmp(file, "local:", 6) == 0 ? file + 6 : file;
+            *tab = '\0';
+            *nl = '\0';
+            for (k = 0; k < e->queue.count; k++) {
+                const char* q = sel_queue_path(&e->queue, k);
+                if ((strcmp(q, file) == 0 || strcmp(q, plain) == 0) && sel_queue_retarget(&e->queue, e->queue.entries[k].id, tab + 1)) moved = 1;
+            }
+            line = nl + 1;
+        }
+    }
+    for (i = 0; i < e->save_pairs; i++) {
+        for (k = 0; k < e->queue.count; k++) {
+            if (strcmp(sel_queue_path(&e->queue, k), e->save_origin[i]) == 0) {
+                (void)sel_queue_retarget(&e->queue, e->queue.entries[k].id, e->save_file[i]); /* arena full: the key stays online and still plays */
+            }
+        }
+        emit_log(e, "saved_merged", e->save_file[i]);
+    }
+    if (e->save_pairs > 0u || moved) emit_queue_changed(e);
+    e->save_pairs = 0u;
+}
+
+/* An online song key of a site that saves and links as a file (YouTube and the I285p sites, I285n2c/g). */
+static int origin_site_key(const char* key) { return sel_uim_key_saveable(key); /* I285n2i: one site list, shared with the UI menus */ }
+
+static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
+#if defined(__amigaos__) || defined(AMIGA)
+    (void)m;
+    sel_engine_report_error(e, "save_failed", "SOURCE_SAVE");
+#else
+    const char* key = m->args[0].v.s;
+    char dir[1024], id[64];
+    sel_net_read r;
+    sel_wq_op* op;
+    size_t n = 0;
+
+    if (e->lib == NULL || !origin_site_key(key)) { /* I285p sites save like YouTube (I285n2c) */
+        sel_engine_report_error(e, "not_a_stream", "SOURCE_SAVE"); /* a radio station never ends: YouTube songs only */
+        return;
+    }
+    for (key = strchr(key, ':') + 1; *key != '\0' && n + 1 < sizeof id; key++) { /* the video id names the file: keep it path-safe */
+        char c = *key;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') id[n++] = c;
+    }
+    id[n] = '\0';
+    memset(&r, 0, sizeof r);
+    net_station(e, m->args[0].v.s, &r, 0u);
+    if (n == 0 || r.fail || !r.station) {
+        sel_engine_report_error(e, "not_a_stream", "SOURCE_SAVE");
+        return;
+    }
+    if (m->argc > 1 && m->args[1].v.s != NULL && m->args[1].v.s[0] != '\0') {
+        snprintf(dir, sizeof dir, "%s", m->args[1].v.s);
+    } else {
+        snprintf(dir, sizeof dir, "%s/Music/Selecta", getenv("HOME") != NULL ? getenv("HOME") : ".");
+    }
+    op = wq_new4(e, wq_save_run, wq_save_done, r.path, dir, id, m->args[0].v.s);
+    if (op == NULL) {
+        sel_engine_report_error(e, "library_busy", "SOURCE_SAVE");
+        return;
+    }
+    op->res = e->host->mem_alloc(e->host, SEL_OPEN_PATH_MAX, SEL_MEM_FAST); /* run reports the final file key here */
+    if (op->res != NULL) ((char*)op->res)[0] = '\0';
+    wq_submit(e);
+#endif
 }
 
 /* Starts the oldest queued LIBRARY_SCAN root, if any (I506). */
@@ -6065,6 +6632,20 @@ static void scan_start_next(sel_engine* e) {
  * the shell thread, because events are emitted only from the pump. */
 static void sync_start_next(sel_engine* e);
 static void search_start_next(sel_engine* e);
+
+/* I285n2c: after a scan every saved file merges with its online row (the sticker `origin` is the persistent link). Runs on Amiga too:
+ * a saved row whose file is gone re-keys to its origin there as well (I285n2j). */
+static void merge_origin_submit(sel_engine* e) {
+    char* res = (char*)e->host->mem_alloc(e->host, SEL_MERGE_REKEY_MAX, SEL_MEM_FAST);
+    sel_wq_op* op = wq_new(e, wq_merge_origin_run, wq_merge_origin_done, NULL, NULL, NULL);
+    if (op == NULL) {
+        if (res != NULL) e->host->mem_free(e->host, res);
+        return;
+    }
+    if (res != NULL) res[0] = '\0'; /* no memory: the merge still runs, only the queue retarget is skipped */
+    op->res = res;
+    wq_submit(e);
+}
 
 static void scan_collect(sel_engine* e) {
     if (!e->scan_running || e->lib == NULL || !sel_library_task_take(e->lib)) {
@@ -6096,6 +6677,7 @@ static void scan_collect(sel_engine* e) {
         sel_library_hash_kick(e->lib); /* the new local songs get their md5 in the background (I184a) */
         sel_library_scrape_kick(e->lib); /* covers for the new albums, off the UI thread (I1003a) */
         emit_library_path(e, e->scan_root, e->scan_stats.scanned_files);
+        merge_origin_submit(e);
     }
     scan_start_next(e);
     sync_start_next(e);
@@ -7006,6 +7588,58 @@ static void cmd_STICKER_DEL(sel_engine* e, const sel_message* m) {
     }
 }
 
+/* I285n2g: SOURCE_LINK <file key> <url> links a local song with its online song (design 2026-11-25-i285n2 section 6): the URL maps
+ * to an online key, sticker `origin` on the file key holds it (the store also drops the cached meta key, so the cover follows the
+ * origin), and the merge op folds an existing online row into the file row (file wins). SOURCE_UNLINK <file key> drops the link. */
+static void wq_link_run(sel_library* lib, sel_wq_op* op) {
+    op->rc = 0;
+    if (sel_library_sticker_set(lib, op->s[0], "origin", op->s[1])) wq_merge_origin_run(lib, op);
+}
+
+static void wq_link_done(sel_engine* e, sel_wq_op* op) {
+    if (op->rc == 0) {
+        sel_engine_report_error(e, "link_failed", "SOURCE_LINK");
+        return;
+    }
+    if (op->rc > 1 && e->save_pairs < 4u) { /* merged: queue keys of the online row move to the file like a save (D7) */
+        snprintf(e->save_origin[e->save_pairs], sizeof e->save_origin[0], "%s", op->s[1]);
+        snprintf(e->save_file[e->save_pairs], sizeof e->save_file[0], "%s", op->s[0]);
+        e->save_pairs++;
+    }
+    wq_merge_origin_done(e, op);
+    emit_log(e, "linked", op->s[0]);
+    panel_reload(e);
+}
+
+static void cmd_SOURCE_LINK(sel_engine* e, const sel_message* m) {
+    char key[SEL_DEFERRED_PATH_MAX + 8];
+    char online[SEL_DEFERRED_PATH_MAX];
+    if (!sticker_ready(e, "SOURCE_LINK") || !sticker_key(e, m, "SOURCE_LINK", key, sizeof key)) return;
+    if (strncmp(key, "local:", 6) != 0) {
+        sel_engine_report_error(e, "link_failed", "not a local song");
+        return;
+    }
+    if (m->args[1].v.s == NULL || !sel_song_key_of_url(m->args[1].v.s, online, sizeof online) || !origin_site_key(online)) {
+        sel_engine_report_error(e, "link_failed", "not an online song URL");
+        return;
+    }
+    if (wq_new(e, wq_link_run, wq_link_done, key, online, NULL) == NULL) {
+        sel_engine_report_error(e, "library_busy", "SOURCE_LINK");
+    } else {
+        wq_submit(e);
+    }
+}
+
+static void cmd_SOURCE_UNLINK(sel_engine* e, const sel_message* m) {
+    char key[SEL_DEFERRED_PATH_MAX + 8];
+    if (!sticker_ready(e, "SOURCE_UNLINK") || !sticker_key(e, m, "SOURCE_UNLINK", key, sizeof key)) return;
+    if (wq_new(e, wq_sticker_del_run, wq_sticker_del_done, key, "origin", NULL) == NULL) {
+        sel_engine_report_error(e, "library_busy", "SOURCE_UNLINK");
+    } else {
+        wq_submit(e);
+    }
+}
+
 /* STICKER_LIST key: one answer per sticker in name order (the first SEL_STICKER_ANSWERS of them); SRC_COUNT is
  * the number of stickers the key has. No stickers: no answer. */
 static void wq_sticker_list_run(sel_library* lib, sel_wq_op* op) {
@@ -7291,11 +7925,14 @@ static uint32_t search_pick_songs(const sel_engine* e, uint32_t* pick) {
 /* I1019b: one "H From <name> (n)" section per source of the current query, after the library groups. The rows are the source's hits
  * as keyed song rows ("S <source:path>\t<title>  <artist>", the key VIEW_ACTIVATE plays and search_pin finds) or one keyless state
  * row: Searching (queued or running), Could not reach <name> (failed), No results (done, no hits). A row that does not fit the text
- * buffer is left out whole. Returns the new text length. */
+ * buffer is left out whole. I285d: each source's hit rows get a fair share of the text still free (free / sources left), so 40 long
+ * hits from early sources can no longer fill the buffer and drop the heading of a later source (YouTube vanished from the fan-out).
+ * The heading keeps the true count. Returns the new text length. */
 static size_t search_reload_sources(const sel_engine* e, char* text, size_t o, size_t cap) {
     uint32_t b, i;
 
     for (b = 0; b < e->search_buckets; b++) {
+        size_t lim = o + (cap - o) / (e->search_buckets - b);
         const char* id = e->search_bucket[b].id;
         const sel_source* src = sel_source_find(id);
         const char* name = src != NULL && src->name != NULL ? src->name : id;
@@ -7323,7 +7960,7 @@ static size_t search_reload_sources(const sel_engine* e, char* text, size_t o, s
             const sel_search_hit* h = &e->search_bucket[b].hit[i];
 
             w = snprintf(text + o, cap - o, "S %s\t%s\x1f%s\n", h->key, h->title, h->artist);
-            if (w < 0 || (size_t)w >= cap - o) {
+            if (w < 0 || (size_t)w >= cap - o || o + (size_t)w > lim) {
                 break;
             }
             o += (size_t)w;
@@ -8368,6 +9005,19 @@ static void drill_num_row(void* ctx, const char* const* f) {
     *(unsigned long*)ctx = strtoul(f[1], NULL, 10);
 }
 
+/* I1521a: the root's SEL_DRILL_FACETS rows (years, groups, albums, chips) with their distinct value counts. */
+static const char* const drill_facet_names[4] = {"years", "groups", "albums", "chips"};
+typedef struct drill_facets {
+    unsigned long n[4];
+} drill_facets;
+
+static void drill_facet_row(void* ctx, const char* const* f) {
+    uint32_t i;
+    for (i = 0; i < 4u; i++) {
+        if (strcmp(f[0], drill_facet_names[i]) == 0) ((drill_facets*)ctx)->n[i] = strtoul(f[1], NULL, 10);
+    }
+}
+
 /* Case-insensitive substring test for the drill find filter (same rule as the desktop find field). */
 static int drill_name_has(const char* name, const char* q) {
     size_t n = strlen(q), m = strlen(name), i, j;
@@ -8533,6 +9183,60 @@ static void drill_find_row(void* ctx, const char* const* f) {
     d->taken++;
 }
 
+/* I1521a: the source "*" (All sources) as the library reads it: "*" then every synced catalogue source (the grouped-search set), comma
+ * separated. A source that does not fit in `cap` is left out. */
+static void drill_all_key(char* out, size_t cap) {
+    size_t n = 1u;
+    uint32_t i;
+    snprintf(out, cap, "*");
+    for (i = 0; i < sel_source_count(); i++) {
+        const sel_source* src = sel_source_get(i);
+        size_t len;
+        if (src == NULL || (src->flags & SEL_SOURCE_CATALOGUE_SEARCH) == 0u) continue;
+        len = strlen(src->id);
+        if (n + len + 2u > cap) break;
+        n += (size_t)snprintf(out + n, cap - n, "%s%s", n > 1u ? "," : "", src->id);
+    }
+}
+
+static void drill_query_find(sel_engine* e, const char* source, uint32_t level, const char* a, uint32_t skip, const char* find, coll_build* b);
+
+/* I1521a: one value level and its songs level (kind "years"/"year", "groups"/"group", ...). part[2] = value, part[3] = artist (two-step
+ * levels only). Returns 1 when `kind` is one of them. */
+static int drill_facet(sel_engine* e, const char* source, const char* kind, char* const* part, uint32_t skip, const char* find, coll_build* b) {
+    static const struct {
+        const char* list;
+        const char* one;
+        uint32_t values, artists, songs; /* artists 0: the value's songs follow directly */
+    } fx[] = {
+        {"years", "year", SEL_DRILL_YEARS, SEL_DRILL_YEAR_ARTISTS, SEL_DRILL_YEAR_SONGS},
+        {"groups", "group", SEL_DRILL_GROUPS, 0u, SEL_DRILL_GROUP_SONGS},
+        {"albums", "album", SEL_DRILL_ALBUMS, 0u, SEL_DRILL_ALBUM_SONGS},
+        {"letters", "letter", SEL_DRILL_LETTERS, SEL_DRILL_LETTER_ARTISTS, SEL_DRILL_ARTIST_SONGS},
+        {"chips", "chip", SEL_DRILL_CHIPS, SEL_DRILL_CHIP_ARTISTS, SEL_DRILL_CHIP_SONGS},
+    };
+    uint32_t i;
+    for (i = 0; i < sizeof fx / sizeof fx[0]; i++) {
+        if (strcmp(kind, fx[i].list) == 0) {
+            drill_query_find(e, source, fx[i].values, "", skip, find, b);
+            return 1;
+        }
+        if (strcmp(kind, fx[i].one) != 0 || part[2] == NULL) continue;
+        if (fx[i].artists != 0u && part[3] == NULL) {
+            drill_query_find(e, source, fx[i].artists, part[2], skip, find, b);
+        } else {
+            e->coll_target->drill = (uint32_t)SEL_DRILL_PAGE_SONGS;
+            if (fx[i].songs == SEL_DRILL_ARTIST_SONGS) { /* a letter's artist: the artist's songs */
+                drill_query(e, source, fx[i].songs, part[3], "", skip, coll_song_row, b);
+            } else {
+                drill_query(e, source, fx[i].songs, part[2], part[3] != NULL ? part[3] : "", skip, coll_song_row, b);
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+
 static void drill_query_find(sel_engine* e, const char* source, uint32_t level, const char* a, uint32_t skip, const char* find, coll_build* b) {
     drill_find d;
     uint32_t raw = 0u;
@@ -8563,6 +9267,7 @@ static void drill_build(sel_engine* e, const char* key, coll_build* b) {
     const char* source;
     const char* kind;
     const char* find = "";
+    char all[1024];
 
     snprintf(buf, sizeof buf, "%s", key);
     c = strchr(buf, 0x1e);
@@ -8587,7 +9292,12 @@ static void drill_build(sel_engine* e, const char* key, coll_build* b) {
         drill_deepsid(e, pg, kind, part[2], b);
         return;
     }
-    if (strcmp(kind, "formats") == 0) {
+    if (strcmp(source, "*") == 0) { /* I1521a: All sources; pg->key stays "*" */
+        drill_all_key(all, sizeof all);
+        source = all;
+    }
+    if (drill_facet(e, source, kind, part, skip, find, b)) {
+    } else if (strcmp(kind, "formats") == 0) {
         drill_formats d;
         drill_formats_sorted(e, source, &d);
         uint32_t seen = 0u;
@@ -8645,7 +9355,79 @@ static void drill_build(sel_engine* e, const char* key, coll_build* b) {
         drill_query(e, source, SEL_DRILL_ARTIST_COUNT, "", "", 0u, drill_num_row, &artists);
         drill_put_group(b, "artists", artists);
         drill_put_group(b, "new", days);
+        { /* I1521a: Years, Groups, Albums, Chips only when the source has such values; Letters whenever it has artists */
+            drill_facets fc;
+            memset(&fc, 0, sizeof fc);
+            drill_query(e, source, SEL_DRILL_FACETS, "", "", 0u, drill_facet_row, &fc);
+            for (i = 0; i < 4u; i++) {
+                if (fc.n[i] > 0ul) drill_put_group(b, drill_facet_names[i], fc.n[i]);
+            }
+            if (artists > 0ul) drill_put_group(b, "letters", artists);
+        }
     }
+}
+
+/* DRILL_RADIO <drill key> (I1521a, design 2026-11-25-i1521-source-browse.md section 5.5): "Play random from here". Queues
+ * DRILL_RADIO_SONGS random songs of the browse node (source US kind [US value [US artist]]) and starts the first. The picks run on the
+ * writer thread (one COUNT, then one OFFSET pick per song on the node's index); the queue insert follows on the pump. */
+#define DRILL_RADIO_SONGS 25u
+
+static void wq_drill_radio_run(sel_library* lib, sel_wq_op* op) {
+    char buf[sizeof ((sel_collection_page*)0)->key];
+    char* part[4] = {NULL, NULL, NULL, NULL};
+    char* c;
+    const char* kind;
+    int np = 1;
+
+    snprintf(buf, sizeof buf, "%s", op->s[1]);
+    part[0] = buf;
+    for (c = buf; np < 4 && (c = strchr(c, 0x1f)) != NULL; np++) {
+        *c++ = '\0';
+        part[np] = c;
+    }
+    kind = part[1] != NULL ? part[1] : "";
+    if (strcmp(kind, "formats") == 0 || strcmp(kind, "artists") == 0 || strcmp(kind, "letters") == 0) kind = ""; /* a list node: the whole source */
+    else if (strcmp(kind, "letter") == 0) kind = part[3] != NULL ? "artist" : ""; /* shortcut: a letter alone plays the whole source */
+    if (strcmp(kind, "artist") == 0 && part[3] != NULL) part[2] = part[3];
+    op->rc = sel_library_drill_random(lib, op->s[2][0] != '\0' ? op->s[2] : part[0], kind, part[2], part[3], op->u1, DRILL_RADIO_SONGS,
+                                      (char*)op->res, PLAYLIST_KEYS_CAP) > 0;
+}
+
+static void wq_drill_radio_done(sel_engine* e, sel_wq_op* op) {
+    uint32_t before = e->queue.count;
+    const char* k;
+
+    if (op->rc) {
+        for (k = (const char*)op->res; *k != '\0'; k += strlen(k) + 1u) queue_insert(e, e->queue.count, k, op->s[0]);
+    }
+    if (e->queue.count > before) queue_start(e, before);
+    else sel_engine_report_error(e, "not_found", op->s[0]);
+}
+
+static void cmd_DRILL_RADIO(sel_engine* e, const sel_message* m) {
+    const char* key = m->args[0].v.s;
+    char all[1024] = "";
+    sel_wq_op* op;
+
+    if (e->lib == NULL) {
+        sel_engine_report_error(e, "no_library", "DRILL_RADIO");
+        return;
+    }
+    if (key[0] == '*' && (key[1] == '\0' || key[1] == 0x1f)) drill_all_key(all, sizeof all);
+    e->radio_rng = sel_xorshift32(e->radio_rng != 0u ? e->radio_rng : 0x9e3779b9u);
+    op = wq_new(e, wq_drill_radio_run, wq_drill_radio_done, "DRILL_RADIO", key, all);
+    if (op == NULL) {
+        sel_engine_report_error(e, "library_busy", "DRILL_RADIO");
+        return;
+    }
+    op->res = e->host->mem_alloc(e->host, PLAYLIST_KEYS_CAP, SEL_MEM_FAST);
+    if (op->res == NULL) {
+        e->host->mem_free(e->host, op->buf); /* not submitted: the slot is reused by the next wq_new */
+        sel_engine_report_error(e, "library_busy", "DRILL_RADIO");
+        return;
+    }
+    op->u1 = e->radio_rng;
+    wq_submit(e);
 }
 
 /* I994d1: builds pg's order from the rows (e->rdc_blk) and sort fields (e->rdc_titles) under the engine's collection view. The records
@@ -9565,7 +10347,7 @@ static void* search_job_main(void* arg) {
     }
     j->rc = sel_source_search(&shost, j->id, j->query, &sink);
     if (j->cache && j->rc >= 0 && j->cancel == 0u) {
-        int was = sel_library_nowait(1);
+        int was = sel_library_nowait(2); /* I285w: brief wait like the read; a skipped write lost the cache entry (flaky cached hit) */
         search_cache_store(j->e->host, j->e->lib, j->id, j->query, j->hit, j->n);
         sel_library_nowait(was);
     }
@@ -10588,6 +11370,23 @@ uint32_t sel_engine_song_text_generation(const sel_engine* e) {
     return e->txt_generation;
 }
 
+int sel_engine_queue_name(sel_engine* e, const char* path, char* out, size_t cap) {
+    const char* base = path;
+    const char* p;
+    int got;
+
+    if (out == NULL || cap == 0u) return 0;
+    out[0] = '\0';
+    if (path == NULL) return 0;
+    got = e != NULL && path[0] != '/' ? sel_engine_song_text(e, SEL_SONG_TEXT_TITLE, path, out, cap) : 0;
+    if (got == 1 && out[0] != '\0') return 1;
+    for (p = path; *p != '\0'; p++) {
+        if (*p == '/' || *p == ':') base = p + 1;
+    }
+    snprintf(out, cap, "%s", base);
+    return got < 0 ? -1 : 0;
+}
+
 /* Read thread: resolves the queued batch. */
 static void txt_run(sel_engine* e) {
     sel_txt* t = e->txt;
@@ -10739,6 +11538,10 @@ int sel_engine_queue_groups(sel_engine* e, uint32_t key, const char** pool, cons
     return -1;
 }
 
+static int view_queue_name(void* ctx, const char* path, char* out, size_t cap) {
+    return sel_engine_queue_name((sel_engine*)ctx, path, out, cap);
+}
+
 static void view_src(const sel_engine* e, sel_view_src* s) {
     s->queue = e->view.pub.source == SEL_VIEW_QUERY ? &e->qview : &e->queue;
     s->browse = &e->browse;
@@ -10755,6 +11558,9 @@ static void view_src(const sel_engine* e, sel_view_src* s) {
     s->art_id = e->lib != NULL ? view_art_id : NULL;
     s->art_artist = e->lib != NULL ? view_art_artist : NULL;
     s->art_ctx = (void*)e;
+    s->name = view_queue_name;
+    s->name_ctx = (void*)e;
+    s->name_generation = e->txt_generation;
 }
 
 /* VIEW_ROWS carries the window position only; the rows are read from the
@@ -11021,6 +11827,7 @@ static void lib_reads_collect(sel_engine* e) {
     }
     txt_post(e);
     support_take(e);
+    pi_find_take(e);
     /* Only the pump clears pk_reload, so load + store needs no read-modify-write (68020 gcc has no inline exchange and
      * no libatomic): a take that sets the flag after the load is covered by the reload below, one after the store by
      * the next pump. */
@@ -11104,6 +11911,9 @@ static void lib_gen_poll(sel_engine* e) {
         if (g - e->write_gen_seen != p - e->pin_gen_seen) e->gen_pins_only = 0;
         if (g - e->write_gen_seen != t - e->touch_gen_seen) e->gen_touch_only = 0;
         e->gen_pending = 1;
+        /* I1522-YTNAME3: a pin batch wrote songs rows (a queued or played search hit, youtube:<id>). The queue asked its title before the
+         * row existed and the text cache holds that miss; without this the queue shows youtube:<id> until the next scan or restart. */
+        if (p != e->pin_gen_seen) txt_changed(e);
         e->write_gen_seen = g;
         e->pin_gen_seen = p;
         e->touch_gen_seen = t;
@@ -12473,6 +13283,7 @@ sel_engine* sel_engine_create(const sel_host* host, const sel_engine_config* cfg
     sel_mix_stage_init(&e->stage, e->rate);
     sel_viz_tap_init(&e->viz);
     e->state.viz = sel_viz_current(&e->viz);
+    e->state.tv_viz = sel_viz_tv_current(&e->viz);
     {
         /* The 256-point FFT is skipped below a 68030; an absent probe means a desktop. */
         int64_t cpu = cfg ? sel_tag_find(cfg->machine, SEL_MACHINE_CPU, SEL_CPU_DESKTOP) : SEL_CPU_DESKTOP;
@@ -12529,6 +13340,7 @@ sel_engine* sel_engine_create(const sel_host* host, const sel_engine_config* cfg
         sel_library_scrape_kick(e->lib); /* albums still without a cover, once per start (I1003a) */
     }
     apply_stage_prefs(e, 1);
+    apply_pi_tls_prefs(e);
     copy_str(e->state.output, SEL_OUTPUT_NAME_MAX, "null");
     e->audio_list = cfg != NULL ? (const char*)sel_tag_find(cfg->machine, SEL_MACHINE_AUDIO, 0) : NULL;
     e->has_fpu = sel_machine_has_fpu(cfg != NULL ? cfg->machine : NULL);
@@ -12611,12 +13423,18 @@ void sel_engine_destroy(sel_engine* e) {
         SEL_ATOMIC_INC_REL(&e->fetch_cancel); /* I1416b */
         SEL_ATOMIC_INC_REL(&e->cancel_gen); /* I285h: a live head wait (a silent yt-dlp pipe) polls cancel_gen, not open_cancel */
         SEL_ATOMIC_INC_REL(&e->open_cancel); /* I1415m: ends the read thread's in-flight song download; lib_read_end(&e->rd_play) below waits for it */
+        video_stop(e); /* I285g-5 */
         sel_viz_tap_free(&e->viz);
         if (__atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) != 0) { /* I787: end the in-flight sidebar read */
 #if defined(SEL_LI_THREAD)
             (void)pthread_join(e->li_thread, NULL);
 #endif
             free(e->li_rows);
+        }
+        if (__atomic_load_n(&e->pi_state, __ATOMIC_ACQUIRE) != 0) { /* I1530c: end the in-flight Find (at most 1 s) */
+#if defined(SEL_LI_THREAD)
+            (void)pthread_join(e->pi_thread, NULL);
+#endif
         }
         if (__atomic_load_n(&e->sup_state, __ATOMIC_ACQUIRE) != 0) { /* I1223f: end the in-flight support download */
 #if defined(SEL_LI_THREAD)
@@ -12796,6 +13614,98 @@ static void lyrics_open(sel_engine* e, const sel_slot* sl, const sel_tag* meta) 
 }
 
 /* Takes a finished DEViLBOX answer for the open song, once per answer. */
+/* I285o3 (design section 5): asks the playing song's source for its extras about once a second until they arrive or 30 s pass.
+ * The youtube hook only opens a small spool file, so this runs on the pump. */
+/* The extras of song key `key` through its source's hook (I285o3), on the pump; 1 when `out` is filled. */
+static int song_extras_of(sel_engine* e, const char* key, sel_song_extras* out) {
+    sel_sync_ctx sctx;
+    sel_host shost;
+
+    memset(&sctx, 0, sizeof sctx);
+    sctx.scfg.host = &e->pl_host;
+    sctx.scfg.lib = e->lib;
+    sel_sync_host_bind(&shost, &e->pl_host, &sctx);
+    memset(out, 0, sizeof *out);
+    return sel_source_extras(&shost, key, out) == 1;
+}
+
+/* I285n2f: a saved file's chapters from its `chapters` sticker into chap_ex. 1 read (found or not), 0 when the library was busy. */
+static int chapters_sticker(sel_engine* e) {
+    static char v[SEL_EXTRAS_CHAPTERS_MAX * (SEL_EXTRAS_TITLE_MAX + 12u)];
+    char key[SEL_DEFERRED_PATH_MAX + 8];
+    const char *p, *site;
+    uint32_t d0;
+    int was, got;
+
+    song_key(e->chap_for, key, sizeof key);
+    if (e->lib == NULL || key[0] == '\0') return 1;
+    d0 = sel_library_deferred();
+    was = sel_library_nowait(1);
+    site = sel_library_site("chapters_sticker_read");
+    got = sel_library_sticker_get(e->lib, key, "chapters", v, sizeof v);
+    sel_library_site(site);
+    sel_library_nowait(was);
+    if (sel_library_deferred() != d0) return 0;
+    for (p = got ? v : ""; *p != '\0' && e->chap_ex.chapter_count < SEL_EXTRAS_CHAPTERS_MAX;) {
+        const char* tab = strchr(p, '\t');
+        const char* nl = strchr(p, '\n');
+        size_t tn;
+
+        if (nl == NULL) nl = p + strlen(p);
+        if (tab != NULL && tab < nl) {
+            e->chap_ex.chapters[e->chap_ex.chapter_count].start_ms = (uint32_t)strtoul(p, NULL, 10);
+            tn = (size_t)(nl - tab - 1);
+            if (tn >= SEL_EXTRAS_TITLE_MAX) tn = SEL_EXTRAS_TITLE_MAX - 1u;
+            memcpy(e->chap_ex.chapters[e->chap_ex.chapter_count].title, tab + 1, tn);
+            e->chap_ex.chapters[e->chap_ex.chapter_count].title[tn] = '\0';
+            e->chap_ex.chapter_count++;
+        }
+        p = *nl != '\0' ? nl + 1 : nl;
+    }
+    return 1;
+}
+
+static void chapters_poll(sel_engine* e) {
+    uint64_t now;
+    uint32_t i;
+
+    if (e->chap_next_ms == 0) {
+        return;
+    }
+    now = e->host->clock_ms(e->host); /* search_now_ms needs SEL_LI_THREAD (not on Amiga) */
+    if (now < e->chap_next_ms) {
+        return;
+    }
+    e->chap_next_ms = now + 1000u < e->chap_until_ms ? now + 1000u : 0;
+    if (!song_extras_of(e, e->chap_for, &e->chap_ex)) {
+        if (sel_source_key_pipe_seek(e->chap_for)) return; /* a pipe source: its info JSON is still on the way */
+        if (!chapters_sticker(e)) { /* busy library: ask again in a second */
+            e->chap_next_ms = now + 1000u;
+            return;
+        }
+    }
+    e->chap_next_ms = 0;
+    e->chap_count = e->chap_ex.chapter_count < SEL_CHAPTERS_MAX ? e->chap_ex.chapter_count : SEL_CHAPTERS_MAX;
+    for (i = 0; i < e->chap_count; i++) {
+        e->chap[i].start_ms = e->chap_ex.chapters[i].start_ms;
+        e->chap[i].title = e->chap_ex.chapters[i].title;
+    }
+    if (e->chap_count > 0) {
+        e->yt_chapters = e->chap_count;
+    }
+    if (e->lib != NULL && (e->chap_ex.title[0] != '\0' || e->chap_ex.artist[0] != '\0' || e->chap_ex.duration_ms > 0)) {
+        /* a yt-dlp pipe carries no tags: the library row learns title, uploader and length from the extras (empty fields only) */
+        char key[SEL_DEFERRED_PATH_MAX + 8];
+        sel_wq_op* op;
+
+        song_key(e->chap_for, key, sizeof key);
+        if (key[0] != '\0' && (op = wq_new4(e, wq_meta_fill_run, wq_meta_fill_done, key, e->chap_ex.title, e->chap_ex.artist, "")) != NULL) {
+            op->n1 = (int32_t)e->chap_ex.duration_ms;
+            wq_submit(e);
+        }
+    }
+}
+
 static void lyrics_poll(sel_engine* e, const sel_slot* sl) {
     unsigned seq = sel_library_lyrics_seq(e->lib);
     static sel_lyrics_result r;
@@ -12832,10 +13742,22 @@ static void refresh_snapshot(sel_engine* e) {
     e->state.view = &e->view.pub;
     e->state.mixed_path = e->mixed_path;
     (void)sel_viz_set_delay(&e->viz, (e->out_latency_ms * 50u + 500u) / 1000u); /* one block is 20 ms */
+    {
+        /* I1390b2: the TV screen's picture lags the sound by the video path latency less than audio, so its frames
+         * are delayed by audio latency minus video latency (never below 0). */
+        uint32_t video_ms = (uint32_t)strtoul(e->prefs.value[SEL_PREF_TV_VIDEO_LATENCY_MS], NULL, 10);
+        uint32_t tv_ms = e->out_latency_ms > video_ms ? e->out_latency_ms - video_ms : 0u;
+        if (e->tv_streaming) {
+            tv_ms = 0u; /* I1390d: the stream stamps frames at its audio frontier; the TV plays both on one clock */
+        }
+        (void)sel_viz_set_tv_delay(&e->viz, (tv_ms * 50u + 500u) / 1000u);
+    }
     if (sel_viz_acquire(&e->viz)) {
         sel_viz_analyse(&e->viz, (int)e->viz_spectrum);
     }
+    sel_viz_analyse_tv(&e->viz, (int)e->viz_spectrum);
     e->state.viz = sel_viz_current(&e->viz);
+    e->state.tv_viz = sel_viz_tv_current(&e->viz);
     if (__atomic_load_n(&e->pat_ack, __ATOMIC_ACQUIRE) == __atomic_load_n(&e->pat_req, __ATOMIC_ACQUIRE) &&
         e->pat_res.seq != e->pat_pub.seq) {
         e->pat_pub = e->pat_res;
@@ -12891,7 +13813,11 @@ static void refresh_snapshot(sel_engine* e) {
         e->lyr.count = 0;
         e->lyr_source = SEL_LYRIC_NONE;
         e->lyr_plain[0] = '\0';
+        e->chap_for[0] = '\0';
+        e->chap_count = 0;
+        e->chap_next_ms = 0;
     }
+    song->chapter_index = -1;
     song->sysfile_state = e->sf_wait >= 0 ? e->sf[e->sf_wait].state : SEL_SYSF_ST_NONE;
     song->sysfile_label = e->sf_wait >= 0 ? e->sf[e->sf_wait].decl.label : NULL;
     song->sysfile_name = e->sf_wait >= 0 ? e->sf[e->sf_wait].name : NULL;
@@ -12910,15 +13836,70 @@ static void refresh_snapshot(sel_engine* e) {
             e->icy_tags[1].value = (uintptr_t)song->meta;
             song->meta = e->icy_tags;
         }
+        if (sl->path != NULL && strncmp(sl->path, e->chap_for, sizeof e->chap_for) == 0 && e->chap_next_ms == 0 &&
+            (e->chap_ex.title[0] != '\0' || e->chap_ex.artist[0] != '\0')) {
+            /* I285-finish-2: decoder tags first (first match wins); the source extras fill what the stream lacks */
+            const sel_tag* m = song->meta;
+            uint32_t n = 0;
+
+            if (m == NULL || sel_tag_find(m, SEL_META_TITLE, 0) == 0) {
+                e->ex_tags[n].tag = SEL_META_TITLE;
+                e->ex_tags[n++].value = (uintptr_t)e->chap_ex.title;
+            }
+            if (m == NULL || sel_tag_find(m, SEL_META_AUTHOR, 0) == 0) {
+                e->ex_tags[n].tag = SEL_META_AUTHOR;
+                e->ex_tags[n++].value = (uintptr_t)e->chap_ex.artist;
+            }
+            if (n > 0) {
+                e->ex_tags[n].tag = m != NULL ? SEL_TAG_MORE : SEL_TAG_END;
+                e->ex_tags[n].value = (uintptr_t)m;
+                song->meta = e->ex_tags;
+            }
+        }
+        if (sl->path != NULL && sl->path[0] != '/') {
+            /* I1522-YTNAME4: a catalogue key (dlna:, youtube:) whose stream carries no title tag shows the catalogue title, the name its
+             * queue row shows (sel_engine_queue_name), not the last part of the key. Cached read, never waits (RULES 1a). */
+            const char* dt = song->meta != NULL ? (const char*)sel_tag_find(song->meta, SEL_META_TITLE, 0) : NULL;
+
+            if ((dt == NULL || dt[0] == '\0') && sel_engine_song_text(e, SEL_SONG_TEXT_TITLE, sl->path, e->cat_title, sizeof e->cat_title) == 1 &&
+                e->cat_title[0] != '\0') {
+                e->cat_tags[0].tag = SEL_META_TITLE;
+                e->cat_tags[0].value = (uintptr_t)e->cat_title;
+                e->cat_tags[1].tag = song->meta != NULL ? SEL_TAG_MORE : SEL_TAG_END;
+                e->cat_tags[1].value = (uintptr_t)song->meta;
+                song->meta = e->cat_tags;
+            }
+        }
         if (song->meta != NULL) {
             song->meta = sel_meta_utf8(song->meta, e->state_meta, SEL_META_UTF8_TAGS, e->state_text, sizeof e->state_text);
         }
         song->duration_ms = song_length_ms(e, &e->slot[e->cur]);
+        if (song->duration_ms == 0 && sl->path != NULL && strncmp(sl->path, e->chap_for, sizeof e->chap_for) == 0) {
+            song->duration_ms = e->chap_ex.duration_ms;
+        }
         song->path = sl->path;
+        if (sl->video == NULL) {
+            video_take(e, &e->slot[e->cur]); /* sl is the const view of this slot */
+        }
+        song->video_url = sl->video;
         song->bank_missing = sl->bank_missing;
         if (sl->path != NULL && strncmp(sl->path, e->lyr_for, sizeof e->lyr_for) != 0) {
             snprintf(e->lyr_for, sizeof e->lyr_for, "%s", sl->path);
             lyrics_open(e, sl, song->meta);
+        }
+        if (sl->path != NULL && strncmp(sl->path, e->chap_for, sizeof e->chap_for) != 0) {
+            snprintf(e->chap_for, sizeof e->chap_for, "%s", sl->path);
+            e->chap_count = 0;
+            memset(&e->chap_ex, 0, sizeof e->chap_ex); /* the last song's title must not shadow this one */
+            /* pipe sources poll their extras for 30 s; any other song reads its `chapters` sticker once (I285n2f, a saved file) */
+            e->chap_next_ms = e->host->clock_ms(e->host) | 1u;
+            e->chap_until_ms = sel_source_key_pipe_seek(sl->path) ? e->chap_next_ms + 30000u : e->chap_next_ms;
+        }
+        chapters_poll(e);
+        song->chapter_count = e->chap_count;
+        song->chapters = e->chap_count > 0 ? e->chap : NULL;
+        while (song->chapter_index + 1 < (int32_t)e->chap_count && e->chap[song->chapter_index + 1].start_ms <= song->position_ms) {
+            song->chapter_index++; /* like lyric_line: the last chapter started at or before the position */
         }
         if (sl->pos_valid) {
             song->pattern_pos.order = sl->pos_order;
@@ -13016,6 +13997,15 @@ uint32_t sel_engine_pump(sel_engine* e, sel_event_sink sink, void* ctx) {
     while (sel_spsc_pop(&e->cmd_q, &m)) {
         if (m.kind == SEL_MSG_CMD && (m.id == SEL_CMD_STOP || m.id == SEL_CMD_OPEN)) {
             SEL_ATOMIC_INC_REL(&e->cancel_served); /* this canceller is being served: its own fetch starts at this generation and runs */
+            {
+                /* I285g-5: STOP and the next OPEN of another song kill the running video lookup at once; an OPEN of the song the lookup
+                 * is for keeps it (video_start moves it to the new slot), else the re-open killed it and the song never got its video. */
+                char vkey[SEL_DEFERRED_PATH_MAX];
+                const char* okey = m.id == SEL_CMD_OPEN && m.argc >= 1 && m.args[0].type == SEL_ARG_STR && m.args[0].v.s != NULL
+                                       ? stream_key_of_url(m.args[0].v.s, vkey, sizeof vkey)
+                                       : NULL;
+                if (!video_live_for(e, okey)) video_stop(e);
+            }
             sel_net_set_cancel(&e->cancel_gen, SEL_ATOMIC_LOAD_ACQ(&e->cancel_served));
             if (sel_spsc_count(&e->cmd_q) > 0 && SEL_ATOMIC_LOAD_ACQ(&e->cancel_gen) == SEL_ATOMIC_LOAD_ACQ(&e->cancel_served)) {
                 e->net_cancel_lost++; /* a canceller is queued behind this one yet no cancel is pending */
@@ -13356,8 +14346,24 @@ void sel_engine_output_opened(sel_engine* e, void* out) {
     e->out_latency_ms = query != NULL && out != NULL ? query(out) : 0u;
 }
 
+int sel_engine_tv_frame(sel_engine* e, const void* bgra, uint32_t w, uint32_t h, uint32_t stride) {
+    int took = bgra != NULL && e->out_video_frame != NULL ? e->out_video_frame(bgra, w, h, stride) : 0;
+    e->tv_streaming = took ? 1u : 0u;
+    return took;
+}
+
+int sel_engine_tv_stream_url(sel_engine* e, char* out, size_t cap) {
+    if (cap > 0u) {
+        out[0] = '\0';
+    }
+    return e->out_stream_url != NULL && cap > 0u ? e->out_stream_url(out, cap) : 0;
+}
+
 void sel_engine_set_output(sel_engine* e, const sel_tag* out_hooks) {
     e->out_hooks = out_hooks;
+    e->out_video_frame = (sel_out_video_frame_fn)sel_tag_find(out_hooks, SEL_OUT_VIDEO_FRAME, 0);
+    e->out_stream_url = (sel_out_stream_url_fn)sel_tag_find(out_hooks, SEL_OUT_STREAM_URL, 0);
+    e->tv_streaming = 0u;
     e->mixed_path = sel_tag_find(out_hooks, SEL_OUT_VOICES, 0) == 0;
     e->voice_max = (uint32_t)sel_tag_find(out_hooks, SEL_OUT_VOICE_MAX, 0);
     if (sel_tag_find(out_hooks, SEL_OUT_PAULA_HW, 0) != 0) {
@@ -13391,6 +14397,7 @@ static void stats_get_live(const sel_engine* e, sel_engine_stats* out) {
     out->rendered_frames = sl ? sl->rendered_frames : 0;
     out->out_latency_ms = e->out_latency_ms;
     out->viz_delay_blocks = sel_viz_delay(&e->viz);
+    out->tv_delay_blocks = sel_viz_tv_delay(&e->viz);
     out->seek_path = e->seek_path;
     out->seek_skipped_frames = e->seek_skipped;
     out->songs_opened = e->songs_opened;
@@ -13455,6 +14462,8 @@ static void stats_get_live(const sel_engine* e, sel_engine_stats* out) {
     out->sticker_ops = e->sticker_ops;
     out->folder_ops = e->folder_ops;
     out->import_runs = e->import_runs;
+    out->expand_runs = e->expand_runs;
+    out->expand_id = e->expand_id;
     out->import_added = e->import_added;
     out->addf_runs = e->addf_runs;
     out->lib_publishes = e->gen_publishes;
@@ -13514,6 +14523,7 @@ static void stats_get_live(const sel_engine* e, sel_engine_stats* out) {
     out->group_reads = e->grp_reads;
     out->stats_queries = e->stats_queries;
     out->lyric_fetches = e->lyr_fetches;
+    out->yt_chapters = e->yt_chapters;
     out->library_searches = e->searches;
     out->library_fts_queries = e->fts_queries;
     out->result_count = e->res_count;
@@ -13554,6 +14564,12 @@ static void viz_close(sel_engine* e, sel_slot* sl) {
     uint32_t hw_count = 0;
     uint32_t k;
     if (count > SEL_VIZ_MAX_VOICES) count = SEL_VIZ_MAX_VOICES;
+    /* I1390b2: the pattern position travels with the frame so a delayed reader shows the row it hears; always
+     * written, the triple buffer reuses frames. */
+    f->pos_valid = (sl != NULL && sl->pos_valid) ? 1u : 0u;
+    f->pos_order = f->pos_valid ? sl->pos_order : 0u;
+    f->pos_row = f->pos_valid ? sl->pos_row : 0u;
+    f->pos_pattern = f->pos_valid ? sl->pos_pattern : 0u;
     if (count == 0u && sl != NULL && sl->hw && sl->rp_viz_voices != NULL && e->state.play == SEL_PLAYING) {
         /* HW kind: no mixer to tap; the replayer reports its own wave into the scope rows (I434g). */
         hw_count = sl->rp_viz_voices(sl->rp_state, &f->scope[0][0], SEL_VIZ_SCOPE_FRAMES, 3u);
