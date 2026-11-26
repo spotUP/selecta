@@ -12,6 +12,10 @@ typedef intptr_t sv_ret_t; /* synth handler result: also carries name pointers *
 #if defined(__AMIGA__) || defined(AMIGA) || defined(__amigaos__)
 /* AmigaOS system headers already define ulong as unsigned long, which is 32 bits on m68k */
 #else
+#if defined(__GLIBC__)
+#include <sys/types.h> /* glibc typedefs ulong as unsigned long: pull it in first, then rename ours so it stays 32 bits */
+#define ulong sel_sv_ulong
+#endif
 typedef uint32_t ulong; /* 32 bits on every target: the song format stores 32-bit fields read straight into these */
 #endif
 typedef int32_t slong;

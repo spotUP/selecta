@@ -170,7 +170,7 @@ int sel_gui_input_parse(const char* line, sel_gui_input* ev) {
     }
     if (strcmp(verb, "drop") == 0 && n >= 2) {
         ev->kind = SEL_GUI_IN_DROP;
-        strncpy(ev->path, a, sizeof ev->path - 1u);
+        snprintf(ev->path, sizeof ev->path, "%s", a);
         return 1;
     }
     if (strcmp(verb, "wait") == 0 && n == 2) {

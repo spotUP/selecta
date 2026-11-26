@@ -179,7 +179,7 @@ static int from_musicbrainz(sel_library* lib, const char* album, const char* art
 
     base_url("SELECTA_ART_MB_URL", "https://musicbrainz.org", base, sizeof base);
     base_url("SELECTA_ART_CAA_URL", "https://coverartarchive.org", caa, sizeof caa);
-    snprintf(q, sizeof q, "release:\"%s\" AND artist:\"%s\"", album, artist);
+    if (snprintf(q, sizeof q, "release:\"%s\" AND artist:\"%s\"", album, artist) >= (int)sizeof q) return 0; /* a cut query would match the wrong release */
     sel_url_encode(q, qe, sizeof qe);
     snprintf(url, sizeof url, "%s/ws/2/release/?query=%s&limit=1&fmt=json", base, qe);
     mb_gap(lib);
@@ -210,7 +210,7 @@ static int from_itunes(const char* album, const char* artist, scrape_buf* js, sc
     int r;
 
     base_url("SELECTA_ART_ITUNES_URL", "https://itunes.apple.com", base, sizeof base);
-    snprintf(q, sizeof q, "%s %s", artist, album);
+    if (snprintf(q, sizeof q, "%s %s", artist, album) >= (int)sizeof q) return 0;
     sel_url_encode(q, qe, sizeof qe);
     snprintf(url, sizeof url, "%s/search?term=%s&entity=album&limit=1", base, qe);
     r = scrape_get(url, js, st);

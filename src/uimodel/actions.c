@@ -268,7 +268,7 @@ int sel_uim_actions_check(char* msg, size_t cap) {
             return 1;
         }
         if (strcmp(verb, "PREF_SET") == 0) {
-            const char* key = line + n + 1;
+            const char* key = line[n] != '\0' ? line + n + 1 : line + n; /* bare PREF_SET: empty key, no read past the end */
             if (!pref_known(key, strcspn(key, " "))) {
                 snprintf(msg, cap, "action %s: unknown pref in %s", k_actions[i].id, line);
                 return 1;

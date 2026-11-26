@@ -3,6 +3,7 @@
 // the PCM, header keeps the song's facts. playMonotone() is the helper's own render loop.
 #include <memory>
 #include <algorithm>
+#include <memory>
 #include <cstdlib>
 #include "monotone.cpp"
 

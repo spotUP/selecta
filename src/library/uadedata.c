@@ -77,9 +77,9 @@ static unsigned parse_manifest(const char* path, char* bake, size_t bakecap, ent
             }
             memcpy(bake, line + 5, l - 4);
             head = 2;
-        } else if (sscanf(line, "%63s %lu %63s", md5, &size, name) == 3 && strlen(md5) == 32 && safe_name(name) && n < MAX_FILES) {
+        } else if (sscanf(line, "%63s %lu %63s", md5, &size, name) == 3 && strlen(md5) == 32 && strlen(name) < sizeof out[n].name && safe_name(name) && n < MAX_FILES) {
             memcpy(out[n].md5, md5, 33);
-            snprintf(out[n].name, sizeof out[n].name, "%s", name);
+            memcpy(out[n].name, name, strlen(name) + 1u);
             n++;
         } else {
             n = 0;

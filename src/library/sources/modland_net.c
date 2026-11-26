@@ -110,13 +110,15 @@ int sel_modland_net_sync(const sel_local_scan_config* cfg, const char* base, int
         return 0;
     }
     remove_stale_changelogs(cfg->host, dir);
-    snprintf(url, sizeof url, "%s" MD5_ZIP_PATH, root);
+    if (snprintf(url, sizeof url, "%s" MD5_ZIP_PATH, root) >= (int)sizeof url) {
+        return 0;
+    }
     if (sel_sync_net_get_file(url, zip, &net->http_requests, &got) == 200) {
         member = MD5_MEMBER_NAME;
     } else {
         /* shortcut: any failure of the md5 zip falls back to the size-only listing (rows get no md5), fine until a mirror always has it. */
-        snprintf(url, sizeof url, "%s/" ZIP_NAME, root);
-        if (sel_sync_net_get_file(url, zip, &net->http_requests, &got) != 200) {
+        if (snprintf(url, sizeof url, "%s/" ZIP_NAME, root) >= (int)sizeof url ||
+            sel_sync_net_get_file(url, zip, &net->http_requests, &got) != 200) {
             return 0;
         }
     }
@@ -130,8 +132,8 @@ int sel_modland_net_sync(const sel_local_scan_config* cfg, const char* base, int
 
         civil_from_days(now / 86400 - day, &y, &m, &d);
         snprintf(name, sizeof name, SEL_MODLAND_CHANGELOG_PREFIX "%04d-%02d-%02d.txt", y, m, d);
-        snprintf(url, sizeof url, "%s" CHANGELOG_DIR "%s", root, name);
-        if (!sel_browse_join(file, sizeof file, dir, name)) {
+        if (snprintf(url, sizeof url, "%s" CHANGELOG_DIR "%s", root, name) >= (int)sizeof url ||
+            !sel_browse_join(file, sizeof file, dir, name)) {
             return 0;
         }
         status = sel_sync_net_get_file(url, file, &net->http_requests, &got);

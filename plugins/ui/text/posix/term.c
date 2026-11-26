@@ -69,8 +69,8 @@ int txt_term_open(txt_term* t, int in_fd, int out_fd) {
     t->err_hold = -1;
     if (!isatty(in_fd)) return -1;
     if (sizeof(struct termios) > sizeof t->saved_bytes) return -1;
-    if (tcgetattr(in_fd, (struct termios*)(void*)t->saved_bytes) != 0) return -1;
-    raw = *(struct termios*)(void*)t->saved_bytes;
+    if (tcgetattr(in_fd, &raw) != 0) return -1;
+    memcpy(t->saved_bytes, &raw, sizeof raw);
     cfmakeraw(&raw);
     raw.c_cc[VMIN] = 0;
     raw.c_cc[VTIME] = 0;

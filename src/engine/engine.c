@@ -1899,9 +1899,9 @@ static void cmd_STATUS(sel_engine* e, const sel_message* m) {
     emit_result(e, line);
     snprintf(line, sizeof line, "volume=%d", (int)st->volume);
     emit_result(e, line);
-    snprintf(line, sizeof line, "repeat=%s", st->options[SEL_OPT_REPEAT]);
+    snprintf(line, sizeof line, "repeat=%.*s", (int)(sizeof line - sizeof "repeat="), st->options[SEL_OPT_REPEAT]);
     emit_result(e, line);
-    snprintf(line, sizeof line, "random=%s", st->options[SEL_OPT_RANDOM]);
+    snprintf(line, sizeof line, "random=%.*s", (int)(sizeof line - sizeof "random="), st->options[SEL_OPT_RANDOM]);
     emit_result(e, line);
     snprintf(line, sizeof line, "queue_pos=%u/%u", (unsigned)pos, (unsigned)st->queue_count);
     emit_result(e, line);
@@ -1917,9 +1917,9 @@ static void cmd_STATUS(sel_engine* e, const sel_message* m) {
         snprintf(line, sizeof line, "prewarm_hits=%u", (unsigned)sel_stream_prewarm_hits());
         emit_result(e, line);
     }
-    snprintf(line, sizeof line, "last_play_error=%s", e->last_play_error);
+    snprintf(line, sizeof line, "last_play_error=%.*s", (int)(sizeof line - sizeof "last_play_error="), e->last_play_error);
     emit_result(e, line);
-    snprintf(line, sizeof line, "last_error=%s", e->last_error);
+    snprintf(line, sizeof line, "last_error=%.*s", (int)(sizeof line - sizeof "last_error="), e->last_error);
     emit_result(e, line);
 }
 
@@ -5410,7 +5410,7 @@ static void cmd_PLAYLIST_PUBLISH(sel_engine* e, const sel_message* m) {
     case SEL_HIPPO_PUB_OK:
         snprintf(detail, sizeof detail, "posts=%u id=%s", sel_hippo_publish_posts(), rep.id);
         emit_log(e, "publish", detail);
-        snprintf(detail, sizeof detail, "%s %s", rep.filename, rep.url);
+        if (snprintf(detail, sizeof detail, "%s %s", rep.filename, rep.url) >= (int)sizeof detail) detail[sizeof detail - 2u] = '~'; /* log line: mark a cut url */
         emit_log(e, "publish_url", detail);
         break;
     case SEL_HIPPO_PUB_TOO_LARGE:
@@ -6509,7 +6509,7 @@ static void wq_save_run(sel_library* lib, sel_wq_op* op) {
         snprintf(key, sizeof key, "local:%s", fin);
         /* the persistent link (I285n2c): a sticker needs no songs row, so it is safe before the scan adds the file; a failed write only skips the merge */
         (void)sel_library_sticker_set(lib, key, "origin", op->s[3]);
-        if (op->res != NULL) snprintf((char*)op->res, SEL_OPEN_PATH_MAX, "%s", key);
+        if (op->res != NULL && snprintf((char*)op->res, SEL_OPEN_PATH_MAX, "%s", key) >= (int)SEL_OPEN_PATH_MAX) ((char*)op->res)[0] = '\0'; /* a cut key names another file: return none */
     }
 }
 
@@ -9640,7 +9640,7 @@ static void coll_build_run(sel_engine* e) {
         if (sel_library_collection(e->lib, kind, key, SEL_COLL_HEAD, coll_shelf_row, &hk) >= 0) SEL_COUNT_ADD(&e->collection_queries, 1u);
         snprintf(pg->title, sizeof pg->title, "%s", head.name);
     } else if (kind == (uint32_t)SEL_LIB_ITEM_COMPOSER) { /* the most used spelling is the display name */
-        snprintf(pg->title, sizeof pg->title, "%s", pg->shelf_n[3] > 0u ? pg->shelf[3][0].name : key);
+        snprintf(pg->title, sizeof pg->title, "%.*s", (int)sizeof pg->title - 1, pg->shelf_n[3] > 0u ? pg->shelf[3][0].name : key);
     } else if (kind == (uint32_t)SEL_LIB_ITEM_LIKED) { /* I678g: the pinned rows and a source page have a fixed or keyed title */
         snprintf(pg->title, sizeof pg->title, "Top Rated");
     } else if (kind == (uint32_t)SEL_LIB_ITEM_RECENT) {
@@ -9648,7 +9648,7 @@ static void coll_build_run(sel_engine* e) {
     } else if (kind == (uint32_t)SEL_LIB_ITEM_LOCAL) {
         snprintf(pg->title, sizeof pg->title, "Local Files");
     } else {
-        snprintf(pg->title, sizeof pg->title, "%s", key);
+        snprintf(pg->title, sizeof pg->title, "%.*s", (int)sizeof pg->title - 1, key);
     }
     if (kind == (uint32_t)SEL_LIB_ITEM_SOURCE) { /* I790: a source is a drill level, never its whole song list */
         char id[128]; /* I928: the header names the source ("Local files"), never its id; the key carries the drill path after the id */
@@ -9674,7 +9674,7 @@ static void coll_build_run(sel_engine* e) {
             drill_build(e, key, &b);
         }
         src = sel_source_find(id);
-        snprintf(pg->title, sizeof pg->title, "%s", strcmp(id, "deepsid") == 0 ? "C64 SID" : src != NULL && src->name != NULL ? src->name : id);
+        snprintf(pg->title, sizeof pg->title, "%.*s", (int)sizeof pg->title - 1, strcmp(id, "deepsid") == 0 ? "C64 SID" : src != NULL && src->name != NULL ? src->name : id);
     } else if (kind == (uint32_t)SEL_LIB_ITEM_COMPOSER) {
         if (sel_library_composer_page(e->lib, key, coll_composer_row, &b) >= 0) SEL_COUNT_ADD(&e->collection_queries, 1u);
         {   /* I1440j: the DeepSID header comes from the first HVSC song of the page (its folder is the composer's); a page with none keeps an empty block */
@@ -11186,8 +11186,7 @@ static void vote_run(sel_engine* e) {
         const char* k = e->vj_blk + off;
         off += strlen(k) + 1u;
         e->vj_state[i] = 1u;
-        if (sel_library_sticker_get(e->lib, k, "votes", v, sizeof v)) {
-            snprintf(e->vj_val[i], SEL_VIEW_VOTES_MAX, "%s", v);
+        if (sel_library_sticker_get(e->lib, k, "votes", v, sizeof v) && snprintf(e->vj_val[i], SEL_VIEW_VOTES_MAX, "%s", v) < (int)SEL_VIEW_VOTES_MAX) { /* a value too long for a count is not one */
             e->vj_state[i] = 2u;
         }
     }

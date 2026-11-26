@@ -346,7 +346,7 @@ static void info_cb(char** f, int nf, void* ctx) {
         if (rf < 0 && rf != -1) { b->failed = 1; return; }
         fid = rf >= 0 ? fmt_id(b, rf) : -1;
         if (b->pass == 0 && fid < 0) { b->failed = 1; return; }
-        row.fmt = (uint16_t)(fid < 0 ? 0xffffu : fid);
+        row.fmt = (uint16_t)(fid < 0 ? 0xffffu : (unsigned)fid);
         row.chan = (uint8_t)(ch > 0 && ch < 256 ? ch : 0);
     } else {
         r1 = pool_ref(&b->pl, nf > 1 ? f[1] : "", b->pass == 0);
@@ -477,7 +477,7 @@ static void each_source_dir(bake* b, const char* checkout, const char* sub, int 
         ps = &b->srcs[b->nsrc++];
         ps->kind = kind;
         snprintf(ps->file, sizeof ps->file, "%.*s", (int)(strlen(names[i]) - 4), names[i]);
-        snprintf(ps->display, sizeof ps->display, "%s", ps->file);
+        memcpy(ps->display, ps->file, sizeof ps->file); /* file (64) fits display (128) */
         snprintf(path, sizeof path, "%s/%s", dir, names[i]);
         each_row(path, source_cb, b);
     }
@@ -521,7 +521,7 @@ static void load_display_names(bake* b, const char* checkout) {
             for (i = 0; i < b->nsrc; i++) {
                 if (b->srcs[i].kind != kind) continue;
                 norm_name(b->srcs[i].file, have, sizeof have);
-                if (strcmp(have, want) == 0) snprintf(b->srcs[i].display, sizeof b->srcs[i].display, "%s", line + 4);
+                if (strcmp(have, want) == 0) snprintf(b->srcs[i].display, sizeof b->srcs[i].display, "%.*s", (int)sizeof b->srcs[i].display - 1, line + 4);
             }
         }
     }
