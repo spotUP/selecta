@@ -107,7 +107,7 @@ static int load_api(void) {
         return 1;
     }
     memset(&di, 0, sizeof di);
-    if (dladdr((void*)&load_api, &di) == 0 || di.dli_fname == NULL || strlen(di.dli_fname) >= sizeof path - 32u) {
+    if (dladdr(&g_api_tried, &di) == 0 || di.dli_fname == NULL || strlen(di.dli_fname) >= sizeof path - 32u) {
         return 0;
     }
     memcpy(path, di.dli_fname, strlen(di.dli_fname) + 1u);

@@ -43,7 +43,7 @@ namespace psycle
 		class Pattern
 		{
 			public:
-				PatternEntry _data[];
+				PatternEntry _data[0]; // Selecta: GCC rejects a flexible array member in an otherwise empty class
 		};
 		#pragma warning(pop)
 

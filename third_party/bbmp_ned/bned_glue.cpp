@@ -5,6 +5,7 @@
 #include "ned_engine.cpp"
 
 #include <fstream>
+#include <memory>
 
 namespace retro {
 static EngineMaker g_maker;  // constant-initialised, so the engine's static registrar may run before this file's own dynamic init

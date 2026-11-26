@@ -132,7 +132,7 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
         rp_close(s);
         return NULL;
     }
-    strncpy(s->title, s->song.title, sizeof s->title - 1u);
+    snprintf(s->title, sizeof s->title, "%.*s", (int)(sizeof s->title - 1u), s->song.title); /* display title: truncation is fine */
     info->voice_count = (uint32_t)s->song.num_channels;
     info->subsong_count = 1;
     info->default_subsong = 0;

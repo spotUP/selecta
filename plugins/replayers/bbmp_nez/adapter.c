@@ -10,10 +10,10 @@
 #include <string.h>
 
 /* libnezplug declares NEZNew() without a prototype; the vendored header stays untouched. */
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wstrict-prototypes"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wstrict-prototypes"
 #include "nezplug/nezplug.h"
-#pragma clang diagnostic pop
+#pragma GCC diagnostic pop
 
 enum { kLengthMs = 180000, kFadeMs = 6000, kChunk = 1024 };
 

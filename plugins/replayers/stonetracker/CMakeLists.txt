@@ -5,6 +5,7 @@ set(ST_DIR "${PROJECT_SOURCE_DIR}/third_party/stonetracker_host")
 set(ST_GEN "${CMAKE_CURRENT_BINARY_DIR}/musashi-gen")
 file(MAKE_DIRECTORY "${ST_GEN}")
 add_executable(st_m68kmake EXCLUDE_FROM_ALL "${ST_DIR}/musashi/m68kmake.c")
+target_compile_options(st_m68kmake PRIVATE -w) # vendored Musashi generator, same as stonetracker_host (GCC -Wtype-limits)
 add_custom_command(OUTPUT "${ST_GEN}/m68kops.c" "${ST_GEN}/m68kops.h"
   COMMAND st_m68kmake "${ST_GEN}" "${ST_DIR}/musashi/m68k_in.c" > /dev/null
   DEPENDS st_m68kmake "${ST_DIR}/musashi/m68k_in.c")
