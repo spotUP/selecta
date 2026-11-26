@@ -115,6 +115,31 @@ static void placings(const char* json, char* out, uint32_t cap, uint32_t* added)
     }
 }
 
+int sel_deepsid_party(const char* json, char* party, size_t cap, int* year) {
+    const char *p = json != NULL ? strstr(json, "\"placings\"") : NULL, *end, *ev, *next;
+    char seg[512];
+    size_t len;
+
+    *year = 0;
+    if (cap > 0) party[0] = '\0';
+    p = p != NULL ? sel_json_value(p + 10) : NULL;
+    end = p != NULL && *p == '[' ? strchr(p, ']') : NULL; /* the same list bounds as placings() */
+    while (end != NULL && (ev = strstr(p, "\"eventId\"")) != NULL && ev < end) {
+        next = strstr(ev + 9, "\"eventId\"");
+        len = next != NULL && next < end ? (size_t)(next - ev) : (size_t)(end - ev);
+        if (len >= sizeof seg) len = sizeof seg - 1u;
+        memcpy(seg, ev, len);
+        seg[len] = '\0';
+        p = ev + 9;
+        if (sel_json_str(seg, "competition", party, cap) != NULL && party[0] != '\0') {
+            *year = num_of(seg, "year");
+            return 1;
+        }
+    }
+    if (cap > 0) party[0] = '\0';
+    return 0;
+}
+
 /* I1465b (design D5): the objects {channel, videoId, subtune, isDefault} of the file answer's "youtube" array, one per call: *p walks the array, seg gets the object text.
  * Returns 0 when the array is missing or spent. */
 static int yt_next(const char** p, const char* end, char* seg, size_t cap) {

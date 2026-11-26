@@ -177,6 +177,36 @@ static int op_composer_next(sqlite3* db, const sel_genre_op* op, int64_t* id) {
     return rc == SQLITE_DONE ? SQLITE_OK : rc;
 }
 
+/* SEL_PARTY_LIST (I1522-PARTY): the "party" stickers grouped with their "party.year", most songs first, at most op->limit rows.
+ * shortcut: counts sticker keys, not songs rows; a song removed from the library keeps its party sticker until stickers are trimmed. */
+static int op_party_list(sqlite3* db, const sel_genre_op* op, int64_t* id) {
+    sqlite3_stmt* st = NULL;
+    int64_t rows = 0;
+    int rc = sqlite3_prepare_v2(db,
+                                "SELECT p.value, IFNULL(y.value, ''), COUNT(*) FROM stickers p LEFT JOIN stickers y ON y.key = p.key AND y.name = 'party.year'"
+                                " WHERE p.name = 'party' AND p.value <> '' GROUP BY p.value, IFNULL(y.value, '') ORDER BY COUNT(*) DESC, p.value LIMIT ?1",
+                                -1, &st, NULL);
+
+    *id = 0;
+    if (rc != SQLITE_OK) return rc;
+    sqlite3_bind_int(st, 1, op->limit > 0u ? (int)op->limit : -1);
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+        char num[16];
+        const char* f[3];
+
+        snprintf(num, sizeof num, "%d", sqlite3_column_int(st, 2));
+        f[0] = (const char*)sqlite3_column_text(st, 0);
+        f[1] = (const char*)sqlite3_column_text(st, 1);
+        f[2] = num;
+        rows++;
+        if (op->row(op->row_ctx, f) != 0) break;
+    }
+    sqlite3_finalize(st);
+    if (rc != SQLITE_ROW && rc != SQLITE_DONE) return rc;
+    *id = rows;
+    return SQLITE_OK;
+}
+
 /* SEL_FORMAT_LIST (I615c): the formats of the catalogue with their song counts, most songs first, streamed through op->row. */
 static int op_format_list(sqlite3* db, const sel_genre_op* op, int64_t* id) {
     sqlite3_stmt* st = NULL;
@@ -332,6 +362,9 @@ int sel_library_songdb_op(sel_library* lib, const sel_genre_op* op, int* found, 
         *found = *id != 0;
     } else if (op->op == SEL_FORMAT_LIST && op->row != NULL) {
         rc = op_format_list(lib->db, op, id);
+        *found = *id != 0;
+    } else if (op->op == SEL_PARTY_LIST && op->row != NULL) {
+        rc = op_party_list(lib->db, op, id);
         *found = *id != 0;
     } else if (op->op == SEL_COMPOSER_LIST && op->row != NULL) {
         rc = op_composer_list(lib->db, op, id);
@@ -521,6 +554,35 @@ int sel_library_format_list(sel_library* lib, sel_format_list_fn fn, void* ctx) 
     memset(&op, 0, sizeof op);
     op.op = SEL_FORMAT_LIST;
     op.row = format_row;
+    op.row_ctx = &k;
+    if (sel_genre_call(lib, &op, &rows) < 0) return -1;
+    return (int)rows;
+}
+
+typedef struct party_sink {
+    sel_party_list_fn fn;
+    void* ctx;
+} party_sink;
+
+static int party_row(void* ctx, const char* const* f) {
+    party_sink* k = ctx;
+
+    if (k->fn != NULL) k->fn(k->ctx, f[0], f[1], (uint32_t)strtoul(f[2], NULL, 10));
+    return 0;
+}
+
+int sel_library_party_list(sel_library* lib, uint32_t max, sel_party_list_fn fn, void* ctx) {
+    party_sink k;
+    sel_genre_op op;
+    int64_t rows = 0;
+
+    if (lib == NULL) return -1;
+    k.fn = fn;
+    k.ctx = ctx;
+    memset(&op, 0, sizeof op);
+    op.op = SEL_PARTY_LIST;
+    op.limit = max;
+    op.row = party_row;
     op.row_ctx = &k;
     if (sel_genre_call(lib, &op, &rows) < 0) return -1;
     return (int)rows;

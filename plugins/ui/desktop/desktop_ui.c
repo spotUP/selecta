@@ -9527,9 +9527,31 @@ static void tv_browse(desk* d, const sel_tv_layout* L) {
     if (st->queue_count == 0u) {
         /* I1522-SHELVES: the one shelf below Sources is Jump Back In, else Composers from the engine's top composers (sel_state.top_composers,
          * no Library page needed): round 320 art in the person colour, name and song count. shortcut: no Browse navigation yet (T20), so
-         * Composers shows only while the queue is empty; T20 scrolls the shelves. Demo Parties stays hidden: no party source (design 5.4.1). */
+         * Composers shows only while the queue is empty; T20 scrolls the shelves. I1522-PARTY: Demo Parties (sel_state.top_parties) takes
+         * the slot when the library has no composers yet (design 5.4.1). */
         const char* p = st->top_composers;
         if (p == NULL || *p == '\0') {
+            p = st->top_parties;
+            if (p == NULL || *p == '\0') {
+                return;
+            }
+            tv_text(d, L, tv_r(L, 96, y, 1728, 44), "Demo Parties", 1, 36, text, 0);
+            for (i = 0; i < 5u && *p != '\0'; i++) {
+                const char* year = p + strlen(p) + 1u;
+                const char* songs = year + strlen(year) + 1u;
+                unsigned n = (unsigned)strtoul(songs, NULL, 10);
+                int32_t x = 96 + (int32_t)i * 352;
+                sel_gui_rect art = tv_r(L, x, y + 64, 320, 320), ic = tv_r(L, x + 96, y + 160, 128, 128);
+                sel_gui_round_rect(d->canvas, art, rad, ARGB(d->theme.token[SEL_GUI_TOKEN_COVER_KIND_ARCHIVE]));
+                sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_DISC, ic, ic.h, ARGB(d->theme.token[SEL_GUI_TOKEN_COVER_TEXT]));
+                if (*year != '\0') {
+                    snprintf(buf, sizeof buf, n == 1u ? "%s - %u song" : "%s - %u songs", year, n);
+                } else {
+                    snprintf(buf, sizeof buf, n == 1u ? "%u song" : "%u songs", n);
+                }
+                tv_tile_text(d, L, x, y + 64, p, buf, 0);
+                p = songs + strlen(songs) + 1u;
+            }
             return;
         }
         tv_text(d, L, tv_r(L, 96, y, 1728, 44), "Composers", 1, 36, text, 0);

@@ -100,7 +100,7 @@ void sel_library_genre_op(sel_library* lib, const sel_genre_op* op, sel_message*
                      " (SELECT 1 FROM stickers WHERE key = ?1 AND name = 'tag.genre')",
                      op, 0);
         found = rc == SQLITE_OK && sqlite3_changes(lib->db) > 0;
-    } else if ((op->op >= SEL_SONGDB_GET && op->op <= SEL_COMPOSER_NEXT) || op->op == SEL_COMPOSER_LIST || op->op == SEL_FORMAT_LIST || op->op == SEL_UADE_FILL) {
+    } else if ((op->op >= SEL_SONGDB_GET && op->op <= SEL_COMPOSER_NEXT) || op->op == SEL_COMPOSER_LIST || op->op == SEL_FORMAT_LIST || op->op == SEL_PARTY_LIST || op->op == SEL_UADE_FILL) {
         rc = sel_library_songdb_op(lib, op, &found, &id);
     } else if (op->op == SEL_LIBRARY_ITEMS) {
         rc = sel_library_items_op(lib, op, &found, &id);
@@ -143,7 +143,8 @@ static uint32_t row_fields(uint32_t op) {
     case SEL_SAME_TUNE: return 1u;
     case SEL_ALSOBY_NEXT:
     case SEL_DUP_NEXT:
-    case SEL_COMPOSER_LIST: return 3u;
+    case SEL_COMPOSER_LIST:
+    case SEL_PARTY_LIST: return 3u;
     case SEL_FORMAT_LIST: return 2u;
     case SEL_LIBRARY_ITEMS: return 11u;
     case SEL_COLLECTION: return 8u; /* I994d1: + songs.added, songs.duration_ms */

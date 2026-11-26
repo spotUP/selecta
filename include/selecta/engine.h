@@ -288,6 +288,8 @@ typedef struct sel_state {
     const char* composers;      /* DUI-P4-3: the Library page is open: "canon\0display\0songs\0" per composer (decimal count), then "\0"; NULL: closed */
     const char* top_composers;  /* I1522-SHELVES: the composers with the most songs, never waiting on a page: "canon\0display\0songs\0" per row, at most
                                  * SEL_TOP_COMPOSERS, then "\0"; read at the start and after a scan, NULL before the first read and on inline hosts (Amiga) */
+    const char* top_parties;    /* I1522-PARTY: the demo parties with the most songs (stickers "party"/"party.year", design 5.4.1): "party\0year\0songs\0" per row
+                                 * (year "" unknown), at most SEL_TOP_PARTIES, then "\0"; read with top_composers, NULL like it */
     const char* formats;        /* I615c: the song formats of the catalogue after FORMATS_SHOW: "format\0songs\0" per format (decimal count, most songs first), then "\0"; NULL before the first FORMATS_SHOW */
     const char* composer_page;  /* the composer drilled into: "canon\0display\0songs\0", then "key\0name\0" per song, then "\0"; NULL: none */
     const sel_collection_page* collection; /* I678f: the page the last COLLECTION_OPEN of an album, artist or composer built; NULL before the first */
@@ -358,6 +360,8 @@ void sel_engine_scan_info(const sel_engine* e, sel_scan_info* out);
 
 /* I1522-SHELVES: rows kept in sel_state.top_composers. */
 #define SEL_TOP_COMPOSERS 20u
+/* I1522-PARTY: rows kept in sel_state.top_parties. */
+#define SEL_TOP_PARTIES 20u
 
 /* I488: longest composer name or canonical key a library row carries, NUL included. Public so a UI plugin sizes a
  * COMPOSERS_SHOW request from it; src/library/composer.h includes this header and adds no second value. */

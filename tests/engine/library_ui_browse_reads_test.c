@@ -94,7 +94,10 @@ int main(void) {
                        "('local:a.mod','local','a.mod','a','Ann','Alb1','mod',100),('local:b.mod','local','b.mod','b','Ann','Alb1','mod',200),"
                        "('local:c.sid','local','c.sid','c','Bob',NULL,'sid',300);"
                        "INSERT INTO song_composers(song_key, canon, display) VALUES('local:a.mod','x','X'),('local:b.mod','x','X'),"
-                       "('local:c.sid','y','Y');",
+                       "('local:c.sid','y','Y');"
+                       /* I1522-PARTY: party stickers as the Demozoo and DeepSID steps write them */
+                       "INSERT INTO stickers(key, name, value) VALUES('local:a.mod','party','Assembly'),('local:a.mod','party.year','1994'),"
+                       "('local:b.mod','party','Assembly'),('local:b.mod','party.year','1994'),('local:c.sid','party','X''2004');",
                        NULL, NULL, NULL) == SQLITE_OK);
     sel_engine_stats_get(e, &s0);
     st = sel_engine_state(e);
@@ -127,7 +130,7 @@ int main(void) {
     for (;;) {
         sel_engine_pump(e, sink, NULL);
         sel_engine_stats_get(e, &s1);
-        if (st->formats != NULL && st->composers != NULL && st->composer_page != NULL && st->top_composers != NULL) break;
+        if (st->formats != NULL && st->composers != NULL && st->composer_page != NULL && st->top_composers != NULL && st->top_parties != NULL) break;
         if (ms_since(&t0) > 5000) break;
         usleep(2000);
     }
@@ -141,6 +144,11 @@ int main(void) {
     /* I1522-SHELVES: the top composers, most songs first, read by the engine itself with no view asking */
     CHECK(st->top_composers != NULL && strcmp(st->top_composers, "x") == 0 && strcmp(st->top_composers + 4, "2") == 0);
     CHECK(st->top_composers != NULL && strcmp(st->top_composers + 6, "y") == 0);
+    /* I1522-PARTY: top parties, most songs first: party, year (empty when unknown), song count */
+    CHECK(st->top_parties != NULL && strcmp(st->top_parties, "Assembly") == 0 && strcmp(st->top_parties + 9, "1994") == 0 &&
+          strcmp(st->top_parties + 14, "2") == 0);
+    CHECK(st->top_parties != NULL && strcmp(st->top_parties + 16, "X'2004") == 0 && st->top_parties[23] == '\0' &&
+          strcmp(st->top_parties + 24, "1") == 0);
     CHECK(sel_engine_send_line(e, "COMPOSERS_HIDE", pool, sizeof pool) == 0);
     sel_engine_pump(e, sink, NULL);
     CHECK(st->composers == NULL && st->top_composers != NULL); /* the TV shelf keeps its rows with the Library page closed */
