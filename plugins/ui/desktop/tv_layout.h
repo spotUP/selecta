@@ -99,6 +99,42 @@ static inline int32_t sel_tv_ease(uint32_t elapsed_ms, uint32_t dur_ms) {
     return (int32_t)((((t * t) >> 16) * (3 * 65536 - 2 * t)) >> 16);
 }
 
+/* I1522 LOOK8, design section 6 (Johan 2026-11-26: add 1-step dither): an 8.8 fixed-point channel (0..65280) as 8 bits
+ * with a 4x4 ordered (Bayer) dither, so a slow dark gradient alternates between the two nearest levels instead of
+ * showing bands. A whole level (fraction 0) comes out unchanged at every pixel. */
+static inline uint32_t sel_tv_dither8(uint32_t v88, int32_t x, int32_t y) {
+    static const uint8_t bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    uint32_t v = (v88 + (uint32_t)bayer[(y & 3) * 4 + (x & 3)] * 16u + 8u) >> 8;
+    return v > 255u ? 255u : v;
+}
+
+/* I1522 LOOK8 (mockup .eq): the height in 1080-frame px (6..28) of equalizer bar 0-2 after t_ms of playing time; each
+ * bar swings up and down eased, one way in 1.1 s, 0.8 s and 1.4 s. */
+static inline int32_t sel_tv_eq_h(uint32_t t_ms, int bar) {
+    static const uint32_t half[3] = {1100u, 800u, 1400u};
+    uint32_t p = half[bar < 0 ? 0 : bar > 2 ? 2 : bar], u = t_ms % (2u * p);
+    return 6 + (int32_t)(((int64_t)22 * sel_tv_ease(u < p ? u : 2u * p - u, p)) >> 16);
+}
+
+/* I1522 LOOK8: the song length in ms from an engine META text of cap bytes: artist, album, album id and composer, each
+ * NUL-terminated, then the length as decimal digits. 0 when the text ends before the fifth field or it has no digits. */
+static inline uint32_t sel_tv_meta_len_ms(const char* m, uint32_t cap) {
+    uint32_t i = 0u, v = 0u;
+    int k;
+    for (k = 0; k < 4; k++) {
+        while (i < cap && m[i] != '\0') {
+            i++;
+        }
+        if (++i >= cap) {
+            return 0u;
+        }
+    }
+    for (; i < cap && m[i] >= '0' && m[i] <= '9'; i++) {
+        v = v * 10u + (uint32_t)(m[i] - '0');
+    }
+    return v;
+}
+
 #define SEL_TV_CODE_BACK_TAB 0x80000009u /* Shift-Tab: Tab (9) with the top bit, set by the callers, which know the modifiers */
 
 /* What a key does in the TV mode: 1-6 pick a scene (*scene gets 0-5), Tab steps from *scene to the next scene and
