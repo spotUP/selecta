@@ -173,6 +173,7 @@
     X(SOURCE_SAVE)                                                                            \
     X(SOURCE_LINK)                                                                            \
     X(SOURCE_UNLINK)                                                                          \
+    X(SOURCE_DRILL)                                                                           \
     X(SYSFILE_INSTALL)                                                                        \
     X(SYSFILE_RETRY)                                                                          \
     X(SUPPORT_GET)                                                                            \
@@ -4060,6 +4061,25 @@ static void cmd_SOURCE_PIN(sel_engine* e, const sel_message* m) {
     if (!search_pin(e, m->args[0].v.s)) {
         sel_engine_report_error(e, "not_a_hit", "SOURCE_PIN");
     }
+}
+
+/* I285v: SOURCE_DRILL <key> lists the tracks of a playlist hit in the search view, the same way a pasted playlist URL does (the source's
+ * search hook answers a playlist URL with the playlist's rows). Back is the UI sending its earlier SOURCE_SEARCH again (the search cache
+ * answers it at once). shortcut: only the youtube source has playlist hits, so the URL is built here; a second source needs a hook. */
+static void search_run(sel_engine* e, const char* source, const char* query, const char* cmd);
+static void cmd_SOURCE_DRILL(sel_engine* e, const sel_message* m) {
+    const char* source = "";
+    const char* key = m->args[0].v.s;
+    const sel_search_hit* hit = search_find(e, key, &source);
+    char src[SEL_SOURCE_ID_MAX], url[128];
+
+    if (hit == NULL || !hit->playlist || strcmp(source, "youtube") != 0 ||
+        snprintf(url, sizeof url, "https://www.youtube.com/playlist?list=%s", key + strlen(source) + 1u) >= (int)sizeof url) {
+        sel_engine_report_error(e, "not_a_playlist", "SOURCE_DRILL");
+        return;
+    }
+    snprintf(src, sizeof src, "%s", source); /* search_run replaces the hit list the pointers point into */
+    search_run(e, src, url, "SOURCE_DRILL");
 }
 
 /* I710ga4: a system file landed (download or SYSFILE_INSTALL): announce it and re-open the song that waited for it. */

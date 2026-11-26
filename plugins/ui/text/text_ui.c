@@ -134,6 +134,7 @@ typedef struct tui {
     uint32_t table_actions;                /* I1184 sentinel: keys that fired a line of the shared action table */
     char table_log[192];                   /* I1184: those lines in order, '|' separated (the tail is kept) */
     char search_text[TXT_CMD_LINE];        /* the last submitted search, shown in the top bar field like the desktop's */
+    char drill_from[TXT_CMD_LINE];         /* I285v: the search a playlist hit was opened from; Back runs it again (empty: no hit is open) */
     int lib_screen;                        /* the query view is the Library screen */
     uint32_t lib_mode;                     /* I1187: the Library mode (sel_uim_libmode_name) the last mode key or Library opening set */
     int lib_mode_on;                       /* I1187: lib_mode is in force (cleared when Browse, Folders or Home take the pane) */
@@ -338,9 +339,32 @@ static void tui_next_group(tui* u) {
     }
 }
 
+static void tui_search_submit(tui* u, const char* query);
+
+/* I285v: D lists the tracks of the playlist hit under the cursor (SOURCE_DRILL); Back below runs the search it came from again. */
+static void tui_drill_hit(tui* u) {
+    const sel_view_state* v = sel_engine_state(u->engine)->view;
+    const sel_view_row* row = v != NULL && v->source == SEL_VIEW_SEARCH && v->cursor >= v->window_start && v->cursor - v->window_start < v->row_n
+                                  ? &v->rows[v->cursor - v->window_start]
+                                  : NULL;
+    const char* key = row != NULL && row->kind == (uint32_t)SEL_ROW_HOME ? row->key : NULL;
+    if (key == NULL || strncmp(key, "action:", 7) == 0 || strchr(key, ':') == NULL) {
+        snprintf(u->cmd.status, sizeof u->cmd.status, "No search result under the cursor");
+        return;
+    }
+    if (u->drill_from[0] == '\0') snprintf(u->drill_from, sizeof u->drill_from, "%s", u->search_text);
+    tui_sendf(u, "SOURCE_DRILL %s", key);
+}
+
 /* Backspace in a drilldown list steps back one picked value. */
 static int tui_drill_back(tui* u, const sel_view_state* v) {
     char line[48];
+    if (u->drill_from[0] != '\0') { /* I285v: out of an opened playlist hit, back to its search */
+        char from[TXT_CMD_LINE];
+        snprintf(from, sizeof from, "%s", u->drill_from);
+        tui_search_submit(u, from);
+        return 1;
+    }
     if (!tui_queue_view(v) || v->style != SEL_VIEW_STYLE_DRILLDOWN || v->drill_n == 0) {
         return 0;
     }
@@ -450,6 +474,7 @@ static void tui_songinfo_facet(tui* u, const char* label, const char* term); /* 
 /* The search prompt: on the Library screen, or with an empty line, it filters the Library tree; elsewhere a query lists the categorized results (the desktop's Songs, Albums, Artists sections). */
 static void tui_search_submit(tui* u, const char* query) {
     u->sfacets = u->ssrc = 0u;
+    u->drill_from[0] = '\0';
     snprintf(u->search_text, sizeof u->search_text, "%s", query);
     char line[TXT_CMD_LINE * 2 + 32];
     if (u->lib_screen || query[0] == '\0' || sel_uim_search_line(query, line, sizeof line) == 0u) {
@@ -1683,6 +1708,8 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
         tui_subsong(u, -1);
     } else if (strcmp(name, "subsong_next") == 0) {
         tui_subsong(u, 1);
+    } else if (strcmp(name, "drill") == 0) {
+        tui_drill_hit(u);
     } else if (strcmp(name, "add_file") == 0) {
         tui_add_cursor_file(u);
     } else if (strcmp(name, "remove_entry") == 0) {
