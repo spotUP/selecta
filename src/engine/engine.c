@@ -543,6 +543,8 @@ struct sel_engine {
     char* composers;                           /* DUI-P4-3 library page: "canon\0display\0songs\0" per composer, then "\0"; grown to the library (I303), NULL before the first COMPOSERS_SHOW */
     char* formats;                             /* I615c: "format\0songs\0" per song format, then "\0"; NULL before the first FORMATS_SHOW */
     char* composer_page;                       /* the drilled-into composer: "canon\0display\0songs\0" then "key\0name\0" per song, then "\0"; grown to its songs (I303), NULL: none */
+    char* top_composers;                       /* I1522-SHELVES: the composers with the most songs, "canon\0display\0songs\0" per row (at most SEL_TOP_COMPOSERS), then "\0"; NULL before the first read */
+    uint32_t top_clean;                        /* 1 while top_composers matches the library; 0 (the start, and every library change) re-reads it once no scan runs */
     uint32_t composers_open, composer_queries; /* the Library page is up / queries made against the library for it */
     char composer_filter[64];                  /* I611: COMPOSERS_VIEW text filter on the composer rows (empty: all) */
     uint32_t composer_sort, composer_views;    /* I611: COMPOSERS_VIEW sort (SEL_UIM_LSORT_*) and how many COMPOSERS_VIEW commands ran (sentinel) */
@@ -869,7 +871,7 @@ struct sel_engine {
     /* I906b: FORMATS_SHOW and COMPOSERS_SHOW post their whole-catalogue group queries. The pump writes rd_comp_next_* at any time and
      * copies them into the request fields (rd_comp_*) only while the read is idle; the thread writes rd_fmt_blk / rd_comp_blk /
      * rd_comp_page_blk, which lib_reads_collect takes over. */
-    sel_lib_read rd_formats, rd_composers;
+    sel_lib_read rd_formats, rd_composers, rd_top;
     /* I906c: STATS_SHOW posts its stats-view read; the thread fills rd_stats_buf / rd_stats_ok, lib_reads_collect publishes them while rd_stats_want holds. */
     sel_lib_read rd_stats;
     char rd_stats_buf[2048];
@@ -878,6 +880,7 @@ struct sel_engine {
     char* rd_fmt_blk;
     char* rd_comp_blk;
     char* rd_comp_page_blk;
+    char* rd_top_blk; /* I1522-SHELVES: written by top_composers_read_run only */
     char rd_comp_next_want[SEL_COMPOSER_MAX], rd_comp_want[SEL_COMPOSER_MAX];
     char rd_comp_next_filter[64], rd_comp_filter[64];
     uint32_t rd_comp_next_sort, rd_comp_sort;
@@ -8303,6 +8306,20 @@ static void composers_read_run(sel_engine* e) {
     }
 }
 
+/* I1522-SHELVES: the top composers read: the whole composer list, most songs first (the Recently added sort of a composer, I611), cut
+ * after SEL_TOP_COMPOSERS rows. No filter, no view: the TV Browse shelf reads it without opening the Library page. Writes only rd_top_blk. */
+static void top_composers_read_run(sel_engine* e) {
+    char* p = composers_build_list(e->host, e->lib, "", SEL_UIM_LSORT_ADDED);
+    e->rd_top_blk = p;
+    if (p != NULL) {
+        uint32_t n, k;
+        for (n = 0; *p != '\0' && n < SEL_TOP_COMPOSERS; n++) {
+            for (k = 0; k < 3u; k++) p += strlen(p) + 1u;
+        }
+        if (*p != '\0') *p = '\0'; /* the list end; k_composers_empty is "" already and never written */
+    }
+}
+
 /* Starts the composers read with the newest request: the request fields change only while no read runs (the thread reads them). */
 static void composers_post(sel_engine* e) {
     if (lib_read_idle(&e->rd_composers)) {
@@ -11721,6 +11738,14 @@ static void lib_reads_flush(sel_engine* e) {
         e->rd_post_composers = 0;
         composers_post(e);
     }
+#if defined(SEL_LI_THREAD)
+    /* I1522-SHELVES: at the start and after the last change of a scan, never per scan batch. shortcut: threaded hosts only, an inline
+     * host (Amiga) would run the whole-catalogue group query in the pump and has no TV client; drop the guard if one gets a TV shelf. */
+    if (!e->top_clean && e->lib != NULL && !e->scan_running) {
+        e->top_clean = 1;
+        lib_read_post(e, &e->rd_top, top_composers_read_run);
+    }
+#endif
 }
 
 /* Pump side of the posted reads (I829): applies each landed answer, then starts the read that waited behind it. */
@@ -11870,6 +11895,12 @@ static void lib_reads_collect(sel_engine* e) {
         e->rd_comp_page_blk = NULL;
         if (e->rd_composers.again) composers_post(e);
     }
+    if (lib_read_take(&e->rd_top)) {
+        composer_release(e->host, &e->top_composers);
+        e->top_composers = e->rd_top_blk;
+        e->rd_top_blk = NULL;
+        if (e->rd_top.again) lib_read_post(e, &e->rd_top, top_composers_read_run);
+    }
     if (lib_read_take(&e->rd_folders)) {
         e->lib_reads_applied++;
         if (e->lists_check) { /* I1234: the view-open answer: due PLAYLISTS_ONLY sources and those whose folder is missing sync */
@@ -11957,6 +11988,7 @@ static void lib_models_follow(sel_engine* e) {
         if (sel_song_key_of(e->slot[e->cur].path, skey, sizeof skey) && strncmp(skey, "hvsc:", 5) == 0) panel_reload(e);
     }
     lib_read_post(e, &e->rd_folders, folders_read_run);
+    e->top_clean = 0; /* I1522-SHELVES: lib_reads_flush re-reads the top composers once no scan runs */
     /* I1086b: the Search hits are a model too: the shown query runs again, no client resend. I1091: in place (search_refresh), so a write at a
      * click (a pin, the history row of the play) never publishes an empty Search page under the scrolled results. */
     if (!recents_only && e->view.active && e->view.pub.source == SEL_VIEW_SEARCH && e->search_wait_query[0] != '\0' && e->search_wait_source[0] != '\0') {
@@ -13462,6 +13494,7 @@ void sel_engine_destroy(sel_engine* e) {
         lib_read_end(&e->rd_folders);
         lib_read_end(&e->rd_formats);
         lib_read_end(&e->rd_composers);
+        lib_read_end(&e->rd_top);
         lib_read_end(&e->rd_stats);
         lib_read_end(&e->rd_coll);
         lib_read_end(&e->rd_panel);
@@ -13491,6 +13524,7 @@ void sel_engine_destroy(sel_engine* e) {
         composer_release(e->host, &e->rd_fmt_blk);
         composer_release(e->host, &e->rd_comp_blk);
         composer_release(e->host, &e->rd_comp_page_blk);
+        composer_release(e->host, &e->rd_top_blk);
         if (e->search_bucket) e->host->mem_free(e->host, e->search_bucket);
         if (e->rd_res_text) e->host->mem_free(e->host, e->rd_res_text);
         if (e->rd_res_meta) e->host->mem_free(e->host, e->rd_res_meta);
@@ -13516,6 +13550,7 @@ void sel_engine_destroy(sel_engine* e) {
         sel_queue_free(&e->queue, e->host);
         sel_history_free(&e->history, e->host);
         composer_release(e->host, &e->composers);
+        composer_release(e->host, &e->top_composers);
         composer_release(e->host, &e->composer_page);
         composer_release(e->host, &e->coll_rows);
         composer_release(e->host, &e->coll_titles);
@@ -13797,6 +13832,7 @@ static void refresh_snapshot(sel_engine* e) {
     e->state.composers = e->composers_open ? e->composers : NULL;
     e->state.composer_page = e->composers_open ? e->composer_page : NULL;
     e->state.formats = e->formats;
+    e->state.top_composers = e->top_composers;
     e->state.collection = e->coll.serial != 0u ? &e->coll : NULL;
     e->state.panel = e->panel_rows > 0 ? e->panel : NULL;
     e->state.panel_rows = e->panel_rows;
