@@ -1579,7 +1579,11 @@ struct Engine {
       } else {
         const uint64_t B = uint64_t(bpm) * 65536 + uint64_t(fbpm);
         const uint64_t dv = uint64_t(speed) * uint64_t(rpb) * B * uint64_t(tpr) / uint64_t(speed);
+#ifdef __SIZEOF_INT128__
         const unsigned __int128 q = dv ? ((unsigned __int128)(uint64_t(RATE) * 60) << 32) / dv : 0;
+#else   // SELECTA EDIT (I1503A): no __int128 on m68k; RATE * 60 << 32 is below 2^54, so 64 bits hold it exactly
+        const uint64_t q = dv ? ((uint64_t(RATE) * 60) << 32) / dv : 0;
+#endif
         R = uint64_t(q << 16);
       }
       if (R < (uint64_t(1) << 32)) R = uint64_t(1) << 32;

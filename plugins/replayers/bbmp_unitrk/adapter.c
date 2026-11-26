@@ -6,6 +6,8 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
 #include <mikmod.h>
 
 #include <stdint.h>
@@ -33,19 +35,6 @@ static int is_unitrk(const uint8_t* d, size_t n) {
     }
     /* APUN is the later UNI of libmikmod 3.0's converter */
     return n >= 6u && memcmp(d, "APUN\01", 5) == 0;
-}
-
-static int ext_is_uni(const char* name) {
-    size_t nl = name != NULL ? strlen(name) : 0u;
-    return nl >= 4u && name[nl - 4u] == '.' && (name[nl - 3u] | 0x20) == 'u' && (name[nl - 2u] | 0x20) == 'n' &&
-           (name[nl - 1u] | 0x20) == 'i';
-}
-
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    if (!is_unitrk(data, size)) {
-        return SEL_PROBE_NO;
-    }
-    return ext_is_uni(name) ? SEL_PROBE_YES : SEL_PROBE_UNSURE;
 }
 
 static int mm_begin(uint32_t rate) {
@@ -239,33 +228,24 @@ static const sel_tag* rp_metadata(void* state) {
 static sel_tag g_hooks[13];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
-
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t k;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "bbmp_unitrk");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "uni");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_PRIORITY, 10);
-    set(&g_hooks[12], SEL_TAG_END, 0);
+    k = bbmp_unitrk_static_hooks(g_hooks); /* shared with the Amiga manifest (probe.c) */
+    bbmp_unitrk_set_tag(&g_hooks[k++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    bbmp_unitrk_set_tag(&g_hooks[k++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    bbmp_unitrk_set_tag(&g_hooks[k++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    bbmp_unitrk_set_tag(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    bbmp_unitrk_set_tag(&g_hooks[k++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    bbmp_unitrk_set_tag(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    bbmp_unitrk_set_tag(&g_hooks[k], SEL_TAG_END, 0);
 
-    set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
-    set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_unitrk");
-    set(&g_desc[2], SEL_PLUGIN_VERSION, 1);
-    set(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
-    set(&g_desc[4], SEL_TAG_END, 0);
+    bbmp_unitrk_set_tag(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
+    bbmp_unitrk_set_tag(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_unitrk");
+    bbmp_unitrk_set_tag(&g_desc[2], SEL_PLUGIN_VERSION, 1);
+    bbmp_unitrk_set_tag(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
+    bbmp_unitrk_set_tag(&g_desc[4], SEL_TAG_END, 0);
     return g_desc;
 }
