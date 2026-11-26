@@ -4765,6 +4765,11 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/youtube_thumb.cmake")
   set_tests_properties(youtube-thumb PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 90 PASS_REGULAR_EXPRESSION "youtube_thumb_ok")
+  # I285j3: the description of a YouTube song is fetched once by a (fake) yt-dlp on the job thread and cached as artwork kind yt_desc.
+  add_test(NAME youtube-desc
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" -P "${SEL_NET_DIR}/youtube_desc.cmake")
+  set_tests_properties(youtube-desc PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "youtube_desc_ok")
   add_test(NAME youtube-prefetch
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_prefetch.cmake")
   set_tests_properties(youtube-prefetch PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture

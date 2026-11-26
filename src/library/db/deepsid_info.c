@@ -391,6 +391,52 @@ uint32_t sel_library_deepsid_panel(sel_library* lib, const char* ref, char* out,
     return added;
 }
 
+/* I285j3: the "Description" row of a YouTube song from its cached 'yt_desc' row (art_scrape.c yt_desc); none yet: kicked like the DeepSID rows
+ * and shown on the next read. Line breaks become spaces (a panel value is one row in all three UIs). shortcut: cut at YT_DESC_ROW bytes
+ * (the whole panel is 4 KB), a full text view when a UI gets a scrolling detail pane. */
+#define YT_DESC_ROW 1500u
+uint32_t sel_library_yt_desc_panel(sel_library* lib, const char* ref, char* out, uint32_t cap, uint32_t* rows) {
+    char own[1100], key[1100], text[YT_DESC_ROW + 4u];
+    sel_art_op op;
+    int n, i, j = 0;
+
+    if (lib == NULL || ref == NULL || out == NULL || !sel_song_key_of(ref, own, sizeof own)) return 0;
+    memset(&op, 0, sizeof op);
+    op.op = SEL_ART_META_KEY;
+    op.ref = own;
+    op.data = (uint8_t*)key;
+    op.cap = sizeof key;
+    if (sel_deepsid_art_ask(lib, &op) <= 0) snprintf(key, sizeof key, "%s", own);
+    if (strncmp(key, "youtube:", 8) != 0 || key[8] == '\0') return 0;
+    memset(&op, 0, sizeof op);
+    op.op = SEL_ART_GET;
+    op.album = sel_art_dz_id(key);
+    op.kind = "yt_desc";
+    op.data = (uint8_t*)text;
+    op.cap = YT_DESC_ROW;
+    n = sel_deepsid_art_ask(lib, &op);
+    if (n <= 0) {
+        sel_library_demozoo_kick(lib, ref);
+        return 0;
+    }
+    if (n > (int)YT_DESC_ROW) {
+        n = (int)YT_DESC_ROW - 1;
+        while (n > 0 && ((unsigned char)text[n] & 0xC0u) == 0x80u) n--; /* never cut inside a UTF-8 character */
+        memcpy(text + n, "...", 4);
+        n += 3;
+    }
+    text[n] = '\0';
+    for (i = 0; i < n && text[i] != '\0'; i++) {
+        char c = text[i] == '\n' || text[i] == '\r' || text[i] == '\t' ? ' ' : text[i];
+        if (c != ' ' || (j > 0 && text[j - 1] != ' ')) text[j++] = c;
+    }
+    while (j > 0 && text[j - 1] == ' ') j--;
+    text[j] = '\0';
+    n = put(out, cap, "Description", text);
+    if (rows != NULL) *rows += (uint32_t)n;
+    return (uint32_t)n;
+}
+
 /* I1440j: the composer page header (design 3.1) from the DeepSID 'ds_composer' answer, as label/value pairs like sel_deepsid_rows. */
 static void composer_list(const char* json, const char* key, const char* label, char* out, uint32_t cap, uint32_t* added) {
     char pat[32], list[DS_ROW_MAX];
