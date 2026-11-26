@@ -244,6 +244,7 @@ typedef struct mui_state {
     char col_title_buf[160];
     char col_meta_buf[224];
     uint32_t col_serial;            /* the collection serial the list shows */
+    int col_wait;                   /* I1396: the route is on a collection page the engine has not built yet; the list shows one "Loading..." entry */
     char drl_src[64];               /* I1442b: the drill page's source id, window skip and typed filter (parsed from the page key) */
     uint32_t drl_skip;
     char drl_find[64];
@@ -2000,6 +2001,9 @@ static const char* mui_col_row(void* ctx, long row) {
     const char* base;
     static char tidy[256]; /* I1387: the row text is read at once by the list callback, one row at a time */
     long i;
+    if (s->col_wait) { /* I1396: the page is still loading */
+        return row == 0 ? "Loading..." : "";
+    }
     if (pg != NULL && pg->rows != NULL && mui_col_groups(pg)) { /* I1442b: "label  count", Previous / Next rows (shared rules, map/mui_drill.c) */
         if (row < 0 || (uint32_t)row >= mui_drill_rows(pg, s->drl_skip, s->drl_vn)) {
             return "";
@@ -3467,6 +3471,18 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             set(s->nav_fwd, MUIA_Disabled, fwd_off);
         }
     }
+    int wait = !col && cur != NULL && mui_route_on_collection(&s->route); /* I1396: the asked page is not built yet */
+    if (wait != s->col_wait) {
+        s->col_wait = wait;
+        if (wait) {
+            s->col_serial = pg != NULL ? pg->serial - 1u : ~0u; /* an older serial never comes back, so the landed page always refills */
+            snprintf(s->col_title_buf, sizeof s->col_title_buf, "%s", "Loading...");
+            s->col_meta_buf[0] = '\0';
+            mui_text_set(s->col_title, s->col_title_buf);
+            mui_text_set(s->col_meta, s->col_meta_buf);
+            SetAttrs(s->col_list, UPA_List_Count, (ULONG)1, UPA_List_Active, (ULONG)-1L, TAG_DONE);
+        }
+    }
     ULONG chg = 0;
     if (col && (pg->serial != s->col_serial || (pg->kind == (uint32_t)SEL_LIB_ITEM_SOURCE && s->srcs.gen != s->col_src_gen))) {
         /* I1482: one relayout for every ShowMe below; unbatched, each one relaid the scroll page and left areas blank until hover */
@@ -3571,7 +3587,7 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
         }
     }
     mui_col_briefs(s, pg, col);
-    mui_pages_sync(s, st, cur, col);
+    mui_pages_sync(s, st, cur, col || wait);
 }
 
 static void mui_palette_sync(mui_state* s);

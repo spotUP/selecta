@@ -1233,7 +1233,7 @@ static void tui_page_draw(tui* u, const sel_state* s, uint32_t width) {
             drawn++;
         }
         if (!ready) {
-            tui_ptext(u, 1, 3, "Loading", width - 1u, tui_style(u, TXT_ROLE_DIM));
+            tui_ptext(u, 1, 3, "Loading...", width - 1u, tui_style(u, TXT_ROLE_DIM)); /* I1396: the dim loading row */
         }
     }
     u->pg_rows = drawn;

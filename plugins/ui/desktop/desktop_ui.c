@@ -354,6 +354,8 @@ typedef struct desk {
     uint32_t fr_txt[4];      /* I1164a: this frame's text draws inside the sidebar, main, detail and player regions (--stats only) */
     uint32_t fr_pan;         /* I1164a: bit per region whose panel this frame painted (1 sidebar, 2 main, 4 detail, 8 player) */
     int col_ready;           /* I910b: the open collection page holds the engine's page for its kind and key; until then the header shows no count */
+    uint32_t skel_rows, skel_tiles, skel_draws, skel_real; /* skel_real: real song rows drawn on the page in the last frame;  I1396: placeholder rows and tiles in the last frame, placeholders drawn in all */
+    int32_t skel_y0, skel_row_h; /* I1396: the first placeholder row's y and the row height (the dump line a test compares) */
     uint32_t local_icon_side, local_icon_head; /* I938: the icon the Local Files sidebar tile and the Local Files page header last drew (dump line localicon) */
     char hdr_count[64];      /* I910b: the count line the header drew last (the per-frame trace) */
     uint32_t pls_family;     /* I691d: the majority family of the songs on the open page (an album, a person, a playlist), the header cover and the avatar */
@@ -962,6 +964,7 @@ static uint32_t desk_flush(desk* d) {
             fprintf(stderr, " page=%u colkind=%u colkey=[%.40s] pls_name=[%.40s] pls_n=%u pls_stale=%u col_ready=%d hdr_count=[%s] pan=%u txt_side=%u txt_main=%u txt_detail=%u txt_player=%u", (unsigned)d->page,
                     (unsigned)d->col_kind, d->col_key, d->pls_name, (unsigned)d->pls_n, (unsigned)d->pls_stale, d->col_ready,
                     d->hdr_count, (unsigned)d->fr_pan, (unsigned)d->fr_txt[0], (unsigned)d->fr_txt[1], (unsigned)d->fr_txt[2], (unsigned)d->fr_txt[3]); /* I910b: what page this frame presented; I1164a: the column oracle */
+            fprintf(stderr, " skel_rows=%u real_rows=%u row0_y=%d row_h=%d", (unsigned)d->skel_rows, (unsigned)d->skel_real, (int)d->skel_y0, (int)d->skel_row_h); /* I1396 */
             fputc('\n', stderr);
         }
         uint32_t paint = t_flush - d->frame_t0, present = t_end - t_flush;
@@ -2262,7 +2265,35 @@ static int cover_pending(desk* d) {
     return (d->art != NULL && art_busy(d->art)) || fetching;
 }
 /* I1455: the searching spinner of I1231 over a cover area whose image is still on its way (a batch or full-size decode is running). */
+/* I1396: skeleton loaders (Spotify look). While a page, a search or a cover is still loading, its slots show grey placeholder
+ * blocks pulsing between two theme tokens, at the exact rects the real rows, tiles and cover take, so nothing moves when the
+ * data lands. One renderer (sel_gui_skeleton*, the widget layer); these wrappers only pick the tokens and keep the repaint
+ * clock running (the spinner's, desk_search_spin_follow), so the pulse steps without an input event. */
+static uint32_t skel_base(const desk* d) { return ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]); }
+static uint32_t skel_hi(const desk* d) { return ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_HOVER]); }
+static void skel_clock(desk* d) {
+    d->spinner_on = 1;
+    d->spinner_phase = sel_gui_spinner_lead(d->now_ms);
+    d->skel_draws++;
+}
+/* A list row placeholder at the number and title columns every song table uses (12 and 56 px in). */
+static void skel_row(desk* d, sel_gui_rect r, uint32_t seed) {
+    sel_gui_skeleton_row(d->canvas, r, lpx(d, 12), lpx(d, 56), r.w / 3, seed, d->now_ms, skel_base(d), skel_hi(d));
+    skel_clock(d);
+}
+/* A tile placeholder: the art square and its two caption lines. */
+static void skel_tile(desk* d, sel_gui_rect art, int32_t line_h) {
+    sel_gui_skeleton_tile(d->canvas, art, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]), line_h, d->now_ms, skel_base(d), skel_hi(d));
+    skel_clock(d);
+}
+/* The cover slot placeholder (no caption): the whole art rect. */
+static void skel_cover(desk* d, sel_gui_rect ar) {
+    sel_gui_skeleton_tile(d->canvas, ar, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]), 0, d->now_ms, skel_base(d), skel_hi(d));
+    skel_clock(d);
+}
+
 static void cover_spinner(desk* d, sel_gui_rect ar) {
+    skel_cover(d, ar); /* I1396: the slot pulses under the spinner until the art lands */
     draw_search_spinner(d, ar.x + ar.w / 2, ar.y + ar.h / 2, (ar.w < ar.h ? ar.w : ar.h) / 8);
     d->cover_spins++;
 }
@@ -7080,10 +7111,29 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
     d->pls_playing = -1;
     d->row_hover_fill = 0u;
     d->link_hover = 0u;
-    for (slot = 0; d->pls_scroll + slot < col_song_rows(d) && pls_row_visible(d, mn, slot); slot++, shown++) {
+    d->skel_rows = 0u;
+    d->skel_real = 0u;
+    if (d->col_kind != 0u && d->col_kind != (uint32_t)SEL_LIB_ITEM_SOURCE && !d->col_ready) { /* I1396: the page is still loading: placeholder rows in the slots the songs will take (a source page shows drill rows, not songs) */
+        uint32_t want = d->col_kind == (uint32_t)SEL_LIB_ITEM_ARTIST ? d->col_popular : 64u; /* an artist shows its Popular rows only */
+        for (slot = 0; slot < want && pls_row_visible(d, mn, slot); slot++) {
+            sel_gui_rect r = pls_row_rect(d, mn, slot);
+            if (slot == 0u) {
+                d->skel_y0 = r.y;
+                d->skel_row_h = r.h;
+            }
+            skel_row(d, r, slot);
+            d->skel_rows++;
+        }
+    }
+    for (slot = 0; d->skel_rows == 0u && d->pls_scroll + slot < col_song_rows(d) && pls_row_visible(d, mn, slot); slot++, shown++) {
         uint32_t pos = d->pls_scroll + slot, i = d->pls_ord[pos];
         sel_gui_rect r = pls_row_rect(d, mn, slot);
         int playing = song_playing(d, pls_key(d, i)); /* I690 */
+        if (slot == 0u) {
+            d->skel_y0 = r.y; /* I1396: the first row's y, placeholder or real, so a test sees no jump */
+            d->skel_row_h = r.h;
+        }
+        d->skel_real++;
         uint32_t fill;
         char num[16];
         song_row* e = song_row_reg(d, r, pls_key(d, i), 0u, 0, 0);
@@ -10828,6 +10878,11 @@ static const char* library_dump_build(desk* d) {
                      (unsigned)d->pls_n, (unsigned)d->pls_rows, (unsigned)d->pls_draws, (int)bk.x, (int)bk.y, (int)bk.w, (int)bk.h,
                      (int)pp.x, (int)pp.y, (int)pp.w, (int)pp.h, d->pl_edit, (unsigned)d->col_read_serial);
         o = dump_put(d, o, "plmore %d %d %d %d\n", (int)pm.x, (int)pm.y, (int)pm.w, (int)pm.h);
+        { /* I1396: placeholder rows of the last frame and where real row 0 sits, so a test sees both at the same place */
+            sel_gui_rect r0 = pls_row_rect(d, pmn, 0u);
+            o = dump_put(d, o, "skeleton rows=%u tiles=%u draws=%u y0=%d row_h=%d ready=%d real_y0=%d real_rows=%u\n", (unsigned)d->skel_rows,
+                         (unsigned)d->skel_tiles, (unsigned)d->skel_draws, (int)d->skel_y0, (int)d->skel_row_h, d->col_ready, (int)r0.y, (unsigned)d->pls_rows);
+        }
         { /* I678e: the collection header, action row and the engine's open sentinel */
             sel_gui_rect cs = col_sort_rect(d, pmn), cf = col_find_rect(d, pmn);
             sel_engine_stats cst;
@@ -12942,6 +12997,29 @@ static void draw_search(desk* d) {
         int32_t r = lpx(d, 14);
         draw_search_spinner(d, mn.x + mn.w / 2, y + lpx(d, 48), r);
         draw_text(d, rect_of(mn.x + mg, y + lpx(d, 72), mn.w - 2 * mg, lpx(d, 28)), "Searching", 0, 14, muted);
+        { /* I1396: placeholder rows (or tiles, in the Grid and Cover Flow modes) under the label while the query is out */
+            int32_t sy = y + lpx(d, 112), bottom = mn.y + mn.h;
+            d->skel_rows = 0u;
+            d->skel_tiles = 0u;
+            if (v != NULL && (v->style == (uint32_t)SEL_VIEW_STYLE_GRID || v->style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW)) {
+                int32_t pad = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_TILE_PAD]), gap = lpx(d, GRID_GAP), art = lpx(d, GRID_ART);
+                int32_t tw = art + 2 * pad, th = pad + art + lpx(d, HOME_TILE_TEXT_GAP) + lpx(d, HOME_TITLE_H) + lpx(d, HOME_META_H) + pad;
+                uint32_t cols = lib_grid_cols(d, mn), c;
+                int32_t ty;
+                for (ty = sy; ty + th <= bottom && d->skel_tiles < 64u; ty += th + gap) {
+                    for (c = 0; c < cols; c++) {
+                        skel_tile(d, rect_of(mn.x + lpx(d, LIB_MARGIN) + (int32_t)c * (tw + gap) + pad, ty + pad, art, art), lpx(d, HOME_TITLE_H));
+                        d->skel_tiles++;
+                    }
+                }
+            } else {
+                int32_t rh = lpx(d, SONG_ROW_H);
+                for (; sy + rh <= bottom && d->skel_rows < 64u; sy += rh) {
+                    skel_row(d, rect_of(mn.x + mg, sy, mn.w - 2 * mg, rh), d->skel_rows);
+                    d->skel_rows++;
+                }
+            }
+        }
         d->search_cleared++;
         d->search_drawn = 0;
     } else if (desk_scope_online(d)) { /* I406a: an online source: its hits, not the library's groups */
