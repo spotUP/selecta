@@ -177,7 +177,7 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(routes["/cover"](Req(b"jpeg"), q(w=64))[0], 503)
         pr.popen = gone
         routes, open_ = {}, {}
-        pr.register({"features": "record"}, routes, open_)
+        pr.register({"features": "record", "record_dir": self.d}, routes, open_)
         self.assertEqual(routes["/record/start"](Req(), q(name="a"))[0], 503)
 
     def test_register_only_enabled_features(self):
