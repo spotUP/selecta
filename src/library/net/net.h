@@ -83,6 +83,9 @@ char* sel_net_os_ca_bundle(size_t* len);
 int sel_net_udp_open(void);
 int sel_net_udp_broadcast(int h);
 int sel_net_udp_send(int h, const char* ip, unsigned port, const void* data, size_t len);
+/* Sends to 255.255.255.255 and, on POSIX, to every up non-loopback IPv4 interface's directed broadcast (some LANs drop
+ * the limited broadcast, I1530 live test). Needs sel_net_udp_broadcast first; 0 when at least one send went out. */
+int sel_net_udp_broadcast_send(int h, unsigned port, const void* data, size_t len);
 int sel_net_udp_recv(int h, void* buf, size_t cap, unsigned timeout_ms, char* from, size_t from_cap, unsigned* from_port);
 
 /* Pure helpers shared by both back ends (src/library/net/netpolicy.c). */

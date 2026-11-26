@@ -1,5 +1,6 @@
 /* I1530c: the Raspberry Pi helper Find reply parser, the feature list and the session health cache. */
 #include "net/pi_helper.h"
+#include "net/net.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -48,6 +49,16 @@ int main(void) {
     CHECK(!parse("SELECTA-PI ", &i));
     CHECK(!sel_pi_parse_reply("SELECTA-PI attic 0.1 8731", 20, &i)); /* cut inside the version */
     CHECK(i.port == 9000u); /* a bad reply leaves out as it was */
+
+    CHECK(sel_net_udp_broadcast_send(-1, SEL_PI_DISCOVERY_PORT, "x", 1) != 0); /* a closed handle never sends */
+    {
+        int h = sel_net_udp_open(); /* Find sends to 255.255.255.255 plus each interface's directed broadcast */
+        CHECK(h >= 0 && sel_net_udp_broadcast(h) == 0);
+        if (h >= 0) {
+            (void)sel_net_udp_broadcast_send(h, SEL_PI_DISCOVERY_PORT, "SELECTA-PI?", 11); /* no LAN on CI: rc not checked */
+            sel_net_close(h);
+        }
+    }
 
     sel_pi_health_reset();
     CHECK(sel_pi_available("10.0.0.9", 0, fake_probe) == 1 && g_probes == 1);

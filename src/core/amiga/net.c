@@ -365,6 +365,11 @@ int sel_net_udp_send(int h, const char* ip, unsigned port, const void* data, siz
     return sendto(g_sock[h], (UBYTE*)data, (long)len, 0, (struct sockaddr*)&sa, sizeof sa) == (long)len ? 0 : SEL_NET_E_IO;
 }
 
+/* shortcut: limited broadcast only, bsdsocket has no getifaddrs; add SIOCGIFCONF if an Amiga LAN drops 255.255.255.255. */
+int sel_net_udp_broadcast_send(int h, unsigned port, const void* data, size_t len) {
+    return sel_net_udp_send(h, "255.255.255.255", port, data, len);
+}
+
 int sel_net_udp_recv(int h, void* buf, size_t cap, unsigned timeout_ms, char* from, size_t from_cap, unsigned* from_port) {
     struct sockaddr_in sa;
     socklen_t sl = sizeof sa;

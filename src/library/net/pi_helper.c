@@ -69,7 +69,7 @@ int sel_pi_find(sel_pi_info* out, unsigned wait_ms) {
     if (h < 0) {
         return SEL_PI_FIND_NET;
     }
-    if (sel_net_udp_broadcast(h) != 0 || sel_net_udp_send(h, "255.255.255.255", SEL_PI_DISCOVERY_PORT, ask, sizeof ask - 1) != 0) {
+    if (sel_net_udp_broadcast(h) != 0 || sel_net_udp_broadcast_send(h, SEL_PI_DISCOVERY_PORT, ask, sizeof ask - 1) != 0) {
         sel_net_close(h);
         return SEL_PI_FIND_NET;
     }

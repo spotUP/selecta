@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -343,6 +345,28 @@ int sel_net_udp_send(int h, const char* ip, unsigned port, const void* data, siz
         return SEL_NET_E_IO;
     }
     return sendto(g_fd[h], data, len, 0, (struct sockaddr*)&sa, sizeof sa) == (ssize_t)len ? 0 : SEL_NET_E_IO;
+}
+
+int sel_net_udp_broadcast_send(int h, unsigned port, const void* data, size_t len) {
+    struct ifaddrs* list = NULL;
+    struct ifaddrs* i;
+    int rc = sel_net_udp_send(h, "255.255.255.255", port, data, len);
+    if (getifaddrs(&list) != 0) {
+        return rc;
+    }
+    for (i = list; i != NULL; i = i->ifa_next) {
+        char ip[INET_ADDRSTRLEN];
+        if (i->ifa_addr == NULL || i->ifa_addr->sa_family != AF_INET || i->ifa_broadaddr == NULL ||
+            (i->ifa_flags & (IFF_UP | IFF_BROADCAST | IFF_LOOPBACK)) != (IFF_UP | IFF_BROADCAST) ||
+            inet_ntop(AF_INET, &((struct sockaddr_in*)(void*)i->ifa_broadaddr)->sin_addr, ip, sizeof ip) == NULL) {
+            continue;
+        }
+        if (sel_net_udp_send(h, ip, port, data, len) == 0) {
+            rc = 0;
+        }
+    }
+    freeifaddrs(list);
+    return rc;
 }
 
 int sel_net_udp_recv(int h, void* buf, size_t cap, unsigned timeout_ms, char* from, size_t from_cap, unsigned* from_port) {
