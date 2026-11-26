@@ -5,7 +5,8 @@
 #  3. pref off (set explicitly; the default is on since I285g-4): no -g run, no video_url;
 #  4. -g failing: no video_url, the audio still plays; a second OPEN and a SEEK of that id spawn no second -g (YT-RESOLVE-CACHE);
 #  5. a URL line that fills the 2048-byte buffer is rejected;
-#  6. I285g-5: a slow -g (3 s) does not hold the audio open (no video_url yet at the first STATUS) and STOP kills it (no survived file).
+#  6. I285g-5: a slow -g (30 s) does not hold the audio open (no video_url yet at the first STATUS) and STOP kills it (its pid is gone
+#     when the CLI exits). Load-proof: the 30 s bound is far above a loaded run (seen 14 s), and the kill is checked by pid, not by time.
 # -DCLI=<selecta-cli> -DWORK=<scratch dir> -DSONG=<a .mod>
 set(dir "${WORK}/yt-video")
 file(REMOVE_RECURSE "${dir}")
@@ -30,7 +31,7 @@ case \" $* \" in
   *\" -g \"*)
     case \"$(cat '${dir}/mode')\" in
       fail) exit 1;;
-      slow) sleep 3; : > '${dir}/survived'; echo 'https://rr1.example/videoplayback?id=slow'; exit 0;;
+      slow) echo $$ > '${dir}/slow.pid'; sleep 30; : > '${dir}/survived'; echo 'https://rr1.example/videoplayback?id=slow'; exit 0;;
       long) i=0; printf 'https://rr1.example/'; while [ $i -lt 2100 ]; do printf 'x'; i=$((i+1)); done; echo; exit 0;;
       *) echo 'https://rr1.example/videoplayback?id=vid&itag=136'; echo 'https://rr1.example/videoplayback?id=aud&itag=251'; exit 0;;
     esac;;
@@ -59,7 +60,7 @@ endfunction()
 
 # 1 + 2: pref on, the same id opened twice
 fake(ok)
-run(on "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\n@sleep 500\nSTATUS\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\n@sleep 500\nSTATUS\nSEEK 5400\n@render 4410\n@sleep 500\n@sleep 100\n")
+run(on "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\n@sleep 500\nSTATUS\nOPEN https://youtu.be/vvvvvvvvvvv\nPLAY\n@render 4410\n@sleep 500\nSTATUS\nSEEK 5400\n@render 4410\n@sleep 500\n@sleep 4000\nSTATUS\n@sleep 100\n")
 need("video line" "${out}" "video_url=https://rr1.example/videoplayback\\?id=vid&itag=136")
 if("${out}" MATCHES "id=aud")
   message(FATAL_ERROR "I285g-2: the audio URL (second -g line) leaked into video_url\n${out}")
@@ -101,20 +102,26 @@ if("${out}" MATCHES "video_url=")
   message(FATAL_ERROR "I285g-2: a line past the buffer was accepted\n${out}")
 endif()
 
-# 6 (I285g-5): a 3 s -g runs beside the audio: OPEN + PLAY return at once, STOP kills the helper's process group
+# 6 (I285g-5): a 30 s -g runs beside the audio: OPEN + PLAY return at once, STOP kills the helper's process group
 fake(slow)
-file(REMOVE "${dir}/survived")
+file(REMOVE "${dir}/survived" "${dir}/slow.pid")
 string(TIMESTAMP t0 "%s")
-run(slow "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/sssssssssss\nPLAY\n@render 4410\n@sleep 300\nSTATUS\nSTOP\n@sleep 100\n")
+run(slow "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/sssssssssss\nPLAY\n@render 4410\n@sleep 1500\nSTATUS\nSTOP\n@sleep 100\n")
 string(TIMESTAMP t1 "%s")
 math(EXPR took "${t1} - ${t0}")
 need("slow audio plays" "${out}" "state=playing")
-need("slow -g ran" "${argv}" "\n-g\n")
-if(took GREATER_EQUAL 3)
-  message(FATAL_ERROR "I285g-5: OPEN waited on the video lookup (${took} s for a run with a 3 s -g)\n${out}")
+# under load STOP can land while the helper still logs its argv (killed before "-g"): slow.pid also proves the -g branch ran
+if(NOT EXISTS "${dir}/slow.pid")
+  need("slow -g ran" "${argv}" "\n-g\n")
 endif()
-execute_process(COMMAND sleep 4)
-if(EXISTS "${dir}/survived")
+if(took GREATER_EQUAL 30)
+  message(FATAL_ERROR "I285g-5: OPEN waited on the video lookup (${took} s for a run with a 30 s -g)\n${out}")
+endif()
+if(EXISTS "${dir}/slow.pid")
+  file(STRINGS "${dir}/slow.pid" spid LIMIT_COUNT 1)
+  execute_process(COMMAND kill -0 "${spid}" RESULT_VARIABLE alive OUTPUT_QUIET ERROR_QUIET)
+endif()
+if(EXISTS "${dir}/survived" OR (DEFINED alive AND alive EQUAL 0))
   message(FATAL_ERROR "I285g-5: STOP did not kill the yt-dlp -g helper (it ran to the end)")
 endif()
 
