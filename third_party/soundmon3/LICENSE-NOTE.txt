@@ -1,0 +1,1 @@
+SoundMon3.s is from HippoPlayer-68k (code/pl/), MIT licence (code/LICENSE.md). Copied unmodified by plugins/replayers/hippo_native/gen.py (I1503H).

@@ -1,0 +1,44 @@
+/* Shared adapter for HippoPlayer-68k native players wrapped as Amiga LoadSeg plugins (I1503H).
+ * Each player is a flat 68000 binary (vasm of third_party/<name>/<source>) with a jump table at its start. The adapter
+ * mirrors plugins/replayers/kplayer: HW kind, SEL_ROUTE_HANDOVER, module and work memory in SEL_MEM_SAMPLE, one owner at
+ * a time. kplayer's replayer drives itself from a CIA timer; the Hippo players are `play`-per-frame, so this adapter adds
+ * a vertical blank interrupt server (exec AddIntServer) that calls the player's play entry at 50/60 Hz. */
+#ifndef SEL_HN_COMMON_H
+#define SEL_HN_COMMON_H
+
+#include <selecta/plugin.h>
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define HN_NONE 0xffffu /* no such jump table entry */
+
+/* Register roles for the init call, one character per register slot d0 d1 d2 d3 a0 a1 a2 a3 a4 a5 (10 characters):
+ * M module address, L module length, V address of the main volume word (set to 64), S address of the song end word,
+ * P address of a position/length word pair, N address of a zeroed chip "null sample", C address of a zeroed scope
+ * buffer, W dmawait (0: not provided), 1 the number 1, 0 the number 0, - unused (0). */
+typedef struct hn_desc {
+    const char* id;          /* plugin id and Players/sel_<id> module name */
+    const char* exts;        /* comma separated extensions, no dots */
+    uint8_t* code;           /* assembled player binary */
+    const uint32_t* code_size;
+    uint16_t init_off, play_off, end_off, stop_off; /* jump table offsets, HN_NONE when absent */
+    const char* init_regs;   /* 10 role characters, see above */
+    uint32_t voices;
+    uint32_t min_cpu;
+    uint32_t memory;         /* declared RAM peak: UNMEASURED, see report */
+    int (*probe)(const uint8_t* data, size_t size, const char* name);
+    uint32_t manifest_flags; /* extra SEL_RP_ flags value, 0 when none */
+} hn_desc;
+
+/* The plugin entry the module exports (SEL_PLUGIN_ENTRY) for descriptor d. */
+const sel_tag* hn_entry(const hn_desc* d, uint32_t host_api);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
