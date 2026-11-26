@@ -64,14 +64,14 @@ int main(void) {
     CHECK(sel_tv_ease(175u, 700u) < 16384 && sel_tv_ease(525u, 700u) > 49152 && sel_tv_ease(9000u, 700u) == 65536);
     CHECK(sel_tv_ease(5u, 0u) == 65536);
     { /* I1522 LOOK8: the dither keeps whole levels, splits a half level over the 4x4 cell, and never leaves 0..255 */
-        int x, y, sum = 0;
-        for (y = 0; y < 4; y++) {
-            for (x = 0; x < 4; x++) {
-                CHECK(sel_tv_dither8(0u, x, y) == 0u);
-                CHECK(sel_tv_dither8(37u << 8, x, y) == 37u);
-                CHECK(sel_tv_dither8(255u << 8, x, y) == 255u);
-                CHECK(sel_tv_dither8(65535u, x, y) == 255u);
-                sum += (int)sel_tv_dither8((37u << 8) + 128u, x, y);
+        int dx, dy, sum = 0;
+        for (dy = 0; dy < 4; dy++) {
+            for (dx = 0; dx < 4; dx++) {
+                CHECK(sel_tv_dither8(0u, dx, dy) == 0u);
+                CHECK(sel_tv_dither8(37u << 8, dx, dy) == 37u);
+                CHECK(sel_tv_dither8(255u << 8, dx, dy) == 255u);
+                CHECK(sel_tv_dither8(65535u, dx, dy) == 255u);
+                sum += (int)sel_tv_dither8((37u << 8) + 128u, dx, dy);
             }
         }
         CHECK(sum == 37 * 16 + 8);
