@@ -397,7 +397,7 @@ int sel_source_stream_url(const sel_host* host, const char* key, char* out, size
     }
     /* A source that only indexes another one's media (Cat Rave -> YouTube) answers "<other id>:<path>": resolve it once more. */
     {
-        char first[SEL_SOURCE_ID_MAX], again[1024];
+        char first[SEL_SOURCE_ID_MAX], again[4096]; /* a yt-dlp play pipe with its resolver request runs past 1 KB */
         const char* c2 = strchr(out, ':');
         size_t l2 = c2 != NULL ? (size_t)(c2 - out) : 0;
 
