@@ -3122,7 +3122,7 @@ static void mui_detail_refresh(mui_state* s, const sel_state* st) {
                     seen |= bit;
                 }
                 if (kind == (int)SEL_UIM_SI_FOUND_KIND) {
-                    char cnt[24];
+                    char cnt[176]; /* AMIGA16: as wide as val, which it copies */
                     fk = sel_uim_si_found_index(text);
                     row_fk = (int8_t)fk;
                     snprintf(cnt, sizeof cnt, "%s", val);
@@ -4065,7 +4065,7 @@ static void mui_refresh(mui_state* s) {
                     s->entry_ptr[i] = (const char*)&s->cell[i];
                     continue;
                 }
-                snprintf(s->cell[i].artist, sizeof s->cell[i].artist, "%s", packed || v->source == SEL_VIEW_SEARCH ? "" : mui_row_cell(&v->rows[ri], MUI_COL_ARTIST)); /* I1412: a search row carries its author in the title cell */
+                snprintf(s->cell[i].artist, sizeof s->cell[i].artist, "%.63s", packed || v->source == SEL_VIEW_SEARCH ? "" : mui_row_cell(&v->rows[ri], MUI_COL_ARTIST)); /* I1412: a search row carries its author in the title cell */
                 if (packed) {
                     memset(&s->cell[i].extra, 0, sizeof s->cell[i].extra);
                 } else {
