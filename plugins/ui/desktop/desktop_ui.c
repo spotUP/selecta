@@ -336,6 +336,9 @@ typedef struct desk {
     sel_gui_rect si_composer;/* I678h3: the Song Information composer link, zero width when the page has no composer row */
     struct { sel_gui_rect r; int id; } si_csdb[6]; /* I1440l2: the CSDb release rows drawn this frame (click rect and release id) */
     uint32_t si_csdb_n, si_thumb_tries; /* rows registered; retries of the thumbnail lookup while the screenshots download */
+    sel_gui_rect si_link;               /* I285n2h: the Online Link row drawn this frame, zero width when none */
+    char si_link_url[1024];             /* its URL */
+    char link_key[512];                 /* I285n2i: the local song Add Online Link... armed; the next URL Return in the search field links it */
     uint32_t si_thumb_next;             /* host clock_ms of the next retry */
     char si_composer_key[SEL_COMPOSER_MAX]; /* its composer canon, from the song's db row */
     char si_composer_ref[512]; /* the song path si_composer_key was read for */
@@ -3357,11 +3360,22 @@ static int shelf_nav_click(desk* d, int32_t x, int32_t y) {
 /* Every song row offers five items. The last removes the queue entry on the Queue page and the song from the library
  * everywhere else (DUI-P4-18). */
 
+/* I285n2i: a local file row (not online, not a queue entry) also offers Add / Remove Online Link after the shared items. */
+static int song_menu_local(const desk* d) {
+    return !d->sm_ref.online && !d->sm_ref.removable && (d->sm_ref.path[0] == '/' || sel_uim_key_local(d->sm_ref.path));
+}
+
+static int song_menu_link_base(const desk* d) { return (int)sel_uim_song_menu_n(d->sm_ref.pl_id != 0u); }
+
 static int song_menu_count(const desk* d) {
-    return (int)sel_uim_song_menu_n(d->sm_ref.pl_id != 0u); /* I633: a playlist row adds Remove from Playlist (I1179: the count is shared with the MUI) */
+    /* I633: a playlist row adds Remove from Playlist (I1179: the count is shared with the MUI) */
+    return song_menu_link_base(d) + (song_menu_local(d) ? 2 : 0);
 }
 
 static const char* song_menu_label(const desk* d, int32_t k) {
+    if (song_menu_local(d) && k >= song_menu_link_base(d)) {
+        return sel_uim_link_label((uint32_t)(k - song_menu_link_base(d)));
+    }
     if (k == SONG_MENU_ITEMS) {
         return sel_uim_plremove_label();
     }
@@ -4392,6 +4406,18 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
                 d->sm_pl_adds++;
                 d->side_stale = 1u; /* a new playlist joins the sidebar list */
                 desk_toast(d, text);
+            } else if (song_menu_local(d) && k >= song_menu_link_base(d)) { /* I285n2i: Add / Remove Online Link */
+                char line[1200];
+                if (k == song_menu_link_base(d)) { /* the search field takes the URL; its Return links it (desk_key search branch) */
+                    snprintf(d->link_key, sizeof d->link_key, "%s", d->sm_ref.path);
+                    d->focus = (int32_t)d->layout.count;
+                    d->qlen = 0u;
+                    d->query[0] = '\0';
+                    desk_toast(d, "Paste the online link in the search field and press Return");
+                } else if (sel_uim_link_line(1u, d->sm_ref.path, NULL, line, sizeof line) > 0u) {
+                    desk_send(d, line);
+                    desk_toast(d, "Online Link removed");
+                }
             } else if (k == SONG_MENU_ITEMS) { /* I633: the playlist page's own item */
                 char line[48];
                 sel_uim_plremove_line(d->sm_ref.pl_id, d->sm_ref.pl_index, line, sizeof line);
@@ -7848,6 +7874,10 @@ static void si_draw_row(desk* d, const char* label, const char* value, uint32_t 
         d->si_fk[d->si_fk_idx] = rect_of(mn.x + lpx(d, HOME_MARGIN), y, mn.w - 2 * lpx(d, HOME_MARGIN), lpx(d, SI_ROW_H));
     }
     si_composer_rect(d, mn, value, i, y);
+    if (strcmp(label, "Online Link") == 0) { /* I285n2h: the origin link opens in the browser (the CSDb row path) */
+        d->si_link = rect_of(vx, y, si_value_w(d, mn), lpx(d, SI_ROW_H));
+        snprintf(d->si_link_url, sizeof d->si_link_url, "%s", value);
+    }
     draw_text(d, rect_of(mn.x + lpx(d, HOME_MARGIN), y, lw, lpx(d, SI_ROW_H)), label, 0, 12, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]));
     if (sel_csdb_row_id(value) > 0) {
         si_draw_csdb(d, mn, value, vx, y);
@@ -10170,6 +10200,7 @@ static void draw_songinfo(desk* d) {
     memset(&d->si_composer, 0, sizeof d->si_composer);
     memset(d->si_fk, 0, sizeof d->si_fk);
     d->si_csdb_n = 0u;
+    d->si_link.w = 0; /* I285n2h */
     si_walk_from_top(d, st, si_draw_row);
     sel_gui_clip_pop(d->canvas);
     if (d->si_rows == 0u) {
@@ -10206,6 +10237,10 @@ static int si_pointer(desk* d, const sel_gui_input* ev) {
             d->uim.dirty |= SEL_UIM_DIRTY_ALL;
             return 1;
         }
+    }
+    if (d->si_link.w > 0 && in_rect(d->si_link, ev->x, ev->y) && strncmp(d->si_link_url, "http", 4) == 0) { /* I285n2h */
+        desk_open_url(d->si_link_url);
+        return 1;
     }
     for (k = 0; k < d->si_csdb_n; k++) { /* I1440l2: a CSDb release opens its csdb.dk page in the browser (the I1384b path) */
         if (in_rect(d->si_csdb[k].r, ev->x, ev->y)) {
@@ -17586,7 +17621,20 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
         }
         if (ev->code == 27u) {
             d->search_pending = 0; /* Escape leaves without a search */
+            d->link_key[0] = '\0'; /* I285n2i: and drops an armed Add Online Link */
             d->focus = -1; /* I1151: no stop keeps the focus, as a click elsewhere in main (stop 0 was the sidebar) */
+        } else if (ev->code == 13u && d->link_key[0] != '\0') { /* I285n2i: the armed Add Online Link takes the typed URL */
+            char line[1200];
+            if (sel_uim_link_line(0u, d->link_key, d->query, line, sizeof line) > 0u) {
+                desk_send(d, line);
+                desk_toast(d, "Online Link added");
+            } else {
+                desk_toast(d, "Not an online link");
+            }
+            d->link_key[0] = '\0';
+            d->qlen = 0u;
+            d->query[0] = '\0';
+            d->focus = -1;
         } else if (ev->code == 13u && (strncmp(d->query, "http://", 7u) == 0 || strncmp(d->query, "https://", 8u) == 0)) {
             /* I725a: a typed or pasted stream URL (a stream, or a .pls / .m3u list of streams) is saved to the
              * "Streams" playlist and played; the ICY title reaches the now-playing bar through the engine. */

@@ -62,7 +62,7 @@ enum { TUI_INFO_NONE = 0, TUI_INFO_NOWPLAYING = 1, TUI_INFO_SONGINFO = 2 };
 #define TUI_MENU_MAX 10u
 
 /* Menu items (I1190): the song menu in sel_uim_song_menu_label order, the playlist menu, and the playlist picker. */
-enum { MN_PLAY, MN_NEXT, MN_QUEUE, MN_ADDPL, MN_REMOVE, MN_RENAME, MN_DELETE, MN_NEWFOLDER, MN_NEWPL, MN_PLPICK, MN_SRCPICK, MN_QUIT, MN_LOGOUT };
+enum { MN_PLAY, MN_NEXT, MN_QUEUE, MN_ADDPL, MN_REMOVE, MN_RENAME, MN_DELETE, MN_NEWFOLDER, MN_NEWPL, MN_PLPICK, MN_SRCPICK, MN_QUIT, MN_LOGOUT, MN_LINK, MN_UNLINK, MN_SAVE };
 
 typedef struct tui {
     sel_engine* engine;
@@ -1292,6 +1292,12 @@ static void tui_menu_open(tui* u) {
         for (k = 0; k < (uint32_t)SEL_UIM_SONG_MENU_ITEMS; k++) {
             tui_menu_add(u, k, sel_uim_song_menu_label(k, on_queue), 0);
         }
+        if (sel_uim_key_local(key)) { /* I285n2i (design section 8): a local file links to its online origin */
+            tui_menu_add(u, MN_LINK, sel_uim_link_label(0), 0);
+            tui_menu_add(u, MN_UNLINK, sel_uim_link_label(1), 0); /* shortcut: shown on every local row, the menu does not read the origin sticker */
+        } else if (sel_uim_key_saveable(key)) {
+            tui_menu_add(u, MN_SAVE, "Save to Library", 0);
+        }
         u->mn_pending = (uint32_t)on_queue;
     } else {
         snprintf(u->cmd.status, sizeof u->cmd.status, "No song or playlist under the cursor");
@@ -1353,6 +1359,14 @@ static void tui_menu_sources(tui* u) {
 static void tui_menu_name(tui* u, const char* name) {
     char line[256];
     u->mn_answers++;
+    if (u->mn_pending == (uint32_t)MN_LINK) { /* I285n2i: the typed URL links the song; no folder refresh */
+        if (sel_uim_link_line(0u, u->mn_key, name, line, sizeof line) > 0u) {
+            tui_menu_send(u, line);
+        } else {
+            snprintf(u->cmd.status, sizeof u->cmd.status, "Not an online link");
+        }
+        return;
+    }
     if (u->mn_pending == (uint32_t)MN_RENAME) {
         if (sel_uim_plrename_line(u->mn_id, name, line, sizeof line) > 0u) {
             tui_menu_send(u, line);
@@ -1517,6 +1531,13 @@ static void tui_menu_pick(tui* u) {
         tui_menu_send(u, "VIEW_ACTIVATE");
     } else if (act == (uint32_t)MN_NEXT || act == (uint32_t)MN_QUEUE) {
         snprintf(line, sizeof line, "%s \"%s\"", act == (uint32_t)MN_NEXT ? "QUEUE_PLAY_NEXT" : "QUEUE_ADD", u->mn_key);
+        tui_menu_send(u, line);
+    } else if (act == (uint32_t)MN_UNLINK) {
+        if (sel_uim_link_line(1u, u->mn_key, NULL, line, sizeof line) > 0u) {
+            tui_menu_send(u, line);
+        }
+    } else if (act == (uint32_t)MN_SAVE) { /* I285n2i: the desktop Save to Library line */
+        snprintf(line, sizeof line, "SOURCE_SAVE \"%s\"", u->mn_key);
         tui_menu_send(u, line);
     } else if (act == (uint32_t)MN_ADDPL) {
         tui_menu_playlists(u);
@@ -3262,7 +3283,7 @@ static void tui_draw(tui* u) {
             } else if (u->cmd_mode == 5) {
                 snprintf(line, sizeof line, "Note: %s%s%s", txt_cmdline_text(&u->cmd), u->cmd.status[0] ? "   " : "", u->cmd.status);
             } else if (u->cmd_mode == 3) {
-                snprintf(line, sizeof line, "%s name: %s", u->mn_pending == (uint32_t)MN_RENAME ? "Rename" : u->mn_pending == (uint32_t)MN_NEWFOLDER ? "New Folder" : "New Playlist", txt_cmdline_text(&u->cmd));
+                snprintf(line, sizeof line, "%s%s: %s", u->mn_pending == (uint32_t)MN_LINK ? "Online Link URL" : u->mn_pending == (uint32_t)MN_RENAME ? "Rename" : u->mn_pending == (uint32_t)MN_NEWFOLDER ? "New Folder" : "New Playlist", u->mn_pending == (uint32_t)MN_LINK ? "" : " name", txt_cmdline_text(&u->cmd));
             } else {
                 snprintf(line, sizeof line, "%c%s%s%s", u->cmd_mode == 2 || u->cmd_mode == 6 ? '/' : ':', txt_cmdline_text(&u->cmd), u->cmd.status[0] ? "   " : "", u->cmd.status);
             }

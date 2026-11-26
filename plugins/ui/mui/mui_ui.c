@@ -275,7 +275,8 @@ typedef struct mui_state {
     Object* str_cmd;                /* MUI-P4-13; I1337: lives in cmd_win, built on the first ':' */
     Object* name_win;               /* I1337b: the name prompt window */
     Object* str_name;
-    uint32_t name_for;              /* the P4 action waiting for the name */
+    uint32_t name_for;              /* the P4 action waiting for the name (MUI_NAME_LINK: the Add Online Link URL) */
+    char link_key[512];             /* I285n2i: the local song key the Add Online Link prompt links */
     int name_go;                    /* set while the prompt's Return replays the action */
     Object* cmd_win;              /* I1337: the command line popup (the desktop OV_CMDLINE) */
     Object* cyc_rating;             /* MUI-P4-7 */
@@ -494,6 +495,7 @@ static const uint32_t g_tool_which[MUI_TOOL_BTNS] = {P4_LIKE, P4_QREMOVE, P4_QCL
 #define MENU_ID_BASE 0x1000L
 #define CTL_KEY_BASE 0x2B00L /* I1171: window action keys (Space, Enter, Home, End, M-*, C-*), CTL_KEY_BASE + mui_key_row index */
 #define CTL_SM_BASE 0x2500L /* MUI-P4-6: Song menu items, CTL_SM_BASE + item */
+#define MUI_NAME_LINK 0xFFFFu /* I285n2i: name_for value of the Add Online Link URL prompt (no P4 action uses it) */
 #define CTL_PREF_BASE 0x2600L /* MUI-P4-10: Settings gadgets, CTL_PREF_BASE + pref row */
 #define CTL_ADD_FOLDER 0x2121L /* Library > Add Folder... (I1473h), outside the MENU_ID_BASE + row range */
 #define CTL_CLIP_COPY 0x2120L /* Edit > Copy Song Title (MUI-P5-6), outside the MENU_ID_BASE + row range */
@@ -538,6 +540,15 @@ static Object* mui_song_context_menu(void) {
     }
     DoMethod(strip, OM_ADDMEMBER, menu);
     mui_song_menu_items(menu, 1u);
+    for (k = 0; k < 3u; k++) { /* I285n2i (design section 8): Add / Remove Online Link on local rows, Save to Library on online rows */
+        Object* it = MUI_NewObject((char*)MUIC_Menuitem, MUIA_Menuitem_Title,
+                                   (ULONG)(k < 2u ? sel_uim_link_label(k) : "Save to Library"), TAG_DONE);
+        if (it != NULL) {
+            DoMethod(menu, OM_ADDMEMBER, it);
+            DoMethod(it, MUIM_Notify, MUIA_Menuitem_Trigger, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID,
+                     (ULONG)(CTL_SM_BASE + (LONG)SEL_UIM_SONG_MENU_ITEMS + (LONG)k));
+        }
+    }
     for (k = 0; k < 2u; k++) {
         uint32_t act = sel_uim_plmenu_action(0u, k);
         Object* it = MUI_NewObject((char*)MUIC_Menuitem, MUIA_Menuitem_Title, (ULONG)sel_uim_plmenu_label(act), MUIA_Menuitem_Enabled,
@@ -4770,6 +4781,20 @@ static void mui_song_menu_fire(mui_state* s, uint32_t item) {
     }
     on_queue = row->kind == (uint32_t)SEL_ROW_QUEUE;
     qid = on_queue ? row->id : 0u;
+    if (item >= (uint32_t)SEL_UIM_SONG_MENU_ITEMS) { /* I285n2i: the link items of the context strip */
+        const char* key = sel_engine_view_cursor_key(s->engine);
+        if (item == (uint32_t)SEL_UIM_SONG_MENU_ITEMS + 2u) { /* design section 11 row 9: the Amiga keeps no saved files */
+            mui_acct_toast(s, sel_uim_key_saveable(key) ? "Saving needs the Mac or Pi" : "Not an online song");
+        } else if (on_queue || !sel_uim_key_local(key)) {
+            mui_acct_toast(s, "Online Links are for local songs");
+        } else if (item == (uint32_t)SEL_UIM_SONG_MENU_ITEMS) {
+            snprintf(s->link_key, sizeof s->link_key, "%s", key);
+            mui_name_prompt(s, MUI_NAME_LINK);
+        } else if (sel_uim_link_line(1u, key, NULL, line, sizeof line) > 0u && mui_engine_line(s, line)) {
+            mui_acct_toast(s, "Online Link removed");
+        }
+        return;
+    }
     if (sel_engine_view_row_path(s->engine, view->cursor - view->window_start, path, sizeof path) <= 0) {
         return;
     }
@@ -5537,7 +5562,16 @@ static void mui_control_fire(mui_state* s, LONG id) {
         mui_palette_choose(s, (long)active);
     } else if (id == CTL_NAME_STR) {
         uint32_t which = s->name_for;
-        if (s->name_win != NULL) {
+        if (s->name_win != NULL && which == MUI_NAME_LINK) { /* I285n2i: the typed URL links the armed local song */
+            char url[512], line[1200];
+            mui_str_utf8(s->str_name, url, sizeof url);
+            if (sel_uim_link_line(0u, s->link_key, url, line, sizeof line) > 0u && mui_engine_line(s, line)) {
+                mui_acct_toast(s, "Online Link added");
+            } else {
+                mui_acct_toast(s, "Not an online link");
+            }
+            set(s->name_win, MUIA_Window_Open, FALSE);
+        } else if (s->name_win != NULL) {
             s->name_go = 1; /* I1337b: Return replays the waiting action with the typed name, then the prompt closes */
             mui_p4_fire(s, which);
             s->name_go = 0;
@@ -5634,7 +5668,7 @@ static void mui_control_fire(mui_state* s, LONG id) {
                 mui_cmd_popup_show(s); /* I1337: ':' (@command) */
             }
         }
-    } else if (id >= CTL_SM_BASE && id < CTL_SM_BASE + (LONG)SEL_UIM_SONG_MENU_ITEMS) {
+    } else if (id >= CTL_SM_BASE && id < CTL_SM_BASE + (LONG)SEL_UIM_SONG_MENU_ITEMS + 3L) { /* + I285n2i's three link items */
         mui_song_menu_fire(s, (uint32_t)(id - CTL_SM_BASE));
     } else if (id == CTL_PI_FIND) {
         mui_engine_line(s, "PI_FIND"); /* I1530c */

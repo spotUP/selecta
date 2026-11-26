@@ -1044,7 +1044,8 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
             " (SELECT group_concat(display, ', ') FROM (SELECT display FROM song_composers WHERE song_key = ?1"
             "  ORDER BY display)),"
             " s.album, s.year, s.genre, (SELECT rating FROM ratings WHERE key = ?1),"
-            " (SELECT COUNT(*) FROM history WHERE key = ?1 AND skipped = 0)" /* I1474: no Liked row, the Rating row already says it */
+            " (SELECT COUNT(*) FROM history WHERE key = ?1 AND skipped = 0)," /* I1474: no Liked row, the Rating row already says it */
+            " (SELECT value FROM stickers WHERE key = ?1 AND name = 'origin')" /* I285n2h: the online key a saved file came from */
             " FROM (SELECT ?1 AS k) q LEFT JOIN songs s ON s.key = q.k",
             -1, &st, NULL);
         if (rc == SQLITE_OK) {
@@ -1057,6 +1058,13 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
                 for (c = 0; c < 9; c++) {
                     rows += (int64_t)panel_put(op->out, op->out_cap, &used, labels[c],
                                                (const char*)sqlite3_column_text(st, c));
+                }
+                { /* I285n2h (design D2): one "Online Link" row with the origin's public URL; the UIs open https rows */
+                    const char* origin = (const char*)sqlite3_column_text(st, 9);
+                    char url[1024];
+                    if (origin != NULL && sel_song_url_of_key(origin, url, sizeof url)) {
+                        rows += (int64_t)panel_put(op->out, op->out_cap, &used, "Online Link", url);
+                    }
                 }
             }
             sqlite3_finalize(st);
