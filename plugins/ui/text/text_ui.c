@@ -904,6 +904,16 @@ static int tui_page_key(tui* u, const txt_key* k) {
     } else if (k->code == '/' && u->pg == TUI_PAGE_COLLECTION && tui_drill_filterable(sel_engine_state(u->engine)->collection)) { /* I1442b: filter this source level */
         txt_cmdline_open(&u->cmd);
         u->cmd_mode = 6;
+    } else if (k->code == 'R' && u->pg == TUI_PAGE_COLLECTION && sel_engine_state(u->engine)->collection != NULL &&
+               sel_engine_state(u->engine)->collection->kind == (uint32_t)SEL_LIB_ITEM_SOURCE &&
+               sel_engine_state(u->engine)->collection->drill != (uint32_t)SEL_DRILL_PAGE_NONE) { /* I1521c: Play Random from this browse level */
+        const sel_collection_page* pg = sel_engine_state(u->engine)->collection;
+        char line[420];
+        sel_uim_drill_radio_line(pg->key, pg->drill_path, line, sizeof line);
+        if (line[0] != '\0') {
+            tui_send(u, line);
+            snprintf(u->cmd.status, sizeof u->cmd.status, "Playing random songs from here");
+        }
     } else if ((k->code == 't' || k->code == 'x') && u->pg == TUI_PAGE_COLLECTION) { /* I1440n3: t = next tag (All Tags after the last), x = All Tags */
         const sel_collection_page* pg = sel_engine_state(u->engine)->collection;
         char tag[64], line[128];

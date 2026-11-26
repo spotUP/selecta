@@ -7056,7 +7056,7 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
         draw_col_src(d, mn, muted);
     }
     draw_button(d, pb, accent, "Play", 13, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]));
-    draw_button(d, pls_more_rect(d, mn), surf, d->col_kind == 0u ? "More" : "Shuffle", 13, text);
+    draw_button(d, pls_more_rect(d, mn), surf, d->col_kind == 0u ? "More" : crumbs ? "Play Random" : "Shuffle", 13, text); /* I1521c: a drill level plays random songs from its scope */
     if (col_tools_shown(d)) { /* I678e: the sort button and the search field */
         sel_gui_rect fr = col_find_rect(d, mn);
         draw_button(d, col_sort_rect(d, mn), surf, d->col_sort == 1u ? "Sort: Title" : "Sort: Custom Order", 13, text);
@@ -7383,6 +7383,14 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
         sel_gui_rect mr = pls_more_rect(d, mn);
         plmenu_open(d, mr.x, mr.y + mr.h, d->pls_id, 0u, d->pls_name);
         d->repaint = 1;
+        return 1;
+    }
+    if (d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE && d->drl_page != 0u && in_rect(pls_more_rect(d, mn), ev->x, ev->y)) { /* I1521c: Play Random from this browse level */
+        char rl[420];
+        sel_uim_drill_radio_line(d->col_key, d->drl_path, rl, sizeof rl);
+        if (rl[0] != '\0') {
+            desk_send(d, rl);
+        }
         return 1;
     }
     if (d->col_kind != 0u && in_rect(pls_more_rect(d, mn), ev->x, ev->y)) { /* the Shuffle button */
