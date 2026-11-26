@@ -1688,6 +1688,13 @@ static void apply_stage_prefs(sel_engine* e, int force) {
     }
 }
 
+/* I1530e (plan B-T4): the https route follows pi.tls and the helper address whichever way they were set; the probe
+ * runs only while pi.tls is on, once per address (sel_pi_available cache). Off or down: every fetch stays direct. */
+static void apply_pi_tls_prefs(sel_engine* e) {
+    sel_pi_tls_set(strcmp(e->prefs.value[SEL_PREF_PI_TLS], "on") == 0, e->prefs.value[SEL_PREF_PI_ADDRESS],
+                   (unsigned)strtoul(e->prefs.value[SEL_PREF_PI_PORT], NULL, 10), e->prefs.value[SEL_PREF_PI_KEY], NULL);
+}
+
 static void cmd_PREF_SET(sel_engine* e, const sel_message* m) {
     int rc = sel_prefs_set(&e->prefs, m->args[0].v.s, m->args[1].v.s);
     if (rc == SEL_PREFS_SET_UNKNOWN) {
@@ -1714,6 +1721,7 @@ static void cmd_PREF_SET(sel_engine* e, const sel_message* m) {
         sel_library_demozoo_set_enabled(e->lib, strcmp(e->prefs.value[SEL_PREF_ART_DEMOZOO], "on") == 0);
     }
     apply_stage_prefs(e, 0);
+    apply_pi_tls_prefs(e);
     emit_pref(e, sel_prefs_find(m->args[0].v.s));
 }
 
@@ -4204,6 +4212,7 @@ static void pi_find_take(sel_engine* e) {
             sel_engine_report_error(e, "prefs_save_failed", e->config_dir);
         }
         sel_pi_health_reset();
+        apply_pi_tls_prefs(e); /* I1530e: the found address takes the https route when pi.tls is on */
         snprintf(e->state.pi_status, sizeof e->state.pi_status, "Found %s at %s:%u", e->pi_found.name, e->pi_found.addr, e->pi_found.port);
     } else {
         snprintf(e->state.pi_status, sizeof e->state.pi_status, "%s",
@@ -13314,6 +13323,7 @@ sel_engine* sel_engine_create(const sel_host* host, const sel_engine_config* cfg
         sel_library_scrape_kick(e->lib); /* albums still without a cover, once per start (I1003a) */
     }
     apply_stage_prefs(e, 1);
+    apply_pi_tls_prefs(e);
     copy_str(e->state.output, SEL_OUTPUT_NAME_MAX, "null");
     e->audio_list = cfg != NULL ? (const char*)sel_tag_find(cfg->machine, SEL_MACHINE_AUDIO, 0) : NULL;
     e->has_fpu = sel_machine_has_fpu(cfg != NULL ? cfg->machine : NULL);

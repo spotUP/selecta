@@ -365,6 +365,7 @@ static const sel_uim_pref_row g_pref_rows[] = {
     {"pi.sources", "Raspberry Pi Online Sources", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
     {"pi.record", "Raspberry Pi Recording", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
     {"pi.scrobble", "Raspberry Pi Scrobbling", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL},
+    {"pi.tls", "Secure Web Through Pi Helper", SEL_UIM_PREF_CHECK, "off,on", SEL_UIM_MACH_ALL}, /* I1530e, plan B-T4 */
 };
 
 typedef char sel_uim_pref_rows_fit[(sizeof g_pref_rows / sizeof g_pref_rows[0]) <= SEL_UIM_PREF_ROWS_MAX ? 1 : -1];

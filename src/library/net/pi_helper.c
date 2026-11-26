@@ -274,3 +274,76 @@ int sel_pi_decode_file(const char* addr, unsigned port, const char* key, const c
     }
     return ok;
 }
+
+static int is_https(const char* url) {
+    static const char p[] = "https://";
+    size_t i;
+
+    for (i = 0; p[i] != '\0'; i++) {
+        char c = url[i];
+        if (c >= 'A' && c <= 'Z') {
+            c = (char)(c + 32);
+        }
+        if (c != p[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* The shared rule: usable says the setting is on and the helper healthy; the URL test and the rewrite live here only. */
+static int tls_rewrite(char* out, size_t n, const char* url, int usable, const char* addr, unsigned port, const char* key) {
+    if (out == NULL || n == 0) {
+        return 0;
+    }
+    if (url == NULL || strlen(url) >= n) {
+        out[0] = '\0';
+        return 0;
+    }
+    if (usable && is_https(url) && sel_pi_url(out, n, addr, port, "/fetch", key, "url", url)) {
+        return 1;
+    }
+    strcpy(out, url);
+    return 0;
+}
+
+int sel_pi_tls_url(char* out, size_t n, const char* url, int pi_tls_on, const char* addr, unsigned port, const char* key,
+                   sel_pi_probe_fn probe) {
+    int usable = pi_tls_on && url != NULL && is_https(url) && addr != NULL && addr[0] != '\0' &&
+                 sel_pi_available(addr, port, probe);
+    return tls_rewrite(out, n, url, usable, addr, port, key);
+}
+
+/* The stored setting. usable drops to 0 before the strings change and comes back after, so a fetch on another thread
+ * sees either the old route, the new one or the direct path, never half an address. */
+static struct {
+    volatile int usable;
+    char addr[16];
+    unsigned port;
+    char key[128];
+} g_tls;
+
+void sel_pi_tls_set(int pi_tls_on, const char* addr, unsigned port, const char* key, sel_pi_probe_fn probe) {
+    int ok = pi_tls_on && addr != NULL && addr[0] != '\0' && strlen(addr) < sizeof g_tls.addr &&
+             sel_pi_available(addr, port, probe);
+
+    if (ok && g_tls.usable && g_tls.port == port && strcmp(g_tls.addr, addr) == 0 &&
+        strcmp(g_tls.key, key != NULL ? key : "") == 0) {
+        return;
+    }
+    g_tls.usable = 0;
+    if (ok) {
+        snprintf(g_tls.addr, sizeof g_tls.addr, "%s", addr);
+        snprintf(g_tls.key, sizeof g_tls.key, "%s", key != NULL ? key : "");
+        g_tls.port = port;
+        g_tls.usable = 1;
+    }
+}
+
+int sel_pi_tls_usable(void) {
+    return g_tls.usable;
+}
+
+int sel_pi_tls_route(char* out, size_t n, const char* url) {
+    return tls_rewrite(out, n, url, g_tls.usable, g_tls.addr, g_tls.port, g_tls.key);
+}

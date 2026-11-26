@@ -169,3 +169,5 @@ SEL_PREF(PI_COVERS,               "pi.covers",               "off",             
 SEL_PREF(PI_SOURCES,              "pi.sources",              "off",                               SEL_PREF_PLAIN)
 SEL_PREF(PI_RECORD,               "pi.record",               "off",                               SEL_PREF_PLAIN)
 SEL_PREF(PI_SCROBBLE,             "pi.scrobble",             "off",                               SEL_PREF_PLAIN)
+/* I1530e: https fetches go to the helper's /fetch route while on and the helper answers; off or down, the direct path. */
+SEL_PREF(PI_TLS,                  "pi.tls",                  "off",                               SEL_PREF_PLAIN)
