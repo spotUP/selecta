@@ -227,6 +227,7 @@ All hermetic (fake yt-dlp, temp db). Run only these plus `youtube-save`.
 9. I285n2i song-menu items in Mac, text and MUI ("Add Online Link...", "Remove Online Link", text "Save to Library").
 10. I285n2j file-missing fallback and rescan re-key; test `library-origin-missing`.
 11. I285n2k one rig check on Amiga at the end (MUI row + menu items), then Mac live check.
+12. I285n2l one-time backfill (D6a): at library open, once (meta `origin_backfill`, set only after a clean pass), every local row named `<11-char id>.<ext>` whose `youtube:<id>` row exists gets sticker `origin` and merges by the section 3 op (file wins). Match is the exact id plus an existing online row, not the save dir (the db never stored it). Shared code, runs on Amiga (one PK range probe when no `youtube:` row exists). Test `library-origin-backfill`.
 
 Rows 1 and 2 first; 3-7 depend on 2; 8-10 can run in parallel after 5.
 
