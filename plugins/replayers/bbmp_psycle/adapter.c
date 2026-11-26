@@ -9,6 +9,9 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
+#ifndef SEL_AMIGA
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -22,28 +25,32 @@
 #include <unistd.h>
 
 extern char** environ;
+#else /* Amiga (I1503A): the engine is linked into this LoadSeg module and renders in-process, the whole song at start */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int bbpsy_render(const char* path, int rate, unsigned char** pcm, size_t* bytes, char* header, size_t cap); /* bbmp-psycle.cpp */
+#endif
 
 typedef struct bbpsy_state {
     const sel_host* host;
     char home[1024];  /* <module folder>/bbmp_psycle */
     char file[1100];  /* the song, written to a temp file the helper can read */
+#ifdef SEL_AMIGA
+    unsigned char* pcm;
+    size_t pcm_bytes, pos;
+#else
     pid_t pid;
     int fd;
+#endif
     uint32_t rate;
     uint32_t duration_ms;
     char title[256], author[256], type[96];
     sel_tag meta[5];
 } bbpsy_state;
 
-static int is_psy(const uint8_t* d, size_t n) {
-    return n >= 12u && (memcmp(d, "PSY3SONG", 8) == 0 || memcmp(d, "PSY2SONG", 8) == 0);
-}
-
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    (void)name;
-    return is_psy(data, size) ? SEL_PROBE_YES : SEL_PROBE_NO;
-}
-
+#ifndef SEL_AMIGA
 /* <module folder>/bbmp_psycle, or 0 when the module's folder is unknown. */
 static int find_home(char* home, size_t cap) {
     Dl_info di;
@@ -72,6 +79,8 @@ static void stop_child(bbpsy_state* s) {
         s->pid = 0;
     }
 }
+
+#endif
 
 /* Value of a JSON string field of the helper's one-line header; decodes \" \\ \n \uXXXX (BMP) into UTF-8. */
 static void json_str(const char* line, const char* key, char* out, size_t cap) {
@@ -113,6 +122,7 @@ static void json_str(const char* line, const char* key, char* out, size_t cap) {
     out[n] = '\0';
 }
 
+#ifndef SEL_AMIGA
 /* Runs the helper at start_ms; reads its header line. 1 on success (a song of at least one track), else 0. */
 static int run_helper(bbpsy_state* s, uint32_t start_ms) {
     char bin[1200], plugins[1200], rate[16], start[16], line[8192];
@@ -185,13 +195,46 @@ static int run_helper(bbpsy_state* s, uint32_t start_ms) {
     return 1;
 }
 
+#else
+/* Amiga: renders the whole song in-process; reads the header line the engine wrote. 1 on success. */
+static void stop_child(bbpsy_state* s) {
+    free(s->pcm);
+    s->pcm = NULL;
+    s->pcm_bytes = s->pos = 0;
+}
+
+static int run_helper(bbpsy_state* s, uint32_t start_ms) {
+    char line[8192];
+    stop_child(s);
+    if (!bbpsy_render(s->file, (int)s->rate, &s->pcm, &s->pcm_bytes, line, sizeof line)) {
+        return 0;
+    }
+    s->pos = (size_t)((uint64_t)start_ms * s->rate / 1000u) * 4u;
+    if (s->pos > s->pcm_bytes) {
+        s->pos = s->pcm_bytes;
+    }
+    {
+        const char* d = strstr(line, "\"duration_ms\":");
+        s->duration_ms = d != NULL ? (uint32_t)strtoul(d + 14, NULL, 10) : 0u;
+        json_str(line, "title", s->title, sizeof s->title);
+        json_str(line, "author", s->author, sizeof s->author);
+        json_str(line, "type", s->type, sizeof s->type);
+    }
+    return 1;
+}
+#endif
+
 static void rp_close(void* state) {
     bbpsy_state* s = (bbpsy_state*)state;
     if (s != NULL) {
         const sel_host* host = s->host;
         stop_child(s);
         if (s->file[0] != '\0') {
+#ifdef SEL_AMIGA
+            remove(s->file);
+#else
             unlink(s->file);
+#endif
         }
         host->mem_free(host, s);
     }
@@ -199,10 +242,12 @@ static void rp_close(void* state) {
 
 static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_info* info) {
     bbpsy_state* s;
+#ifndef SEL_AMIGA
     const char* tmp;
     int fd;
+#endif
     size_t off = 0;
-    if (src->stream != NULL || src->data == NULL || !is_psy(src->data, src->size)) {
+    if (src->stream != NULL || src->data == NULL || !bbpsy_is_psy(src->data, src->size)) {
         return NULL;
     }
     s = (bbpsy_state*)host->mem_alloc(host, sizeof *s, SEL_MEM_FAST);
@@ -211,7 +256,24 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
     }
     memset(s, 0, sizeof *s);
     s->host = host;
+#ifndef SEL_AMIGA
     s->fd = -1;
+#endif
+#ifdef SEL_AMIGA
+    { /* the engine reads the song by path: T: is the Amiga temp volume */
+        static unsigned counter;
+        FILE* f;
+        snprintf(s->file, sizeof s->file, "T:selecta_psy_%u", ++counter);
+        f = fopen(s->file, "wb");
+        if (f == NULL) {
+            s->file[0] = '\0';
+            rp_close(s);
+            return NULL;
+        }
+        off = fwrite(src->data, 1, src->size, f);
+        fclose(f);
+    }
+#else
     tmp = getenv("TMPDIR");
     snprintf(s->file, sizeof s->file, "%s/selecta_psy_XXXXXX", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
     fd = mkstemp(s->file);
@@ -228,6 +290,13 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
         off += (size_t)n;
     }
     close(fd);
+#endif
+#ifdef SEL_AMIGA
+    if (off != src->size) {
+        rp_close(s);
+        return NULL;
+    }
+#else
     if (off != src->size || !find_home(s->home, sizeof s->home)) {
         rp_close(s);
         return NULL;
@@ -240,6 +309,7 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
             return NULL;
         }
     }
+#endif
     info->voice_count = 0;
     info->subsong_count = 1;
     info->default_subsong = 0;
@@ -259,6 +329,17 @@ static int rp_start(void* state, uint32_t subsong, uint32_t rate, const sel_voic
 
 static uint32_t rp_render(void* state, int16_t* out, uint32_t frames) {
     bbpsy_state* s = (bbpsy_state*)state;
+#ifdef SEL_AMIGA
+    size_t n = s->pcm_bytes - s->pos;
+    if (n > (size_t)frames * 4u) {
+        n = (size_t)frames * 4u;
+    }
+    if (n > 0u) {
+        memcpy(out, s->pcm + s->pos, n);
+        s->pos += n;
+    }
+    return (uint32_t)(n / 4u);
+#else
     size_t want = (size_t)frames * 4u, got = 0;
     while (s->fd >= 0 && got < want) {
         ssize_t n = read(s->fd, (char*)out + got, want - got);
@@ -271,10 +352,23 @@ static uint32_t rp_render(void* state, int16_t* out, uint32_t frames) {
         got += (size_t)n;
     }
     return (uint32_t)(got / 4u);
+#endif
 }
 
 static int rp_seek(void* state, uint32_t ms) {
+#ifdef SEL_AMIGA
+    bbpsy_state* s = (bbpsy_state*)state;
+    if (s->pcm == NULL) {
+        return 0;
+    }
+    s->pos = (size_t)((uint64_t)ms * s->rate / 1000u) * 4u;
+    if (s->pos > s->pcm_bytes) {
+        s->pos = s->pcm_bytes;
+    }
+    return 1;
+#else
     return run_helper((bbpsy_state*)state, ms);
+#endif
 }
 
 static const sel_tag* rp_metadata(void* state) {
@@ -299,35 +393,27 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[12];
+static sel_tag g_hooks[14];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
-
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t n;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "bbmp_psycle");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "psy");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_TAG_END, 0);
+    n = bbpsy_static_hooks(g_hooks); /* probe.c: shared with the Amiga manifest (I427e) */
+    bbpsy_set_tag(&g_hooks[n++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    bbpsy_set_tag(&g_hooks[n++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    bbpsy_set_tag(&g_hooks[n++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    bbpsy_set_tag(&g_hooks[n++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    bbpsy_set_tag(&g_hooks[n++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    bbpsy_set_tag(&g_hooks[n++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    bbpsy_set_tag(&g_hooks[n], SEL_TAG_END, 0);
 
-    set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
-    set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_psycle");
-    set(&g_desc[2], SEL_PLUGIN_VERSION, 1);
-    set(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
-    set(&g_desc[4], SEL_TAG_END, 0);
+    bbpsy_set_tag(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
+    bbpsy_set_tag(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_psycle");
+    bbpsy_set_tag(&g_desc[2], SEL_PLUGIN_VERSION, 1);
+    bbpsy_set_tag(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
+    bbpsy_set_tag(&g_desc[4], SEL_TAG_END, 0);
     return g_desc;
 }

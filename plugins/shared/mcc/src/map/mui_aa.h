@@ -191,6 +191,9 @@ void mui_aa_cycle_chevron_row(const mui_aa_cycle_t* m, int r, int* x, int* w);
 int mui_aa_cycle_step(int active, int n, int dir);
 /* Whether v is a valid UPA_Cycle_Active for n entries (a popup pick of "no row" is ignored). */
 int mui_aa_cycle_valid(int v, int n);
+/* Stock MUIA_Cycle_Active value v resolved against the current active: MUIV_Cycle_Active_Next (-1) / _Prev (-2) step with wrap,
+ * any other value is returned as is (the caller still checks mui_aa_cycle_valid). */
+int mui_aa_cycle_resolve(int v, int active, int n);
 /* Calls of the cycle maths above: the sentinel that the class (and not a copy) runs it. */
 uint32_t mui_aa_cycle_calls(void);
 

@@ -115,7 +115,7 @@ void Sampler16AddDelay(MADChannel *curVoice, int *ASCBuffer, MADDriverRec *intDr
 #if defined(HAS_LONG_LONG) && defined(HAS_LONG_DOUBLE)
 	{
 		long long finalperiod;
-		long double temp;
+		PP_LDOUBLE temp;
 		
 		if (intDriver->XMLinear) {
 			finalperiod = getfrequency(curVoice->period);
@@ -127,7 +127,7 @@ void Sampler16AddDelay(MADChannel *curVoice, int *ASCBuffer, MADDriverRec *intDr
 		
 		finalperiod = ((long long) finalperiod * (long long) intDriver->base.FreqExt) / (long long) 8000;
 		
-		temp = ((long double)AMIGA_CLOCKFREQ2) / ((long double)finalperiod * (long double)(intDriver->DriverSettings.outPutRate) * (long double)intDriver->DriverSettings.oversampling);
+		temp = ((PP_LDOUBLE)AMIGA_CLOCKFREQ2) / ((PP_LDOUBLE)finalperiod * (PP_LDOUBLE)(intDriver->DriverSettings.outPutRate) * (PP_LDOUBLE)intDriver->DriverSettings.oversampling);
 		
 		if (temp >= 1)
 			aa = false;
@@ -267,7 +267,7 @@ void Sampler16AddDelayStereo(MADChannel *curVoice, int *ASCBuffer, MADDriverRec 
 #if defined(HAS_LONG_LONG) && defined(HAS_LONG_DOUBLE)
 	{
 		long long finalperiod;
-		long double	temp;
+		PP_LDOUBLE	temp;
 		
 		if (intDriver->XMLinear) {
 			finalperiod = getfrequency(curVoice->period);
@@ -279,7 +279,7 @@ void Sampler16AddDelayStereo(MADChannel *curVoice, int *ASCBuffer, MADDriverRec 
 		
 		finalperiod = ((long long) finalperiod * (long long) intDriver->base.FreqExt) / (long long) 8000;
 		
-		temp = ((long double)AMIGA_CLOCKFREQ2) / ((long double)finalperiod * (long double)(intDriver->DriverSettings.outPutRate) * (long double)intDriver->DriverSettings.oversampling);
+		temp = ((PP_LDOUBLE)AMIGA_CLOCKFREQ2) / ((PP_LDOUBLE)finalperiod * (PP_LDOUBLE)(intDriver->DriverSettings.outPutRate) * (PP_LDOUBLE)intDriver->DriverSettings.oversampling);
 				
 		if (temp >= 1)
 			aa = false;
@@ -430,7 +430,7 @@ void Sampler16Addin16Delay(MADChannel *curVoice, int *ASCBuffer, MADDriverRec *i
 #if defined(HAS_LONG_LONG) && defined(HAS_LONG_DOUBLE)
 	{
 		long long finalperiod;
-		long double	temp;
+		PP_LDOUBLE	temp;
 		
 		if (intDriver->XMLinear) {
 			finalperiod = getfrequency(curVoice->period);
@@ -442,7 +442,7 @@ void Sampler16Addin16Delay(MADChannel *curVoice, int *ASCBuffer, MADDriverRec *i
 		
 		finalperiod = ((long long) finalperiod * (long long) intDriver->base.FreqExt) / (long long)8000;
 		
-		temp = ((long double)AMIGA_CLOCKFREQ2) / (long double) ((long double)finalperiod * (long double)(intDriver->DriverSettings.outPutRate) * (long double) intDriver->DriverSettings.oversampling);
+		temp = ((PP_LDOUBLE)AMIGA_CLOCKFREQ2) / (PP_LDOUBLE) ((PP_LDOUBLE)finalperiod * (PP_LDOUBLE)(intDriver->DriverSettings.outPutRate) * (PP_LDOUBLE) intDriver->DriverSettings.oversampling);
 		
 		if (temp >= 1) aa = false;
 		
@@ -587,7 +587,7 @@ void Sampler16Addin16DelayStereo(MADChannel *curVoice, int *ASCBuffer, MADDriver
 #if defined(HAS_LONG_LONG) && defined(HAS_LONG_DOUBLE)
 	{
 		long long finalperiod;
-		long double	temp;
+		PP_LDOUBLE	temp;
 		
 		if (intDriver->XMLinear) {
 			finalperiod = getfrequency(curVoice->period);
@@ -599,7 +599,7 @@ void Sampler16Addin16DelayStereo(MADChannel *curVoice, int *ASCBuffer, MADDriver
 		
 		finalperiod = ((long long)finalperiod * (long long)intDriver->base.FreqExt) / (long long)8000;
 		
-		temp = ((long double)AMIGA_CLOCKFREQ2) / ((long double)finalperiod * (long double)(intDriver->DriverSettings.outPutRate) * (long double)intDriver->DriverSettings.oversampling);
+		temp = ((PP_LDOUBLE)AMIGA_CLOCKFREQ2) / ((PP_LDOUBLE)finalperiod * (PP_LDOUBLE)(intDriver->DriverSettings.outPutRate) * (PP_LDOUBLE)intDriver->DriverSettings.oversampling);
 		
 		if (temp >= 1)
 			aa = false;
@@ -797,7 +797,7 @@ void Sampler8in8AddDelay(MADChannel *curVoice, short *ASCBuffer, MADDriverRec *i
 #if defined(HAS_LONG_LONG) && defined(HAS_LONG_DOUBLE)
 	{
 		long long finalperiod;
-		long double	temp;
+		PP_LDOUBLE	temp;
 		
 		if (intDriver->XMLinear) {
 			finalperiod = getfrequency(curVoice->period);
@@ -809,7 +809,7 @@ void Sampler8in8AddDelay(MADChannel *curVoice, short *ASCBuffer, MADDriverRec *i
 		
 		finalperiod = ((long long) finalperiod * (long long) intDriver->base.FreqExt) / (long long)8000;
 		
-		temp = ((long double)AMIGA_CLOCKFREQ2) / ((long double)finalperiod * (long double)(intDriver->DriverSettings.outPutRate) * (long double)intDriver->DriverSettings.oversampling);
+		temp = ((PP_LDOUBLE)AMIGA_CLOCKFREQ2) / ((PP_LDOUBLE)finalperiod * (PP_LDOUBLE)(intDriver->DriverSettings.outPutRate) * (PP_LDOUBLE)intDriver->DriverSettings.oversampling);
 		
 		aDD = temp * (1 << BYTEDIV);
 	}
@@ -918,7 +918,7 @@ void Sampler8in16AddDelay(MADChannel *curVoice, short *ASCBuffer, MADDriverRec *
 #if defined(HAS_LONG_LONG) && defined(HAS_LONG_DOUBLE)
 	{
 		long long finalperiod;
-		long double	temp;
+		PP_LDOUBLE	temp;
 		
 		if (intDriver->XMLinear) {
 			finalperiod = getfrequency(curVoice->period);
@@ -930,7 +930,7 @@ void Sampler8in16AddDelay(MADChannel *curVoice, short *ASCBuffer, MADDriverRec *
 		
 		finalperiod = ((long long)finalperiod * (long long)intDriver->base.FreqExt) / (long long)8000;
 		
-		temp = ((long double)AMIGA_CLOCKFREQ2) / ((long double)finalperiod * (long double)(intDriver->DriverSettings.outPutRate) * (long double)intDriver->DriverSettings.oversampling);
+		temp = ((PP_LDOUBLE)AMIGA_CLOCKFREQ2) / ((PP_LDOUBLE)finalperiod * (PP_LDOUBLE)(intDriver->DriverSettings.outPutRate) * (PP_LDOUBLE)intDriver->DriverSettings.oversampling);
 		aDD = temp * (1 << BYTEDIV);
 	}
 #else
@@ -1042,7 +1042,7 @@ void Sampler8in8AddDelayStereo(MADChannel *curVoice, short *ASCBuffer, MADDriver
 #if defined(HAS_LONG_LONG) && defined(HAS_LONG_DOUBLE)
 	{
 		long long finalperiod;
-		long double	temp;
+		PP_LDOUBLE	temp;
 		
 		if (intDriver->XMLinear) {
 			finalperiod = getfrequency(curVoice->period);
@@ -1054,7 +1054,7 @@ void Sampler8in8AddDelayStereo(MADChannel *curVoice, short *ASCBuffer, MADDriver
 		
 		finalperiod = ((long long)finalperiod * (long long)intDriver->base.FreqExt) / (long long)8000;
 		
-		temp = ((long double)AMIGA_CLOCKFREQ2) / ((long double)finalperiod * (long double)(intDriver->DriverSettings.outPutRate) * (long double)intDriver->DriverSettings.oversampling);
+		temp = ((PP_LDOUBLE)AMIGA_CLOCKFREQ2) / ((PP_LDOUBLE)finalperiod * (PP_LDOUBLE)(intDriver->DriverSettings.outPutRate) * (PP_LDOUBLE)intDriver->DriverSettings.oversampling);
 		aDD = temp * (1 << BYTEDIV);
 	}
 #else
@@ -1170,7 +1170,7 @@ void Sampler8in16AddDelayStereo(MADChannel *curVoice, short *ASCBuffer, MADDrive
 #if defined(HAS_LONG_LONG) && defined(HAS_LONG_DOUBLE)
 	{
 		long long finalperiod;
-		long double	temp;
+		PP_LDOUBLE	temp;
 		
 		if (intDriver->XMLinear) {
 			finalperiod = getfrequency(curVoice->period);
@@ -1182,7 +1182,7 @@ void Sampler8in16AddDelayStereo(MADChannel *curVoice, short *ASCBuffer, MADDrive
 		
 		finalperiod = (finalperiod * (long long) intDriver->base.FreqExt) / (long long)8000;
 		
-		temp = ((long double)AMIGA_CLOCKFREQ2) / ((long double)finalperiod * (long double)(intDriver->DriverSettings.outPutRate) * (long double)intDriver->DriverSettings.oversampling);
+		temp = ((PP_LDOUBLE)AMIGA_CLOCKFREQ2) / ((PP_LDOUBLE)finalperiod * (PP_LDOUBLE)(intDriver->DriverSettings.outPutRate) * (PP_LDOUBLE)intDriver->DriverSettings.oversampling);
 		aDD = temp * (1 << BYTEDIV);
 	}
 #else

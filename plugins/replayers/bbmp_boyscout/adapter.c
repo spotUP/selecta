@@ -4,13 +4,14 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 int bbboyscout_render(const uint8_t* data, size_t size, uint32_t rate, int check_only, int16_t** pcm, uint64_t* frames, long* duration_ms, char* err,
                  size_t errn);
-
 
 typedef struct bbboyscout_state {
     const sel_host* host;
@@ -23,20 +24,6 @@ typedef struct bbboyscout_state {
     uint32_t rate;
     sel_tag meta[3];
 } bbboyscout_state;
-
-static int ext_is_bsf(const char* name) {
-    size_t nl = name != NULL ? strlen(name) : 0u;
-    return nl >= 5u && name[nl - 4u] == '.' && (name[nl - 3u] | 0x20) == 'b' && (name[nl - 2u] | 0x20) == 's' &&
-           (name[nl - 1u] | 0x20) == 'f';
-}
-
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    if (!ext_is_bsf(name) || size < 12u) {
-        return SEL_PROBE_NO;
-    }
-    /* no magic: the file starts with the version, the 32-bit number 1; open() parses the rest */
-    return data[0] == 1u && data[1] == 0u && data[2] == 0u && data[3] == 0u ? SEL_PROBE_YES : SEL_PROBE_NO;
-}
 
 static void rp_close(void* state) {
     bbboyscout_state* s = (bbboyscout_state*)state;
@@ -51,7 +38,7 @@ static void rp_close(void* state) {
 static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_info* info) {
     bbboyscout_state* s;
     char err[256];
-    if (src->stream != NULL || src->data == NULL || src->size < 12u || rp_probe(src->data, src->size, "x.bsf") == SEL_PROBE_NO ||
+    if (src->stream != NULL || src->data == NULL || src->size < 12u || bbmp_boyscout_probe(src->data, src->size, "x.bsf") == SEL_PROBE_NO ||
         !bbboyscout_render(src->data, src->size, 44100u, 1, NULL, NULL, NULL, err, sizeof err)) {
         return NULL;
     }
@@ -131,33 +118,24 @@ static const sel_tag* rp_metadata(void* state) {
 static sel_tag g_hooks[13];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
-
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t k;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "bbmp_boyscout");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "bsf");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_PRIORITY, 10);
-    set(&g_hooks[12], SEL_TAG_END, 0);
+    k = bbmp_boyscout_static_hooks(g_hooks); /* shared with the Amiga manifest (probe.c) */
+    bbmp_boyscout_set_tag(&g_hooks[k++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    bbmp_boyscout_set_tag(&g_hooks[k++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    bbmp_boyscout_set_tag(&g_hooks[k++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    bbmp_boyscout_set_tag(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    bbmp_boyscout_set_tag(&g_hooks[k++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    bbmp_boyscout_set_tag(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    bbmp_boyscout_set_tag(&g_hooks[k], SEL_TAG_END, 0);
 
-    set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
-    set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_boyscout");
-    set(&g_desc[2], SEL_PLUGIN_VERSION, 1);
-    set(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
-    set(&g_desc[4], SEL_TAG_END, 0);
+    bbmp_boyscout_set_tag(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
+    bbmp_boyscout_set_tag(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_boyscout");
+    bbmp_boyscout_set_tag(&g_desc[2], SEL_PLUGIN_VERSION, 1);
+    bbmp_boyscout_set_tag(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
+    bbmp_boyscout_set_tag(&g_desc[4], SEL_TAG_END, 0);
     return g_desc;
 }

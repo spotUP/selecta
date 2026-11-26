@@ -10,4 +10,13 @@ void sel_route_picker_place(void* picker, void* nswindow, double x, double y, do
 unsigned sel_route_picker_presents(void* picker);
 int sel_route_picker_visible(void* picker);
 
+/* I1390d (design 2026-11-25-i1390d-airplay-video.md section 3): a second picker bound to an AVPlayer with external playback,
+ * so its route menu lists AirPlay video receivers and the pick sends the player to the Apple TV. The player plays the
+ * Selecta live HLS playlist URL (sel_route_picker_video_url; NULL stops it), muted unless externalPlaybackActive (the Mac speakers
+ * stay silent). Mac only: AVKit has no AmigaOS path (RULES 4a exemption). */
+void* sel_route_picker_new_video(void);
+void sel_route_picker_video_url(void* picker, const char* url);
+/* -1: the stream item failed; 0: no stream; 1: playing on the Mac (no route picked yet); 2: playing on the AirPlay receiver. */
+int sel_route_picker_video_state(void* picker);
+
 #endif

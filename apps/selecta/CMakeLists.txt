@@ -18,6 +18,8 @@ if(EMSCRIPTEN)
   # The page is just the canvas, not Emscripten's default shell with its logo, controls and log box.
   target_link_options(selecta PRIVATE --shell-file "${CMAKE_CURRENT_SOURCE_DIR}/web_shell.html")
   set_property(TARGET selecta APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web_shell.html")
+  # I694b: library.db, prefs.conf and keys.conf persist in OPFS across reloads (src/core/web/storage.c).
+  target_sources(selecta PRIVATE ../../src/core/web/storage.c)
 endif()
 
 # I1023: on macOS the selecta target is a bundle, so a double-click on Selecta.app opens the desktop UI with no Terminal

@@ -311,12 +311,13 @@ static int song_meta(sqlite3* db, const sel_user_op* op, int64_t* rows) {
     memset(op->out, 0, 4u);
     st = prep(db, "SELECT COALESCE(s.artist,''), COALESCE(s.album,''),"
                   " COALESCE((SELECT CAST(a.id AS TEXT) FROM albums a WHERE a.name = s.album AND a.artist IS s.artist ORDER BY a.id LIMIT 1),''),"
-                  " COALESCE((SELECT c.canon FROM song_composers c WHERE c.song_key = s.key ORDER BY c.canon LIMIT 1),'')"
+                  " COALESCE((SELECT c.canon FROM song_composers c WHERE c.song_key = s.key ORDER BY c.canon LIMIT 1),''),"
+                  " CAST(COALESCE(s.duration_ms, 0) AS TEXT)" /* I1522-LOOK7: the fifth field, for the TV queue durations */
                   " FROM songs s WHERE s.key = ?1");
     if (st == NULL) return SQLITE_ERROR;
     sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
     if (sqlite3_step(st) == SQLITE_ROW) {
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < 5; i++) {
             const char* t = (const char*)sqlite3_column_text(st, i);
             size_t n = t != NULL ? strlen(t) : 0u;
             if (used + n + 2u > op->out_cap) break; /* leaves room for the final NUL */
@@ -332,7 +333,7 @@ static int song_meta(sqlite3* db, const sel_user_op* op, int64_t* rows) {
 }
 
 /* I782: the catalogue rows of many songs in ONE request (value = song keys or paths, each NUL terminated, then "\0"). out holds, per key in
- * order, "title\0artist\0album\0album id\0" (empty strings when absent); a song that does not fit stops the list. rows = songs written.
+ * order, "title\0artist\0album\0album id\0year\0group\0" (empty strings when absent; I1521a-DRILLCOL: year "" when 0, group = songs.publisher); a song that does not fit stops the list. rows = songs written.
  * The playlist page used to ask song_title and song_meta once per song, two blocked round trips each. */
 static int song_briefs(sqlite3* db, const sel_user_op* op, int64_t* rows) {
     sqlite3_stmt* st;
@@ -343,27 +344,28 @@ static int song_briefs(sqlite3* db, const sel_user_op* op, int64_t* rows) {
     if (op->value == NULL || op->out == NULL || op->out_cap < 2u) return SQLITE_MISUSE;
     op->out[0] = '\0';
     st = prep(db, "SELECT COALESCE(s.name,''), COALESCE(s.artist,''), COALESCE(s.album,''),"
-                  " COALESCE((SELECT CAST(a.id AS TEXT) FROM albums a WHERE a.name = s.album AND a.artist IS s.artist ORDER BY a.id LIMIT 1),'')"
+                  " COALESCE((SELECT CAST(a.id AS TEXT) FROM albums a WHERE a.name = s.album AND a.artist IS s.artist ORDER BY a.id LIMIT 1),''),"
+                  " CASE WHEN s.year > 0 THEN CAST(s.year AS TEXT) ELSE '' END, COALESCE(s.publisher,'')"
                   " FROM songs s WHERE s.key = ?1");
     if (st == NULL) return SQLITE_ERROR;
     for (k = op->value; *k != '\0'; k += strlen(k) + 1u) {
         char key[SEL_SONG_KEY_MAX];
-        const char* f[4] = {"", "", "", ""};
+        const char* f[6] = {"", "", "", "", "", ""};
         size_t need = 1u;
         int i;
         sqlite3_reset(st);
         if (sel_song_key_of(k, key, sizeof key)) {
             sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
             if (sqlite3_step(st) == SQLITE_ROW) {
-                for (i = 0; i < 4; i++) {
+                for (i = 0; i < 6; i++) {
                     const char* t = (const char*)sqlite3_column_text(st, i);
                     f[i] = t != NULL ? t : "";
                 }
             }
         }
-        for (i = 0; i < 4; i++) need += strlen(f[i]) + 1u;
+        for (i = 0; i < 6; i++) need += strlen(f[i]) + 1u;
         if (used + need > op->out_cap) break;
-        for (i = 0; i < 4; i++) {
+        for (i = 0; i < 6; i++) {
             size_t n = strlen(f[i]) + 1u;
             memcpy(op->out + used, f[i], n);
             used += (uint32_t)n;

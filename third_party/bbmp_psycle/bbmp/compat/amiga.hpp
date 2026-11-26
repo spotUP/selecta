@@ -1,0 +1,34 @@
+// I1503A: AmigaOS (m68k, bebbo gcc, no threads, no dlopen) prelude for the Psycle engine, included before compat.hpp when SEL_AMIGA is set.
+// diversalis cannot detect this platform; it is told here (generic unix, big endian) and universalis gets single-thread stand-ins.
+#pragma once
+#define DIVERSALIS__OS
+#define DIVERSALIS__OS__UNIX
+#define DIVERSALIS__CPU
+#define DIVERSALIS__CPU__ENDIAN 4321
+#define DIVERSALIS__CPU__ENDIAN__BIG
+#include <cstddef>
+#include <cstdlib>
+#include <cmath>
+#include <mutex>
+// posix_memalign (universalis aligned_alloc) is not in libnix.
+inline int posix_memalign(void** p, std::size_t, std::size_t n) { *p = std::malloc(n); return *p ? 0 : 12; }
+#define DIVERSALIS__OS__POSIX
+namespace std {
+using ::lround;
+// libstdc++ keeps lock_guard, unique_lock and once_flag; only the mutex classes need gthreads.
+// One thread runs everything, so the locks are empty (the helper's host.cpp already says so for the thread pool).
+struct mutex { void lock() {} void unlock() {} bool try_lock() { return true; } };
+struct recursive_mutex : mutex {};
+struct timed_mutex : mutex {};
+struct recursive_timed_mutex : mutex {};
+struct condition_variable { void notify_one() {} void notify_all() {} template<class L> void wait(L&) {} template<class L, class P> void wait(L&, P) {} };
+struct condition_variable_any : condition_variable {};
+enum class cv_status { no_timeout, timeout };
+}
+#include <time.h>
+#ifndef CLOCK_PROCESS_CPUTIME_ID
+#define CLOCK_PROCESS_CPUTIME_ID 2 // clocks.cpp names them; the process clock is reported as unsupported on this OS
+#define CLOCK_THREAD_CPUTIME_ID 3
+#endif
+inline int clock_getcpuclockid(int, clockid_t*) { return 1; } // no per-process CPU clock
+typedef unsigned long cpu_set_t; // universalis sched.hpp names it; the single-thread helper never sets an affinity

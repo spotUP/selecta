@@ -5,6 +5,18 @@
 enable_language(CXX)
 set(BBVGE_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_vgemm")
 set(LIBVGM_DIR "${PROJECT_SOURCE_DIR}/third_party/libvgm")
+if(SEL_AMIGA) # I1503A: LoadSeg module; needs libvgm's static libs, which are absent when libvgm skipped itself (no m68k zlib)
+  if(NOT TARGET vgm-player)
+    return()
+  endif()
+  sel_add_plugin(bbmp_vgemm 1 adapter.c shim.cpp gme_compat.cpp "${BBVGE_DIR}/vgemm_engine.cpp" AMIGA_MANIFEST manifest.c
+    THIRD_PARTY_INCLUDES "${BBVGE_DIR}" "${LIBVGM_DIR}")
+  target_include_directories(sel_seg_bbmp_vgemm BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/compat")
+  target_compile_options(sel_seg_bbmp_vgemm PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
+  target_link_libraries(sel_seg_bbmp_vgemm PRIVATE vgm-player vgm-emu vgm-utils stdc++ m)
+  set_target_properties(sel_seg_bbmp_vgemm PROPERTIES CXX_STANDARD 17)
+  return()
+endif()
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 sel_add_plugin(bbmp_vgemm 1 MODULE adapter.c shim.cpp gme_compat.cpp "${BBVGE_DIR}/vgemm_engine.cpp"
   THIRD_PARTY_INCLUDES "${BBVGE_DIR}" "${LIBVGM_DIR}")

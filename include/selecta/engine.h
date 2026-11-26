@@ -138,6 +138,13 @@ typedef struct sel_view_state {
                                 queue edit): the SONGS_* verbs refuse a selection made against another version (I632b) */
 } sel_view_state;
 
+/* I285o: one chapter of the open song (a YouTube video's chapters); the title is cut to 63 bytes. */
+#define SEL_CHAPTERS_MAX 64u
+typedef struct sel_chapter {
+    uint32_t start_ms;
+    const char* title;
+} sel_chapter;
+
 typedef struct sel_song_state {
     uint32_t queue_id; /* 0 = opened outside the queue */
     uint32_t subsong, subsong_count;
@@ -147,10 +154,14 @@ typedef struct sel_song_state {
     sel_rp_position pattern_pos; /* zeros when not reported */
     const sel_tag* meta;         /* SEL_META_* list, valid until next pump */
     const char* path;            /* NULL when no song is open; valid until next pump */
+    const char* video_url;       /* I285g-2: URL of the song's video track (YouTube, pref sources.youtube_video), NULL when none; valid until next pump */
     uint32_t bank_missing;       /* I1127c: 1 when a companion bank of the open remote song was on no mirror; the panels show "Sample bank not found" */
     uint32_t sysfile_state;      /* I710ga4: SEL_SYSF_ST_*; not NONE while the requested song waits for a required system file */
     const char* sysfile_label;   /* the waiting file's declared LABEL (registry-owned), NULL when sysfile_state is NONE */
     const char* sysfile_name;    /* I710ga6: the waiting file's store name (the SYSFILE_INSTALL / SYSFILE_RETRY argument), NULL when sysfile_state is NONE */
+    uint32_t chapter_count;      /* I285o: chapters of the open song, 0: none (at most SEL_CHAPTERS_MAX) */
+    const sel_chapter* chapters; /* start order, valid until next pump; NULL when chapter_count is 0 */
+    int32_t chapter_index;       /* the chapter at position_ms, -1: none */
 } sel_song_state;
 #define SEL_SYSF_ST_NONE 0u     /* no song waits for a system file */
 #define SEL_SYSF_ST_FETCHING 1u /* the file is being downloaded in the background */
@@ -270,6 +281,8 @@ typedef struct sel_state {
     uint32_t support_have, support_total; /* I1223f: support files of the last SUPPORT_GET (get or count) present / listed; total 0 before the first answer */
     uint32_t support_result;    /* the first failure of that run as a sel_support_result number, 0 ok */
     uint32_t support_serial;    /* counts SUPPORT_GET answers */
+    char pi_status[96];         /* I1530c: the one status line of the last PI_FIND, empty before the first */
+    uint32_t pi_serial;         /* counts PI_FIND answers */
     uint32_t library_songs;     /* DUI-P4-18: songs in the catalogue, re-counted when library_serial changes (the Clear Library dialog names it) */
     const char* stats;          /* I192: the stats screen is open: "label\0value\0" pairs read from the stats SQL views, then "\0"; NULL: closed */
     const char* composers;      /* DUI-P4-3: the Library page is open: "canon\0display\0songs\0" per composer (decimal count), then "\0"; NULL: closed */
@@ -286,6 +299,8 @@ typedef struct sel_state {
     const char* players_off;    /* I1313c: "line\0...\0", why each plugin the machine filter hid is off (the registry's own
                                  * lines, sel_registry_hidden_text); "\0" or NULL: none */
     uint32_t queue_text_bytes;  /* I1082d: bytes of `queue_text` in use (the published snapshot copies that much) */
+    const sel_viz_frame* tv_viz; /* I1390b2: the TV screen's frame, delayed by audio minus video latency; equals `viz`
+                                  * when the TV delay is not shorter than the main one */
 } sel_state;
 
 struct sel_library;
@@ -504,6 +519,12 @@ void sel_engine_set_output(sel_engine* e, const sel_tag* out_hooks);
 /* The shell calls this after every successful open of that output (also a reopen on another device): the engine asks
  * SEL_OUT_LATENCY_QUERY for the real latency and delays the scope / visual frames by it (I1042). */
 void sel_engine_output_opened(sel_engine* e, void* out);
+/* I1390d: hands one TV screen frame (BGRA, `stride` bytes per row) to the output's SEL_OUT_VIDEO_FRAME hook. Returns 1
+ * when a live video stream took it. While frames go to a stream the TV frames are not delayed (the stream stamps them
+ * at its audio frontier). NULL bgra ends that: the delay comes back and the hook is not called. Any thread. */
+int sel_engine_tv_frame(sel_engine* e, const void* bgra, uint32_t w, uint32_t h, uint32_t stride);
+/* I1390d: the output's live video stream URL (SEL_OUT_STREAM_URL); 1 when live, else 0 and out = "". */
+int sel_engine_tv_stream_url(sel_engine* e, char* out, size_t cap);
 /* An output that plays voices itself (SEL_OUT_VOICE_BACKEND) hands its backend here before the song starts;
  * the replayer's voice calls then reach it instead of the mixer. NULL restores the mixer. */
 void sel_engine_set_voice_sink(sel_engine* e, const sel_voices* sink);
@@ -629,6 +650,8 @@ typedef struct sel_engine_stats {
     uint32_t folder_ops;          /* FOLDER_ADD/MOVE/DEL and PLAYLIST_MOVE run against the library (I178 sentinel) */
     uint32_t import_runs;         /* PLAYLIST_IMPORT files parsed and appended (I652c sentinel) */
     uint32_t import_added;        /* songs the last PLAYLIST_IMPORT appended */
+    uint32_t expand_runs;         /* I285v: playlist search hits turned into a playlist (sentinel) */
+    uint32_t expand_id;           /* I285v: database id of the playlist the last one made */
     uint32_t addf_runs;           /* PLAYLIST_ADD_FOLDER scans finished and appended (I652d sentinel) */
     uint32_t lib_publishes;       /* I1077c sentinel: library_serial publishes made from the store write generation */
     uint32_t lib_models_followed; /* I1077c sentinel: times the engine models were read again after a publish */
@@ -700,6 +723,8 @@ typedef struct sel_engine_stats {
     uint32_t sysfile_installed;   /* files that landed (download or SYSFILE_INSTALL) */
     uint32_t sysfile_reopens;     /* waiting songs re-opened after their file landed */
     uint32_t sysfile_state;       /* SEL_SYSF_ST_* of the waiting song */
+    uint32_t yt_chapters;         /* I285o3: chapters the source handed over for the last song that had any (sentinel) */
+    uint32_t tv_delay_blocks;     /* I1390b2: the TV reader's delay in 20 ms blocks (at most viz_delay_blocks) */
 } sel_engine_stats;
 void sel_engine_stats_get(const sel_engine* e, sel_engine_stats* out);
 /* Key `i` of the last LIBRARY_SEARCH, PLAY_QUERY or QUEUE_ADD_QUERY result (byte order of the key), NULL past the end. */
@@ -763,13 +788,18 @@ enum { SEL_SONG_TEXT_TITLE = 0, SEL_SONG_TEXT_META = 1, SEL_SONG_TEXT_GROUP = 2,
 int sel_engine_queue_groups(sel_engine* e, uint32_t key, const char** pool, const uint32_t** name);
 int sel_engine_song_text(sel_engine* e, uint32_t kind, const char* ref, char* out, size_t cap);
 uint32_t sel_engine_song_text_generation(const sel_engine* e);
+/* I1522-YTNAME2: the name a queued song shows, for every UI's Up Next and queue rows: the cached catalogue title of a source key (youtube:<id>,
+ * any path not starting with '/'), else the name after the last '/' or ':' (extension kept, not tidied). 1: the title; 0: the file name;
+ * -1: the file name while the title read is pending (sel_engine_song_text_generation moves when it lands). e NULL: the file name. */
+int sel_engine_queue_name(sel_engine* e, const char* path, char* out, size_t cap);
 int sel_engine_song_title(sel_engine* e, const char* ref, char* out, size_t cap);
 /* I258: the Queue page group of the song at `ref`: its album, else its source, into out; 1 when the song is catalogued, else 0 and out empty. */
 int sel_engine_song_group(sel_engine* e, const char* ref, char* out, size_t cap);
 /* I678h3: the artist, album, album id (decimal) and first composer canon of the song at `ref` into out as four NUL terminated strings (empty when absent); 1 when catalogued. A track row links to those pages with them. */
 int sel_engine_song_meta(sel_engine* e, const char* ref, char* out, size_t cap);
 /* I782: title, artist, album and album id of many songs in ONE library request. keys = song keys, each NUL terminated, then "\0"; out gets,
- * per key, "title\0artist\0album\0album id\0" (empty strings when absent); *done = songs written. 0 when the library is busy (see
+ * per key, "title\0artist\0album\0album id\0year\0group\0" (empty strings when absent; year "" when unknown, group = the publisher,
+ * I1521a-DRILLCOL: a drill or collection song row's Year and Group columns); *done = songs written. 0 when the library is busy (see
  * sel_engine_lib_nowait) or the request failed: the caller keeps what it has and asks again. */
 int sel_engine_song_briefs(sel_engine* e, const char* keys, char* out, size_t cap, uint32_t* done);
 /* I948a: song_briefs as a posted read, one in flight at a time (the items-slot pattern). Post copies the keys (NUL separated rows,

@@ -1,5 +1,6 @@
 /* The `sdl` backend of the desktop UI (DUI-P2-7); see backend_sdl.h. */
 #include "backend_sdl.h"
+#include "tv_layout.h"
 
 #include <selecta/uimodel/keys.h>
 
@@ -10,6 +11,7 @@
 #ifdef __APPLE__
 #include "macos/route_picker.h"
 #endif
+#include "video_av.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,7 +34,9 @@ struct desk_sdl {
     uint32_t upload_pixels;
     uint32_t presents;
     sel_gui_input_map_state map; /* press state of the pointer buttons */
+    void* video;                 /* I285g-3: the song video decoder (video_av.h), made on first open */
     void* route_picker;          /* I1039: the AVRoutePickerView host, made on first use (macOS, live window only) */
+    void* video_picker;          /* I1390d: the second picker, bound to the AirPlay video stream's AVPlayer */
     sel_gui_input queue[DESK_SDL_QUEUE];
     uint32_t q_head, q_count;
     uint32_t drop_n;          /* files of the drop in progress so far (SDL_EVENT_DROP_BEGIN resets it) */
@@ -46,6 +50,9 @@ struct desk_sdl {
     uint32_t lat_n;
     uint32_t cost_us[DESK_SDL_LAT_MAX];     /* wheel notch cost (route, draw and present), microseconds */
     uint32_t cost_n;
+    desk_sdl* tv;              /* I1390b3: the TV screen window, a second desk_sdl with its own renderer; NULL when closed */
+    uint32_t tv_events;        /* DESK_SDL_TV_* seen by desk_sdl_poll since desk_sdl_tv_events last read them */
+    uint32_t tv_key;           /* I1522 T20: the last key pressed on the TV window, 0 once read */
 };
 
 static int make_texture(desk_sdl* b, int32_t w, int32_t h) {
@@ -56,9 +63,13 @@ static int make_texture(desk_sdl* b, int32_t w, int32_t h) {
     }
     SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
     SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
+    sel_video_free(b->video);
 #ifdef __APPLE__
     if (b->route_picker != NULL) {
         sel_route_picker_free(b->route_picker);
+    }
+    if (b->video_picker != NULL) {
+        sel_route_picker_free(b->video_picker);
     }
 #endif
     if (b->texture != NULL) {
@@ -256,10 +267,7 @@ desk_sdl* desk_sdl_open(int32_t w, int32_t h) {
     return b;
 }
 
-void desk_sdl_close(desk_sdl* b) {
-    if (b == NULL) {
-        return;
-    }
+static void sdl_destroy(desk_sdl* b) { /* the window, renderer and texture only: SDL itself stays up */
     if (b->texture != NULL) {
         SDL_DestroyTexture(b->texture);
     }
@@ -270,7 +278,113 @@ void desk_sdl_close(desk_sdl* b) {
         SDL_DestroyWindow(b->window);
     }
     SDL_free(b);
+}
+
+void desk_sdl_close(desk_sdl* b) {
+    if (b == NULL) {
+        return;
+    }
+    desk_sdl_tv_close(b);
+    sdl_destroy(b);
     SDL_Quit();
+}
+
+uint32_t desk_sdl_tv_display(desk_sdl* b) {
+    int i, n = 0;
+    uint32_t found = 0u;
+    SDL_DisplayID home = b != NULL && b->window != NULL ? SDL_GetDisplayForWindow(b->window) : 0u;
+    SDL_DisplayID* ids = SDL_GetDisplays(&n);
+    if (ids == NULL) {
+        return 0u;
+    }
+    /* shortcut: any display other than the main window's is taken as the AirPlay display; the name is not checked
+     * (macOS names an AirPlay display after the receiver). Upgrade to a display chooser when a Mac has more screens. */
+    for (i = 0; i < n && found == 0u; i++) {
+        if (ids[i] != home) {
+            found = (uint32_t)ids[i];
+        }
+    }
+    SDL_free(ids);
+    return found;
+}
+
+int desk_sdl_tv_open(desk_sdl* b, uint32_t display, int32_t w, int32_t h) {
+    desk_sdl* t;
+    SDL_PropertiesID p;
+    if (b == NULL || display == 0u) {
+        return 0;
+    }
+    if (b->tv != NULL) {
+        return 1;
+    }
+    t = (desk_sdl*)SDL_calloc(1, sizeof *t);
+    if (t == NULL) {
+        return 0;
+    }
+    t->scale = 1;
+    t->headless = b->headless;
+    p = SDL_CreateProperties();
+    SDL_SetStringProperty(p, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Selecta TV Screen");
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_X_NUMBER, SDL_WINDOWPOS_UNDEFINED_DISPLAY(display));
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_Y_NUMBER, SDL_WINDOWPOS_UNDEFINED_DISPLAY(display));
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, w);
+    SDL_SetNumberProperty(p, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, h);
+    SDL_SetBooleanProperty(p, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true);
+    SDL_SetBooleanProperty(p, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, !b->headless); /* desktop full screen on the TV display */
+    t->window = SDL_CreateWindowWithProperties(p);
+    SDL_DestroyProperties(p);
+    if (t->window != NULL) {
+        t->renderer = SDL_CreateRenderer(t->window, t->headless ? "software" : NULL);
+    }
+    if (t->renderer == NULL || !make_texture(t, w, h)) { /* the texture is the canvas size; the renderer stretches it to the TV */
+        fprintf(stderr, "selecta: TV screen window failed: %s\n", SDL_GetError());
+        sdl_destroy(t);
+        return 0;
+    }
+    b->tv = t;
+    return 1;
+}
+
+void desk_sdl_tv_close(desk_sdl* b) {
+    if (b != NULL && b->tv != NULL) {
+        sdl_destroy(b->tv);
+        b->tv = NULL;
+    }
+}
+
+int desk_sdl_tv_is_open(const desk_sdl* b) {
+    return b != NULL && b->tv != NULL;
+}
+
+void desk_sdl_tv_present(desk_sdl* b, const sel_gui_canvas* c) {
+    if (b != NULL && b->tv != NULL) {
+        desk_sdl_present(b->tv, c);
+    }
+}
+
+uint32_t desk_sdl_tv_key(desk_sdl* b) {
+    uint32_t k = b != NULL ? b->tv_key : 0u;
+    if (b != NULL) {
+        b->tv_key = 0u;
+    }
+    return k;
+}
+
+void desk_sdl_set_fullscreen(desk_sdl* b, int on) {
+    if (b != NULL && b->window != NULL) {
+        (void)SDL_SetWindowFullscreen(b->window, on != 0);
+        if (b->renderer != NULL) {
+            (void)SDL_SetRenderVSync(b->renderer, on != 0 ? 1 : 0); /* I1522-FPS: TV mode presents on the display refresh, no tearing */
+        }
+    }
+}
+
+uint32_t desk_sdl_tv_events(desk_sdl* b) {
+    uint32_t e = b != NULL ? b->tv_events : 0u;
+    if (b != NULL) {
+        b->tv_events = 0u;
+    }
+    return e;
 }
 
 int desk_sdl_headless(const desk_sdl* b) {
@@ -583,6 +697,9 @@ static int queue_key(desk_sdl* b, const SDL_Event* ev) {
     sel_gui_raw raw;
     memset(&raw, 0, sizeof raw);
     if (ev->type == SDL_EVENT_KEY_DOWN) {
+        if (ev->key.repeat && ev->key.key == SDLK_ESCAPE) { /* I1522 T20c: one held Escape is one step back, never TV exit then the quit question */
+            return 0;
+        }
         raw.kind = SEL_GUI_RAW_KEY;
         raw.mods = txt_mods_of(ev->key.mod);
         raw.code = txt_code_of(ev->key.key, raw.mods);
@@ -619,6 +736,18 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
     }
     got = timeout_ms > 0u ? SDL_WaitEventTimeout(&ev, (int32_t)timeout_ms) : SDL_PollEvent(&ev);
     while (got) {
+        if (b->tv != NULL && SDL_GetWindowFromEvent(&ev) == b->tv->window) { /* I1390b3: TV window events never reach the main UI */
+            if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+                b->tv_events |= DESK_SDL_TV_CLOSE;
+            } else if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
+                b->tv_key = (uint32_t)ev.key.key; /* SDL keycodes: '1'-'6', 'g', 9 for Tab and 27 for Escape */
+                if (ev.key.key == SDLK_TAB && (ev.key.mod & SDL_KMOD_SHIFT) != 0) {
+                    b->tv_key = SEL_TV_CODE_BACK_TAB;
+                }
+            }
+            got = SDL_PollEvent(&ev);
+            continue;
+        }
         if (b->pending_ns == 0u && (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_WHEEL || ev.type == SDL_EVENT_KEY_DOWN)) {
             b->pending_ns = ev.common.timestamp;
         }
@@ -687,6 +816,13 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
             /* fall through */
         case SDL_EVENT_TEXT_INPUT:
             if (queue_key(b, &ev) && result == DESK_SDL_NONE) {
+                result = DESK_SDL_ACTIVITY;
+            }
+            break;
+        case SDL_EVENT_DISPLAY_ADDED: /* I1390b3: an AirPlay display came or went; the TV screen opens or closes */
+        case SDL_EVENT_DISPLAY_REMOVED:
+            b->tv_events |= DESK_SDL_TV_DISPLAYS;
+            if (result == DESK_SDL_NONE) {
                 result = DESK_SDL_ACTIVITY;
             }
             break;
@@ -784,8 +920,9 @@ uint32_t desk_sdl_ticks(void) {
 
 /* I1039: the system AirPlay picker over a canvas rect (canvas pixels). The canvas is scaled onto the window, so the rect
  * maps to window points by the window size over the canvas size. Headless windows and other platforms have none. */
-int desk_sdl_route_picker(desk_sdl* b, int32_t x, int32_t y, int32_t w, int32_t h, int show) {
 #ifdef __APPLE__
+static int route_picker_place(desk_sdl* b, int video, int32_t x, int32_t y, int32_t w, int32_t h, int show) {
+    void** slot = video ? &b->video_picker : &b->route_picker;
     void* win;
     int ww = 0, wh = 0;
     double sx, sy;
@@ -796,21 +933,74 @@ int desk_sdl_route_picker(desk_sdl* b, int32_t x, int32_t y, int32_t w, int32_t 
     if (win == NULL) {
         return 0;
     }
-    if (b->route_picker == NULL) {
+    if (*slot == NULL) {
         if (!show) {
             return 1;
         }
-        b->route_picker = sel_route_picker_new();
+        *slot = video ? sel_route_picker_new_video() : sel_route_picker_new();
     }
     SDL_GetWindowSize(b->window, &ww, &wh);
     sx = b->w > 0 ? (double)ww / (double)b->w : 1.0;
     sy = b->h > 0 ? (double)wh / (double)b->h : 1.0;
-    sel_route_picker_place(b->route_picker, win, x * sx, y * sy, w * sx, h * sy, show);
+    sel_route_picker_place(*slot, win, x * sx, y * sy, w * sx, h * sy, show);
     return 1;
+}
+#endif
+
+int desk_sdl_route_picker(desk_sdl* b, int32_t x, int32_t y, int32_t w, int32_t h, int show) {
+#ifdef __APPLE__
+    return route_picker_place(b, 0, x, y, w, h, show);
 #else
     (void)b; (void)x; (void)y; (void)w; (void)h; (void)show;
     return 0;
 #endif
+}
+
+/* I1390d: the video picker over the "Apple TV (TV Screen)" device row, and the stream its player plays (url NULL stops). */
+int desk_sdl_tv_picker(desk_sdl* b, int32_t x, int32_t y, int32_t w, int32_t h, int show) {
+#ifdef __APPLE__
+    return route_picker_place(b, 1, x, y, w, h, show);
+#else
+    (void)b; (void)x; (void)y; (void)w; (void)h; (void)show;
+    return 0;
+#endif
+}
+
+uint32_t desk_sdl_tv_picker_presents(const desk_sdl* b) {
+#ifdef __APPLE__
+    return b != NULL && b->video_picker != NULL ? (uint32_t)sel_route_picker_presents(b->video_picker) : 0u;
+#else
+    (void)b;
+    return 0u;
+#endif
+}
+
+int desk_sdl_tv_stream(desk_sdl* b, const char* url) {
+#ifdef __APPLE__
+    if (b == NULL || b->headless || b->video_picker == NULL) {
+        return 0;
+    }
+    sel_route_picker_video_url(b->video_picker, url);
+    return sel_route_picker_video_state(b->video_picker);
+#else
+    (void)b; (void)url;
+    return 0;
+#endif
+}
+
+/* I285g-3: the song video (design doc section 3). url NULL closes; 0 from frame shows the cover. */
+void desk_sdl_video_open(desk_sdl* b, const char* url) {
+    if (b == NULL || (b->video == NULL && url == NULL)) {
+        return;
+    }
+    if (b->video == NULL) {
+        b->video = sel_video_new();
+    }
+    sel_video_open(b->video, url);
+}
+
+int desk_sdl_video_frame(desk_sdl* b, uint32_t target_ms, int playing, uint32_t w, uint32_t h, uint32_t* px) {
+    return b != NULL && !b->headless ? sel_video_frame(b->video, target_ms, playing, w, h, px) : 0;
 }
 
 uint32_t desk_sdl_route_picker_presents(const desk_sdl* b) {

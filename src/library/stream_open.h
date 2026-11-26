@@ -60,6 +60,7 @@ sel_live* sel_live_open(const sel_host* host, const char* url, const volatile un
 void sel_live_prewarm(const sel_host* host, const char* url, unsigned now_ms);
 sel_live* sel_live_take_prewarm(const char* url, const volatile unsigned* gen, unsigned start, unsigned now_ms);
 void sel_live_prewarm_clear(void);
+void sel_live_prewarm_cancel(const char* url); /* I285m: drops the parked stream only when it is `url` */
 sel_live* sel_live_open_seekable(const sel_host* host, const char* url, const volatile unsigned* gen, unsigned start);
 /* Waits until `want` bytes arrived or the stream ended, then copies up to `want` of the first bytes WITHOUT
  * consuming them (*n = how many). Returns 0 when the download failed before any byte or the wait was cancelled. */

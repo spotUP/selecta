@@ -1,5 +1,6 @@
 /* Library modes, queue scopes and tile steps: see include/selecta/uimodel/browse.h. */
 #include <selecta/uimodel/browse.h>
+#include <selecta/uimodel/drill.h>
 #include <selecta/library_item.h>
 
 #include <ctype.h>
@@ -249,6 +250,10 @@ int sel_uim_drill_child(const char* drill_path, uint32_t drill_page, const char*
         snprintf(out, cap, "artist\x1f%s", name);
     } else if (np == 1u && strcmp(part[0], "platforms") == 0) {
         snprintf(out, cap, "platform\x1f%s", name);
+    } else if (np == 1u && sel_uim_drill_facet_of(part[0]) != NULL && strcmp(part[0], sel_uim_drill_facet_of(part[0])->list) == 0) { /* I1521c */
+        snprintf(out, cap, "%s\x1f%s", sel_uim_drill_facet_of(part[0])->one, name);
+    } else if (np == 2u && sel_uim_drill_facet_of(part[0]) != NULL && sel_uim_drill_facet_of(part[0])->artists != 0) { /* year, letter, chip: its artist, then songs */
+        snprintf(out, cap, "%s\x1f%s\x1f%s", part[0], part[1], name);
     } else if (np == 2u && strcmp(part[0], "platform") == 0) {
         snprintf(out, cap, "format\x1f%s", name);
     } else if (np == 2u && strcmp(part[0], "format") == 0) {

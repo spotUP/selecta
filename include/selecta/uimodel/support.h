@@ -14,4 +14,10 @@ int sel_uim_support_enabled(int consent, unsigned have, unsigned total);
  * "Download failed: offline or server error", "Download refused: checksum mismatch". */
 void sel_uim_support_status(int consent, unsigned have, unsigned total, int result, char* out, size_t n);
 
+/* I1530c: the Raspberry Pi helper row under the pref rows (plan 2026-11-25-pi-offload.md B1). The button sends PI_FIND;
+ * the status is the engine's last answer (sel_state.pi_status), else what the address pref says. */
+#define SEL_UIM_PI_ROW_LABEL "Raspberry Pi Helper"
+#define SEL_UIM_PI_FIND_LABEL "Find Raspberry Pi Helper"
+const char* sel_uim_pi_status(const char* last, const char* address);
+
 #endif

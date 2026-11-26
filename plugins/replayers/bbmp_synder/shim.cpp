@@ -1,6 +1,7 @@
 // bbmp_synder shim (row I710an): C entry points over bbmp's unchanged csrc/synder/bbmp-synder.cpp (GPL-3.0-or-later). That file is a helper program with its own
 // main(); it is included here with main renamed, and the render loop of its main() is restated below on its Song, Synth and Resampler.
 #define main bbmp_synder_helper_main
+#include <memory>
 #include "bbmp-synder.cpp"
 #undef main
 

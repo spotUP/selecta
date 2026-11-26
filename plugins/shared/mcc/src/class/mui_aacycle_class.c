@@ -257,9 +257,17 @@ static ULONG aacycle_handle(struct IClass* cl, Object* obj, struct MUIP_HandleEv
     return 0;
 }
 
+/* MUI-FLAT: UP-Cycle also answers the stock Cycle.mui IDs (MUIA_Cycle_Entries / MUIA_Cycle_Active, MUIV_Cycle_Active_Next/Prev),
+ * so Patina flat can hand a stock app this class by name alone. The UP tag wins when both are given. */
+#define AACYCLE_SET_MAX 32
+static struct TagItem* aacycle_tag(Tag up, Tag stock, struct TagItem* tags) {
+    struct TagItem* t = FindTagItem(up, tags);
+    return t != NULL ? t : FindTagItem(stock, tags);
+}
+
 static ULONG aacycle_new(struct IClass* cl, Object* obj, struct opSet* msg) {
     aacycle_data* d;
-    struct TagItem *te = FindTagItem(UPA_Cycle_Entries, msg->ops_AttrList), *ta = FindTagItem(UPA_Cycle_Active, msg->ops_AttrList);
+    struct TagItem *te = aacycle_tag(UPA_Cycle_Entries, MUIA_Cycle_Entries, msg->ops_AttrList), *ta = aacycle_tag(UPA_Cycle_Active, MUIA_Cycle_Active, msg->ops_AttrList);
     obj = (Object*)DoSuperMethodA(cl, obj, (Msg)msg);
     if (obj == NULL) {
         return 0;
@@ -276,19 +284,41 @@ static ULONG aacycle_new(struct IClass* cl, Object* obj, struct opSet* msg) {
 
 static ULONG aacycle_set(struct IClass* cl, Object* obj, struct opSet* msg) {
     aacycle_data* d = INST_DATA(cl, obj);
-    struct TagItem* ta = FindTagItem(UPA_Cycle_Active, msg->ops_AttrList);
-    if (ta != NULL && mui_aa_cycle_valid((int)ta->ti_Data, d->n) && (int)ta->ti_Data != d->active) {
-        d->active = (int)ta->ti_Data;
+    struct TagItem* ta = aacycle_tag(UPA_Cycle_Active, MUIA_Cycle_Active, msg->ops_AttrList);
+    struct TagItem t[AACYCLE_SET_MAX], *state = msg->ops_AttrList, *ti;
+    struct opSet copy = *msg;
+    int v, k = 0;
+    if (ta == NULL) {
+        return DoSuperMethodA(cl, obj, (Msg)msg);
+    }
+    v = mui_aa_cycle_resolve((int)ta->ti_Data, d->active, d->n);
+    if (!mui_aa_cycle_valid(v, d->n)) {
+        return DoSuperMethodA(cl, obj, (Msg)msg);
+    }
+    if (v != d->active) {
+        d->active = v;
         if (aa_live(obj)) {
             MUI_Redraw(obj, MADF_DRAWOBJECT);
         }
     }
-    return DoSuperMethodA(cl, obj, (Msg)msg);
+    /* MUI-FLAT: the superclass sees both twins with the resolved value, so notifies on UPA_Cycle_Active and on stock
+     * MUIA_Cycle_Active both fire (a stock app redirected here by Patina flat listens on the stock ID).
+     * shortcut: a set of more than AACYCLE_SET_MAX - 3 other tags in one call drops the rest; raise the cap if an app does that. */
+    t[k].ti_Tag = UPA_Cycle_Active, t[k++].ti_Data = (ULONG)v;
+    t[k].ti_Tag = MUIA_Cycle_Active, t[k++].ti_Data = (ULONG)v;
+    while ((ti = NextTagItem(&state)) != NULL && k < AACYCLE_SET_MAX - 1) {
+        if (ti->ti_Tag != UPA_Cycle_Active && ti->ti_Tag != MUIA_Cycle_Active) {
+            t[k++] = *ti;
+        }
+    }
+    t[k].ti_Tag = TAG_DONE, t[k].ti_Data = 0;
+    copy.ops_AttrList = t;
+    return DoSuperMethodA(cl, obj, (Msg)&copy);
 }
 
 static ULONG aacycle_get(struct IClass* cl, Object* obj, struct opGet* msg) {
     aacycle_data* d = INST_DATA(cl, obj);
-    if (msg->opg_AttrID == UPA_Cycle_Active) {
+    if (msg->opg_AttrID == UPA_Cycle_Active || msg->opg_AttrID == MUIA_Cycle_Active) {
         *msg->opg_Storage = (ULONG)d->active;
         return TRUE;
     }

@@ -45,9 +45,25 @@ static int token_equal(const char* got, const char* token) {
     return diff == 0;
 }
 
+static int listen_start(sel_cast_http* s) {
+    unsigned port = 0;
+
+    if (token_make(s->token) != 0) {
+        return SEL_CAST_HTTP_E_ENTROPY;
+    }
+    s->lh = sel_net_listen(&port);
+    if (s->lh < 0) {
+        int rc = s->lh;
+
+        s->lh = -1;
+        return rc;
+    }
+    s->port = port;
+    return 0;
+}
+
 int sel_cast_http_open(sel_cast_http* s, const char* file, const char* mime) {
     FILE* f;
-    unsigned port = 0;
 
     memset(s, 0, sizeof *s);
     s->lh = -1;
@@ -61,18 +77,44 @@ int sel_cast_http_open(sel_cast_http* s, const char* file, const char* mime) {
     fclose(f);
     snprintf(s->file, sizeof s->file, "%s", file);
     snprintf(s->mime, sizeof s->mime, "%s", mime);
-    if (token_make(s->token) != 0) {
-        return SEL_CAST_HTTP_E_ENTROPY;
-    }
-    s->lh = sel_net_listen(&port);
-    if (s->lh < 0) {
-        int rc = s->lh;
+    return listen_start(s);
+}
 
-        s->lh = -1;
-        return rc;
+int sel_cast_http_open_entries(sel_cast_http* s, sel_cast_http_get_fn get, void* ctx) {
+    memset(s, 0, sizeof *s);
+    s->lh = -1;
+    s->get = get;
+    s->get_ctx = ctx;
+    return listen_start(s);
+}
+
+/* Entries mode: "<token>/<name>" with a safe name (no slash, no "..", only [A-Za-z0-9._-]); NULL otherwise. */
+static const char* entry_name(const char* path, const char* token) {
+    char tok[SEL_CAST_HTTP_TOKEN_LEN + 1];
+    const char* name;
+    size_t n;
+
+    if (strlen(path) <= SEL_CAST_HTTP_TOKEN_LEN || path[SEL_CAST_HTTP_TOKEN_LEN] != '/') {
+        return NULL;
     }
-    s->port = port;
-    return 0;
+    memcpy(tok, path, SEL_CAST_HTTP_TOKEN_LEN);
+    tok[SEL_CAST_HTTP_TOKEN_LEN] = '\0';
+    if (!token_equal(tok, token)) {
+        return NULL;
+    }
+    name = path + SEL_CAST_HTTP_TOKEN_LEN + 1;
+    n = strlen(name);
+    if (n == 0 || n > SEL_CAST_HTTP_NAME_MAX || strstr(name, "..") != NULL) {
+        return NULL;
+    }
+    for (path = name; *path != '\0'; path++) {
+        unsigned char c = (unsigned char)*path;
+
+        if (!isalnum(c) && c != '.' && c != '_' && c != '-') {
+            return NULL;
+        }
+    }
+    return name;
 }
 
 int sel_cast_http_url(const sel_cast_http* s, const char* ip, char* out, size_t cap) {
@@ -129,7 +171,7 @@ static void reply_plain(int h, int code, const char* reason, const char* extra) 
     char buf[256];
 
     snprintf(buf, sizeof buf, "HTTP/1.1 %d %s\r\n%sContent-Length: 0\r\nConnection: keep-alive\r\n\r\n", code, reason,
-             extra);
+             extra); /* in entries mode the caller closes after this anyway */
     send_str(h, buf);
 }
 
@@ -144,16 +186,25 @@ static unsigned long file_size(const char* path, FILE** out) {
     return (unsigned long)n;
 }
 
+static void body_done(FILE* f, unsigned char* mem) {
+    if (f != NULL) {
+        fclose(f);
+    }
+    free(mem);
+}
+
 /* One request (NUL-terminated header block). Returns 0 to keep the connection, -1 to drop it. */
 static int answer(sel_cast_http* s, int h, char* req) {
-    char method[8], target[SEL_CAST_HTTP_TOKEN_LEN + 8];
+    char method[8], target[SEL_CAST_HTTP_TOKEN_LEN + SEL_CAST_HTTP_NAME_MAX + 64];
     char hdr[384];
-    char* range;
-    FILE* f;
+    char *range, *q;
+    FILE* f = NULL;
+    unsigned char* mem = NULL;
+    const char* mime = s->mime;
     unsigned long size, first, last;
-    int rr, head;
+    int rr, head, keep = s->get == NULL ? 0 : -1; /* entries mode: one request per connection */
 
-    if (sscanf(req, "%7s %39s", method, target) != 2) {
+    if (sscanf(req, "%7s %143s", method, target) != 2) {
         reply_plain(h, 400, "Bad Request", "");
         return -1;
     }
@@ -163,14 +214,30 @@ static int answer(sel_cast_http* s, int h, char* req) {
         reply_plain(h, 405, "Method Not Allowed", "Allow: GET, HEAD\r\n");
         return 0;
     }
-    if (target[0] != '/' || !token_equal(target + 1, s->token)) {
-        reply_plain(h, 404, "Not Found", "");
-        return 0;
-    }
-    size = file_size(s->file, &f);
-    if (f == NULL) {
-        reply_plain(h, 404, "Not Found", "");
-        return 0;
+    if (s->get != NULL) {
+        const char* name;
+        size_t len = 0;
+
+        q = strchr(target, '?'); /* HLS clients may add a query (for example _HLS_msn); entries ignore it */
+        if (q != NULL) {
+            *q = '\0';
+        }
+        name = target[0] == '/' ? entry_name(target + 1, s->token) : NULL;
+        if (name == NULL || s->get(s->get_ctx, name, &mem, &len, &mime) != 0) {
+            reply_plain(h, 404, "Not Found", "");
+            return keep;
+        }
+        size = (unsigned long)len;
+    } else {
+        if (target[0] != '/' || !token_equal(target + 1, s->token)) {
+            reply_plain(h, 404, "Not Found", "");
+            return 0;
+        }
+        size = file_size(s->file, &f);
+        if (f == NULL) {
+            reply_plain(h, 404, "Not Found", "");
+            return 0;
+        }
     }
     first = 0;
     last = size > 0 ? size - 1 : 0;
@@ -191,15 +258,16 @@ static int answer(sel_cast_http* s, int h, char* req) {
     if (rr == 0) {
         snprintf(hdr, sizeof hdr, "Content-Range: bytes */%lu\r\n", size);
         reply_plain(h, 416, "Range Not Satisfiable", hdr);
-        fclose(f);
-        return 0;
+        body_done(f, mem);
+        return keep;
     }
     snprintf(hdr, sizeof hdr,
              "HTTP/1.1 %s\r\nContent-Type: %s\r\nAccept-Ranges: bytes\r\nContent-Length: %lu\r\n"
-             "Access-Control-Allow-Origin: *\r\nConnection: keep-alive\r\n",
-             rr == 1 ? "206 Partial Content" : "200 OK", s->mime, size == 0 ? 0ul : last - first + 1);
+             "Access-Control-Allow-Origin: *\r\n%s",
+             rr == 1 ? "206 Partial Content" : "200 OK", mime, size == 0 ? 0ul : last - first + 1,
+             s->get != NULL ? "Cache-Control: no-cache\r\nConnection: close\r\n" : "Connection: keep-alive\r\n");
     if (send_str(h, hdr) != 0) {
-        fclose(f);
+        body_done(f, mem);
         return -1;
     }
     if (rr == 1) {
@@ -207,7 +275,15 @@ static int answer(sel_cast_http* s, int h, char* req) {
         send_str(h, hdr);
     }
     send_str(h, "\r\n");
-    if (!head && size > 0) {
+    if (!head && size > 0 && mem != NULL) {
+        unsigned long n = last - first + 1;
+
+        if (sel_net_send(h, mem + first, (size_t)n, 10000u) != 0) {
+            body_done(f, mem);
+            return -1;
+        }
+        s->bytes_sent += n;
+    } else if (!head && size > 0) {
         unsigned char chunk[CHUNK];
         unsigned long left = last - first + 1;
 
@@ -224,8 +300,8 @@ static int answer(sel_cast_http* s, int h, char* req) {
             left -= got;
         }
     }
-    fclose(f);
-    return 0;
+    body_done(f, mem);
+    return keep;
 }
 
 int sel_cast_http_poll(sel_cast_http* s, unsigned timeout_ms) {

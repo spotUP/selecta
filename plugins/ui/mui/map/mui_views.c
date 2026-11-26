@@ -291,7 +291,8 @@ static const mui_page_slot_t g_page_slots[SEL_UIM_PG_COUNT] = {
     [SEL_UIM_PG_SHELF] = {MUI_PAGE_MAIN_VIEW, NULL}, /* I1172: Show all keeps the Home source; mui_home_fill shows the one chosen shelf in full (mui_route_on_shelf) */
     [SEL_UIM_PG_BROWSE] = {MUI_PAGE_MAIN_VIEW, NULL}, /* the top bar Browse button sends mui_topbar_browse_lines */
     [SEL_UIM_PG_COLLECTION] = {MUI_PAGE_MAIN_VIEW, NULL}, /* I1172: album, artist, composer and playlist pages: COLLECTION_OPEN + the collection page group (mui_route_sync) */
-    [SEL_UIM_PG_SETTINGS] = {MUI_PAGE_EXEMPT, "MUI opens Settings as its own window (mui_settings_open, MUI-P4-10) on the shared pref rows, not as a main-area page (I799a added the page)"}};
+    [SEL_UIM_PG_SETTINGS] = {MUI_PAGE_EXEMPT, "MUI opens Settings as its own window (mui_settings_open, MUI-P4-10) on the shared pref rows, not as a main-area page (I799a added the page)"},
+    [SEL_UIM_PG_TV] = {MUI_PAGE_EXEMPT, "the TV page is a second full-screen window of the Mac app (I1390b3); MUI has one screen, no TV output"}};
 
 const mui_page_slot_t* mui_page_slot(uint32_t page) {
     return page < (uint32_t)SEL_UIM_PG_COUNT ? &g_page_slots[page] : (const mui_page_slot_t*)0;
