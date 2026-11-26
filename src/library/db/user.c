@@ -983,6 +983,7 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
         rc = user_exec(lib->db, "INSERT OR REPLACE INTO kept(key, at) VALUES(?1, ?2)", op, 2);
     } else if (op->op == SEL_USER_STICKER_SET && op->name != NULL && op->value != NULL) {
         rc = user_exec(lib->db, "INSERT OR REPLACE INTO stickers(key, name, value) VALUES(?1, ?2, ?3)", op, 3);
+        if (rc == SQLITE_OK && strcmp(op->name, "origin") == 0) rc = user_exec(lib->db, "DELETE FROM song_meta_key WHERE key = ?1", op, 0); /* I285n2g: the meta route follows the link */
     } else if (op->op == SEL_USER_STICKER_GET && op->name != NULL && op->out != NULL && op->out_cap > 0) {
         sqlite3_stmt* st = NULL;
         op->out[0] = '\0';
@@ -1003,6 +1004,7 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
     } else if (op->op == SEL_USER_STICKER_DEL && op->name != NULL) {
         rc = user_exec(lib->db, "DELETE FROM stickers WHERE key = ?1 AND name = ?2", op, 4);
         found = rc == SQLITE_OK && sqlite3_changes(lib->db) > 0;
+        if (found && strcmp(op->name, "origin") == 0) rc = user_exec(lib->db, "DELETE FROM song_meta_key WHERE key = ?1", op, 0); /* I285n2g */
     } else if (op->op == SEL_USER_STICKER_LIST && op->out != NULL && op->out_cap > 0) {
         sqlite3_stmt* st = NULL;
         uint32_t used = 0;
