@@ -52,4 +52,19 @@ int sel_pi_url(char* out, size_t n, const char* addr, unsigned port, const char*
  * wins (Johan: only formats the Amiga struggles with). Engine caller waits on the A4 PCM stream player (I1530d). */
 int sel_pi_route_decode(int pi_decode_on, int native_ok, const char* addr, unsigned port, sel_pi_probe_fn probe);
 
+/* Plan B-T4 (I1530e), the one https route rule. sel_pi_tls_url: when pi_tls_on, url is https:// and the helper at
+ * addr:port is healthy (sel_pi_available, so engine thread), out is sel_pi_url(addr, port, "/fetch", key, "url", url)
+ * and the answer is 1. Otherwise out is url unchanged and the answer is 0: the direct path (mbedTLS / AmiSSL) stays
+ * the default and the fallback. 0 with out empty when url does not fit. */
+int sel_pi_tls_url(char* out, size_t n, const char* url, int pi_tls_on, const char* addr, unsigned port, const char* key,
+                   sel_pi_probe_fn probe);
+/* The engine stores the pi.tls / pi.address / pi.port / pi.key prefs here at start and on every PREF_SET (engine
+ * thread; the health probe runs here, once per address through the session cache). */
+void sel_pi_tls_set(int pi_tls_on, const char* addr, unsigned port, const char* key, sel_pi_probe_fn probe);
+/* Any thread: 1 while the stored setting routes https through the helper (on and healthy). */
+int sel_pi_tls_usable(void);
+/* Any thread: sel_pi_tls_url with the stored setting, without probing. sel_http_request calls it for every request
+ * and redirect hop, so every https fetch of Selecta goes through this one rule. */
+int sel_pi_tls_route(char* out, size_t n, const char* url);
+
 #endif

@@ -1444,6 +1444,11 @@ if(NOT SEL_AMIGA)
   target_include_directories(pi_helper_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
   target_link_libraries(pi_helper_test PRIVATE selecta_library selecta_core)
   add_test(NAME pi-helper COMMAND pi_helper_test)
+  # I1530e: the https route through the Raspberry Pi helper (off, on + healthy, on + down, non-https).
+  add_executable(pi_tls_test net/pi_tls_test.c)
+  target_include_directories(pi_tls_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(pi_tls_test PRIVATE selecta_library selecta_core)
+  add_test(NAME pi-tls COMMAND pi_tls_test)
   # I706d: the About view model holds the module credits (the SunVox credit text from plugins/replayers/sunvox_lib/CREDITS.txt).
   add_executable(uim_about_test uimodel/about_test.c)
   target_link_libraries(uim_about_test PRIVATE selecta_uimodel selecta_core)
