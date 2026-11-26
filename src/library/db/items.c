@@ -59,8 +59,15 @@
     " (SELECT id FROM reg UNION SELECT source FROM source_songs WHERE n>0) r" \
     " LEFT JOIN source_songs s ON s.source=r.id LEFT JOIN ls ON ls.source=r.id WHERE r.id<>'local'"
 
-static const char* const k_part[SEL_LIB_ITEM_KINDS] = {PART_LIKED, PART_RECENT, PART_LOCAL,    PART_PLAYLIST,
-                                                       PART_ALBUM, PART_ARTIST, PART_COMPOSER, PART_SOURCE};
+/* I1394: the song formats of the whole library with their counts, most songs first (sort column 10 is a zero-padded inverse count
+ * so the shared ORDER BY 1, 10 keeps that order). One covering scan of songs_source_format; no table lookups. */
+#define PART_FORMAT \
+    "SELECT 8,f.format,f.format,'',f.n,0,0,0,0,printf('%010d',1000000000-f.n),0," \
+    "IFNULL((SELECT at FROM opened WHERE kind=8 AND id=f.format),0) FROM" \
+    " (SELECT format,COUNT(*) AS n FROM songs WHERE IFNULL(format,'')<>'' GROUP BY format) f"
+
+static const char* const k_part[SEL_LIB_ITEM_KINDS] = {PART_LIKED,  PART_RECENT, PART_LOCAL,    PART_PLAYLIST, PART_ALBUM,
+                                                       PART_ARTIST, PART_COMPOSER, PART_SOURCE, PART_FORMAT};
 
 /* Helper tables the parts join (a CTE nobody reads costs nothing). I787: the history joins are CROSS JOINs, which fixes the loop
  * order: history (a few thousand rows) drives and songs is probed by its unique key. Left to the planner it walked the whole songs
@@ -114,12 +121,12 @@ static size_t put_reg(char* sql, size_t cap, size_t n) {
 static int build_sql(uint32_t mask, char* sql, size_t cap) {
     static const char* const cte[CTE_COUNT] = {CTE_SA, CTE_LA, CTE_SR, CTE_LR, CTE_LC, CTE_LS, NULL};
     /* bit i = cte[i]: albums read sa+la, artists sr+lr, composers lc, sources ls+reg. */
-    static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x03u, 0x0Cu, 0x10u, 0x60u};
+    static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x03u, 0x0Cu, 0x10u, 0x60u, 0};
     uint32_t k, with = 0, parts = 0, i;
     size_t n = 0;
     int first = 1;
 
-    mask &= SEL_LIB_ITEM_ALL;
+    mask &= SEL_LIB_ITEM_EVERY;
     if (mask == 0u) return 0;
     for (k = 0; k < SEL_LIB_ITEM_KINDS; k++) {
         if (mask & SEL_LIB_ITEM_BIT(k)) with |= need[k];
@@ -187,6 +194,10 @@ void sel_db_majority_format(sqlite3* db, uint32_t kind, const char* key, char* o
     sel_platform_family_tally t;
 
     out[0] = '\0';
+    if (kind == SEL_LIB_ITEM_FORMAT) { /* I1394: a format row is its own format, no scan */
+        snprintf(out, cap, "%s", key != NULL ? key : "");
+        return;
+    }
     if (q == NULL || sqlite3_prepare_v2(db, q, -1, &st, NULL) != SQLITE_OK) return;
     g_majority_scans++;
     memset(&t, 0, sizeof t);
@@ -400,6 +411,9 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
         }
         if (kind == SEL_LIB_ITEM_LOCAL) return SONG_COLS " WHERE s.source='local' ORDER BY s.id";
         if (kind == SEL_LIB_ITEM_SOURCE) return SONG_COLS " WHERE s.source=?1 ORDER BY s.id";
+        /* I1394: the songs of one format across every source. The source IN list lets songs_source_format seek per source
+         * (format is its second column) instead of scanning the songs table. */
+        if (kind == SEL_LIB_ITEM_FORMAT) return SONG_COLS " WHERE s.source IN (SELECT source FROM source_songs) AND s.format=?1 ORDER BY s.id";
         if (kind == SEL_LIB_ITEM_PLAYLIST) { /* I994d3a: the entries in position order, the same columns as every song page */
             /* I994d5: an entry may hold the bare local path (PLAYLIST_ADD_SONG path); the song row is keyed local:<path> (sel_song_key_of), as song_briefs resolves it */
             /* I994d4: LEFT JOIN: an entry whose song is not (yet) a library row stays on the page, as the old key read showed it */
