@@ -47,6 +47,13 @@ endif()
 if(SELECTA_PLUGIN_LINK STREQUAL "MODULE" AND (SEL_AMIGA OR EMSCRIPTEN OR WIN32))
   message(FATAL_ERROR "SELECTA_PLUGIN_LINK=MODULE needs the POSIX loader: Amiga, web and Windows builds stay STATIC")
 endif()
+# SEL_PIC: engine libraries are position independent except on Amiga, where -fPIC makes m68k gcc 6.5 hit an internal compiler error
+# (print_operand_address2, m68k.c:5523) and LoadSeg modules link their engines statically.
+if(SEL_AMIGA)
+  set(SEL_PIC OFF)
+else()
+  set(SEL_PIC ON)
+endif()
 if(SELECTA_PLUGIN_LINK STREQUAL "MODULE")
   set(CMAKE_POSITION_INDEPENDENT_CODE ON) # every static library a module absorbs must be position independent
   set(SEL_BUILTIN_MODULE_DIR "${PROJECT_BINARY_DIR}/modules")

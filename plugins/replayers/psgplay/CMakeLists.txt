@@ -19,7 +19,7 @@ target_include_directories(selecta_psgplay SYSTEM PUBLIC "${PSG_DIR}/generated" 
   "${PSG_DIR}/lib/toslibc/include")
 target_compile_definitions(selecta_psgplay PRIVATE _GNU_SOURCE)
 target_compile_options(selecta_psgplay PRIVATE -w -fvisibility=hidden)
-set_target_properties(selecta_psgplay PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+set_target_properties(selecta_psgplay PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ${SEL_PIC})
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)

@@ -10,7 +10,7 @@ add_library(selecta_mdxmini STATIC
   "${MDXMINI_DIR}/pcm8.c" "${MDXMINI_DIR}/pdxfile.c" "${MDXMINI_DIR}/ym2151.c")
 target_include_directories(selecta_mdxmini SYSTEM PUBLIC "${MDXMINI_DIR}")
 target_compile_options(selecta_mdxmini PRIVATE -w -fvisibility=hidden)
-set_target_properties(selecta_mdxmini PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+set_target_properties(selecta_mdxmini PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ${SEL_PIC})
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 sel_add_plugin(mdxmini 1 MODULE adapter.c)

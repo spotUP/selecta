@@ -10,6 +10,8 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
 #include "fmdriver/fmdriver.h"
 #include "fmdriver/fmdriver_fmp.h"
 #include "fmdriver/fmdriver_pmd.h"
@@ -60,35 +62,9 @@ typedef struct fmp98_state {
     char format[8];
 } fmp98_state;
 
-static int ext_is(const char* name, const char* ext) {
-    const char* dot;
-    size_t i;
-    if (name == NULL || (dot = strrchr(name, '.')) == NULL) {
-        return 0;
-    }
-    for (i = 0; ext[i] != '\0'; i++) {
-        char c = dot[1 + i];
-        if (c >= 'A' && c <= 'Z') {
-            c = (char)(c + ('a' - 'A'));
-        }
-        if (c != ext[i]) {
-            return 0;
-        }
-    }
-    return dot[1 + i] == '\0';
-}
-
-static int name_is_fmp(const char* name) {
-    return ext_is(name, "ovi") || ext_is(name, "opi") || ext_is(name, "ozi");
-}
-
-static int name_is_pmd(const char* name) {
-    return ext_is(name, "m") || ext_is(name, "m2") || ext_is(name, "mz");
-}
-
 /* Loads `data` (kept by the driver, not copied) into the zeroed driver slot; returns 1 for FMP, 0 for PMD, -1 on failure. */
 static int load_driver(fmp98_state* s, uint8_t* data, size_t size, const char* name) {
-    int fmp_first = name_is_fmp(name);
+    int fmp_first = fmp98_name_is_fmp(name);
     int pass;
     if (size < 16u || size > 0xFFFFu) {
         return -1;
@@ -101,27 +77,6 @@ static int load_driver(fmp98_state* s, uint8_t* data, size_t size, const char* n
         }
     }
     return -1;
-}
-
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    fmp98_state* s;
-    int r;
-    uint8_t* copy;
-    if (!name_is_fmp(name) && !name_is_pmd(name)) {
-        return SEL_PROBE_NO; /* PMD has no magic: the extension is part of the test */
-    }
-    s = (fmp98_state*)calloc(1, sizeof *s);
-    copy = (uint8_t*)malloc(size > 0u ? size : 1u);
-    if (s == NULL || copy == NULL) {
-        free(s);
-        free(copy);
-        return SEL_PROBE_NO;
-    }
-    memcpy(copy, data, size);
-    r = load_driver(s, copy, size, name);
-    free(s);
-    free(copy);
-    return r >= 0 ? SEL_PROBE_YES : SEL_PROBE_NO;
 }
 
 static void rp_close(void* state) {
@@ -352,7 +307,7 @@ static unsigned rp_content_companions(const char* name, const uint8_t* data, siz
     fmp98_state* s;
     unsigned k = 0;
     int kind;
-    if (!name_is_fmp(name) && !name_is_pmd(name)) {
+    if (!fmp98_name_is_fmp(name) && !fmp98_name_is_pmd(name)) {
         return 0;
     }
     if (data == NULL) {
@@ -501,32 +456,25 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[14];
+static sel_tag g_hooks[16];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
+#define set fmp98_set_tag
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t k;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "98fmplayer");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "m,m2,mz,ovi,opi,ozi");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_PRIORITY, 10);
-    set(&g_hooks[12], SEL_RP_CONTENT_COMPANIONS, SEL_TAG_FN(rp_content_companions));
-    set(&g_hooks[13], SEL_TAG_END, 0);
+    k = fmp98_static_hooks(g_hooks);
+    set(&g_hooks[k++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    set(&g_hooks[k++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    set(&g_hooks[k++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    set(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    set(&g_hooks[k++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    set(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    set(&g_hooks[k++], SEL_RP_CONTENT_COMPANIONS, SEL_TAG_FN(rp_content_companions));
+    set(&g_hooks[k], SEL_TAG_END, 0);
 
     set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
     set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "98fmplayer");

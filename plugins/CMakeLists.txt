@@ -119,8 +119,8 @@ if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/mdxmini)
 endif()
 
-# libkss (I698): MSX music (.kss and driver formats); ships the driver binaries, so it has its own option. Host only.
-if(SELECTA_KSS_DRIVERS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# libkss (I698): MSX music (.kss and driver formats); ships the driver binaries, so it has its own option. Amiga LoadSeg segment (I1503A).
+if(SELECTA_KSS_DRIVERS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/kss)
 endif()
 
@@ -130,7 +130,7 @@ if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
 endif()
 
 # QSF (I704): GPL-3 module over Highly Quixotic (Capcom QSound) and psflib, loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/qsf)
 endif()
 
@@ -233,8 +233,8 @@ if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/bbmp_adlib)
 endif()
 
-# Tracker formats libopenmpt and UADE do not play, via libxmp (I697): MIT module, loadable module only, host only.
-if(NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# Tracker formats libopenmpt and UADE do not play, via libxmp (I697): MIT module, loadable module only; Amiga LoadSeg segment (I1503A).
+if(SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32))
   add_subdirectory(replayers/xmp)
 endif()
 
@@ -244,8 +244,8 @@ if(SELECTA_GPL_PLUGINS AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/furnace)
 endif()
 
-# 98fmplayer (I700): PC-98 PMD and FMP songs, BSD-2-Clause sources behind the shared GPL-plugin gate. Host only.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# 98fmplayer (I700): PC-98 PMD and FMP songs, BSD-2-Clause sources behind the shared GPL-plugin gate. Amiga LoadSeg segment (I1503A).
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/98fmplayer)
 endif()
 
