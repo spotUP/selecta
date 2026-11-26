@@ -26,6 +26,7 @@ struct eupshim {
     EUP_TownsEmulator* dev;
     uint8_t* data;
     FILE* tick;
+    char tickname[48]; // AmigaOS: the temp file is named and removed by us (no tmpfile)
     std::vector<int16_t> fifo; // interleaved stereo
     size_t at;
 };
@@ -41,7 +42,14 @@ struct eupshim* eupshim_open(const uint8_t* song, uint32_t size, uint32_t rate, 
     eupshim* s = new eupshim();
     s->at = 0;
     s->data = static_cast<uint8_t*>(malloc(size));
+#ifdef __amigaos__
+    // tmpfile() is not in every Amiga libc: a per-instance file in T:, removed on close.
+    snprintf(s->tickname, sizeof(s->tickname), "T:eupshim_%08lx.tmp", static_cast<unsigned long>(reinterpret_cast<uintptr_t>(s)));
+    s->tick = fopen(s->tickname, "w+b");
+#else
+    s->tickname[0] = 0;
     s->tick = tmpfile();
+#endif
     if (s->data == nullptr || s->tick == nullptr) {
         if (s->tick != nullptr) fclose(s->tick);
         free(s->data);
@@ -109,6 +117,7 @@ void eupshim_close(struct eupshim* s) {
     delete s->player;
     delete s->dev;
     fclose(s->tick);
+    if (s->tickname[0] != 0) remove(s->tickname);
     free(s->data);
     delete s;
 }

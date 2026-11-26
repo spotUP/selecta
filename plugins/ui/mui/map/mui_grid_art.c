@@ -1,6 +1,7 @@
 #include "mui_grid_art.h"
 
 #include <selecta/gui/gui_image.h>
+#include <selecta/uimodel.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -75,10 +76,12 @@ static int load_thumb(mui_grid_art* g, int64_t album, uint32_t* th) {
     uint32_t len;
     int32_t w = 0, h = 0;
     int ok = 0;
+    int video = sel_uim_art_video_cover(g->art, album);
+    const char* kind = video ? "thumbv144" : GRID_THUMB_KIND; /* I285o4b: the Mac tile row of a cropped video thumbnail */
     if (blob == NULL) {
         return 0;
     }
-    len = g->art->get(g->art->ctx, album, GRID_THUMB_KIND, blob, GRID_THUMB_MAX);
+    len = g->art->get(g->art->ctx, album, kind, blob, GRID_THUMB_MAX);
     if (len > 0u && len <= GRID_THUMB_MAX && sel_gui_thumb_unpack(blob, len, th, (uint32_t)GRID_THUMB_PX, &w, &h) &&
         w == MUI_GRID_THUMB_EDGE && h == MUI_GRID_THUMB_EDGE) {
         ok = 1;
@@ -86,10 +89,10 @@ static int load_thumb(mui_grid_art* g, int64_t album, uint32_t* th) {
         uint32_t* img = g->decode(g->art, album, 0u, &w, &h);
         if (img != NULL) {
             g->decodes++;
-            if (sel_gui_image_fit_square(img, w, h, th, MUI_GRID_THUMB_EDGE)) {
+            if (video ? sel_gui_image_fill_square(img, w, h, th, MUI_GRID_THUMB_EDGE, 1) : sel_gui_image_fit_square(img, w, h, th, MUI_GRID_THUMB_EDGE)) {
                 len = sel_gui_thumb_pack(th, MUI_GRID_THUMB_EDGE, MUI_GRID_THUMB_EDGE, blob, GRID_THUMB_MAX);
                 if (len > 0u && g->art->put != NULL) {
-                    g->art->put(g->art->ctx, album, GRID_THUMB_KIND, blob, len);
+                    g->art->put(g->art->ctx, album, kind, blob, len);
                 }
                 ok = 1;
             }

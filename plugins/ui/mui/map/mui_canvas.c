@@ -466,24 +466,10 @@ mui_art_path mui_canvas_draw_art(mui_canvas* m, sel_gui_rect r, mui_art_path wan
 }
 
 int mui_image_square(const uint32_t* src, int32_t w, int32_t h, uint32_t* dst, int32_t edge) {
-    int32_t side, x0, y0, y;
-    uint32_t* sq;
     if (src == NULL || dst == NULL || w <= 0 || h <= 0 || edge <= 0) {
         return 0;
     }
-    side = w < h ? w : h;
-    x0 = (w - side) / 2;
-    y0 = (h - side) / 2;
-    sq = malloc((size_t)side * (size_t)side * sizeof *sq);
-    if (sq == NULL) {
-        return 0;
-    }
-    for (y = 0; y < side; y++) {
-        memcpy(sq + (size_t)y * (size_t)side, src + (size_t)(y0 + y) * (size_t)w + (size_t)x0, (size_t)side * sizeof *sq);
-    }
-    sel_gui_image_scale(sq, side, side, dst, edge, edge);
-    free(sq);
-    return 1;
+    return sel_gui_image_fill_square(src, w, h, dst, edge, 0);
 }
 
 /* I1440q4: AGA cover. 3 levels per channel = a 27 colour cube; a 4 x 4 ordered dither picks the level, so the 68020 does three adds,

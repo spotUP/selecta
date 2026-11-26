@@ -179,7 +179,9 @@ static int load_album(art_job* j, int64_t album, const char* thumb_kind, uint32_
     uint32_t len = 0u;
     uint8_t* blob;
     int32_t w = 0, h = 0;
+    int video = sel_uim_art_video_cover(j->src, album);
 
+    if (video) thumb_kind = "thumbv144"; /* I285o4b: own tile row, so tiles fitted before the crop rebuild */
     blob = fetch(j->src, album, thumb_kind, &len);
     if (blob != NULL) {
         int ok = sel_gui_thumb_unpack(blob, len, px, DESK_ART_TILE_EDGE * DESK_ART_TILE_EDGE, &w, &h) &&
@@ -196,7 +198,7 @@ static int load_album(art_job* j, int64_t album, const char* thumb_kind, uint32_
         if (img != NULL) {
             uint8_t* out = (uint8_t*)malloc(ART_THUMB_MAX);
             j->decodes++;
-            if (out != NULL && sel_gui_image_fit_square(img, w, h, px, DESK_ART_TILE_EDGE)) {
+            if (out != NULL && (video ? sel_gui_image_fill_square(img, w, h, px, DESK_ART_TILE_EDGE, 1) : sel_gui_image_fit_square(img, w, h, px, DESK_ART_TILE_EDGE))) {
                 len = sel_gui_thumb_pack(px, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE, out, ART_THUMB_MAX);
                 if (len > 0u) {
                     j->src->put(j->src->ctx, album, thumb_kind, out, len);
@@ -475,8 +477,9 @@ static void big_worker(void* ctx) {
         uint32_t* img = desk_image_decode(blob, len, &w, &h);
         free(blob);
         if (img != NULL) {
+            int video = b->frame == 0 && sel_uim_art_video_cover(b->src, b->album);
             b->px = (uint32_t*)malloc((size_t)b->edge * (size_t)b->edge * sizeof *b->px);
-            if (b->px != NULL && !sel_gui_image_fit_square(img, w, h, b->px, b->edge)) {
+            if (b->px != NULL && !(video ? sel_gui_image_fill_square(img, w, h, b->px, b->edge, 1) : sel_gui_image_fit_square(img, w, h, b->px, b->edge))) {
                 free(b->px);
                 b->px = NULL;
             }

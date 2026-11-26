@@ -188,6 +188,7 @@ static int on_entry(void* ctx, const sel_keygen_entry* e) {
     song.artist = t->artist;
     song.album = song.md5 = "";
     song.name = t->name;
+    song.group = strcmp(t->artist, UNKNOWN_ARTIST) != 0 ? t->artist : NULL; /* I1521a: the release group is the Group level too */
     song.size = 0; /* the list has no sizes */
     s->st->listing_rows++;
     if (!s->cat->song(s->host, &song)) {

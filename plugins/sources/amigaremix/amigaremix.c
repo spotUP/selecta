@@ -40,11 +40,13 @@ static int play_url(const sel_host* host, const char* path, char* out, size_t n)
 static const sel_source g_src = {
     "amigaremix", "AmigaRemix", SITE_HOME,
     "Remixes of Amiga game and chip music from AmigaRemix; found by searching the site and streamed as mp3.",
-    g_tags, NULL, parse, NULL, url_of, NULL, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS,
+    g_tags, parse, NULL, url_of, NULL, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS,
     NULL, play_url,
     search,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* video_url (I285g-2) */
+    NULL, /* extras (I285o3) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

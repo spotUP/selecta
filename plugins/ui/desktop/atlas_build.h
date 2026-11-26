@@ -73,6 +73,7 @@ const sel_gui_atlas* desk_atlas_baked(int family, int pixel_size, int ydiv);
 #ifndef SEL_DESKTOP_NO_TTF /* the 68k image does not embed them (I587) */
 extern const unsigned char sel_font_inter_regular[];
 extern const unsigned char sel_font_inter_semibold[];
+extern const unsigned char sel_font_inter_light[]; /* I1522 LOOK8: the TV Ambient clock (mockup weight 300) */
 #endif
 
 #endif

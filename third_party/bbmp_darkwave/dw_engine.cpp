@@ -19,7 +19,9 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
+#if defined(__SSE3__) || defined(__SSE2__)
 #include <pmmintrin.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -116,8 +118,10 @@ extern "C" int dw_open(const uint8_t* data, size_t size, uint32_t rate, dw_info*
 extern "C" int dw_start(void) {
   if (!g_studio) return 0;
   // as the studio's audio thread would: numbers too small to matter are zero
+#if defined(__SSE3__) || defined(__SSE2__)
   _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
   _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
+#endif
   g_left.assign(kBlock, 0.0);
   g_right.assign(kBlock, 0.0);
   g_pcm.assign(kBlock * 2, 0);

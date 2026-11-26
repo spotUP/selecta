@@ -29,7 +29,7 @@ target_include_directories(selecta_library PUBLIC ${PROJECT_SOURCE_DIR}/include 
 # SQLite, schema v1 with migrations, the memsys5 heap and the worker with its SPSC queues. The
 # Amiga build runs requests on the caller's task until the library subtask (Phase 12).
 add_subdirectory(${PROJECT_SOURCE_DIR}/third_party/sqlite ${CMAKE_BINARY_DIR}/third_party/sqlite)
-target_sources(selecta_library PRIVATE db/amiga_vfs.c db/appdir.c db/db.c db/index.c db/schema.c db/worker.c db/search.c db/search_cache.c db/scan.c db/user.c db/folders.c db/fetch.c db/rating_push.c db/pin.c db/vote_push.c db/lyrics_fetch.c db/job.c db/genre.c db/art.c db/songdb.c db/srcmirror.c db/items.c db/similar.c db/duplicates.c db/art_scrape.c db/deepsid_info.c db/deepsid_list.c db/testgen.c db/test_slow.c devilbox_loudness.c devilbox_lyrics.c stream_open.c record_name.c songlen.c uadedata.c meta_utf8.c radio.c composer.c uadedb.c siinfo_lines.c xxh32.c lyrics.c query.c regex.c share.c)
+target_sources(selecta_library PRIVATE db/amiga_vfs.c db/appdir.c db/db.c db/index.c db/schema.c db/worker.c db/search.c db/search_cache.c db/scan.c db/user.c db/folders.c db/fetch.c db/rating_push.c db/pin.c db/vote_push.c db/lyrics_fetch.c db/job.c db/genre.c db/art.c db/songdb.c db/srcmirror.c db/items.c db/similar.c db/duplicates.c db/art_scrape.c db/deepsid_info.c db/deepsid_list.c db/testgen.c db/test_slow.c vgm_chips.c sid_chips.c devilbox_loudness.c devilbox_lyrics.c stream_open.c record_name.c songlen.c uadedata.c meta_utf8.c radio.c composer.c uadedb.c siinfo_lines.c xxh32.c lyrics.c query.c regex.c share.c)
 target_include_directories(selecta_library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/db)
 # The test knobs and stream_open.c call usleep and popen, net/backoff.c calls nanosleep with struct timespec, and net/devilbox.c calls fchmod; -std=c99 hides all of them on glibc (I990b, I787 items.c, I1130b, CI run 42250330619 backoff.c, CI run 42254434695 devilbox.c); _DEFAULT_SOURCE restores them, ignored on macOS.
 set_source_files_properties(db/test_slow.c db/items.c stream_open.c net/backoff.c net/devilbox.c sources/sync_net.c PROPERTIES COMPILE_DEFINITIONS _DEFAULT_SOURCE)
@@ -40,7 +40,7 @@ endif()
 
 # Network (plan 2026-10-25-m3-library.md Phase 3, D-M3-4): the socket table with the guard and host
 # map (one file per OS under src/core/) and the HTTP/1.1 client on top of it.
-target_sources(selecta_library PRIVATE ${SEL_NET_SOURCE} net/netpolicy.c net/http.c net/tls_gate.c net/ftp.c net/mirrors.c net/backoff.c net/devilbox.c md5.c entropy.c support.c cache.c zip_member.c sysfile.c sysfile_fetch.c)
+target_sources(selecta_library PRIVATE ${SEL_NET_SOURCE} net/netpolicy.c net/http.c net/tls_gate.c net/ftp.c net/mirrors.c net/backoff.c net/devilbox.c net/pi_helper.c md5.c entropy.c support.c cache.c zip_member.c sysfile.c sysfile_fetch.c)
 # I1470: the saved DEViLBOX login in the Mac Keychain behind Touch ID; every other platform keeps the 0600 token file.
 if(APPLE)
   enable_language(OBJC)

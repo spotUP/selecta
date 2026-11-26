@@ -7,6 +7,8 @@
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
+#include "probe.h"
+
 #include "st_machine.h"
 
 #include <stdint.h>
@@ -65,11 +67,6 @@ static uint8_t* read_file(const char* path, size_t* len) {
     }
     fclose(f);
     return buf;
-}
-
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    (void)data;
-    return has_ext(name, "spm") && size > 64u ? SEL_PROBE_YES : SEL_PROBE_NO;
 }
 
 static void rp_close(void* state) {
@@ -194,48 +191,27 @@ static const sel_tag* rp_metadata(void* state) {
     s->meta[1].value = 0;
     return s->meta;
 }
-
-static const char g_companions[] = "*.spm>*.sps";
-static const sel_tag g_sysfile[] = {
-    {SEL_RP_SYSFILE_NAME, (uintptr_t) "StonePlayer_Hard.bin"},
-    {SEL_RP_SYSFILE_LABEL, (uintptr_t) "StoneTracker player"},
-    {SEL_RP_SYSFILE_HINT, (uintptr_t) "StonePlayer_Hard.bin is in stonefree2.lha on Aminet (mus/edit). Unpack Players.LHS with StoneEx, pick the .bin."},
-    {SEL_RP_SYSFILE_SHA256, (uintptr_t) "16d70adb7f09fdf3fc7786f4b7cc7c988073c160ce9879e86c98b61e89f0c15c"},
-    {SEL_RP_SYSFILE_SIZE, 83248},
-    {SEL_RP_SYSFILE_URLS, (uintptr_t) "https://aminet.net/mus/edit/stonefree2.lha"},
-    {SEL_TAG_END, 0}};
-static sel_tag g_hooks[15];
+static sel_tag g_hooks[20];
 static sel_tag g_desc[5];
 
-static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
-    t->tag = tag;
-    t->value = value;
-}
-
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
+    size_t k;
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "stonetracker");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "spm");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_PRIORITY, 10);
-    set(&g_hooks[12], SEL_RP_SYSFILE, (uintptr_t)g_sysfile);
-    set(&g_hooks[13], SEL_RP_COMPANIONS, (uintptr_t)g_companions);
-    set(&g_hooks[14], SEL_TAG_END, 0);
+    k = stonetracker_static_hooks(g_hooks); /* NAME..PRIORITY, shared with the Amiga manifest (probe.c) */
+    stonetracker_set_tag(&g_hooks[k++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    stonetracker_set_tag(&g_hooks[k++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    stonetracker_set_tag(&g_hooks[k++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    stonetracker_set_tag(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    stonetracker_set_tag(&g_hooks[k++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    stonetracker_set_tag(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    stonetracker_set_tag(&g_hooks[k], SEL_TAG_END, 0);
 
-    set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
-    set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "stonetracker");
-    set(&g_desc[2], SEL_PLUGIN_VERSION, 1);
-    set(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
-    set(&g_desc[4], SEL_TAG_END, 0);
+    stonetracker_set_tag(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
+    stonetracker_set_tag(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "stonetracker");
+    stonetracker_set_tag(&g_desc[2], SEL_PLUGIN_VERSION, 1);
+    stonetracker_set_tag(&g_desc[3], SEL_PLUGIN_TAGS, (uintptr_t)g_hooks);
+    stonetracker_set_tag(&g_desc[4], SEL_TAG_END, 0);
     return g_desc;
 }

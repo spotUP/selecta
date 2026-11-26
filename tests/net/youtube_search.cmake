@@ -109,7 +109,7 @@ need("cached playlist hit" "${o}${e}" "youtube:PLabc_123-x[^\n]*YouTube playlist
 # stream itself (a dead local port) fails after the resolve, which is not what this row checks.
 foreach(link "https://www.youtube.com/watch?v=ccccccccccc&t=5" "https://youtu.be/ddddddddddd?si=x" "https://music.youtube.com/watch?v=eeeeeeeeeee")
   file(REMOVE "${dir}/argv.log")
-  file(WRITE "${dir}/o.sel" "OPEN ${link}\n@sleep 300\n@stream_source\n@source_stats youtube\n")
+  file(WRITE "${dir}/o.sel" "PREF_SET sources.youtube_video off\nOPEN ${link}\n@sleep 300\n@stream_source\n@source_stats youtube\n")
   execute_process(COMMAND "${CLI}" script "${dir}/o.sel" --db "${db}"
     OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
   need("resolve ran for ${link}" "${o}${e}" "STREAMSOURCE resolves=1")

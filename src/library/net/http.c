@@ -4,6 +4,7 @@
 #include "http.h"
 
 #include "net.h"
+#include "pi_helper.h"
 #include "tls.h"
 
 #include <ctype.h>
@@ -689,6 +690,13 @@ sel_http_err sel_http_request(const sel_http_req* req, sel_http_sink sink, void*
     strcpy(cur, req->url);
     for (;;) {
         url_parts u;
+        /* I1530e (plan B-T4): with Secure Web Through Pi Helper on and the helper healthy, an https GET goes to the
+         * helper's /fetch route as plain http; every other request, and every request while it is off or down, stays
+         * direct. Each redirect hop passes here again. The route is GET only (tools/pi/pi_routes.py), so a write
+         * keeps the direct path. */
+        if (!with_body && sel_pi_tls_route(next, sizeof next, cur)) {
+            strcpy(cur, next);
+        }
         if (!parse_url(cur, &u)) {
             err = SEL_HTTP_E_URL;
             break;

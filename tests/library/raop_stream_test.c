@@ -1,9 +1,12 @@
 /* I892c2: RAOP sender driver for the raop-stream test. tests/net/raop_server.py starts this program against its fixture
  * receiver: `raop_stream_test <port> <pcm file>`. Plays the whole file (interleaved int16 stereo, whole packets) through
- * raop_session and prints raop_packets_sent; the server compares what it decrypted with the file. */
+ * raop_session and prints raop_packets_sent; the server compares what it decrypted with the file. I1390c: before the
+ * audio it sends song details and a cover (PNG signature + bytes 0..255), after it the progress; the server checks the
+ * bodies. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #include "raop/raop_session.h"
@@ -24,6 +27,9 @@ static int test_rng(void *ctx, unsigned char *out, size_t len) {
 int main(int argc, char **argv) {
     static raop_session s;
     static int16_t pcm[RAOP_FRAMES * 2];
+    static const uint8_t png_sig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+    static uint8_t cover[8 + 256];
+    uint32_t song_start;
     uint32_t seed = 0x9E3779B9u;
     raop_stats st;
     FILE *f;
@@ -40,11 +46,18 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (raop_session_set_volume(&s, -150) != 0) return 1;
+    if (raop_session_set_metadata(&s, "That Meme Again", "Virgill", "Selecta Test") != 0) return 1;
+    memcpy(cover, png_sig, sizeof png_sig);
+    for (n = 0; n < 256; n++) cover[8 + n] = (uint8_t)n;
+    n = 0;
+    if (raop_session_set_cover(&s, cover, sizeof cover) != 0) return 1;
+    song_start = s.timestamp;
     while (fread(pcm, sizeof pcm, 1, f) == 1) {
         if (raop_session_send(&s, pcm) != 0) return 1;
         n++;
         nanosleep(&gap, NULL);
     }
+    if (raop_session_set_progress(&s, song_start, s.timestamp, s.timestamp) != 0) return 1;
     if (raop_session_flush(&s) != 0) return 1;
     raop_session_close(&s);
     raop_stats_get(&st);

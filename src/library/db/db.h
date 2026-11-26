@@ -36,7 +36,8 @@ enum {
     SEL_LIB_REQ_ART = 13,       /* payload: sel_art_op*; albums and artwork rows (DUI-P2-4) */
     SEL_LIB_REQ_SRCSTATE = 14,  /* payload: sel_srcstate_op*; a source's sync state blob (I894a6) */
     SEL_LIB_REQ_SEARCH_SOURCES = 15, /* I1231: one FTS query over several sources' rows, grouped by source (sel_lib_job) */
-    SEL_LIB_REQ_SEARCH_CACHE = 16    /* payload: sel_searchcache_op*; the live search result cache (I1231b) */
+    SEL_LIB_REQ_SEARCH_CACHE = 16,   /* payload: sel_searchcache_op*; the live search result cache (I1231b) */
+    SEL_LIB_REQ_MERGE_ORIGIN = 17    /* payload: sel_merge_origin_out* or NULL; merges each online row into its saved file row (sticker origin), file wins (I285n2b) */
 };
 
 /* One genre_cache operation (SEL_LIB_REQ_GENRE). The reply is INT [0] 1 = done and found/stored, 0 = not found
@@ -71,6 +72,7 @@ enum {
 enum { SEL_ART_FIND = 1, SEL_ART_GET, SEL_ART_PUT, SEL_ART_STORE, SEL_ART_ARTIST /* I476: albums.artist of `album` into data/cap, reply 1 when it has one */,
        SEL_ART_NEXT_MISSING /* I1003a: the first albums row after `album` with a name, an artist, no 'cover' artwork and no scrape_miss row newer than `len` (epoch seconds); data = "name\0artist\0"; reply = its id, 0 = none */,
        SEL_ART_KINDS /* I1384b: which stills the artwork of `album` holds: reply = mask, bit 0 = 'cover', bit n = 'dz<n>' (n 1..7), SEL_ART_KIND_VIDEO = a 'dz_video' link row */,
+       SEL_ART_ALBUM_NAME /* I1390a: albums.name of `album` into data/cap, reply 1 when it has one */,
        SEL_ART_DS_KEY /* I1440h: the DeepSID key (`hvsc:<path>`, sel_deepsid_key) of the song `ref` into data/cap; reply 1 when it has one */,
        SEL_ART_SONG_META /* I1401: songs.name and songs.artist of the song `ref` into data/cap as "name\0artist\0"; reply 1 when both are non-empty */,
        SEL_ART_META_KEY /* I1465a: the meta key (sel_meta_key) of the song `ref` into data/cap; reply 1 */ };
@@ -150,7 +152,7 @@ enum {
     SEL_USER_SONG_TITLE,        /* DUI-P4-18: value = song key or path; out = its catalogue title; reply [2] = 1 when it has one */
     SEL_USER_SONG_GROUP,        /* I258: value = song key or path; out = its album, else its source; reply [2] = 1 when the song is catalogued */
     SEL_USER_SONG_META,         /* I678h3: value = song key or path; out = "artist\0album\0album id\0composer canon\0" (empty strings when absent); reply [2] = 1 when the song is catalogued */
-    SEL_USER_SONG_BRIEFS,       /* I782: value = song keys, each NUL terminated, then "\0"; out = per key "title\0artist\0album\0album id\0"; reply [2] = songs written */
+    SEL_USER_SONG_BRIEFS,       /* I782: value = song keys, each NUL terminated, then "\0"; out = per key "title\0artist\0album\0album id\0year\0group\0"; reply [2] = songs written */
     SEL_USER_FOLDER_COUNTS,/* I178: reply [2..5] = folders, playlists in folders, playlists, playlist entries */
     SEL_USER_FOLDER_PLAYLISTS, /* I178: at = folder id (0 = all); out = "id\0name\0" pairs then "\0"; reply [2] = playlists */
     SEL_USER_PLAYLIST_KEYS,/* I178: at = playlist id; out = song keys, each NUL terminated, then "\0"; reply [2] = keys */
@@ -276,6 +278,7 @@ typedef struct sel_scan_row {
     int64_t size;
     int32_t duration_ms; /* 0 = unknown */
     int32_t year;        /* 0 = unknown */
+    const char* publisher; /* I1521a: group or publisher, NULL or "" = keep the stored value */
 } sel_scan_row;
 
 typedef struct sel_scan_batch {
@@ -303,6 +306,13 @@ typedef struct sel_move {
     const char* from;
     const sel_scan_row* to;
 } sel_move;
+
+/* SEL_LIB_REQ_MERGE_ORIGIN payload (I285n2j3): the worker writes one "<file key>\t<origin key>\n" line per re-keyed missing file into
+ * text (cap bytes, NUL-ended; a line that does not fit is left out), so the engine can retarget queue entries. */
+typedef struct sel_merge_origin_out {
+    char* text;
+    size_t cap;
+} sel_merge_origin_out;
 
 /* Side data for songs that already have a row (HVSC Songlengths.md5 and STIL, I162). `duration_ms` > 0
  * and a non-empty `md5` replace the song's values; every sticker is stored under the song key in the
@@ -342,7 +352,7 @@ enum {
 };
 
 /* Schema version this build writes (PRAGMA user_version after migration). */
-#define SEL_LIB_SCHEMA_VERSION 27
+#define SEL_LIB_SCHEMA_VERSION 30
 /* I625a8e: file name of the prebuilt empty database (tools/library_template_bake.c). sel_library_open copies it, from the directory
  * of the database path, when that database does not exist, instead of running the 65 DDL statements of SCHEMA_FINAL. */
 #define SEL_LIBTEMPLATE_NAME "library-template.db"
@@ -440,6 +450,9 @@ int sel_library_tag_edit(sel_library* lib, const char* key, const char* field, c
 #define SEL_STICKER_VALUE_MAX 256u /* longest sticker value kept, with its NUL */
 int sel_library_sticker_set(sel_library* lib, const char* key, const char* name, const char* value);
 int sel_library_sticker_get(sel_library* lib, const char* key, const char* name, char* out, uint32_t cap);
+/* I1521a-HVSCONLINE: writes the stickers chip.<chip1> and chip.<chip2> (NULL or "" skips one) = clock in Hz of song `key`, the way a
+ * scan's annotate_chips does; a sticker that already holds the value is not rewritten. 2 = wrote, 1 = nothing to write, 0 = failed. */
+int sel_library_chip_fill(sel_library* lib, const char* key, const char* chip1, const char* chip2, uint32_t clock_hz);
 /* One sticker of many keys in one request: out gets one NUL terminated value per key ("" when absent), as many as fit; *done = keys answered. 1 on success. */
 int sel_library_sticker_get_many(sel_library* lib, const char* name, const char* keys, char* out, uint32_t cap, uint32_t* done);
 int sel_library_sticker_del(sel_library* lib, const char* key, const char* name);
@@ -496,9 +509,9 @@ int sel_library_song_total(sel_library* lib, uint32_t* total);
 int sel_library_song_title(sel_library* lib, const char* ref, char* out, size_t cap);
 /* I258: the group a song sits under in the Queue page: its album, else its source; 1 when the song is catalogued, else 0 and out empty. */
 int sel_library_song_group(sel_library* lib, const char* ref, char* out, size_t cap);
-/* I678h3: the artist, album, album id (decimal, "" when the album is not in the albums table) and first composer canon of one song, each NUL terminated, so a track row links to the pages the db row names; 1 when catalogued. */
+/* I678h3: the artist, album, album id (decimal, "" when the album is not in the albums table) and first composer canon of one song, then (I1522-LOOK7) its length in ms as decimal text ("0" when unknown), each NUL terminated, so a track row links to the pages the db row names; 1 when catalogued. */
 int sel_library_song_meta(sel_library* lib, const char* ref, char* out, size_t cap);
-/* I782: title, artist, album and album id of many songs in one request (see SEL_USER_SONG_BRIEFS); *done = songs written. 1 on success. */
+/* I782: title, artist, album, album id, year and group (I1521a-DRILLCOL) of many songs in one request (see SEL_USER_SONG_BRIEFS); *done = songs written. 1 on success. */
 int sel_library_song_briefs(sel_library* lib, const char* keys, char* out, size_t cap, uint32_t* done);
 /* I782: the calling thread's requests never wait. With `on`, sel_library_request takes the call lock only if it is free and otherwise fails
  * at once (counted in sel_library_deferred), so a draw path never queues behind a sync. Returns the previous setting. */
@@ -802,6 +815,12 @@ int sel_library_collection(sel_library* lib, uint32_t kind, const char* key, uin
 int sel_library_source_drill(sel_library* lib, const char* source, uint32_t level, const char* a, const char* b, uint32_t skip,
                              uint32_t limit, sel_collection_row_fn fn, void* ctx);
 
+/* I1521a: scope radio. Up to `want` random song keys of one browse node, written to `out` as "key\0key\0...\0". `facet` is the drill kind
+ * ("" whole source, "format", "artist", "year", "group", "album", "chip"), `value` its value, `artist` narrows format/year/chip ("" any).
+ * `source` may be "*a,b" (All sources). One COUNT, then one OFFSET pick per song on the node's index. Returns the keys written, -1 on error. */
+int sel_library_drill_random(sel_library* lib, const char* source, const char* facet, const char* value, const char* artist, uint32_t seed,
+                             uint32_t want, char* out, size_t cap);
+
 /* Every song format of the catalogue with its song count (I615c), most songs first: calls `fn(ctx, format, songs)` each. Returns the
  * number of formats, or -1 without a library. */
 typedef void (*sel_format_list_fn)(void* ctx, const char* format, uint32_t songs);
@@ -864,7 +883,9 @@ int sel_library_same_tune(sel_library* lib, const char* song_key, sel_same_tune_
 int sel_library_hash_local(sel_library* lib);
 /* The song OPEN plays for `song_key`: the best source among the songs with the same md5 (D-M3-14), which is
  * `song_key` itself when it is the best. A local best source comes back as its plain path, a remote one as its key
- * (the form read_song opens). 0 when the song has no md5 or is unknown. */
+ * (the form read_song opens). An online key with no md5 twin falls back to the saved local file that owns it by sticker origin,
+ * when that file exists (I285n2d2). A local song whose file is gone and that has a sticker origin plays that origin key and
+ * returns 2, so OPEN can say the file is missing (I285n2j). 0 when the song has no md5 or is unknown. */
 int sel_library_best_source(sel_library* lib, const char* song_key, char* out, size_t cap);
 /* I847a: fills an open library with the deterministic perf catalogue of `songs` rows (testgen.c). 1 on success. */
 int sel_library_gen(sel_library* lib, uint32_t songs);

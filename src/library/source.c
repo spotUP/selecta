@@ -177,6 +177,19 @@ static size_t url_host_prefix(const char* ref, const char** rest, const char** k
     return 0;
 }
 
+int sel_song_url_of_key(const char* key, char* out, size_t n) {
+    char src[64], path[SEL_SONG_KEY_MAX];
+    const sel_source* s;
+
+    if (out == NULL || n == 0 || key == NULL || !sel_song_key_split(key, src, sizeof src, path, sizeof path)) {
+        return 0;
+    }
+    sel_source_register_builtin();
+    s = sel_source_find(src);
+    out[0] = '\0';
+    return s != NULL && s->url != NULL && s->url(path, out, n) && out[0] != '\0';
+}
+
 int sel_song_key_of_url(const char* ref, char* out, size_t n) {
     const char* p;
     const char* kp;
@@ -337,6 +350,21 @@ int sel_source_key_pipe_seek(const char* key) {
     return sel_source_is_stream(id) && (sel_source_find(id)->flags & SEL_SOURCE_PIPE_SEEK) != 0;
 }
 
+int sel_source_extras(const sel_host* host, const char* key, sel_song_extras* out) {
+    char id[SEL_SOURCE_ID_MAX];
+    const char* colon = key != NULL ? strchr(key, ':') : NULL;
+    size_t len = colon != NULL ? (size_t)(colon - key) : 0;
+    const sel_source* s;
+
+    if (len == 0 || len >= sizeof id || colon[1] == '/' || colon[1] == '\0') {
+        return 0;
+    }
+    memcpy(id, key, len);
+    id[len] = '\0';
+    s = sel_source_find(id);
+    return s != NULL && s->extras != NULL ? s->extras(host, colon + 1, out) : 0;
+}
+
 const char* sel_source_stream_name(const char* key) {
     char id[SEL_SOURCE_ID_MAX];
     const char* colon = key != NULL ? strchr(key, ':') : NULL;
@@ -383,6 +411,38 @@ int sel_source_stream_url(const sel_host* host, const char* key, char* out, size
         }
     }
     return 1;
+}
+
+int sel_source_video_url(const sel_host* host, const char* key, uint32_t quality, char* out, size_t n) {
+    char id[SEL_SOURCE_ID_MAX];
+    const char* colon = key != NULL ? strchr(key, ':') : NULL;
+    size_t len = colon != NULL ? (size_t)(colon - key) : 0;
+    const sel_source* src;
+
+    if (len == 0 || len >= sizeof id || colon[1] == '/' || colon[1] == '\0' || out == NULL || n == 0u) {
+        return 0;
+    }
+    memcpy(id, key, len);
+    id[len] = '\0';
+    src = sel_source_is_stream(id) ? sel_source_find(id) : NULL;
+    return src != NULL && src->video_url != NULL && src->video_url(host, colon + 1, quality, out, n);
+}
+
+void sel_source_video_cancel(const sel_host* host, const char* key) {
+    char id[SEL_SOURCE_ID_MAX];
+    const char* colon = key != NULL ? strchr(key, ':') : NULL;
+    size_t len = colon != NULL ? (size_t)(colon - key) : 0;
+    const sel_source* src;
+
+    if (len == 0 || len >= sizeof id || colon[1] == '/' || colon[1] == '\0') { /* the same keys sel_source_video_url hands on: one cancel, one lookup */
+        return;
+    }
+    memcpy(id, key, len);
+    id[len] = '\0';
+    src = sel_source_is_stream(id) ? sel_source_find(id) : NULL;
+    if (src != NULL && src->video_url != NULL) {
+        (void)src->video_url(host, NULL, 0u, NULL, 0u);
+    }
 }
 
 static uint32_t g_search_runs;

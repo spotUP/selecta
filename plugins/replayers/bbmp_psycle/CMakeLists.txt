@@ -4,19 +4,47 @@
 # process (the helper keeps process-wide singletons). GPL, so a loadable module under SELECTA_GPL_PLUGINS; the MIT core never
 # links it. Host only: C++14 engine with dlopen'd plugin libraries (exemption in ledger row I710u, RULES 4a).
 set(BBPSY_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_psycle")
-set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
-set(BBPSY_STAGE "${SEL_MODULE_OUTPUT_DIR}/bbmp_psycle")
-file(GLOB_RECURSE BBPSY_SOURCES CONFIGURE_DEPENDS "${BBPSY_DIR}/src/*" "${BBPSY_DIR}/bbmp/*" "${PROJECT_SOURCE_DIR}/third_party/patches/bbmp_psycle/*")
-add_custom_command(OUTPUT "${BBPSY_STAGE}/bin/bbmp-psycle"
-  COMMAND /bin/sh -c "JOBS=2 nice -n 19 \"${BBPSY_DIR}/build.sh\" \"${BBPSY_STAGE}\" \"${CMAKE_CURRENT_BINARY_DIR}/work\" > \"${CMAKE_CURRENT_BINARY_DIR}/build.log\" 2>&1 || { tail -n 20 \"${CMAKE_CURRENT_BINARY_DIR}/build.log\"; exit 1; }"
-  COMMAND ${CMAKE_COMMAND} -E remove_directory "${CMAKE_CURRENT_BINARY_DIR}/work"
-  COMMAND ${CMAKE_COMMAND} -E copy "${PROJECT_SOURCE_DIR}/third_party/bbmp_psycle/COPYING" "${BBPSY_STAGE}/COPYING.bbmp"
-  DEPENDS "${BBPSY_DIR}/build.sh" ${BBPSY_SOURCES}
-  COMMENT "bbmp_psycle: building the Psycle helper and its 64 native plugins (a few minutes)" VERBATIM)
-add_custom_target(bbmp_psycle_helper DEPENDS "${BBPSY_STAGE}/bin/bbmp-psycle")
+if(SEL_AMIGA)
+  enable_language(CXX)
+  # The prepared tree (vendored sources + patches, no compile) is made at configure time; the engine is compiled into the module.
+  set(BBPSY_WORK "${CMAKE_CURRENT_BINARY_DIR}/work")
+  execute_process(COMMAND ${CMAKE_COMMAND} -E env SEL_AMIGA=1 PREPARE_ONLY=1 /bin/sh "${BBPSY_DIR}/build.sh" "${CMAKE_CURRENT_BINARY_DIR}/out" "${BBPSY_WORK}"
+    RESULT_VARIABLE BBPSY_PREP OUTPUT_QUIET ERROR_VARIABLE BBPSY_PREP_ERR)
+  if(NOT BBPSY_PREP EQUAL 0)
+    message(FATAL_ERROR "bbmp_psycle: preparing the Psycle tree failed: ${BBPSY_PREP_ERR}")
+  endif()
+  set(BBPSY_H "${BBPSY_WORK}/psycle/src/psycle/host")
+  set(BBPSY_U "${BBPSY_WORK}/universalis/src/universalis")
+  set(BBPSY_ENGINE)
+  foreach(f AudioDriver FileIO Instrument internal_machines Machine Player Plugin Preset Sampler Song XMInstrument XMSampler ExclusiveLock InstPreview LoaderHelper)
+    list(APPEND BBPSY_ENGINE "${BBPSY_H}/${f}.cpp")
+  endforeach()
+  file(GLOB BBPSY_HELPERS "${BBPSY_WORK}/psycle-helpers/src/psycle/helpers/*.cpp")
+  list(APPEND BBPSY_ENGINE ${BBPSY_HELPERS}
+    ${BBPSY_U}/exception.cpp ${BBPSY_U}/compiler/exception.compiler.cpp ${BBPSY_U}/compiler/typenameof.cpp ${BBPSY_U}/cpu/exception.cpu.cpp
+    ${BBPSY_U}/os/clocks.cpp ${BBPSY_U}/os/exception.os.cpp ${BBPSY_U}/os/loggers.cpp ${BBPSY_U}/os/terminal.cpp
+    ${BBPSY_U}/stdlib/exception.stdlib.cpp "${BBPSY_DIR}/bbmp/host.cpp" "${BBPSY_DIR}/bbmp/bbmp-psycle.cpp")
+  set(BBPSY_INC "${BBPSY_DIR}/bbmp/compat" "${BBPSY_DIR}/bbmp/compat/host" "${BBPSY_DIR}/bbmp" "${BBPSY_WORK}/psycle/src" "${BBPSY_WORK}/psycle-helpers/src"
+    "${BBPSY_WORK}/universalis/src" "${BBPSY_WORK}/diversalis/src" "${BBPSY_WORK}/psycle-plugins/src")
+  sel_add_plugin(bbmp_psycle 1 adapter.c probe.c ${BBPSY_ENGINE} AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES ${BBPSY_INC})
+  target_compile_options(sel_seg_bbmp_psycle PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w -fpermissive -fexceptions -frtti -DWINAMP_PLUGIN -DSEL_AMIGA -include "${BBPSY_DIR}/bbmp/compat/amiga.hpp" -include "${BBPSY_DIR}/bbmp/compat/compat.hpp">)
+  set_target_properties(sel_seg_bbmp_psycle PROPERTIES CXX_STANDARD 14)
+  target_link_libraries(sel_seg_bbmp_psycle PRIVATE stdc++)
+else()
+  set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
+  set(BBPSY_STAGE "${SEL_MODULE_OUTPUT_DIR}/bbmp_psycle")
+  file(GLOB_RECURSE BBPSY_SOURCES CONFIGURE_DEPENDS "${BBPSY_DIR}/src/*" "${BBPSY_DIR}/bbmp/*" "${PROJECT_SOURCE_DIR}/third_party/patches/bbmp_psycle/*")
+  add_custom_command(OUTPUT "${BBPSY_STAGE}/bin/bbmp-psycle"
+    COMMAND /bin/sh -c "JOBS=2 nice -n 19 \"${BBPSY_DIR}/build.sh\" \"${BBPSY_STAGE}\" \"${CMAKE_CURRENT_BINARY_DIR}/work\" > \"${CMAKE_CURRENT_BINARY_DIR}/build.log\" 2>&1 || { tail -n 20 \"${CMAKE_CURRENT_BINARY_DIR}/build.log\"; exit 1; }"
+    COMMAND ${CMAKE_COMMAND} -E remove_directory "${CMAKE_CURRENT_BINARY_DIR}/work"
+    COMMAND ${CMAKE_COMMAND} -E copy "${PROJECT_SOURCE_DIR}/third_party/bbmp_psycle/COPYING" "${BBPSY_STAGE}/COPYING.bbmp"
+    DEPENDS "${BBPSY_DIR}/build.sh" ${BBPSY_SOURCES}
+    COMMENT "bbmp_psycle: building the Psycle helper and its 64 native plugins (a few minutes)" VERBATIM)
+  add_custom_target(bbmp_psycle_helper DEPENDS "${BBPSY_STAGE}/bin/bbmp-psycle")
 
-sel_add_plugin(bbmp_psycle 1 MODULE adapter.c)
-target_link_libraries(sel_module_bbmp_psycle PRIVATE ${CMAKE_DL_LIBS})
-add_dependencies(sel_module_bbmp_psycle bbmp_psycle_helper)
-# The helper folder travels into Selecta.app/Contents/PlugIns/bbmp_psycle (apps/selecta/CMakeLists.txt).
-set_target_properties(sel_module_bbmp_psycle PROPERTIES SEL_MODULE_DATA_DIR "${BBPSY_STAGE}")
+  sel_add_plugin(bbmp_psycle 1 MODULE adapter.c)
+  target_link_libraries(sel_module_bbmp_psycle PRIVATE ${CMAKE_DL_LIBS})
+  add_dependencies(sel_module_bbmp_psycle bbmp_psycle_helper)
+  # The helper folder travels into Selecta.app/Contents/PlugIns/bbmp_psycle (apps/selecta/CMakeLists.txt).
+  set_target_properties(sel_module_bbmp_psycle PROPERTIES SEL_MODULE_DATA_DIR "${BBPSY_STAGE}")
+endif()

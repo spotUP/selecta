@@ -1,0 +1,4 @@
+{
+  "/uhcsearch?format=json&searchtype=ampsearch&searchwords=": {"file": "ampsearch_jogeir.json"},
+  "/uhcsearch?format=json&searchtype=modulessearch&searchwords=": {"file": "modulessearch_chip.json"}
+}

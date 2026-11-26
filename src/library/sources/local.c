@@ -6,6 +6,8 @@
 #include "../../engine/claims.h"
 
 #include "../composer.h"
+#include "../vgm_chips.h"
+#include "../sid_chips.h"
 #include "../source.h"
 #include "archive/archive.h"
 #include "dir.h"
@@ -38,6 +40,9 @@ typedef struct scan_row_text {
     char format[TEXT_FORMAT];
 } scan_row_text;
 
+/* I1521a-HVSCCHIP: VGM chip slots, then MOS 6581 and MOS 8580 for PSID/RSID rows. */
+#define CHIP_SLOTS (SEL_VGM_CHIP_N + 2u)
+
 typedef struct scan_state {
     const sel_local_scan_config* cfg;
     sel_local_scan_stats* stats;
@@ -46,6 +51,7 @@ typedef struct scan_state {
     uint32_t stack_n;
     scan_row_text* text;
     sel_scan_row* rows;
+    uint32_t (*chips)[CHIP_SLOTS]; /* I1521a-VGMCHIP: per queued row the VGM chip clocks (then the two SID models), all 0 for any other file */
     uint32_t row_n;
     uint8_t* cover_work; /* I437: unsynchronisation scratch for the ID3 cover reader, allocated on first need */
     size_t cover_work_cap;
@@ -73,6 +79,52 @@ static void copy_text(char* dst, size_t n, const char* src) {
     dst[l] = '\0';
 }
 
+/* I1521a-VGMCHIP: the chips of the VGM rows just written go in as stickers "chip.<Name>" = clock in Hz (the Chip browse level reads them). */
+static void annotate_chips(scan_state* s) {
+    uint32_t i, j;
+
+    for (i = 0; i < s->row_n; i++) {
+        sel_sticker st[CHIP_SLOTS];
+        char name[CHIP_SLOTS][24];
+        char value[CHIP_SLOTS][12];
+        sel_annotation a;
+        sel_annotate_batch b;
+        sel_message reply;
+
+        memset(&a, 0, sizeof a);
+        for (j = 0; j < CHIP_SLOTS; j++) {
+            if (s->chips[i][j] != 0) {
+                snprintf(name[a.sticker_n], sizeof name[0], "chip.%s",
+                         j < SEL_VGM_CHIP_N ? sel_vgm_chip_name(j) : j == SEL_VGM_CHIP_N ? "MOS 6581" : "MOS 8580");
+                snprintf(value[a.sticker_n], sizeof value[0], "%lu", (unsigned long)s->chips[i][j]);
+                st[a.sticker_n].name = name[a.sticker_n];
+                st[a.sticker_n].value = value[a.sticker_n];
+                a.sticker_n++;
+            }
+        }
+        if (a.sticker_n == 0) {
+            continue;
+        }
+        a.path = s->rows[i].path;
+        a.stickers = st;
+        b.source = "local";
+        b.items = &a;
+        b.count = 1;
+        memset(&reply, 0, sizeof reply);
+        sel_library_request(s->cfg->lib, SEL_LIB_REQ_ANNOTATE, &b, &reply);
+    }
+}
+
+/* I1521a-HVSCCHIP: a PSID/RSID row gets its SID model(s) in the two slots after the VGM chips, value = the header's clock. */
+static void scan_sid_chips(const uint8_t* data, size_t size, uint32_t* slots) {
+    const char* m[2];
+    unsigned k, n = sel_sid_chips(data, size, m);
+
+    for (k = 0; k < n; k++) {
+        slots[SEL_VGM_CHIP_N + (strcmp(m[k], "MOS 6581") == 0 ? 0u : 1u)] = sel_sid_clock(data, size);
+    }
+}
+
 static int flush_rows(scan_state* s) {
     sel_scan_batch b;
     sel_message reply;
@@ -91,6 +143,7 @@ static int flush_rows(scan_state* s) {
     }
     s->stats->scan_batches++;
     s->stats->scanned_files += (uint32_t)reply.args[0].v.i;
+    annotate_chips(s);
     s->row_n = 0;
     return 1;
 }
@@ -285,6 +338,9 @@ static int scan_blob_ex(scan_state* s, const uint8_t* data, size_t size, const s
     }
 queue_row:
     scan_cover(s, data, size, t);
+    memset(s->chips[s->row_n], 0, sizeof s->chips[0]);
+    sel_vgm_chips(data, size, s->chips[s->row_n]);
+    scan_sid_chips(data, size, s->chips[s->row_n]);
     r->source = "local";
     r->path = t->path;
     r->name = t->name;
@@ -488,7 +544,8 @@ static int scan_with(const sel_local_scan_config* cfg, sel_local_scan_stats* sta
     s.stack = host->mem_alloc(host, (size_t)SCAN_STACK * SEL_BROWSE_PATH_MAX, SEL_MEM_FAST);
     s.text = host->mem_alloc(host, (size_t)SCAN_BATCH * sizeof *s.text, SEL_MEM_FAST);
     s.rows = host->mem_alloc(host, (size_t)SCAN_BATCH * sizeof *s.rows, SEL_MEM_FAST);
-    if (s.stack != NULL && s.text != NULL && s.rows != NULL &&
+    s.chips = host->mem_alloc(host, (size_t)SCAN_BATCH * sizeof *s.chips, SEL_MEM_FAST);
+    if (s.stack != NULL && s.text != NULL && s.rows != NULL && s.chips != NULL &&
         sel_browse_init(&s.browse, host, SCAN_ENTRIES, SCAN_TEXT_BYTES)) {
         run(&s, arg);
         ok = !s.failed && flush_rows(&s);
@@ -505,6 +562,9 @@ static int scan_with(const sel_local_scan_config* cfg, sel_local_scan_stats* sta
     }
     if (s.rows != NULL) {
         host->mem_free(host, s.rows);
+    }
+    if (s.chips != NULL) {
+        host->mem_free(host, s.chips);
     }
     return ok;
 }
@@ -674,10 +734,12 @@ static int local_search(const sel_host* host, const char* query, sel_search_sink
 
 static const sel_source g_local = {
     "local", "Local files", "", "Folders on this machine.", g_tags,
-    NULL, NULL, NULL, local_url, local_url, NULL, NULL, NULL, SEL_SOURCE_CATALOGUE_SEARCH, NULL, NULL,
+    NULL, NULL, local_url, local_url, NULL, NULL, NULL, SEL_SOURCE_CATALOGUE_SEARCH, NULL, NULL,
     local_search, /* search (I1053a: catalogue) */
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* video_url (I285g-2) */
+    NULL, /* extras (I285o3) */
 };
 
 const sel_source* sel_source_local(void) {

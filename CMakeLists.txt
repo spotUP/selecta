@@ -17,7 +17,8 @@ set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 # I694a: musl hides POSIX (clock_gettime, nanosleep, strdup, strtok_r) under -std=c99 as glibc does; the Emscripten build defines it everywhere.
-if(EMSCRIPTEN)
+# I1530g: the native Linux build (Raspberry Pi selecta-cli) needs the same, or usleep and friends are undeclared under -Werror.
+if(EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_compile_definitions(_DEFAULT_SOURCE)
 endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)

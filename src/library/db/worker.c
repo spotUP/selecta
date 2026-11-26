@@ -9,6 +9,7 @@
 
 #include <string.h>
 #if !defined(SEL_LIBRARY_NO_THREAD)
+#include <time.h> /* nanosleep: usleep is gone from POSIX 2008, so glibc hides it under _POSIX_C_SOURCE 200809L */
 #include <unistd.h>
 #endif
 #if !defined(SEL_LIBRARY_NO_THREAD) && !defined(NDEBUG)
@@ -288,7 +289,10 @@ int sel_library_request(sel_library* lib, uint32_t req, const void* payload, sel
                 SEL_COUNT_ADD(&g_deferred, 1u);
                 return 0;
             }
-            usleep(1000);
+            {
+                struct timespec pause_1ms = {0, 1000000L};
+                nanosleep(&pause_1ms, NULL);
+            }
         }
     } else {
         call_enter(lib);

@@ -1,0 +1,8 @@
+# I285n2c save hook (design section 11 row 3)
+Branch worktree-agent-a449ef5fffae2941f, code commit 8b2831cf (based on main 4406129e). Syntax: cc -fsyntax-only -Werror clean on engine.c, queue.c (log /private/tmp/claude-501/-Users-spot-Code-MusicPlayer/0fda0ae8-8cc5-47a2-bc0f-97ec166aa2ad/scratchpad/syntax.log).
+Files: src/engine/engine.c, src/engine/queue.c/.h (new sel_queue_retarget, in-place key replace), tests/net/youtube_save_merge.cmake, tests/CMakeLists.txt (4 ctests: youtube-save-merge, -conflict, -restart, soundcloud-save-merge).
+- wq_save_run: sticker origin=<online key> on local:<final path> after rename; final key returned via op->res.
+- wq_save_done records (origin,file) pair (max 4); scan_collect success submits wq_merge_origin (SEL_LIB_REQ_MERGE_ORIGIN); done rewrites queue keys origin->file, emit_log "saved_merged <file key>" (no toast event exists in engine; shells map the log line), emit_queue_changed.
+- SOURCE_SAVE now accepts soundcloud:/bandcamp:/mixcloud:/vimeo: keys (needed for soundcloud test); file stem = key part after "site:" stripped to [A-Za-z0-9_-].
+Untested (nothing built/run): all four ctests. Assumptions to check: scan key is exactly local:<dir>/<file> (test and sticker key rely on it; dir must be absolute), CLI `script` creates the db with `@sleep` only, sel_sqlite3_shell target exists in that scope, net_station resolves soundcloud: through the fake yt-dlp. Amiga: SOURCE_SAVE code is non-Amiga only, merge submit compiled out there.
+Shortcuts: pairs lost if more than 4 saves pending; queue rewrite only when the merge reports more than 0 merged.

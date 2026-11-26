@@ -100,7 +100,7 @@ static int synced_before(const sel_local_scan_config* cfg) {
 static int queue_row(sync_state* s, const char* rel, const char* md5, int64_t size) {
     sync_row_text* t = &s->text[s->row_n];
     sel_scan_row* r = &s->rows[s->row_n];
-    sel_tag tags[4];
+    sel_tag tags[5];
     uint32_t i;
 
     if (!full_path(rel, t->path, sizeof t->path) || !s->src->parse(t->path, t->scratch, sizeof t->scratch, tags)) {
@@ -119,6 +119,8 @@ static int queue_row(sync_state* s, const char* rel, const char* md5, int64_t si
             r->artist = (const char*)tags[i].value;
         } else if (tags[i].tag == SEL_SRC_NAME) {
             r->name = (const char*)tags[i].value;
+        } else if (tags[i].tag == SEL_SRC_ALBUM) {
+            r->album = (const char*)tags[i].value;
         }
     }
     if (md5 != NULL) {

@@ -13,10 +13,14 @@
  * one extra entry, SEL_OUT_DEVICE_AIRPLAY_ROUTE. When the pref names it, ca_bind stops the HAL unit and the pump feeds
  * the renderer instead (coreaudio_av.m, through ca_av_backend so the test fakes it). Any other pick returns to the HAL
  * unit. HAL stays the default: it has the lower latency and the direct device pick; the AV path only runs on the pick.
+ * AirPlay video mode (I1390d): the entry SEL_OUT_DEVICE_AIRPLAY_VIDEO feeds tv_stream.m through the same backend table
+ * instead: the PCM and the TV screen frames become one live HLS stream the Apple TV plays (picture and sound on one
+ * clock). Each renderer keeps the ops that made it, so a switch between the two AV paths destroys with the right ones.
  * OS headers are allowed here by RULES.md rule 3 (plugins, os subdirectory). */
 #include <selecta/output.h>
 
 #include "coreaudio_av.h"
+#include "tv_stream.h"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
@@ -63,6 +67,9 @@ struct ca_out {
      * stays deterministic. */
     void* av;           /* the renderer while the AirPlay route entry is picked, else NULL */
     void* av_doomed;    /* a renderer the UI thread left (another device picked); the worker destroys it */
+    const ca_av_backend* av_ops;        /* the table `av` came from: the AirPlay route or the AirPlay video stream */
+    const ca_av_backend* av_doomed_ops; /* the table `av_doomed` came from */
+    uint32_t av_ahead_ms;               /* queue ahead of the clock for `av` */
     int av_anchored;    /* the synchronizer clock runs (worker-owned while the worker runs) */
     int64_t av_pts;     /* frames queued so far: the presentation time of the next buffer (worker-owned likewise) */
     int16_t* av_buf;    /* CA_AV_CHUNK stereo frames, allocated at open */
@@ -76,15 +83,23 @@ struct ca_out {
     int av_quit;        /* under av_lock: the worker exits */
 };
 
-/* Queue ahead of the synchronizer clock: enough to ride out the pump's scheduling, small enough that a seek is heard soon. */
-#define CA_AV_AHEAD_MS 200u
+/* Queue ahead of the synchronizer clock. AirPlay 2 sends buffered audio and the receiver plays seconds behind the sender,
+ * so the renderer needs that much queued: at 200 ms it ran dry on every network hiccup, each dry spell was heard as a
+ * gap and re-anchored the clock (I1390a, Johan on the Apple TV: "audio in bad quality"). A seek or song change still
+ * flushes the queue, so this does not delay them. */
+#define CA_AV_AHEAD_MS 2000u
 #define CA_AV_CHUNK 1024u
 
 static const ca_backend* g_be;
 static const ca_av_backend* g_av; /* a test fake; NULL = AVFoundation */
+static const ca_av_backend* g_tv; /* a test fake of the AirPlay video stream; NULL = tv_stream.m */
 
 static const ca_av_backend* av_be(void) {
     return g_av != NULL ? g_av : &ca_av_real;
+}
+
+static const ca_av_backend* tv_be(void) {
+    return g_tv != NULL ? g_tv : &ca_tv_stream;
 }
 
 /* ---- I1143 test knob: a slow AirPlay route ----
@@ -412,10 +427,15 @@ static int ca_is_route(const char* uid) {
     return strcmp(uid, SEL_OUT_DEVICE_AIRPLAY_ROUTE) == 0;
 }
 
+static int ca_is_video(const char* uid) {
+    return strcmp(uid, SEL_OUT_DEVICE_AIRPLAY_VIDEO) == 0;
+}
+
 /* Drops the renderer. While the worker runs it destroys the renderer (destroy calls setRate:0, which waits on the
  * device); otherwise no thread uses it and the caller destroys it here. */
 static void ca_av_drop(ca_out* o) {
     void* old = NULL;
+    const ca_av_backend* old_ops = o->av_ops;
     if (o->av != NULL) {
         if (o->av_thread_on) {
             pthread_mutex_lock(&o->av_lock);
@@ -425,6 +445,7 @@ static void ca_av_drop(ca_out* o) {
                 pthread_cond_wait(&o->av_wake, &o->av_lock);
             }
             o->av_doomed = o->av;
+            o->av_doomed_ops = o->av_ops;
             o->av = NULL;
             pthread_cond_broadcast(&o->av_wake);
             pthread_mutex_unlock(&o->av_lock);
@@ -436,7 +457,7 @@ static void ca_av_drop(ca_out* o) {
         }
     }
     if (old != NULL) {
-        av_be()->destroy(old);
+        old_ops->destroy(old);
     }
 }
 
@@ -450,26 +471,37 @@ static int ca_bind(ca_out* o, const char* uid) {
         be()->stop(o);
         o->started = 0;
     }
-    if (ca_is_route(uid)) {
+    if (ca_is_route(uid) || ca_is_video(uid)) {
+        int video = ca_is_video(uid);
+        const ca_av_backend* ops = video ? tv_be() : av_be();
+        uint32_t ahead = video ? CA_TV_AHEAD_MS : CA_AV_AHEAD_MS;
+        if (o->av != NULL && o->av_ops != ops) {
+            ca_av_drop(o); /* route to video or back: the other path's renderer goes */
+        }
         if (o->av == NULL) {
-            void* av = av_be()->create(o->rate);
+            void* av = ops->create(o->rate);
             if (av == NULL) {
                 return 0;
             }
             if (o->av_thread_on) {
                 pthread_mutex_lock(&o->av_lock);
                 o->av = av;
+                o->av_ops = ops;
+                o->av_ahead_ms = ahead;
                 pthread_cond_broadcast(&o->av_wake);
                 pthread_mutex_unlock(&o->av_lock);
             } else {
                 o->av = av;
+                o->av_ops = ops;
+                o->av_ahead_ms = ahead;
                 o->av_anchored = 0;
                 o->av_pts = 0;
             }
         }
         snprintf(o->uid, sizeof o->uid, "%s", uid);
         o->binds++;
-        o->latency_ms = CA_AV_AHEAD_MS;
+        /* On video the TV plays the stream CA_TV_STREAM_MS behind what was queued (measured, I1390d1). */
+        o->latency_ms = video ? CA_TV_AHEAD_MS + CA_TV_STREAM_MS : CA_AV_AHEAD_MS;
         return 1;
     }
     ca_av_drop(o);
@@ -502,7 +534,7 @@ static void ca_free(ca_out* o) {
     const sel_host* host = o->host;
     ca_av_stop_worker(o);
     if (o->av_doomed != NULL) {
-        av_be()->destroy(o->av_doomed);
+        o->av_doomed_ops->destroy(o->av_doomed);
         o->av_doomed = NULL;
     }
     ca_av_drop(o);
@@ -640,9 +672,8 @@ static void ca_retarget(ca_out* o) {
 /* One step of the AirPlay route feed: pull up to `n` frames and queue them, unless the renderer already holds
  * CA_AV_AHEAD_MS or is not ready. 1 = queued, 0 = nothing to do now, -1 = enqueue failed, 2 = a flush was requested
  * while pulling (`flush_seen` != the request count), so the chunk belongs to the old position and is dropped. */
-static int ca_av_step(ca_out* o, void* rend, uint32_t n, const uint32_t* flush_seen) {
-    const ca_av_backend* av = av_be();
-    int64_t ahead = (int64_t)o->rate * CA_AV_AHEAD_MS / 1000;
+static int ca_av_step(ca_out* o, const ca_av_backend* av, void* rend, uint32_t n, const uint32_t* flush_seen) {
+    int64_t ahead = (int64_t)o->rate * o->av_ahead_ms / 1000;
     int64_t played = av->played(rend);
     int64_t pts = o->av_pts;
     uint32_t got;
@@ -680,7 +711,7 @@ static uint32_t ca_av_pump_inline(ca_out* o, uint32_t frames) {
         if (n > CA_AV_CHUNK) {
             n = CA_AV_CHUNK;
         }
-        r = ca_av_step(o, o->av, n, NULL);
+        r = ca_av_step(o, o->av_ops, o->av, n, NULL);
         if (r < 0) {
             break;
         }
@@ -699,18 +730,19 @@ static uint32_t ca_av_pump_inline(ca_out* o, uint32_t frames) {
  * renderer CA_AV_AHEAD_MS ahead of the synchronizer clock. Every call that waits on the device runs here. */
 static void* ca_av_worker(void* arg) {
     ca_out* o = (ca_out*)arg;
-    const ca_av_backend* av = av_be();
     void* cur = NULL;
     uint32_t flush_seen = __atomic_load_n(&o->av_flush_req, __ATOMIC_ACQUIRE);
     pthread_mutex_lock(&o->av_lock);
     for (;;) {
         void* rend;
+        const ca_av_backend* av;
         uint32_t req;
         int r;
         if (o->av_doomed != NULL) {
             void* d = o->av_doomed;
+            const ca_av_backend* dops = o->av_doomed_ops;
             pthread_mutex_unlock(&o->av_lock);
-            av->destroy(d);
+            dops->destroy(d);
             pthread_mutex_lock(&o->av_lock);
             o->av_doomed = NULL;
             pthread_cond_broadcast(&o->av_wake);
@@ -724,6 +756,7 @@ static void* ca_av_worker(void* arg) {
             continue;
         }
         rend = o->av;
+        av = o->av_ops;
         pthread_mutex_unlock(&o->av_lock);
         if (rend != cur) { /* a fresh renderer: its clock starts at media time 0 */
             cur = rend;
@@ -737,7 +770,7 @@ static void* ca_av_worker(void* arg) {
             o->av_anchored = 0;
             __atomic_fetch_add(&o->av_flushes, 1u, __ATOMIC_RELAXED);
         }
-        r = ca_av_step(o, rend, CA_AV_CHUNK, &flush_seen);
+        r = ca_av_step(o, av, rend, CA_AV_CHUNK, &flush_seen);
         if (r == 0 || r < 0) {
             be()->idle(o);
         }
@@ -763,7 +796,7 @@ static void ca_flush(void* state) {
     if (g_be == NULL) { /* the worker has not started yet: nothing is queued or running */
         return;
     }
-    av_be()->flush(o->av);
+    o->av_ops->flush(o->av);
     o->av_anchored = 0;
     __atomic_fetch_add(&o->av_flushes, 1u, __ATOMIC_RELAXED);
 }
@@ -839,18 +872,22 @@ static const sel_tag* ca_stats(void* state) {
     return o->stats;
 }
 
-/* The HAL devices, then the AirPlay route entry (always last, so the list keeps the HAL order users know). */
+/* The HAL devices, then the AirPlay route entry and the AirPlay video entry (always last, so the list keeps the HAL
+ * order users know). */
 static uint32_t ca_devices(sel_out_device* out, uint32_t max) {
     uint32_t n;
-    if (max == 0u) {
+    if (max < 2u) {
         return 0u;
     }
-    n = be()->list(out, max - 1u);
-    memset(&out[n], 0, sizeof out[n]);
+    n = be()->list(out, max - 2u);
+    memset(&out[n], 0, 2u * sizeof out[n]);
     snprintf(out[n].uid, sizeof out[n].uid, "%s", SEL_OUT_DEVICE_AIRPLAY_ROUTE);
     snprintf(out[n].name, sizeof out[n].name, "%s", "AirPlay Speakers");
     out[n].transport = SEL_OUT_TRANSPORT_AIRPLAY;
-    return n + 1u;
+    snprintf(out[n + 1u].uid, sizeof out[n + 1u].uid, "%s", SEL_OUT_DEVICE_AIRPLAY_VIDEO);
+    snprintf(out[n + 1u].name, sizeof out[n + 1u].name, "%s", "Apple TV (TV Screen)");
+    out[n + 1u].transport = SEL_OUT_TRANSPORT_AIRPLAY;
+    return n + 2u;
 }
 
 /* The live latency of the bound device, re-read after every bind; on the AirPlay route the queue ahead of the clock
@@ -861,7 +898,7 @@ static uint32_t ca_latency_query(void* state) {
 
 /* Filled at run time: a function pointer cast to an integer is not a
  * constant expression in C99. */
-static sel_tag g_hooks[14];
+static sel_tag g_hooks[16];
 static sel_tag g_desc[5];
 
 static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
@@ -885,7 +922,9 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     set(&g_hooks[9], SEL_OUT_DEVICES, SEL_TAG_FN(ca_devices));
     set(&g_hooks[10], SEL_OUT_LATENCY_QUERY, SEL_TAG_FN(ca_latency_query));
     set(&g_hooks[11], SEL_OUT_FLUSH, SEL_TAG_FN(ca_flush));
-    set(&g_hooks[12], SEL_TAG_END, 0);
+    set(&g_hooks[12], SEL_OUT_VIDEO_FRAME, SEL_TAG_FN(ca_tv_video_frame));
+    set(&g_hooks[13], SEL_OUT_STREAM_URL, SEL_TAG_FN(ca_tv_stream_url));
+    set(&g_hooks[14], SEL_TAG_END, 0);
 
     set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_OUTPUT);
     set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "coreaudio");

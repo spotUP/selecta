@@ -531,11 +531,13 @@ static int parse(const char* path, char* scratch, size_t n, sel_tag* out) {
 static const sel_source g_ccmixter = {
     "ccmixter", "ccMixter", SITE_HOME,
     "Creative Commons remixes and samples streamed from ccMixter; each upload shows its own licence.",
-    g_tags, NULL, parse, NULL, url_of, NULL, NULL, NULL, cc_sync, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_STREAMS,
+    g_tags, parse, NULL, url_of, NULL, NULL, NULL, cc_sync, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_STREAMS,
     SITE_HOME, cc_play_url,
     cc_search,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* video_url (I285g-2) */
+    NULL, /* extras (I285o3) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

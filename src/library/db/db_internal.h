@@ -214,7 +214,7 @@ enum { SEL_DEEPSID_NONE, SEL_DEEPSID_HVSC, SEL_DEEPSID_MODLAND, SEL_DEEPSID_MD5,
 int sel_deepsid_key(sqlite3* db, const char* source, const char* path, const char* md5, char* out, size_t cap);
 /* I1465a: the meta key of song key `key` (design 3), the key all artwork and metadata of the song hangs off; written to out, cached in song_meta_key.
  * Returns the route (SEL_META_*); SEL_META_OWN: out is the song's own key. */
-enum { SEL_META_OWN, SEL_META_SID, SEL_META_HASH, SEL_META_TWIN };
+enum { SEL_META_OWN, SEL_META_SID, SEL_META_HASH, SEL_META_TWIN, SEL_META_ORIGIN /* I285n2e: a saved file linked to its online key by sticker origin */ };
 int sel_meta_key(sqlite3* db, const char* key, char* out, size_t cap);
 /* I1094b: the single-row writers' two halves. sel_dup_md5_of reads the md5 of song `key` ("" when no row or none) BEFORE the write;
  * sel_dup_after regroups that old md5 and the md5 `key` has AFTER the write (a delete leaves no row: only the old group moves). */
@@ -238,6 +238,9 @@ unsigned long sel_db_dup_rebuilds(void);
 void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_message* reply);
 void sel_library_remove(sel_library* lib, const sel_remove_batch* b, sel_message* reply);
 void sel_library_move(sel_library* lib, const sel_move* m, sel_message* reply);
+void sel_library_merge_origin(sel_library* lib, const sel_merge_origin_out* out, sel_message* reply);
+/* I285n2l: one-time backfill of saves named <id>.<ext> before the origin sticker existed (db open, meta origin_backfill). */
+int sel_library_origin_backfill(sqlite3* db, int* n);
 void sel_library_meta(sel_library* lib, const sel_meta_op* op, sel_message* reply);
 void sel_library_srcstate(sel_library* lib, const sel_srcstate_op* op, sel_message* reply);
 void sel_library_search_cache(sel_library* lib, const sel_searchcache_op* op, sel_message* reply);

@@ -54,11 +54,28 @@ const char* facr_type(const struct facr* f) { return f->type.c_str(); }
 int facr_render(struct facr* f, uint32_t rate, int16_t** pcm, uint64_t* frames) {
   char* buf = nullptr;
   size_t n = 0;
+#ifdef __amigaos__
+  // libnix has no open_memstream. shortcut: renders through a T: temp file, upgrade to a memory FILE if T: space bites.
+  static const char kTmp[] = "T:selecta_fac.tmp";
+  FILE* mem = fopen(kTmp, "w+b");
+  if (mem == nullptr) return 0;
+  Render r{f->song, f->kit, f->fifty, (int)rate, f->len, nullptr};
+  r.run(0, mem);
+  fflush(mem);
+  long len = ftell(mem);
+  if (len > 0 && (buf = (char*)malloc((size_t)len)) != nullptr) {
+    rewind(mem);
+    n = fread(buf, 1, (size_t)len, mem);
+  }
+  fclose(mem);
+  remove(kTmp);
+#else
   FILE* mem = open_memstream(&buf, &n);
   if (mem == nullptr) return 0;
   Render r{f->song, f->kit, f->fifty, (int)rate, f->len, nullptr};
   r.run(0, mem);
   fclose(mem);
+#endif
   *pcm = (int16_t*)buf;
   *frames = n / 4u;
   return buf != nullptr;

@@ -9,6 +9,7 @@
 #include "source/descriptor.h"
 #include "source/uhc.h"
 #include "turran_row.h"
+#include "turran_sync.h"
 
 #include <stdio.h>
 
@@ -27,14 +28,24 @@ static int search(const sel_host* host, const char* query, sel_search_sink* out)
     return sel_uhc_search(host, "turran", "SELECTA_TURRAN_UHC", "turransearch", words, sel_turran_row, out);
 }
 
+static int sync(const sel_host* host, const char* arg, int64_t now, sel_tag* stats, uint32_t cap) {
+    sel_uhc_sync_stats st;
+    int ok = sel_turran_sync(host, arg, now, &st);
+
+    sel_uhc_sync_report(stats, cap, &st);
+    return ok;
+}
+
 static const sel_source g_src = {
     "turran", "Turran FTP", SITE_HOME,
-    "The music tree of the Turran FTP Amiga archive; found by searching the index and fetched one file at a time.",
-    g_tags, NULL, sel_turran_parse, NULL, NULL, NULL, NULL, NULL, NULL, SEL_SOURCE_REMOTE,
-    NULL, NULL,
+    "The music tree of the Turran FTP Amiga archive; the file list syncs daily, files are fetched one at a time.",
+    g_tags, sel_turran_parse, NULL, NULL, NULL, NULL, NULL, sync, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS,
+    "https://uhc.megaburken.net/turran", NULL,
     search,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
+    NULL, /* video_url (I285g-2) */
+    NULL, /* extras (I285o3) */
 };
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {

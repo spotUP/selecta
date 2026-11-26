@@ -25,6 +25,11 @@ typedef struct sel_int_host {
     int (*http_post)(void* ctx, const char* url, const char* body, char* reply, size_t reply_cap, int* status);
     /* MD5 of `data` as 32 lower-case hex characters plus NUL. */
     void (*md5_hex)(void* ctx, const void* data, size_t len, char out[33]);
+    /* I1390a: the album name of the song at queue path `song` into out/cap; 1 = written, 0 = none (or no library). */
+    int (*album)(void* ctx, const char* song, char* out, size_t cap);
+    /* I1390a: the encoded cover (PNG or JPEG) of that song's album, the Demozoo screenshot when the cover is that; *data is malloc'd
+     * (caller frees), 1 = returned, 0 = none. */
+    int (*cover)(void* ctx, const char* song, uint8_t** data, uint32_t* len);
 } sel_int_host;
 
 typedef void* (*sel_int_open_fn)(const sel_host* host, const sel_int_host* ih); /* INT_OPEN: state or NULL */

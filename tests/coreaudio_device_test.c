@@ -115,6 +115,9 @@ static void fake_av_flush(void* av) {
 }
 static const ca_av_backend g_fake_av = {fake_av_create, fake_av_destroy, fake_av_ready, fake_av_enqueue, fake_av_played,
                                         fake_av_start, fake_av_flush};
+/* I1390d: the AirPlay video stream fake: the same counters, its own table, so a route-to-video switch is a new renderer. */
+static const ca_av_backend g_fake_tv = {fake_av_create, fake_av_destroy, fake_av_ready, fake_av_enqueue, fake_av_played,
+                                        fake_av_start, fake_av_flush};
 
 /* One device callback per idle step: 256 frames. */
 static void fake_idle(ca_out* o) {
@@ -180,6 +183,7 @@ int main(void) {
     host.config_get = host_config_get;
     g_be = &g_fake_be;
     g_av = &g_fake_av;
+    g_tv = &g_fake_tv;
 
     desc = SEL_PLUGIN_ENTRY(1u);
     hooks = desc != NULL ? (const sel_tag*)hook(desc, SEL_PLUGIN_TAGS) : NULL;
@@ -202,10 +206,15 @@ int main(void) {
 
     /* The list: names, uids, the default flag and the AirPlay mark all arrive. */
     n = devices(list, 8u);
-    CHECK(n == FAKE_N + 1u);
+    CHECK(n == FAKE_N + 2u);
     /* I1039: the last entry is the AirPlay route entry; picking it moves playback onto the AVFoundation path. */
     CHECK(strcmp(list[FAKE_N].uid, SEL_OUT_DEVICE_AIRPLAY_ROUTE) == 0 && list[FAKE_N].transport == SEL_OUT_TRANSPORT_AIRPLAY);
     CHECK(list[FAKE_N].is_default == 0u);
+    /* I1390d: then the AirPlay video entry (the Apple TV plays picture and sound from one stream). */
+    CHECK(strcmp(list[FAKE_N + 1u].uid, SEL_OUT_DEVICE_AIRPLAY_VIDEO) == 0 &&
+          list[FAKE_N + 1u].transport == SEL_OUT_TRANSPORT_AIRPLAY && list[FAKE_N + 1u].is_default == 0u);
+    CHECK(strcmp(list[FAKE_N + 1u].name, "Apple TV (TV Screen)") == 0);
+    CHECK(hook(hooks, SEL_OUT_VIDEO_FRAME) != 0 && hook(hooks, SEL_OUT_STREAM_URL) != 0);
     CHECK(strcmp(list[0].name, "Built-in Speakers") == 0 && list[0].is_default == 1u);
     CHECK(strcmp(list[1].name, "Living Room HomePod") == 0 && list[1].transport == SEL_OUT_TRANSPORT_AIRPLAY);
     CHECK(list[2].transport != SEL_OUT_TRANSPORT_AIRPLAY);
@@ -258,11 +267,13 @@ int main(void) {
     CHECK(g_avf.creates == 1u && g_avf.live == 1u && co->av != NULL);
     CHECK(g_fake.stops == before + 1u);
     CHECK(latency(out) == CA_AV_AHEAD_MS);
+    CHECK(CA_AV_AHEAD_MS >= 2000u); /* I1390a: AirPlay 2 buffers seconds; a shorter queue underruns on the Apple TV */
     CHECK(g_avf.enqueues >= 1u && g_avf.starts == 1u && g_avf.last_start == 0);
     CHECK(hook(stats_fn(out), SEL_OUT_STAT_AV_BUFFERS) == g_avf.enqueues);
 
     /* A long pump paces on the synchronizer clock: never more than the queue depth plus one chunk ahead of it. */
-    CHECK(pump_fn(out, 30000u) == 30000u);
+    /* More than the queue depth (2 s, 88200 frames), so the pump must wait on the clock. */
+    CHECK(pump_fn(out, 120000u) == 120000u);
     CHECK(g_avf.queued_to == co->av_pts);
     CHECK(co->av_pts - g_avf.clock < ahead + (int64_t)CA_AV_CHUNK);
     CHECK(g_avf.clock > 0 && g_avf.starts == 1u); /* the clock ran; no re-anchor while fed */
@@ -302,6 +313,24 @@ int main(void) {
     snprintf(g_pref, sizeof g_pref, "%s", SEL_OUT_DEVICE_AIRPLAY_ROUTE);
     CHECK(pump_fn(out, 256u) == 256u);
     CHECK(g_avf.live == 1u);
+
+    /* I1390d: route to AirPlay video: the route renderer goes, the stream is made, its queue is 250 ms and the
+     * latency the engine delays the Mac view by is that queue plus the measured stream delay. */
+    n = g_avf.creates;
+    before = g_avf.destroys;
+    snprintf(g_pref, sizeof g_pref, "%s", SEL_OUT_DEVICE_AIRPLAY_VIDEO);
+    CHECK(pump_fn(out, 256u) == 256u);
+    CHECK(g_avf.creates == n + 1u && g_avf.destroys == before + 1u && g_avf.live == 1u);
+    CHECK(co->av_ops == &g_fake_tv && co->av_ahead_ms == CA_TV_AHEAD_MS);
+    CHECK(latency(out) == CA_TV_AHEAD_MS + CA_TV_STREAM_MS);
+    /* Paced on the stream clock with the short queue. */
+    CHECK(pump_fn(out, 44100u) == 44100u);
+    CHECK(co->av_pts - g_avf.clock < 44100 * (int64_t)CA_TV_AHEAD_MS / 1000 + (int64_t)CA_AV_CHUNK);
+    /* Back to the route: the stream goes with its own table. */
+    snprintf(g_pref, sizeof g_pref, "%s", SEL_OUT_DEVICE_AIRPLAY_ROUTE);
+    CHECK(pump_fn(out, 256u) == 256u);
+    CHECK(g_avf.destroys == before + 2u && g_avf.live == 1u && co->av_ops == &g_fake_av);
+    CHECK(latency(out) == CA_AV_AHEAD_MS);
 
     close_fn(out);
     CHECK(g_avf.live == 0u);
