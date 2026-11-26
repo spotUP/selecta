@@ -428,6 +428,41 @@ static int op_best_origin(sqlite3* db, const sel_genre_op* op, int64_t* id) {
     return rc;
 }
 
+/* I285n2j (design 2026-11-25-i285n2-merge-saved-row section 7, D4a): OPEN of a local song whose file is gone and that a sticker origin links
+ * to its online key streams that key instead. out = the origin key; reply id = 2 so the engine can say "File missing, playing online". */
+static int op_best_missing(sqlite3* db, const sel_genre_op* op, int64_t* id) {
+    sqlite3_stmt* st = NULL;
+    char key[1200];
+    char path[1200];
+    FILE* fp;
+    int rc = sqlite3_prepare_v2(db, SEL_OPEN_LOOKUP_SQL, -1, &st, NULL);
+
+    key[0] = '\0';
+    if (rc != SQLITE_OK) return rc;
+    sqlite3_bind_text(st, 1, op->key, -1, SQLITE_STATIC);
+    if (sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 2)) {
+        snprintf(key, sizeof key, "%s", (const char*)sqlite3_column_text(st, 0));
+        snprintf(path, sizeof path, "%s", (const char*)sqlite3_column_text(st, 1));
+    }
+    sqlite3_finalize(st);
+    if (key[0] == '\0') return SQLITE_OK;
+    if ((fp = fopen(path, "rb")) != NULL) {
+        fclose(fp);
+        return SQLITE_OK;
+    }
+    rc = sqlite3_prepare_v2(db, "SELECT value FROM stickers WHERE key=?1 AND name='origin' AND value<>?1", -1, &st, NULL);
+    if (rc != SQLITE_OK) return rc;
+    sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        const char* f[1];
+
+        f[0] = (const char*)sqlite3_column_text(st, 0);
+        if (f[0] != NULL && pack(op, f, 1)) *id = 2;
+    }
+    sqlite3_finalize(st);
+    return SQLITE_OK;
+}
+
 static int op_best(sqlite3* db, const sel_genre_op* op, int64_t* id) {
     sqlite3_stmt* st = NULL;
     int rc = sqlite3_prepare_v2(
@@ -437,6 +472,11 @@ static int op_best(sqlite3* db, const sel_genre_op* op, int64_t* id) {
 
     *id = 0;
     if (rc != SQLITE_OK) return rc;
+    rc = op_best_missing(db, op, id);
+    if (rc != SQLITE_OK || *id != 0) {
+        sqlite3_finalize(st);
+        return rc;
+    }
     rc = hash_for_open(db, op->key);
     if (rc != SQLITE_OK) {
         sqlite3_finalize(st);
@@ -849,5 +889,5 @@ int sel_library_best_source(sel_library* lib, const char* song_key, char* out, s
     }
     if (strlen(buf) + 1u > cap) return 0;
     memcpy(out, buf, strlen(buf) + 1u);
-    return 1;
+    return id == 2 ? 2 : 1;
 }
