@@ -279,7 +279,6 @@ typedef struct sel_scan_row {
     int32_t duration_ms; /* 0 = unknown */
     int32_t year;        /* 0 = unknown */
     const char* publisher; /* I1521a: group or publisher, NULL or "" = keep the stored value */
-    const char* chip;      /* I1521a: sound chip (SID 6581/8580, VGM chips), NULL or "" = keep the stored value */
 } sel_scan_row;
 
 typedef struct sel_scan_batch {
@@ -346,7 +345,7 @@ enum {
 };
 
 /* Schema version this build writes (PRAGMA user_version after migration). */
-#define SEL_LIB_SCHEMA_VERSION 29
+#define SEL_LIB_SCHEMA_VERSION 30
 /* I625a8e: file name of the prebuilt empty database (tools/library_template_bake.c). sel_library_open copies it, from the directory
  * of the database path, when that database does not exist, instead of running the 65 DDL statements of SCHEMA_FINAL. */
 #define SEL_LIBTEMPLATE_NAME "library-template.db"
@@ -444,6 +443,9 @@ int sel_library_tag_edit(sel_library* lib, const char* key, const char* field, c
 #define SEL_STICKER_VALUE_MAX 256u /* longest sticker value kept, with its NUL */
 int sel_library_sticker_set(sel_library* lib, const char* key, const char* name, const char* value);
 int sel_library_sticker_get(sel_library* lib, const char* key, const char* name, char* out, uint32_t cap);
+/* I1521a-HVSCONLINE: writes the stickers chip.<chip1> and chip.<chip2> (NULL or "" skips one) = clock in Hz of song `key`, the way a
+ * scan's annotate_chips does; a sticker that already holds the value is not rewritten. 2 = wrote, 1 = nothing to write, 0 = failed. */
+int sel_library_chip_fill(sel_library* lib, const char* key, const char* chip1, const char* chip2, uint32_t clock_hz);
 /* One sticker of many keys in one request: out gets one NUL terminated value per key ("" when absent), as many as fit; *done = keys answered. 1 on success. */
 int sel_library_sticker_get_many(sel_library* lib, const char* name, const char* keys, char* out, uint32_t cap, uint32_t* done);
 int sel_library_sticker_del(sel_library* lib, const char* key, const char* name);

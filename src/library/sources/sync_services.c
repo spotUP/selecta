@@ -212,9 +212,8 @@ static int fill_row(sel_cat_batch* b, sel_scan_row* r, const sel_catalogue_song*
     r->size = s->size;
     r->duration_ms = s->duration_ms;
     r->publisher = group != NULL && group[0] != '\0' ? arena_copy(b, group) : NULL;
-    r->chip = s->chip != NULL && s->chip[0] != '\0' ? arena_copy(b, s->chip) : NULL;
     return r->path && r->format && r->artist && r->album && r->name && r->md5 &&
-           (group == NULL || group[0] == '\0' || r->publisher) && (s->chip == NULL || s->chip[0] == '\0' || r->chip);
+           (group == NULL || group[0] == '\0' || r->publisher);
 }
 
 static int cat_song(const sel_host* host, const sel_catalogue_song* s) {
@@ -228,7 +227,7 @@ static int cat_song(const sel_host* host, const sel_catalogue_song* s) {
     need = 6u;
     need += (s->path ? strlen(s->path) : 0) + (s->format ? strlen(s->format) : 0) + (s->artist ? strlen(s->artist) : 0) +
             (s->album ? strlen(s->album) : 0) + (s->name ? strlen(s->name) : 0) + (s->md5 ? strlen(s->md5) : 0) +
-            (s->group ? strlen(s->group) + 1u : 0) + (s->chip ? strlen(s->chip) + 1u : 0);
+            (s->group ? strlen(s->group) + 1u : 0);
     if (s->sid_author != NULL || s->sid_released != NULL) {
         need += 3u * SEL_COMPOSER_MAX; /* I1443b: the split SID credit (I1521a: the group twice, album and publisher) */
     }
