@@ -104,7 +104,8 @@ int main(void) {
             return 1;
         }
     }
-    if (!send_line(e, "VIEW_SOURCE search") || !send_line(e, "SOURCE_SEARCH * \"abc\"")) {
+    /* rows[] is the visible window (20 by default); the Search page asks for the whole grouped result (I1030) */
+    if (!send_line(e, "VIEW_SOURCE search") || !send_line(e, "VIEW_WINDOW 256") || !send_line(e, "SOURCE_SEARCH * \"abc\"")) {
         puts("FAIL send");
         return 1;
     }
