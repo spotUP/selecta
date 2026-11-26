@@ -209,3 +209,68 @@ int sel_pi_url(char* out, size_t n, const char* addr, unsigned port, const char*
 int sel_pi_route_decode(int pi_decode_on, int native_ok, const char* addr, unsigned port, sel_pi_probe_fn probe) {
     return pi_decode_on && !native_ok && sel_pi_available(addr, port, probe);
 }
+
+void sel_pi_pcm_header(unsigned char out[SEL_PI_PCM_HEADER], unsigned long rate, unsigned long channels) {
+    unsigned i;
+    memcpy(out, "SELPCM16", 8u);
+    for (i = 0; i < 4u; i++) {
+        out[8u + i] = (unsigned char)(rate >> (24u - 8u * i));
+        out[12u + i] = (unsigned char)(channels >> (24u - 8u * i));
+    }
+}
+
+typedef struct pi_pcm_sink {
+    FILE* f;
+    unsigned long bytes;
+} pi_pcm_sink;
+
+static int pi_pcm_write(void* ctx, const void* data, size_t len) {
+    pi_pcm_sink* s = (pi_pcm_sink*)ctx;
+    if (fwrite(data, 1, len, s->f) != len) {
+        return 0;
+    }
+    s->bytes += (unsigned long)len;
+    return 1;
+}
+
+int sel_pi_decode_file(const char* addr, unsigned port, const char* key, const char* name, unsigned rate,
+                       const void* song, size_t size, const char* out_path) {
+    char url[1400];
+    size_t used;
+    unsigned char head[SEL_PI_PCM_HEADER];
+    pi_pcm_sink sink;
+    sel_http_req req;
+    sel_http_res res;
+    int ok;
+
+    if (song == NULL || size == 0 || out_path == NULL || rate == 0 ||
+        !sel_pi_url(url, sizeof url - 32u, addr, port, "/pcm", key, "name", name != NULL ? name : "")) {
+        return 0;
+    }
+    used = strlen(url);
+    snprintf(url + used, sizeof url - used, "&rate=%u&ch=2", rate);
+    sink.f = fopen(out_path, "wb");
+    if (sink.f == NULL) {
+        return 0;
+    }
+    sink.bytes = 0;
+    sel_pi_pcm_header(head, rate, 2u);
+    memset(&req, 0, sizeof req);
+    req.method = "POST";
+    req.url = url;
+    req.body = song;
+    req.body_len = size;
+    req.connect_ms = 3000u;
+    req.first_byte_ms = 120000u; /* the daemon renders the whole song first */
+    req.total_ms = 900000u;
+    memset(&res, 0, sizeof res);
+    ok = fwrite(head, 1, sizeof head, sink.f) == sizeof head && sel_http_request(&req, pi_pcm_write, &sink, &res) == SEL_HTTP_OK &&
+         res.status == 200 && strcmp(res.content_type, "audio/l16") == 0 && sink.bytes >= 4u;
+    if (fclose(sink.f) != 0) {
+        ok = 0;
+    }
+    if (!ok) {
+        remove(out_path);
+    }
+    return ok;
+}
