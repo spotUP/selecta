@@ -40,7 +40,8 @@ endif()
 # the spool goes away; the file still shows its chapters from the sticker
 file(REMOVE_RECURSE "${dir}/tmp")
 file(MAKE_DIRECTORY "${dir}/tmp")
-file(WRITE "${dir}/p.sel" "OPEN ${file}\nPLAY\n@render 4410\n@sleep 300\n@render 4410\n@chapters\n")
+# the sticker read is a nowait read: a library busy with the open defers it and chapters_poll asks again a second later
+file(WRITE "${dir}/p.sel" "OPEN ${file}\nPLAY\n@render 4410\n@sleep 1500\n@render 4410\n@chapters\n")
 execute_process(COMMAND "${CLI}" script "${dir}/p.sel" --db "${db}" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
 if(NOT "${o}${e}" MATCHES "CHAPTERS yt_chapters=[0-9]+ chapter_count=7 chapter_index=0 title=Parc Ranger\n")
   message(FATAL_ERROR "I285n2f: the saved file shows no chapters from the sticker\n${o}${e}")
