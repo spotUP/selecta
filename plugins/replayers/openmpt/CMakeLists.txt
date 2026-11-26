@@ -46,8 +46,18 @@ set_target_properties(selecta_openmpt PROPERTIES
 # The adapter (C99, Selecta warning set) sees include/selecta plus libopenmpt's
 # public header directory, nothing else (T7). sdk-isolation compiles it with
 # exactly those two paths.
-sel_add_plugin(openmpt 1 adapter.c THIRD_PARTY_INCLUDES "${OPENMPT_DIR}")
-target_link_libraries(sel_plugin_openmpt PUBLIC selecta_openmpt)
+if(SEL_AMIGA)
+  # I1503A-C17: LoadSeg module Players/sel_openmpt; the registry links only probe.c. The toolchain file sets -fno-exceptions -fno-rtti
+  # globally and libstdc++ (libnix) lacks std::log2/round/trunc and std::mutex: exceptions and RTTI are re-enabled for libopenmpt, the
+  # math shim is force-included, and patch 0002 turns the threading off. Needs the C++17 toolchain: -DAMIGA_GCC_ROOT=$HOME/opt/amiga16.
+  target_compile_options(selecta_openmpt PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-frtti>
+    $<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/amiga_math.h>)
+  sel_add_plugin(openmpt 1 adapter.c probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${OPENMPT_DIR}")
+  target_link_libraries(sel_seg_openmpt PRIVATE selecta_openmpt stdc++)
+else()
+  sel_add_plugin(openmpt 1 adapter.c THIRD_PARTY_INCLUDES "${OPENMPT_DIR}")
+  target_link_libraries(sel_plugin_openmpt PUBLIC selecta_openmpt)
+endif()
 
 # The apps link as C (the project language); the C++ runtime that libopenmpt
 # needs is added explicitly from the toolchain's implicit C++ link libraries.

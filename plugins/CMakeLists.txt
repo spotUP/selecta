@@ -155,14 +155,12 @@ if(SEL_AMIGA)
   add_subdirectory(replayers/playsid)
 endif()
 
-# libopenmpt is C++17 and desktop only (plan M1.1, no 68k build of it).
-if(NOT SEL_AMIGA)
-  add_subdirectory(replayers/openmpt)
-endif()
+# libopenmpt is C++17; on the Amiga it is the LoadSeg module sel_openmpt built with the GCC 16 toolchain (I1503A-C17).
+add_subdirectory(replayers/openmpt)
 
 # bbmp_mxm (I710f): Cubic Tiny XM songs (.mxm), bbmp csrc/pc/mxm_engine (clean-room C++ converter to XM, GPL 3 or later) played by the
-# vendored libopenmpt, behind the GPL-plugin gate. Host only (C++17 engine and libopenmpt, no Amiga module path). Needs selecta_openmpt.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# vendored libopenmpt, behind the GPL-plugin gate. Amiga: LoadSeg module (I1503A-C17, GCC 16 toolchain). Needs selecta_openmpt.
+if(SELECTA_GPL_PLUGINS AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/bbmp_mxm)
 endif()
 
@@ -257,8 +255,8 @@ if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
 endif()
 
 # bbmp_onyx (I710r): Onyx Music Files (.omf), bbmp csrc/retro/jangle_engine (clean-room converter to a module, GPL 3 or later) played by the
-# vendored libopenmpt, behind the GPL-plugin gate. Host only (C++17 engine and libopenmpt, no Amiga module path). Needs selecta_openmpt.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# vendored libopenmpt, behind the GPL-plugin gate. Amiga: LoadSeg module (I1503A-C17, GCC 16 toolchain). Needs selecta_openmpt.
+if(SELECTA_GPL_PLUGINS AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/bbmp_onyx)
 endif()
 
@@ -331,7 +329,7 @@ endif()
 # bbmp_skale (I710ab): Skale Tracker songs (.skm), bbmp csrc/synth/skale_engine + skale_fx (GPL 3 or later) over the vendored libopenmpt with Luke
 # Preiner's SKM loader patched in (third_party/patches/libopenmpt), behind the GPL-plugin gate. Host only (C++17 engine and libopenmpt, no Amiga
 # module path; follow-up I710aba). Needs selecta_openmpt.
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/bbmp_skale)
 endif()
 

@@ -2,6 +2,8 @@
  * a clean-room converter): .mxm is turned into an XM module in memory, which Selecta's vendored libopenmpt plays (the engine's own
  * openmpt.cpp wrapper). The engine keeps its state in one global, so a song is opened for its info, closed, and opened again at
  * RP_START where the whole song is rendered at the host rate (libopenmpt resamples itself). The MXM format has no companion file. */
+#include "probe.h"
+
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 
@@ -45,26 +47,6 @@ typedef struct bbmxm_state {
     sel_tag meta[5];
 } bbmxm_state;
 
-static int ext_ci(const char* name, const char* ext) {
-    size_t nl = name != NULL ? strlen(name) : 0u, el = strlen(ext), i;
-    if (nl <= el + 1u || name[nl - el - 1u] != '.') {
-        return 0;
-    }
-    for (i = 0; i < el; i++) {
-        if ((name[nl - el + i] | 0x20) != ext[i]) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
-/* Cubic Tiny XM: "MXM\0" and the fixed 1872-byte part. */
-static int rp_probe(const uint8_t* data, size_t size, const char* name) {
-    if (ext_ci(name, "mxm") && size >= (size_t)kFixedPart && memcmp(data, "MXM\0", 4) == 0) {
-        return SEL_PROBE_YES;
-    }
-    return SEL_PROBE_NO;
-}
 
 static void rp_close(void* state) {
     bbmxm_state* s = (bbmxm_state*)state;
@@ -242,19 +224,14 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     if (host_api < 1u) {
         return NULL;
     }
-    set(&g_hooks[0], SEL_RP_NAME, (uintptr_t) "bbmp_mxm");
-    set(&g_hooks[1], SEL_RP_VERSION, 0x00010000);
-    set(&g_hooks[2], SEL_RP_KIND, SEL_RP_KIND_RENDER);
-    set(&g_hooks[3], SEL_RP_EXTENSIONS, (uintptr_t) "mxm");
-    set(&g_hooks[4], SEL_RP_PROBE, SEL_TAG_FN(rp_probe));
-    set(&g_hooks[5], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
-    set(&g_hooks[6], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
-    set(&g_hooks[7], SEL_RP_START, SEL_TAG_FN(rp_start));
-    set(&g_hooks[8], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
-    set(&g_hooks[9], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
-    set(&g_hooks[10], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
-    set(&g_hooks[11], SEL_RP_PRIORITY, 10);
-    set(&g_hooks[12], SEL_TAG_END, 0);
+    size_t n = bbmxm_static_hooks(g_hooks); /* probe.c: shared with the Amiga manifest */
+    set(&g_hooks[n++], SEL_RP_OPEN, SEL_TAG_FN(rp_open));
+    set(&g_hooks[n++], SEL_RP_CLOSE, SEL_TAG_FN(rp_close));
+    set(&g_hooks[n++], SEL_RP_START, SEL_TAG_FN(rp_start));
+    set(&g_hooks[n++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
+    set(&g_hooks[n++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    set(&g_hooks[n++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    set(&g_hooks[n], SEL_TAG_END, 0);
 
     set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
     set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t) "bbmp_mxm");
