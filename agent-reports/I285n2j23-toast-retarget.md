@@ -3,11 +3,7 @@
 Branch worktree-agent-a293ad16ce79b413f, code commit 9fd3c070 (based on main 088edabc, which contains I285n2j 8bc1844f). Not merged and not built.
 
 ## Syntax check
-The check runs in the buildq light lane (task b7r95pqu0). It had started when this report was written. It checks a git archive of
-commit 9fd3c070, so it does not need the removed worktree. Resume when
-/private/tmp/claude-501/-Users-spot-Code-MusicPlayer/0fda0ae8-8cc5-47a2-bc0f-97ec166aa2ad/scratchpad/syn.log has an `rc=` line.
-rc=0 means clean, and each `FAIL <file>` line names a failed file.
-The script deletes its archive copy (scratchpad/src9f) when it ends.
+rc=0 (buildq light lane, syntax-only compile of a git archive of 9fd3c070; log scratchpad syn.log). Archive copy deleted.
 
 Amiga #if balance in engine.c: the depth is 0 at the end of the file and 0 at all three changed functions. No new #if was added.
 
@@ -41,7 +37,7 @@ This mirrors wq_merge_origin_done and sel_queue_retarget.
   It expects both queue entries to have the online key and the songs row to have source online.
 
 ## Unverified
-- Nothing is built and no test has run: uim-failtext, library-origin-missing-queue, library-origin-missing.
+- Only syntax-checked. Nothing is built and no test has run: uim-failtext, library-origin-missing-queue, library-origin-missing.
 - Whether QUEUE_ADD auto-play of the missing file changes the queue before the scan runs.
 - Whether CLI STATUS pumps until wq_merge_origin_done has run.
 - Re-key pairs past the 4096-byte cap are not retargeted. No test covers this.
