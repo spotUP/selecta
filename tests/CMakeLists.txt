@@ -4810,6 +4810,11 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" -P "${SEL_NET_DIR}/library_origin_link.cmake")
   set_tests_properties(library-origin-link PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 120 PASS_REGULAR_EXPRESSION "library_origin_link_ok")
+  # I285n2l: the one-time backfill links saves named <id>.<ext> to their youtube: row and merges them (D6a); a later open does not repeat it.
+  add_test(NAME library-origin-backfill
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" -P "${SEL_NET_DIR}/library_origin_backfill.cmake")
+  set_tests_properties(library-origin-backfill PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 120 PASS_REGULAR_EXPRESSION "library_origin_backfill_ok")
   # I285n2j: a saved file row whose file is gone plays its origin on OPEN, and a rescan re-keys it to the origin with its data.
   add_test(NAME library-origin-missing
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>"

@@ -302,6 +302,18 @@ static void make_parent_drawer(const char* path) {
     (void)sel_config_mkdir(dir);
 }
 
+/* 1 when the meta table holds `key` (a one-time pass already ran). */
+static int meta_has(sqlite3* db, const char* key) {
+    sqlite3_stmt* st = NULL;
+    int has = 0;
+    if (sqlite3_prepare_v2(db, "SELECT 1 FROM meta WHERE key=?1", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
+        has = sqlite3_step(st) == SQLITE_ROW;
+    }
+    sqlite3_finalize(st);
+    return has;
+}
+
 sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint32_t account, const char* path) {
     sel_library* lib = host->mem_alloc(host, sizeof *lib, SEL_MEM_FAST);
     char sql[80];
@@ -370,6 +382,13 @@ sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint
     if (sqlite3_exec(lib->db, "INSERT INTO meta(key, value) SELECT 'cover_photo_backfill', '1' WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = 'cover_photo_backfill')", NULL, NULL, NULL) == SQLITE_OK &&
         sqlite3_changes(lib->db) == 1) {
         sel_art_photo_backfill(lib->db); /* I1488c: one-off over covers scraped before the marker; new photo covers are marked by composer_art */
+    }
+    if (!meta_has(lib->db, "origin_backfill")) { /* I285n2l (design 2026-11-25-i285n2 D6a): once; a failed pass retries on the next open */
+        int merged = 0;
+        if (sel_library_origin_backfill(lib->db, &merged) == SQLITE_OK) {
+            sqlite3_exec(lib->db, "INSERT OR REPLACE INTO meta(key, value) VALUES('origin_backfill', '1')", NULL, NULL, NULL);
+        }
+        sel_library_trace(host, "origin backfill merged", merged);
     }
     sqlite3_snprintf((int)sizeof sql, sql, "INSERT OR REPLACE INTO meta(key, value) VALUES('account', '%u')", account);
     sel_user_rating_pending_refresh(lib);

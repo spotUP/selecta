@@ -533,13 +533,12 @@ static int rekey_missing_origins(sqlite3* db, const sel_merge_origin_out* out, i
     return rc;
 }
 
-/* SEL_LIB_REQ_MERGE_ORIGIN (I285n2b): no payload. Every local row with an `origin` sticker whose online row still exists merges into the
- * file row; then a row whose file is gone re-keys to its origin (I285n2j). Idempotent: a merged online row is gone, so a second call finds nothing. Reply: INT [0] rows merged, [1] SQLite code. */
-void sel_library_merge_origin(sel_library* lib, const sel_merge_origin_out* out, sel_message* reply) {
+/* I285n2b: every local row with an `origin` sticker whose online row still exists merges into the file row, one transaction each.
+ * Idempotent: a merged online row is gone, so a second call finds nothing. Returns the SQLite code; *merged counts merges. */
+static int merge_origins(sqlite3* db, int* merged) {
     static const char pick[] =
         "SELECT key, value FROM stickers WHERE name='origin' AND key LIKE 'local:%' AND value<>key"
         " AND EXISTS(SELECT 1 FROM songs WHERE key=stickers.value) AND EXISTS(SELECT 1 FROM songs WHERE key=stickers.key) LIMIT 1";
-    int merged = 0;
     int rc = SQLITE_OK;
 
     while (rc == SQLITE_OK) {
@@ -548,7 +547,7 @@ void sel_library_merge_origin(sel_library* lib, const sel_merge_origin_out* out,
         char origin[1200];
         int have = 0;
 
-        rc = sqlite3_prepare_v2(lib->db, pick, -1, &st, NULL);
+        rc = sqlite3_prepare_v2(db, pick, -1, &st, NULL);
         if (rc == SQLITE_OK && sqlite3_step(st) == SQLITE_ROW) {
             snprintf(file, sizeof file, "%s", (const char*)sqlite3_column_text(st, 0));
             snprintf(origin, sizeof origin, "%s", (const char*)sqlite3_column_text(st, 1));
@@ -556,15 +555,24 @@ void sel_library_merge_origin(sel_library* lib, const sel_merge_origin_out* out,
         }
         sqlite3_finalize(st);
         if (!have) break;
-        rc = sqlite3_exec(lib->db, "BEGIN", NULL, NULL, NULL);
-        if (rc == SQLITE_OK) rc = merge_one_origin(lib->db, file, origin);
+        rc = sqlite3_exec(db, "BEGIN", NULL, NULL, NULL);
+        if (rc == SQLITE_OK) rc = merge_one_origin(db, file, origin);
         if (rc == SQLITE_OK) {
-            rc = sqlite3_exec(lib->db, "COMMIT", NULL, NULL, NULL);
-            merged++;
+            rc = sqlite3_exec(db, "COMMIT", NULL, NULL, NULL);
+            (*merged)++;
         } else {
-            sqlite3_exec(lib->db, "ROLLBACK", NULL, NULL, NULL);
+            sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
         }
     }
+    return rc;
+}
+
+/* SEL_LIB_REQ_MERGE_ORIGIN (I285n2b): every saved file row merges with its online row (merge_origins); then a row whose file is gone
+ * re-keys to its origin (I285n2j). Reply: INT [0] rows merged, [1] SQLite code. */
+void sel_library_merge_origin(sel_library* lib, const sel_merge_origin_out* out, sel_message* reply) {
+    int merged = 0;
+    int rc = merge_origins(lib->db, &merged);
+
     if (rc == SQLITE_OK) rc = rekey_missing_origins(lib->db, out, &merged);
     memset(reply, 0, sizeof *reply);
     reply->kind = SEL_MSG_EVT;
@@ -574,6 +582,76 @@ void sel_library_merge_origin(sel_library* lib, const sel_merge_origin_out* out,
     reply->args[0].v.i = merged;
     reply->args[1].type = SEL_ARG_INT;
     reply->args[1].v.i = rc;
+}
+
+/* A YouTube video id: 11 characters of [A-Za-z0-9_-] (the characters cmd_SOURCE_SAVE keeps in the file name). */
+static int youtube_id_ok(const char* s, size_t n) {
+    size_t i;
+    if (n != 11u) return 0;
+    for (i = 0; i < n; i++) {
+        char c = s[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')) return 0;
+    }
+    return 1;
+}
+
+/* I285n2l (design 2026-11-25-i285n2-merge-saved-row D6a): files saved before I285n2c wrote the `origin` sticker are named
+ * `<11-char id>.<ext>` (cmd_SOURCE_SAVE). Each local row so named whose `youtube:<id>` row exists gets sticker origin (an existing
+ * sticker wins), then merge_origins folds the online row into it (file wins, D3). The caller runs it once (meta `origin_backfill`).
+ * The match is the exact id plus an existing youtube: row, not the save dir: the db never stored the dir a save used. A db with no
+ * youtube: row (every Amiga db that never saw a Mac save) costs one PK range probe. Returns the SQLite code; *n counts merges. */
+int sel_library_origin_backfill(sqlite3* db, int* n) {
+    /* 11 id characters, a dot, an extension of at least one character with no dot or slash (checked again below) */
+    static const char pick[] =
+        "SELECT key, path FROM songs WHERE source='local' AND key LIKE 'local:%' AND path GLOB '*/[A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-]"
+        "[A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-][A-Za-z0-9_-].?*'"
+        " AND NOT EXISTS(SELECT 1 FROM stickers WHERE key=songs.key AND name='origin')";
+    sqlite3_stmt* st = NULL;
+    sqlite3_stmt* yt = NULL;
+    sqlite3_stmt* put = NULL;
+    int any = 0;
+    int rc;
+
+    *n = 0;
+    rc = sqlite3_prepare_v2(db, "SELECT 1 FROM songs WHERE key>='youtube:' AND key<'youtube;' LIMIT 1", -1, &st, NULL);
+    if (rc == SQLITE_OK) any = sqlite3_step(st) == SQLITE_ROW;
+    sqlite3_finalize(st);
+    st = NULL;
+    if (rc != SQLITE_OK || !any) return rc;
+    rc = sqlite3_exec(db, "BEGIN", NULL, NULL, NULL);
+    if (rc == SQLITE_OK) rc = sqlite3_prepare_v2(db, pick, -1, &st, NULL);
+    if (rc == SQLITE_OK) rc = sqlite3_prepare_v2(db, "SELECT 1 FROM songs WHERE key=?1", -1, &yt, NULL);
+    if (rc == SQLITE_OK) rc = sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO stickers(key, name, value) VALUES(?1, 'origin', ?2)", -1, &put, NULL);
+    while (rc == SQLITE_OK && sqlite3_step(st) == SQLITE_ROW) {
+        const char* key = (const char*)sqlite3_column_text(st, 0);
+        const char* path = (const char*)sqlite3_column_text(st, 1);
+        const char* base = path != NULL ? strrchr(path, '/') : NULL;
+        const char* dot;
+        char origin[24];
+
+        if (key == NULL || base == NULL) continue;
+        base++;
+        dot = strchr(base, '.');
+        if (dot == NULL || dot[1] == '\0' || strchr(dot + 1, '.') != NULL || !youtube_id_ok(base, (size_t)(dot - base))) continue;
+        snprintf(origin, sizeof origin, "youtube:%.11s", base);
+        sqlite3_reset(yt);
+        sqlite3_bind_text(yt, 1, origin, -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(yt) != SQLITE_ROW) continue; /* no online row: nothing to merge, no link guessed */
+        sqlite3_reset(put);
+        sqlite3_bind_text(put, 1, key, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(put, 2, origin, -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(put) != SQLITE_DONE) rc = sqlite3_errcode(db);
+    }
+    sqlite3_finalize(st);
+    sqlite3_finalize(yt);
+    sqlite3_finalize(put);
+    if (rc == SQLITE_OK) {
+        rc = sqlite3_exec(db, "COMMIT", NULL, NULL, NULL);
+    } else {
+        sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
+        return rc;
+    }
+    return rc == SQLITE_OK ? merge_origins(db, n) : rc;
 }
 
 /* SEL_LIB_REQ_ANNOTATE (I162): sets duration and md5 of existing songs and stores their stickers
