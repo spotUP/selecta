@@ -344,6 +344,15 @@ sel_library* sel_library_open(const sel_host* host, const sel_tag* machine, uint
     sqlite3_busy_handler(lib->db, busy_wait, lib);
     /* I625a8f: one trace line per statement between open_v2 and "migrate begin", so the log says which one pays for the first
      * sqlite_master parse. */
+    /* A :memory: database lives wholly in the heap and cannot evict, and every table and index is at least one page: the 79
+     * pages of a V30 scan outgrow the 59 page slots of the small tier, and each extra 4 KiB page (4096 + header) takes an
+     * 8 KiB memsys5 block. V28-V30 added five indexes (five more pages, 40 KiB) and the :memory: scan ran out at peak 400640
+     * of the 430 KiB heap part. 1 KiB pages make each overflow page a 2 KiB block; must run before the first table. File
+     * databases keep 4 KiB pages: their cache is capped at the slots and never overflows. */
+    if (g_heap_bytes <= HEAP_SMALL_BYTES && strcmp(path, ":memory:") == 0 &&
+        sqlite3_exec(lib->db, "PRAGMA main.page_size=1024", NULL, NULL, NULL) != SQLITE_OK) {
+        goto fail;
+    }
     sel_library_trace(host, "first statement begin PRAGMA cache_size", 0);
     if (!set_cache_size(lib->db)) {
         goto fail;
