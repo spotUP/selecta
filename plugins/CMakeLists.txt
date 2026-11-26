@@ -484,6 +484,11 @@ if(SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32))
   add_subdirectory(replayers/klystron)
 endif()
 
+# sunvox2 (I1503A-TP-sunvox): SunVox 2.x songs on the Amiga, engine built from source (third_party/sunvox2); takes only songs newer than the BSD plugin above.
+if(SEL_AMIGA)
+  add_subdirectory(replayers/sunvox2)
+endif()
+
 # sunvox_lib (I706b): the same songs through the official precompiled SunVox Library, desktop only; wins over the BSD plugin above.
 if(NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/sunvox_lib)
