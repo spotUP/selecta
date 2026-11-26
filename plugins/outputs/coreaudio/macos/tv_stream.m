@@ -302,7 +302,8 @@ static void tv_destroy(void* av) {
         if (s->_writer != nil && s->_writer.status == AVAssetWriterStatusWriting) {
             [s->_writer cancelWriting]; /* a live stream has no end to finish */
         }
-        s->_writer.delegate = nil;
+        /* No delegate = nil here: AVAssetWriter throws when the delegate is set past status Unknown, and the
+           property is weak, so the writer never calls a freed stream. */
         if (n != NULL) {
             if (n->thread_on) {
                 n->quit = 1;
