@@ -238,7 +238,7 @@ unsigned long sel_db_dup_rebuilds(void);
 void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_message* reply);
 void sel_library_remove(sel_library* lib, const sel_remove_batch* b, sel_message* reply);
 void sel_library_move(sel_library* lib, const sel_move* m, sel_message* reply);
-void sel_library_merge_origin(sel_library* lib, sel_message* reply);
+void sel_library_merge_origin(sel_library* lib, const sel_merge_origin_out* out, sel_message* reply);
 void sel_library_meta(sel_library* lib, const sel_meta_op* op, sel_message* reply);
 void sel_library_srcstate(sel_library* lib, const sel_srcstate_op* op, sel_message* reply);
 void sel_library_search_cache(sel_library* lib, const sel_searchcache_op* op, sel_message* reply);

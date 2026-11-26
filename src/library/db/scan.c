@@ -485,7 +485,7 @@ static int rekey_one_origin(sqlite3* db, const char* file, const char* origin, c
 }
 
 /* I285n2j: after the merge, every saved file row whose file is gone re-keys to its origin. Returns the SQLite code; *n counts re-keys. */
-static int rekey_missing_origins(sqlite3* db, int* n) {
+static int rekey_missing_origins(sqlite3* db, const sel_merge_origin_out* out, int* n) {
     static const char pick[] =
         "SELECT s.key, s.value, g.path FROM stickers s JOIN songs g ON g.key=s.key WHERE s.name='origin' AND s.key LIKE 'local:%'"
         " AND g.source='local' AND s.value<>s.key AND NOT EXISTS(SELECT 1 FROM songs WHERE key=s.value) LIMIT 1 OFFSET ?1";
@@ -520,6 +520,11 @@ static int rekey_missing_origins(sqlite3* db, int* n) {
         if (rc == SQLITE_OK) {
             rc = sqlite3_exec(db, "COMMIT", NULL, NULL, NULL);
             (*n)++;
+            if (rc == SQLITE_OK && out != NULL && out->text != NULL) { /* I285n2j3: the engine retargets queue entries of `file` */
+                size_t used = strlen(out->text);
+                size_t need = strlen(file) + strlen(origin) + 2u;
+                if (need < out->cap - used) snprintf(out->text + used, out->cap - used, "%s\t%s\n", file, origin);
+            }
         } else {
             sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
         }
@@ -529,7 +534,7 @@ static int rekey_missing_origins(sqlite3* db, int* n) {
 
 /* SEL_LIB_REQ_MERGE_ORIGIN (I285n2b): no payload. Every local row with an `origin` sticker whose online row still exists merges into the
  * file row; then a row whose file is gone re-keys to its origin (I285n2j). Idempotent: a merged online row is gone, so a second call finds nothing. Reply: INT [0] rows merged, [1] SQLite code. */
-void sel_library_merge_origin(sel_library* lib, sel_message* reply) {
+void sel_library_merge_origin(sel_library* lib, const sel_merge_origin_out* out, sel_message* reply) {
     static const char pick[] =
         "SELECT key, value FROM stickers WHERE name='origin' AND key LIKE 'local:%' AND value<>key"
         " AND EXISTS(SELECT 1 FROM songs WHERE key=stickers.value) AND EXISTS(SELECT 1 FROM songs WHERE key=stickers.key) LIMIT 1";
@@ -559,7 +564,7 @@ void sel_library_merge_origin(sel_library* lib, sel_message* reply) {
             sqlite3_exec(lib->db, "ROLLBACK", NULL, NULL, NULL);
         }
     }
-    if (rc == SQLITE_OK) rc = rekey_missing_origins(lib->db, &merged);
+    if (rc == SQLITE_OK) rc = rekey_missing_origins(lib->db, out, &merged);
     memset(reply, 0, sizeof *reply);
     reply->kind = SEL_MSG_EVT;
     reply->id = SEL_LIB_REQ_MERGE_ORIGIN;

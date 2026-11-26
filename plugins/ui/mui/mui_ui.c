@@ -3597,6 +3597,10 @@ static void mui_on_event(void* state, const sel_message* evt) {
         evt->args[1].type == SEL_ARG_STR && mui_mode_from_pref(evt->args[0].v.s, evt->args[1].v.s, &mode)) {
         s->mode_pending = mode + 1u;
     }
+    if (s != NULL && evt != NULL && evt->id == SEL_EVT_LOG && evt->argc > 0u && evt->args[0].type == SEL_ARG_STR &&
+        sel_uim_log_toast_text(evt->args[0].v.s) != NULL) { /* I285n2j2: same words as the desktop toast, on the status bar */
+        snprintf(s->fail_pending, sizeof s->fail_pending, "%s", sel_uim_log_toast_text(evt->args[0].v.s));
+    }
     if (s != NULL && evt != NULL && evt->id == SEL_EVT_ERROR && evt->argc > 0u && evt->args[0].type == SEL_ARG_STR) {
         const char* code = evt->args[0].v.s;
         const char* detail = evt->argc > 1u && evt->args[1].type == SEL_ARG_STR ? evt->args[1].v.s : "";

@@ -4803,6 +4803,12 @@ if(NOT SEL_AMIGA)
       -P "${SEL_NET_DIR}/library_origin_missing.cmake")
   set_tests_properties(library-origin-missing PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 150 PASS_REGULAR_EXPRESSION "library_origin_missing_ok")
+  # I285n2j3: queue entries naming the missing saved file (key or plain path) name the origin key after the rescan re-key.
+  add_test(NAME library-origin-missing-queue
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>"
+      -P "${SEL_NET_DIR}/library_origin_missing_queue.cmake")
+  set_tests_properties(library-origin-missing-queue PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 150 PASS_REGULAR_EXPRESSION "library_origin_missing_queue_ok")
   # I285i: the host relay serves the youtube play pipe over HTTP at /yt/<id>.mp3 (fake yt-dlp), 404 on a bad path, 502 on a failing helper.
   add_test(NAME youtube-relay
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_relay.cmake")

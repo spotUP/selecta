@@ -3518,6 +3518,9 @@ static void tui_on_event(void* state, const sel_message* evt) {
             u->src_hint[0] = '\0';
         }
     }
+    if (evt->id == SEL_EVT_LOG && evt->argc > 0 && evt->args[0].type == SEL_ARG_STR && sel_uim_log_toast_text(evt->args[0].v.s) != NULL) {
+        snprintf(u->cmd.status, sizeof u->cmd.status, "%s", sel_uim_log_toast_text(evt->args[0].v.s)); /* I285n2j2: same words as the desktop toast */
+    }
     if (evt->id == SEL_EVT_ERROR && evt->argc > 0) {
         /* I195g: an engine error (for example "open_failed http_status=404 <url>") shows on the status line. */
         char text[96];
