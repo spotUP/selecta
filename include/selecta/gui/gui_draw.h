@@ -160,6 +160,14 @@ void sel_gui_round_rect(sel_gui_canvas* c, sel_gui_rect r, int32_t radius, uint3
 void sel_gui_spinner(sel_gui_canvas* c, int32_t cx, int32_t cy, int32_t r, uint32_t lead, uint32_t accent, uint32_t muted);
 uint32_t sel_gui_spinner_lead(uint32_t now_ms);
 int32_t sel_gui_spinner_dot(uint32_t i, int32_t cx, int32_t cy, int32_t r, int32_t* x, int32_t* y);
+/* I1396: skeleton loaders. One placeholder renderer for every view that is still loading (list rows, tiles, the cover slot):
+ * a rounded block in a colour pulsing gently between two theme tokens (base: SURFACE_RAISED, hi: SURFACE_HOVER) on the
+ * spinner's 100 ms clock. sel_gui_skeleton_ink gives that colour for pen-only drawers. */
+uint32_t sel_gui_skeleton_ink(uint32_t now_ms, uint32_t base, uint32_t hi);
+void sel_gui_skeleton(sel_gui_canvas* c, sel_gui_rect r, int32_t radius, uint32_t now_ms, uint32_t base, uint32_t hi);
+void sel_gui_skeleton_row(sel_gui_canvas* c, sel_gui_rect r, int32_t num_x, int32_t title_x, int32_t title_w, uint32_t seed,
+                          uint32_t now_ms, uint32_t base, uint32_t hi);
+void sel_gui_skeleton_tile(sel_gui_canvas* c, sel_gui_rect art, int32_t radius, int32_t line_h, uint32_t now_ms, uint32_t base, uint32_t hi);
 /* Outline of a rounded rectangle: the band `width` pixels wide just inside r, same corner radius and anti-aliasing
  * as sel_gui_round_rect, so a ring drawn on the rect a pill was filled with hugs the pill. */
 void sel_gui_round_frame(sel_gui_canvas* c, sel_gui_rect r, int32_t radius, int32_t width, uint32_t argb);

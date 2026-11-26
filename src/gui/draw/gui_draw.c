@@ -1053,6 +1053,56 @@ void sel_gui_spinner(sel_gui_canvas* c, int32_t cx, int32_t cy, int32_t r, uint3
     }
 }
 
+/* I1396: the skeleton pulse. A triangle wave of SEL_GUI_SKEL_PERIOD_MS in 16 steps of 100 ms (the spinner's repaint clock),
+ * blended per channel from `base` to `hi`, so the placeholders breathe gently and a caller that repaints with the spinner
+ * clock never misses a step. */
+uint32_t sel_gui_skeleton_ink(uint32_t now_ms, uint32_t base, uint32_t hi) {
+    uint32_t step = (now_ms / 100u) % 16u, t = step < 8u ? step * 32u : (16u - step) * 32u; /* 0..256 */
+    uint32_t out = base & 0xff000000u;
+    int ch;
+    for (ch = 16; ch >= 0; ch -= 8) {
+        int32_t from = (int32_t)((base >> ch) & 255u), to = (int32_t)((hi >> ch) & 255u);
+        out |= (uint32_t)clampc(from + (int32_t)(((to - from) * (int32_t)t) / 256)) << ch;
+    }
+    return out;
+}
+
+void sel_gui_skeleton(sel_gui_canvas* c, sel_gui_rect r, int32_t radius, uint32_t now_ms, uint32_t base, uint32_t hi) {
+    if (r.w <= 0 || r.h <= 0) {
+        return;
+    }
+    sel_gui_round_rect(c, r, radius, sel_gui_skeleton_ink(now_ms, base, hi));
+}
+
+/* A list row: a short number bar, a title bar and a shorter artist bar, laid out inside r at the columns a real row
+ * uses (num_x, title_x, title_w are offsets from r.x), each bar a third of the row high and centred, so the real row
+ * lands on the same line. `seed` varies the bar lengths row to row (the Spotify look, never a uniform block). */
+void sel_gui_skeleton_row(sel_gui_canvas* c, sel_gui_rect r, int32_t num_x, int32_t title_x, int32_t title_w, uint32_t seed,
+                          uint32_t now_ms, uint32_t base, uint32_t hi) {
+    int32_t bh = r.h / 3 > 4 ? r.h / 3 : 4, by = r.y + (r.h - bh) / 2, rad = bh / 2;
+    int32_t tw = title_w * (int32_t)(55u + (seed * 37u) % 35u) / 100, aw = title_w * (int32_t)(25u + (seed * 53u) % 20u) / 100;
+    sel_gui_rect nb = {r.x + num_x, by, bh * 2, bh};
+    sel_gui_rect tb = {r.x + title_x, by, tw, bh};
+    sel_gui_rect ab = {r.x + title_x + title_w + bh * 2, by, aw, bh};
+    sel_gui_skeleton(c, nb, rad, now_ms, base, hi);
+    sel_gui_skeleton(c, tb, rad, now_ms, base, hi);
+    if (ab.x + ab.w <= r.x + r.w) {
+        sel_gui_skeleton(c, ab, rad, now_ms, base, hi);
+    }
+}
+
+/* A tile: the art square `art` (corner radius) and two caption bars of height line_h under it (title 80 %, sub 50 %). */
+void sel_gui_skeleton_tile(sel_gui_canvas* c, sel_gui_rect art, int32_t radius, int32_t line_h, uint32_t now_ms, uint32_t base, uint32_t hi) {
+    int32_t bh = line_h * 2 / 3 > 4 ? line_h * 2 / 3 : 4;
+    sel_gui_rect t1 = {art.x, art.y + art.h + line_h / 2, art.w * 4 / 5, bh};
+    sel_gui_rect t2 = {art.x, t1.y + line_h, art.w / 2, bh};
+    sel_gui_skeleton(c, art, radius, now_ms, base, hi);
+    if (line_h > 0) {
+        sel_gui_skeleton(c, t1, bh / 2, now_ms, base, hi);
+        sel_gui_skeleton(c, t2, bh / 2, now_ms, base, hi);
+    }
+}
+
 void sel_gui_round_frame(sel_gui_canvas* c, sel_gui_rect r, int32_t radius, int32_t width, uint32_t argb) {
     uint32_t t0 = sel_gui_prof_begin(c);
     round_frame_raw(c, to_canvas(c, r), radius, width, argb, ydv(c));
