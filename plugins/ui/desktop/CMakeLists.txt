@@ -16,7 +16,7 @@ set(FONT_SRC "${PROJECT_SOURCE_DIR}/third_party/fonts")
 set(FONT_GEN "")
 # I587: the 68k build embeds no TTF: every Inter atlas it draws is baked (the AGA tests assert atlas_builds=0), and the
 # run-time stb_truetype fallback in desktop_ui.c is compiled out there (SEL_DESKTOP_NO_TTF), 0.82 MB of image.
-set(FONT_EMBED "Inter-Regular:sel_font_inter_regular" "Inter-SemiBold:sel_font_inter_semibold")
+set(FONT_EMBED "Inter-Regular:sel_font_inter_regular" "Inter-SemiBold:sel_font_inter_semibold" "Inter-Light:sel_font_inter_light")
 if(SEL_AMIGA)
   set(FONT_EMBED "")
 endif()

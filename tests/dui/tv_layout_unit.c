@@ -63,6 +63,39 @@ int main(void) {
     CHECK(sel_tv_ease(0u, 700u) == 0 && sel_tv_ease(350u, 700u) == 32768 && sel_tv_ease(700u, 700u) == 65536);
     CHECK(sel_tv_ease(175u, 700u) < 16384 && sel_tv_ease(525u, 700u) > 49152 && sel_tv_ease(9000u, 700u) == 65536);
     CHECK(sel_tv_ease(5u, 0u) == 65536);
+    { /* I1522 LOOK8: the dither keeps whole levels, splits a half level over the 4x4 cell, and never leaves 0..255 */
+        int x, y, sum = 0;
+        for (y = 0; y < 4; y++) {
+            for (x = 0; x < 4; x++) {
+                CHECK(sel_tv_dither8(0u, x, y) == 0u);
+                CHECK(sel_tv_dither8(37u << 8, x, y) == 37u);
+                CHECK(sel_tv_dither8(255u << 8, x, y) == 255u);
+                CHECK(sel_tv_dither8(65535u, x, y) == 255u);
+                sum += (int)sel_tv_dither8((37u << 8) + 128u, x, y);
+            }
+        }
+        CHECK(sum == 37 * 16 + 8);
+    }
+    { /* LOOK8: the queue length field (tv_len_ms): the fifth NUL-separated field of the META text */
+        static const char five[] = "Artist\0Album\0" "12\0Composer\0" "183000\0";
+        static const char empty[] = "\0\0\0\0" "4200";
+        static const char four[] = "Artist\0Album\0" "12\0Composer";
+        CHECK(sel_tv_meta_len_ms(five, (uint32_t)sizeof five) == 183000u);
+        CHECK(sel_tv_meta_len_ms(empty, (uint32_t)sizeof empty) == 4200u);
+        CHECK(sel_tv_meta_len_ms(four, (uint32_t)sizeof four) == 0u);
+        CHECK(sel_tv_meta_len_ms(five, 10u) == 0u);
+        CHECK(sel_tv_meta_len_ms("a\0b\0c\0d\0x", 10u) == 0u);
+    }
+    { /* LOOK8: equalizer bars stay within 6..28 px and reach both ends */
+        uint32_t t;
+        int b;
+        for (b = 0; b < 3; b++) {
+            for (t = 0u; t < 6000u; t += 50u) {
+                CHECK(sel_tv_eq_h(t, b) >= 6 && sel_tv_eq_h(t, b) <= 28);
+            }
+        }
+        CHECK(sel_tv_eq_h(0u, 0) == 6 && sel_tv_eq_h(1100u, 0) == 28 && sel_tv_eq_h(2200u, 0) == 6);
+    }
     printf(fails ? "dui-tv-layout FAIL\n" : "dui-tv-layout OK\n");
     return fails != 0;
 }
