@@ -2,7 +2,7 @@
 date: 2026-11-25
 topic: Merge an online library row with its saved-file row (file wins, link kept)
 tags: [youtube, yt-dlp, library, merge, stickers, i285n, i285p, i285o]
-status: draft
+status: final
 row: I285n2
 extends:
   - agent-reports/I285n-save-file.md, "Open question" (online pinned row vs saved file row) and "Known limits" (toast before save ends)
@@ -230,12 +230,12 @@ All hermetic (fake yt-dlp, temp db). Run only these plus `youtube-save`.
 
 Rows 1 and 2 first; 3-7 depend on 2; 8-10 can run in parallel after 5.
 
-## 12. Decisions (recommendation first; none answered yet)
+## 12. Decisions (recommendation first; all answered by Johan 2026-11-25: (a) for every decision)
 
-- **D1 Where the link lives.** (a) Sticker `origin` holding the online key + partial index (Recommended: no ALTER, reuses the metadata store). (b) New `songs.origin` column (one ALTER, 721 ms on 68020). (c) Store the URL instead of the key (goes stale, needs parsing to play).
-- **D2 Panel label.** (a) "Online Link" for every site (Recommended: one label for YouTube and I285p sites). (b) Site name, e.g. "YouTube Link", "SoundCloud Link".
-- **D3 Conflict when both rows have a rating or note.** (a) File value wins, online value fills gaps only (Recommended: matches "file wins"). (b) Higher rating wins. (c) Online value wins (it was the one the user rated while listening).
-- **D4 File deleted later.** (a) Fall back to the online key and re-key on rescan (Recommended: no data lost, still plays). (b) Mark the row missing, keep the link, no playback. (c) Delete the row like any missing file.
-- **D5 Chapters storage.** (a) Sticker `chapters` (Recommended: no schema change, same store). (b) `cues` rows (shows in the cue UI, but mixes user cues with site chapters).
-- **D6 Files saved before this ships.** (a) One-time backfill: local files named `<11-char id>.<ext>` in the save dir with a matching `youtube:` row get the `origin` sticker and merge (Recommended: cleans up Johan's current duplicates). (b) No backfill; user links them by hand with "Add Online Link...".
-- **D7 Queue entries of the playing song.** (a) Rewrite queued keys on merge done, do not restart the playing song (Recommended). (b) Also switch the playing song to the file at once (seek to the same position).
+- **D1 Where the link lives.** (a) Sticker `origin` holding the online key + partial index (Recommended: no ALTER, reuses the metadata store). (b) New `songs.origin` column (one ALTER, 721 ms on 68020). (c) Store the URL instead of the key (goes stale, needs parsing to play). **Answer 2026-11-25: (a) sticker `origin` + partial index.**
+- **D2 Panel label.** (a) "Online Link" for every site (Recommended: one label for YouTube and I285p sites). (b) Site name, e.g. "YouTube Link", "SoundCloud Link". **Answer 2026-11-25: (a) "Online Link" for every site.**
+- **D3 Conflict when both rows have a rating or note.** (a) File value wins, online value fills gaps only (Recommended: matches "file wins"). (b) Higher rating wins. (c) Online value wins (it was the one the user rated while listening). **Answer 2026-11-25: (a) file value wins, online fills gaps.**
+- **D4 File deleted later.** (a) Fall back to the online key and re-key on rescan (Recommended: no data lost, still plays). (b) Mark the row missing, keep the link, no playback. (c) Delete the row like any missing file. **Answer 2026-11-25: (a) fall back to online key, re-key on rescan.**
+- **D5 Chapters storage.** (a) Sticker `chapters` (Recommended: no schema change, same store). (b) `cues` rows (shows in the cue UI, but mixes user cues with site chapters). **Answer 2026-11-25: (a) sticker `chapters`.**
+- **D6 Files saved before this ships.** (a) One-time backfill: local files named `<11-char id>.<ext>` in the save dir with a matching `youtube:` row get the `origin` sticker and merge (Recommended: cleans up Johan's current duplicates). (b) No backfill; user links them by hand with "Add Online Link...". **Answer 2026-11-25: (a) one-time backfill.**
+- **D7 Queue entries of the playing song.** (a) Rewrite queued keys on merge done, do not restart the playing song (Recommended). (b) Also switch the playing song to the file at once (seek to the same position). **Answer 2026-11-25: (a) rewrite queued keys only.**
