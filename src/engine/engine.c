@@ -2980,6 +2980,23 @@ static void wq_meta_fill_done(sel_engine* e, sel_wq_op* op) {
     }
 }
 
+/* I285p-P4 (yt-dlp sites design 4): a pasted or first-played song's cover URL from its info JSON, stored like a search row's (op->s[0] the key). */
+static void wq_cover_url_run(sel_library* lib, sel_wq_op* op) {
+    char src[64];
+    const char* colon = strchr(op->s[0], ':');
+    size_t n = colon != NULL ? (size_t)(colon - op->s[0]) : 0u;
+
+    if (n == 0u || n >= sizeof src) return;
+    memcpy(src, op->s[0], n);
+    src[n] = '\0';
+    sel_library_cover_url_put(lib, src, colon + 1, op->s[1]);
+}
+
+/* The art step runs again now that the URL is in: it fetches the image when the song has no cover yet. */
+static void wq_cover_url_done(sel_engine* e, sel_wq_op* op) {
+    sel_library_demozoo_kick(e->lib, op->s[0]);
+}
+
 static void wq_chip_fill_run(sel_library* lib, sel_wq_op* op) {
     op->rc = sel_library_chip_fill(lib, op->s[0], op->s[1], op->s[2], op->u1);
 }
@@ -10054,6 +10071,7 @@ static void search_task(void* ctx) {
     sink.ctx = e;
     sink.row = search_row;
     sink.row_ext = search_row_ext;
+    sink.row_art = NULL;
     e->search_rc = sel_source_search(&shost, e->search_source, e->search_query, &sink);
     sel_sync_ctx_release(&e->search_ctx);
 }
@@ -10283,6 +10301,17 @@ static int search_job_row(void* ctx, const char* path, const char* title, const 
     return search_job_row_ext(ctx, path, title, artist, format, "", 0u);
 }
 
+/* I285p-P4 (yt-dlp sites design 4): a hit's cover URL is stored as its song's cover_url, so the art path finds it once the song
+ * shows or plays. Like the cache write, a busy library lock skips it (a later play stores it from the extras). */
+static int search_job_row_art(void* ctx, const char* path, const char* cover_url) {
+    struct sel_search_job* j = ctx;
+    int was = sel_library_nowait(2);
+
+    sel_library_cover_url_put(j->e->lib, j->id, path, cover_url);
+    sel_library_nowait(was);
+    return 1;
+}
+
 /* I1231: the sink of one source of a grouped job. */
 typedef struct {
     struct sel_search_job* j;
@@ -10321,6 +10350,7 @@ static void* search_group_main(void* arg) {
         sink[i].ctx = &gs[i];
         sink[i].row = search_group_row;
         sink[i].row_ext = NULL;
+        sink[i].row_art = NULL;
         ids[i] = j->gid[i];
         j->grc[i] = -1;
     }
@@ -10354,6 +10384,7 @@ static void* search_job_main(void* arg) {
     sink.ctx = j;
     sink.row = search_job_row;
     sink.row_ext = search_job_row_ext;
+    sink.row_art = search_job_row_art;
     /* I1231b: the cache never makes a search wait. The library's call lock is held for a whole library job (I782), e.g. the FTS
      * search of the same query; a busy lock skips the read (the network answer lands as before) or the write. */
     if (j->chit != NULL) {
@@ -13736,6 +13767,17 @@ static void chapters_poll(sel_engine* e) {
         song_key(e->chap_for, key, sizeof key);
         if (key[0] != '\0' && (op = wq_new4(e, wq_meta_fill_run, wq_meta_fill_done, key, e->chap_ex.title, e->chap_ex.artist, "")) != NULL) {
             op->n1 = (int32_t)e->chap_ex.duration_ms;
+            wq_submit(e);
+        }
+    }
+    if (e->lib != NULL && e->chap_ex.cover_url[0] != '\0') {
+        char key[SEL_DEFERRED_PATH_MAX + 8];
+        sel_wq_op* op;
+
+        song_key(e->chap_for, key, sizeof key);
+        /* a YouTube cover comes from its id (art_scrape yt_thumb) */
+        if (key[0] != '\0' && strncmp(key, "youtube:", 8) != 0 &&
+            (op = wq_new4(e, wq_cover_url_run, wq_cover_url_done, key, e->chap_ex.cover_url, "", "")) != NULL) {
             wq_submit(e);
         }
     }

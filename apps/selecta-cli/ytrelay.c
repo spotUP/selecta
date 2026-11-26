@@ -205,6 +205,7 @@ static void search_reply(const sel_host* host, int h, const char* source, const 
     sink.ctx = &t;
     sink.row = tsv_row;
     sink.row_ext = tsv_row_ext;
+    sink.row_art = NULL;
     t.used = 0;
     if (src == NULL || src->search == NULL || src->search(host, query, &sink) < 0) {
         reply(h, "502 Bad Gateway");

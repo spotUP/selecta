@@ -4749,10 +4749,11 @@ if(NOT SEL_AMIGA)
   set_tests_properties(youtube-video PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_video_ok")
   # I285p-P2: SoundCloud and Vimeo over the shared yt-dlp runner (fake yt-dlp): scsearch rows with track/artist/album/duration,
-  # pasted set and showcase links import as lists, a pasted Vimeo video is one row, hostile entries are no rows.
+  # pasted set and showcase links import as lists, a pasted Vimeo video is one row, hostile entries are no rows; I285p-P4 the
+  # entry's thumbnail becomes the song's cover (local fixture).
   add_test(NAME ytdlp-sites
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/ytdlp_sites.cmake")
-  set_tests_properties(ytdlp-sites PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+  set_tests_properties(ytdlp-sites PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 90 PASS_REGULAR_EXPRESSION "ytdlp_sites_ok")
   # I285p-P3: bandcamp and mixcloud search scraped through a fake curl, album import through a fake yt-dlp.
   add_test(NAME ytdlp-site-curlsearch
