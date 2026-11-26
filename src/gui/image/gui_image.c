@@ -200,3 +200,29 @@ int sel_gui_image_fit_square(const uint32_t* img, int32_t w, int32_t h, uint32_t
     free(sq);
     return 1;
 }
+
+void sel_gui_image_square_crop(int32_t w, int32_t h, int video, int32_t* x0, int32_t* y0, int32_t* side) {
+    int32_t s = w < h ? w : h;
+    if (video && (int32_t)((int64_t)w * 9 / 16) < s) s = (int32_t)((int64_t)w * 9 / 16); /* the 16:9 picture inside a 4:3 frame (hqdefault bars) */
+    if (s < 1) s = 1;
+    *side = s;
+    *x0 = (w - s) / 2;
+    *y0 = (h - s) / 2;
+}
+
+int sel_gui_image_fill_square(const uint32_t* img, int32_t w, int32_t h, uint32_t* px, int32_t edge, int video) {
+    int32_t x0, y0, side, y;
+    uint32_t* sq;
+
+    sel_gui_image_square_crop(w, h, video, &x0, &y0, &side);
+    sq = (uint32_t*)malloc((size_t)side * (size_t)side * sizeof *sq);
+    if (sq == NULL) {
+        return 0;
+    }
+    for (y = 0; y < side; y++) {
+        memcpy(sq + (size_t)y * (size_t)side, img + (size_t)(y0 + y) * (size_t)w + (size_t)x0, (size_t)side * sizeof *sq);
+    }
+    sel_gui_image_scale(sq, side, side, px, edge, edge);
+    free(sq);
+    return 1;
+}

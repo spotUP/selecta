@@ -543,6 +543,10 @@ int mui_aa_cycle_valid(int v, int n) {
     return v >= 0 && v < n;
 }
 
+int mui_aa_cycle_resolve(int v, int active, int n) {
+    return v == -1 ? mui_aa_cycle_step(active, n, 1) : v == -2 ? mui_aa_cycle_step(active, n, -1) : v;
+}
+
 int mui_aa_text_maxw(int fixed, int defw) {
     return fixed ? defw : MUI_AA_TEXT_UNBOUNDED;
 }

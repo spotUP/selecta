@@ -370,4 +370,9 @@ class Cpu6502 {
   };
 };
 
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 7
+// GCC 6 (m68k Amiga) has no C++17 inline variables: the ODR-used constexpr table needs a definition.
+template <class Bus> constexpr uint8_t Cpu6502<Bus>::kCycles[256];
+#endif
+
 }  // namespace retro

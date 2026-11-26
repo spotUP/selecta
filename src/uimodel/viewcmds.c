@@ -82,6 +82,22 @@ uint32_t sel_uim_plremove_line(uint32_t playlist_id, uint32_t index, char* out, 
     return playlist_id == 0u ? 0u : done(snprintf(out, cap, "PLAYLIST_REMOVE_SONG %u %u", (unsigned)playlist_id, (unsigned)index), cap);
 }
 
+/* I285n2i (design section 8): local song rows link to or unlink from an online origin (engine SOURCE_LINK / SOURCE_UNLINK). */
+const char* sel_uim_link_label(uint32_t k) { return k == 0u ? "Add Online Link..." : k == 1u ? "Remove Online Link" : NULL; }
+
+uint32_t sel_uim_link_line(uint32_t k, const char* key, const char* url, char* out, uint32_t cap) {
+    if (key == NULL || key[0] == '\0' || strchr(key, '"') != NULL) {
+        return 0u;
+    }
+    if (k == 1u) {
+        return done(snprintf(out, cap, "SOURCE_UNLINK \"%s\"", key), cap);
+    }
+    if (k != 0u || url == NULL || strncmp(url, "http", 4) != 0 || strchr(url, '"') != NULL) {
+        return 0u;
+    }
+    return done(snprintf(out, cap, "SOURCE_LINK \"%s\" \"%s\"", key, url), cap);
+}
+
 uint32_t sel_uim_pldel_text(uint32_t folder, const char* name, char* out, uint32_t cap) {
     return done(snprintf(out, cap, "Delete %s \"%s\"? This cannot be undone.", folder ? "folder" : "playlist", name != NULL ? name : ""), cap);
 }

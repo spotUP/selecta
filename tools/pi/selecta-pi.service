@@ -1,0 +1,19 @@
+[Unit]
+Description=Selecta Pi helper
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=selecta-pi
+# record (ALSA input) and tv (/dev/video0) need these groups; catalogue + recordings live in /var/lib/selecta-pi,
+# the TV HLS in /run/selecta-pi/tv
+SupplementaryGroups=audio video
+StateDirectory=selecta-pi
+RuntimeDirectory=selecta-pi
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 /opt/selecta-pi/selecta_pi.py --config /etc/selecta-pi.conf
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

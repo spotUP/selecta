@@ -12,9 +12,11 @@ static raop_stats g_stats;
 
 void raop_stats_get(raop_stats *out) { *out = g_stats; }
 
-/* Sends one request and reads the response headers into s->buf. Returns the status code, or -1. */
-static int rtsp_call(raop_session *s, const char *method, const char *extra, const char *body, const char *ctype) {
-    size_t blen = body ? strlen(body) : 0, have = 0;
+/* Sends one request and reads the response headers into s->buf. body may be binary (blen bytes). Returns the status
+ * code, or -1. */
+static int rtsp_call(raop_session *s, const char *method, const char *extra, const void *body, size_t blen,
+                     const char *ctype) {
+    size_t have = 0;
     int n, got = 0;
 
     n = snprintf(s->buf, sizeof s->buf, "%s %s RTSP/1.0\r\nCSeq: %u\r\nUser-Agent: Selecta\r\n", method, s->url, ++s->cseq);
@@ -97,11 +99,11 @@ int raop_session_open(raop_session *s, const char *host, unsigned rtsp_port, rao
     if (raop_tcp_local_ip(s->tcp, s->client_ip, sizeof s->client_ip) != 0) return fail_open(s, -1);
     snprintf(s->url, sizeof s->url, "rtsp://%s/%lu", s->client_ip, (unsigned long)sid_num);
 
-    if (rtsp_call(s, "OPTIONS", "Apple-Challenge: U2VsZWN0YQ\r\n", NULL, NULL) != 200) return fail_open(s, -2);
+    if (rtsp_call(s, "OPTIONS", "Apple-Challenge: U2VsZWN0YQ\r\n", NULL, 0, NULL) != 200) return fail_open(s, -2);
 
     if (raop_airport_pubkey(&pk) != 0 || raop_rsa_wrap_key(&pk, s->key, rng, rng_ctx, wrapped) != 0) return fail_open(s, -3);
     if (raop_sdp_build(s->sdp, sizeof s->sdp, sid_num, s->client_ip, host, wrapped, s->iv) < 0) return fail_open(s, -3);
-    if (rtsp_call(s, "ANNOUNCE", NULL, s->sdp, "application/sdp") != 200) return fail_open(s, -3);
+    if (rtsp_call(s, "ANNOUNCE", NULL, s->sdp, strlen(s->sdp), "application/sdp") != 200) return fail_open(s, -3);
 
     s->udp = raop_udp_open();
     if (s->udp < 0) return fail_open(s, -4);
@@ -111,7 +113,7 @@ int raop_session_open(raop_session *s, const char *host, unsigned rtsp_port, rao
     snprintf(extra, sizeof extra,
              "Transport: RTP/AVP/UDP;unicast;interleaved=0-1;mode=record;control_port=%u;timing_port=%u\r\n", s->local_ctl,
              s->local_tim);
-    if (rtsp_call(s, "SETUP", extra, NULL, NULL) != 200) return fail_open(s, -4);
+    if (rtsp_call(s, "SETUP", extra, NULL, 0, NULL) != 200) return fail_open(s, -4);
     h = header(s, "Session");
     if (h) {
         size_t i = 0;
@@ -130,7 +132,7 @@ int raop_session_open(raop_session *s, const char *host, unsigned rtsp_port, rao
 
     snprintf(extra, sizeof extra, "Range: npt=0-\r\nRTP-Info: seq=%u;rtptime=%lu\r\n", (unsigned)s->seq,
              (unsigned long)s->timestamp);
-    if (rtsp_call(s, "RECORD", extra, NULL, NULL) != 200) return fail_open(s, -5);
+    if (rtsp_call(s, "RECORD", extra, NULL, 0, NULL) != 200) return fail_open(s, -5);
     h = header(s, "Audio-Latency");
     s->latency = h ? (unsigned)strtoul(h, NULL, 10) : 0;
     return 0;
@@ -242,19 +244,64 @@ int raop_session_set_volume(raop_session *s, int tenth_db) {
     char body[48];
     int neg = tenth_db < 0, v = neg ? -tenth_db : tenth_db;
     snprintf(body, sizeof body, "volume: %s%d.%d00000\r\n", neg ? "-" : "", v / 10, v % 10);
-    return rtsp_call(s, "SET_PARAMETER", NULL, body, "text/parameters") == 200 ? 0 : -1;
+    return rtsp_call(s, "SET_PARAMETER", NULL, body, strlen(body), "text/parameters") == 200 ? 0 : -1;
+}
+
+/* SET_PARAMETER tied to the current stream position (RTP-Info: rtptime), as receivers expect for metadata and cover. */
+static int set_param_at(raop_session *s, const void *body, size_t blen, const char *ctype) {
+    char extra[48];
+    snprintf(extra, sizeof extra, "RTP-Info: rtptime=%lu\r\n", (unsigned long)s->timestamp);
+    return rtsp_call(s, "SET_PARAMETER", extra, body, blen, ctype) == 200 ? 0 : -1;
+}
+
+/* Appends one DMAP item (4-char code, 32-bit big-endian length, UTF-8 bytes) at p; the string is cut to
+ * RAOP_META_FIELD bytes on a UTF-8 character boundary. Returns the bytes written. */
+static size_t dmap_str(uint8_t *p, const char *code, const char *str) {
+    size_t n = str ? strlen(str) : 0;
+    if (n > RAOP_META_FIELD) {
+        n = RAOP_META_FIELD;
+        while (n > 0 && ((uint8_t)str[n] & 0xC0) == 0x80) n--;
+    }
+    memcpy(p, code, 4);
+    put32(p + 4, (uint32_t)n);
+    if (n) memcpy(p + 8, str, n);
+    return 8 + n;
+}
+
+int raop_session_set_metadata(raop_session *s, const char *title, const char *artist, const char *album) {
+    uint8_t *p = s->meta;
+    size_t n = 8;
+    n += dmap_str(p + n, "minm", title);
+    n += dmap_str(p + n, "asar", artist);
+    n += dmap_str(p + n, "asal", album);
+    memcpy(p, "mlit", 4);
+    put32(p + 4, (uint32_t)(n - 8));
+    return set_param_at(s, p, n, "application/x-dmap-tagged");
+}
+
+int raop_session_set_cover(raop_session *s, const uint8_t *image, size_t len) {
+    static const uint8_t png_sig[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+    if (!image || !len) return -1;
+    return set_param_at(s, image, len, len >= 8 && memcmp(image, png_sig, 8) == 0 ? "image/png" : "image/jpeg");
+}
+
+int raop_session_set_progress(raop_session *s, uint32_t start, uint32_t current, uint32_t end) {
+    char body[64];
+    snprintf(body, sizeof body, "progress: %lu/%lu/%lu\r\n", (unsigned long)start, (unsigned long)current,
+             (unsigned long)end);
+    return set_param_at(s, body, strlen(body), "text/parameters");
 }
 
 int raop_session_flush(raop_session *s) {
     char extra[96];
     int r;
     snprintf(extra, sizeof extra, "RTP-Info: seq=%u;rtptime=%lu\r\n", (unsigned)s->seq, (unsigned long)s->timestamp);
-    r = rtsp_call(s, "FLUSH", extra, NULL, NULL);
+    r = rtsp_call(s, "FLUSH", extra, NULL, 0, NULL);
     s->started = 0;
     return r == 200 ? 0 : -1;
 }
 
 void raop_session_close(raop_session *s) {
-    if (s->tcp >= 0) rtsp_call(s, "TEARDOWN", NULL, NULL, NULL);
+    if (s->tcp >= 0) rtsp_call(s, "TEARDOWN", NULL, NULL, 0, NULL);
     close_all(s);
 }

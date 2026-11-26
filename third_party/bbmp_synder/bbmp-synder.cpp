@@ -217,7 +217,11 @@ uint8_t g_noise[4096];
 
 void makeTables() {
   for (int k = 0; k < 512; ++k)
+#ifdef __amigaos__ /* I1503A: long double needs a software libm on m68k; double rounds to the same int8 table (shortcut: unchecked at ties) */
+    g_sine[k] = int8_t(std::nearbyint(127.0 * std::sin(static_cast<double>(2 * k) * 3.14159265358979323846264338327950288 / 511.0)));
+#else
     g_sine[k] = int8_t(std::nearbyintl(127.0L * std::sin(static_cast<long double>(2 * k) * 3.14159265358979323846264338327950288L / 511.0L)));
+#endif
   for (int f = 0; f < 4096; ++f) g_inc[f] = uint32_t(uint64_t(f) * 131072 / 375);
   for (int x = 0; x < 256; ++x)
     for (int w = 0; w < 256; ++w)

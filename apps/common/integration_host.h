@@ -6,6 +6,7 @@
 #define SELECTA_INTEGRATION_HOST_H
 
 #include <selecta/engine.h>
+#include <selecta/ui.h>
 
 typedef struct sel_int_session sel_int_session;
 
@@ -17,6 +18,8 @@ typedef void (*sel_int_sink)(void* ctx, const sel_message* evt);
 /* NULL when the plugin is not registered or lacks a hook. The plugin gets the engine's plugin host
  * (sel_engine_plugin_host), so its configuration comes from the engine prefs first. */
 sel_int_session* sel_int_session_open(sel_engine* e, const char* id, sel_int_sink sink, void* sink_ctx);
+/* I1390a: the library artwork table the album and cover callbacks read; NULL (the default) leaves them answering 0. */
+void sel_int_session_set_art(sel_int_session* s, const sel_ui_art* art);
 void sel_int_session_event(sel_int_session* s, const sel_message* evt);
 void sel_int_session_poll(sel_int_session* s);
 void sel_int_session_close(sel_int_session* s);

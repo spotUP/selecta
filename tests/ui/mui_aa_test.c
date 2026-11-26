@@ -646,6 +646,8 @@ static void test_cycle_step(void) {
         CHECK(!mui_aa_cycle_valid(-1, n) && !mui_aa_cycle_valid(n, n), "n %d: out of range refused", n);
     }
     CHECK(mui_aa_cycle_step(3, 0, 1) == 0 && !mui_aa_cycle_valid(0, 0), "empty cycle");
+    CHECK(mui_aa_cycle_resolve(-1, 2, 3) == 0 && mui_aa_cycle_resolve(-2, 0, 3) == 2 && mui_aa_cycle_resolve(1, 0, 3) == 1 && mui_aa_cycle_resolve(-1, 0, 0) == 0,
+          "stock MUIV_Cycle_Active_Next/Prev wrap, plain values pass");
     for (i = 0; i < 4; i++) {
         mui_aa_cycle_t m;
         mui_aa_metrics_t b;

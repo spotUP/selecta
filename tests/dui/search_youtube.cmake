@@ -15,6 +15,7 @@ file(CHMOD "${WORK}/bin/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
 set(ENV{SELECTA_CACHE_DIR} "${WORK}/cache")
 set(ENV{SELECTA_YTDLP_DIRS} "${WORK}/none") # hermetic: no real Homebrew yt-dlp
 set(ENV{SELECTA_YTMUSIC} "0") # I285j: no live YouTube Music call
+set(ENV{SELECTA_NET_ALLOW} "127.0.0.1") # I285d: block every other fan-out source (AmigaRemix, Aminet, AMP, ccMixter, Modules.pl, Radio Browser, RKO), as dui-search does
 set(base_path "/usr/bin:/bin")
 if(EXISTS "/usr/bin/yt-dlp" OR EXISTS "/bin/yt-dlp")
   message(FATAL_ERROR "SELECTA_SKIP: a real yt-dlp sits in the system path")

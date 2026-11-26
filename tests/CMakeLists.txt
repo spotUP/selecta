@@ -61,13 +61,13 @@ sel_cli_test(m0-null-output "play-null --rate 44100 --frames 4410"
 # I216: `play --output null` pulls on the command thread, which also destroys the engine; the debug-build thread
 # assertion in sel_engine_destroy must not fire (it aborted with exit 134).
 sel_cli_test(play-null-output "play ${CMAKE_CURRENT_SOURCE_DIR}/m3/stream/sine.mp3 --output null --seconds 1"
-  "-DEXPECT_REGEX=^callbacks=[0-9]+ frames=44100 out_latency_ms=[0-9]+ viz_delay_blocks=[0-9]+$")
+  "-DEXPECT_REGEX=^callbacks=[0-9]+ frames=44100 out_latency_ms=[0-9]+ viz_delay_blocks=[0-9]+ tv_delay_blocks=[0-9]+$")
 
 # I1042 reachability: `play` is the product's output entry. The null output, given SELECTA_NULL_LATENCY_MS=340, queries a distinct 340 ms (the coreaudio
 # plugin's nominal tag is 20), the engine must hold the visual frames back by that many 20 ms blocks (17), not by the
 # nominal value (1 block) or by nothing.
 sel_cli_test(play-output-latency "play ${CMAKE_CURRENT_SOURCE_DIR}/m3/stream/sine.mp3 --output null --seconds 1"
-  "-DEXPECT_REGEX=^callbacks=[0-9]+ frames=44100 out_latency_ms=340 viz_delay_blocks=17$")
+  "-DEXPECT_REGEX=^callbacks=[0-9]+ frames=44100 out_latency_ms=340 viz_delay_blocks=17 tv_delay_blocks=17$")
 # The null sink reports 0 ms by default (a headless sink has no device buffer); this test asks for the distinct value.
 set_tests_properties(play-output-latency PROPERTIES ENVIRONMENT "SELECTA_NULL_LATENCY_MS=340")
 
@@ -228,13 +228,25 @@ endif()
 if(APPLE)
   enable_language(OBJC)
   add_executable(coreaudio_device_test coreaudio_device_test.c
-    "${PROJECT_SOURCE_DIR}/plugins/outputs/coreaudio/macos/coreaudio_av.m")
-  target_include_directories(coreaudio_device_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    "${PROJECT_SOURCE_DIR}/plugins/outputs/coreaudio/macos/coreaudio_av.m"
+    "${PROJECT_SOURCE_DIR}/plugins/outputs/coreaudio/macos/tv_stream.m")
+  target_include_directories(coreaudio_device_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/shared")
   target_compile_options(coreaudio_device_test PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
-  target_link_libraries(coreaudio_device_test PRIVATE "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation"
-    "-framework AVFoundation" "-framework CoreMedia" "-framework Foundation")
+  target_link_libraries(coreaudio_device_test PRIVATE selecta_shared_cast selecta_shared_hls selecta_library
+    "-framework AudioToolbox" "-framework CoreAudio" "-framework CoreFoundation"
+    "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework UniformTypeIdentifiers" "-framework Foundation")
   add_test(NAME coreaudio-device COMMAND coreaudio_device_test)
   set_tests_properties(coreaudio-device PROPERTIES PASS_REGULAR_EXPRESSION "coreaudio_device_ok")
+  # I285g-5-mac: the video shim serves two surface sizes from one output without holding the UI thread (needs ffmpeg for the clip).
+  find_program(SEL_FFMPEG ffmpeg)
+  if(SEL_FFMPEG)
+    add_executable(video_av_test video_av_test.c "${PROJECT_SOURCE_DIR}/plugins/ui/desktop/macos/video_av.m")
+    target_compile_options(video_av_test PRIVATE $<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>)
+    target_link_libraries(video_av_test PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
+      "-framework QuartzCore" "-framework Accelerate" "-framework CoreFoundation" "-framework Foundation")
+    add_test(NAME video-av-sizes COMMAND video_av_test "${SEL_FFMPEG}" "${CMAKE_CURRENT_BINARY_DIR}/video_av_test.mp4")
+    set_tests_properties(video-av-sizes PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "video_av_ok")
+  endif()
   # I1039 reachability: headless selecta with the AirPlay route entry picked plays through the AVSampleBufferAudioRenderer
   # path; out_av_buffers in the --stats dump is the sentinel. Volume 0, so nothing is heard.
   add_test(NAME coreaudio-airplay-route
@@ -1308,6 +1320,11 @@ if(NOT SEL_AMIGA)
   set_tests_properties(engine-hw-song-seeks-natively PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "hw_prepare: ok")
   add_test(NAME engine-hw-song-not-cut-by-silence COMMAND hw_prepare_test silence)
   set_tests_properties(engine-hw-song-not-cut-by-silence PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "hw_prepare: ok")
+  # I1390d: the engine hands TV screen frames to an output's SEL_OUT_VIDEO_FRAME hook and drops the TV delay meanwhile.
+  add_executable(tv_stream_hook_test engine/tv_stream_hook_test.c)
+  target_link_libraries(tv_stream_hook_test PRIVATE selecta_core)
+  add_test(NAME engine-tv-stream-hook COMMAND tv_stream_hook_test)
+  set_tests_properties(engine-tv-stream-hook PROPERTIES TIMEOUT 60 LABELS m3 PASS_REGULAR_EXPRESSION "tv_stream_hook_ok")
   # I532: a mixer-routed song on a voice-only output (Paula) swaps to a PCM sink (ahi, else paula14).
   add_executable(pcm_route_test engine/pcm_route_test.c)
   target_link_libraries(pcm_route_test PRIVATE selecta_core)
@@ -1422,6 +1439,24 @@ if(NOT SEL_AMIGA)
   add_executable(uim_pref_rows_test uimodel/pref_rows_test.c)
   target_link_libraries(uim_pref_rows_test PRIVATE selecta_uimodel selecta_core)
   add_test(NAME uim-pref-rows COMMAND uim_pref_rows_test)
+  # I1530c: the Raspberry Pi helper Find reply parser and the session health cache.
+  add_executable(pi_helper_test net/pi_helper_test.c)
+  target_include_directories(pi_helper_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(pi_helper_test PRIVATE selecta_library selecta_core)
+  add_test(NAME pi-helper COMMAND pi_helper_test)
+  # I1530d: the Pi PCM header (pi_helper.c) and the pipcm player (plugins/replayers/pipcm) agree; the player renders it.
+  add_executable(pipcm_test net/pipcm_test.c "${PROJECT_SOURCE_DIR}/plugins/replayers/pipcm/adapter.c"
+    "${PROJECT_SOURCE_DIR}/plugins/replayers/pipcm/probe.c")
+  target_include_directories(pipcm_test PRIVATE "${PROJECT_SOURCE_DIR}/src/library" "${PROJECT_SOURCE_DIR}/plugins/replayers/pipcm")
+  target_compile_definitions(pipcm_test PRIVATE SEL_PLUGIN_KIND_BUILD=1)
+  target_link_libraries(pipcm_test PRIVATE selecta_library selecta_core selecta_plugin_shared)
+  add_test(NAME pipcm COMMAND pipcm_test)
+  set_tests_properties(pipcm PROPERTIES TIMEOUT 30 PASS_REGULAR_EXPRESSION "pipcm_ok")
+  # I1530e: the https route through the Raspberry Pi helper (off, on + healthy, on + down, non-https).
+  add_executable(pi_tls_test net/pi_tls_test.c)
+  target_include_directories(pi_tls_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(pi_tls_test PRIVATE selecta_library selecta_core)
+  add_test(NAME pi-tls COMMAND pi_tls_test)
   # I706d: the About view model holds the module credits (the SunVox credit text from plugins/replayers/sunvox_lib/CREDITS.txt).
   add_executable(uim_about_test uimodel/about_test.c)
   target_link_libraries(uim_about_test PRIVATE selecta_uimodel selecta_core)
@@ -1670,6 +1705,7 @@ if(NOT SEL_AMIGA)
   add_test(NAME viz-sid-glow COMMAND phase_test sidglow)
   add_test(NAME viz-spectrum COMMAND phase_test spectrum)
   add_test(NAME viz-delay COMMAND phase_test delay) # I1042: the delayed frame carries its analysis
+  add_test(NAME viz-tv-delay COMMAND phase_test tv) # I1390b2: second reader offset + pattern position in the frame
   # I434j2: SID PatternScope surface test (the plugin source is included, its tables are static).
   add_executable(sidregs_test viz/sidregs_test.c)
   target_include_directories(sidregs_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/shared")
@@ -3997,6 +4033,15 @@ if(NOT SEL_AMIGA)
     TIMEOUT 60 PASS_REGULAR_EXPRESSION "asma_net_ok")
 endif()
 
+# Row I1521b: UHC bulk sync of amp, modulespl and turran over the uhc.megaburken.net fixtures.
+if(NOT SEL_AMIGA)
+  add_test(NAME source-uhc-sync
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DFIXDIR=${SEL_NET_DIR}/fixtures"
+      -P "${SEL_NET_DIR}/uhc_sync.cmake")
+  set_tests_properties(source-uhc-sync PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 60 PASS_REGULAR_EXPRESSION "uhc_sync_ok")
+endif()
+
 # M3 Phase 4 (I164): T74 publish part. PLAYLIST_PUBLISH through selecta-cli script against the fixture.
 if(NOT SEL_AMIGA)
   add_test(NAME hippo-publish
@@ -4065,6 +4110,12 @@ if(NOT SEL_AMIGA)
   target_link_libraries(meta_key_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-meta-key COMMAND meta_key_test)
   set_tests_properties(library-meta-key PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "meta_key_ok")
+  # I285n2b: SEL_LIB_REQ_MERGE_ORIGIN fixtures and the sel_meta_key ORIGIN route (I285n2e).
+  add_executable(meta_origin_test library/meta_origin_test.c)
+  target_include_directories(meta_origin_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(meta_origin_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-meta-origin COMMAND meta_origin_test)
+  set_tests_properties(library-meta-origin PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "meta_origin_ok")
   # I1488c: backfill of the cover_photo marker over covers scraped before it existed.
   add_executable(cover_photo_backfill_test library/cover_photo_backfill_test.c)
   target_include_directories(cover_photo_backfill_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
@@ -4117,6 +4168,18 @@ if(NOT SEL_AMIGA)
   target_link_libraries(library_scan_composers_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-scan-composers COMMAND library_scan_composers_test)
   set_tests_properties(library-scan-composers PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_scan_composers_ok")
+  # I1521a-VGMCHIP: the chips a VGM/VGZ header names.
+  add_executable(library_vgm_chips_test library_vgm_chips_test.c)
+  target_include_directories(library_vgm_chips_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(library_vgm_chips_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-vgm-chips COMMAND library_vgm_chips_test)
+  set_tests_properties(library-vgm-chips PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_vgm_chips_ok")
+  # I1521a-HVSCCHIP: the SID model a PSID/RSID header names.
+  add_executable(library_sid_chips_test library_sid_chips_test.c)
+  target_include_directories(library_sid_chips_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(library_sid_chips_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-sid-chips COMMAND library_sid_chips_test)
+  set_tests_properties(library-sid-chips PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_sid_chips_ok")
   add_executable(library_uade_fill_test library_uade_fill_test.c)
   target_include_directories(library_uade_fill_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db ${PROJECT_SOURCE_DIR}/src/library)
   target_link_libraries(library_uade_fill_test PRIVATE selecta_library selecta_core selecta_songlen_bake)
@@ -4680,6 +4743,95 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_pipe.cmake")
   set_tests_properties(youtube-pipe PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
     TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_pipe_ok")
+  # I285g-2: the video URL through `yt-dlp -g` (pref sources.youtube_video) lands in song.video_url; cache, pref off, failure, long line; I285g-5 slow -g does not hold OPEN and STOP kills it.
+  add_test(NAME youtube-video
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_video.cmake")
+  set_tests_properties(youtube-video PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_video_ok")
+  # I285p-P2: SoundCloud and Vimeo over the shared yt-dlp runner (fake yt-dlp): scsearch rows with track/artist/album/duration,
+  # pasted set and showcase links import as lists, a pasted Vimeo video is one row, hostile entries are no rows.
+  add_test(NAME ytdlp-sites
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/ytdlp_sites.cmake")
+  set_tests_properties(ytdlp-sites PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "ytdlp_sites_ok")
+  # I285p-P3: bandcamp and mixcloud search scraped through a fake curl, album import through a fake yt-dlp.
+  add_test(NAME ytdlp-site-curlsearch
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/ytdlp_site_curlsearch.cmake")
+  set_tests_properties(ytdlp-site-curlsearch PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "ytdlp_site_curlsearch_ok")
+  # I285o4: the thumbnail of a YouTube song is its cover (maxresdefault, hqdefault on 404), no Demozoo request.
+  add_test(NAME youtube-thumb
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/youtube_thumb.cmake")
+  set_tests_properties(youtube-thumb PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "youtube_thumb_ok")
+  add_test(NAME youtube-prefetch
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_prefetch.cmake")
+  set_tests_properties(youtube-prefetch PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 120 PASS_REGULAR_EXPRESSION "youtube_prefetch_ok")
+  # I285n: SOURCE_SAVE writes the song a fake yt-dlp serves into a library folder as a file; a failing helper leaves none.
+  add_test(NAME youtube-save
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_save.cmake")
+  set_tests_properties(youtube-save PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_save_ok")
+  # I285n2c: the save hook writes the origin sticker and the scan-done merge folds the online row into the file row (file wins).
+  foreach(sel_merge_case IN ITEMS merge conflict restart soundcloud)
+    if(sel_merge_case STREQUAL "soundcloud")
+      set(sel_merge_name soundcloud-save-merge)
+    elseif(sel_merge_case STREQUAL "merge")
+      set(sel_merge_name youtube-save-merge)
+    else()
+      set(sel_merge_name youtube-save-merge-${sel_merge_case})
+    endif()
+    add_test(NAME ${sel_merge_name}
+      COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod"
+        "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" "-DCASE=${sel_merge_case}" -P "${SEL_NET_DIR}/youtube_save_merge.cmake")
+    set_tests_properties(${sel_merge_name} PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+      TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_save_merge_ok")
+  endforeach()
+  # I285n2f: the save keeps the info JSON chapters as sticker `chapters` on the file; a play of the file shows them.
+  add_test(NAME youtube-save-chapters
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod"
+      "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" -P "${SEL_NET_DIR}/youtube_save_chapters.cmake")
+  set_tests_properties(youtube-save-chapters PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_save_chapters_ok")
+  # I285n2d: a pin of an online key that a saved file owns by sticker origin adds no online songs row (re-pin guard).
+  add_test(NAME youtube-repin-local
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" -P "${SEL_NET_DIR}/youtube_repin_local.cmake")
+  set_tests_properties(youtube-repin-local PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_repin_local_ok")
+  # I285n2d2: OPEN of an online key that a saved file owns by sticker origin plays the file while it exists.
+  add_test(NAME youtube-open-local
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod"
+      "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" -P "${SEL_NET_DIR}/youtube_open_local.cmake")
+  set_tests_properties(youtube-open-local PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 150 PASS_REGULAR_EXPRESSION "youtube_open_local_ok")
+  # I285n2g: SOURCE_LINK links a local row with its online row by URL (merge, file wins), a bad URL answers link_failed, SOURCE_UNLINK drops it.
+  add_test(NAME library-origin-link
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" -P "${SEL_NET_DIR}/library_origin_link.cmake")
+  set_tests_properties(library-origin-link PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 120 PASS_REGULAR_EXPRESSION "library_origin_link_ok")
+  # I285n2l: the one-time backfill links saves named <id>.<ext> to their youtube: row and merges them (D6a); a later open does not repeat it.
+  add_test(NAME library-origin-backfill
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>" -P "${SEL_NET_DIR}/library_origin_backfill.cmake")
+  set_tests_properties(library-origin-backfill PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 120 PASS_REGULAR_EXPRESSION "library_origin_backfill_ok")
+  # I285n2j: a saved file row whose file is gone plays its origin on OPEN, and a rescan re-keys it to the origin with its data.
+  add_test(NAME library-origin-missing
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>"
+      -P "${SEL_NET_DIR}/library_origin_missing.cmake")
+  set_tests_properties(library-origin-missing PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 150 PASS_REGULAR_EXPRESSION "library_origin_missing_ok")
+  # I285n2j3: queue entries naming the missing saved file (key or plain path) name the origin key after the rescan re-key.
+  add_test(NAME library-origin-missing-queue
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>"
+      -P "${SEL_NET_DIR}/library_origin_missing_queue.cmake")
+  set_tests_properties(library-origin-missing-queue PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 150 PASS_REGULAR_EXPRESSION "library_origin_missing_queue_ok")
+  # I285i: the host relay serves the youtube play pipe over HTTP at /yt/<id>.mp3 (fake yt-dlp), 404 on a bad path, 502 on a failing helper.
+  add_test(NAME youtube-relay
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSONG=${SEL_NET_DIR}/fixtures/fixture.test/stream.mod" -P "${SEL_NET_DIR}/youtube_relay.cmake")
+  set_tests_properties(youtube-relay PROPERTIES LABELS m3 RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "youtube_relay_ok")
 
   # I1024g: SOURCE_SEARCH aminet over the aminet.net fixture: search page request, the sync's row shape, -1 when unreachable.
   add_test(NAME aminet-search
@@ -4724,6 +4876,17 @@ if(NOT SEL_AMIGA)
             "-DSRV=${SEL_NET_DIR}/cast_server.py" "-DFILE=${PROJECT_SOURCE_DIR}/tests/m3/stream/sine.mp3"
             -P "${SEL_NET_DIR}/cast_load.cmake")
   set_tests_properties(cast-load PROPERTIES LABELS m3 TIMEOUT 60 PASS_REGULAR_EXPRESSION "cast_load_ok")
+
+  # I1390d2: live HLS playlist ring and cast_http entries mode (the AirPlay video stream server), loopback only.
+  add_executable(hls_live_test net/hls_live_test.c)
+  target_link_libraries(hls_live_test PRIVATE selecta_shared_hls)
+  add_test(NAME hls-live COMMAND hls_live_test)
+  set_tests_properties(hls-live PROPERTIES LABELS m3 TIMEOUT 30 PASS_REGULAR_EXPRESSION "hls_live_ok")
+  add_executable(cast_http_multi_test net/cast_http_multi_test.c)
+  target_link_libraries(cast_http_multi_test PRIVATE selecta_shared_cast selecta_shared_hls selecta_library)
+  target_include_directories(cast_http_multi_test PRIVATE "${PROJECT_SOURCE_DIR}/src/library")
+  add_test(NAME cast-http-multi COMMAND cast_http_multi_test)
+  set_tests_properties(cast-http-multi PROPERTIES LABELS m3 TIMEOUT 30 PASS_REGULAR_EXPRESSION "cast_http_multi_ok")
 
   # I892e1: Chromecast mDNS discovery (pure parser with name compression + browse against the loopback responder).
   add_executable(cast_discover_test net/cast_discover_test.c)

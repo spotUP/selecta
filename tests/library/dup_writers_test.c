@@ -71,6 +71,18 @@ static void row(sel_scan_row* r, const char* source, const char* path, const cha
     r->size = size;
 }
 
+/* stickers of local:chips.vgm whose name matches the LIKE pattern */
+static int sticker_count(sqlite3* db, const char* like) {
+    sqlite3_stmt* st = NULL;
+    int n = -1;
+
+    if (sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM stickers WHERE key='local:chips.vgm' AND name LIKE ?1", -1, &st, NULL) != SQLITE_OK) return -1;
+    sqlite3_bind_text(st, 1, like, -1, SQLITE_STATIC);
+    if (sqlite3_step(st) == SQLITE_ROW) n = sqlite3_column_int(st, 0);
+    sqlite3_finalize(st);
+    return n;
+}
+
 static int scan(sel_library* lib, const sel_scan_row* rows, uint32_t n) {
     sel_scan_batch b;
     sel_message reply;
@@ -277,6 +289,33 @@ int main(int argc, char** argv) {
     check(sel_library_run(lib, SEL_LIB_REQ_IMPORT, &job) && job.count == 2, "import");
     check(sel_db_dup_rebuilds() > rd, "TSV import rebuilt");
     invariant(lib, "TSV import");
+
+    /* I1521a-CHIPSTALE: a rescan drops the old chip.* stickers before the annotate writes the new set; other stickers stay */
+    {
+        sel_sticker st[3] = {{"chip.YM2612", "7670454"}, {"chip.SN76489", "3579545"}, {"subtunes", "2"}};
+        sel_sticker ay[1] = {{"chip.AY8910", "1789773"}};
+
+        row(&rows[0], "local", "chips.vgm", "", 300);
+        check(scan(lib, rows, 1), "scan chips.vgm");
+        memset(an, 0, sizeof an);
+        an[0].path = "chips.vgm";
+        an[0].stickers = st;
+        an[0].sticker_n = 3;
+        ab.source = "local";
+        ab.items = an;
+        ab.count = 1;
+        check(sel_library_request(lib, SEL_LIB_REQ_ANNOTATE, &ab, &reply) && reply.args[1].v.i == 0, "annotate chips");
+        check(sticker_count(lib->db, "chip.%") == 2, "two chips stored");
+        row(&rows[0], "local", "chips.vgm", "", 301);
+        check(scan(lib, rows, 1), "rescan chips.vgm");
+        an[0].stickers = ay;
+        an[0].sticker_n = 1;
+        check(sel_library_request(lib, SEL_LIB_REQ_ANNOTATE, &ab, &reply) && reply.args[1].v.i == 0, "annotate new chip");
+        check(sticker_count(lib->db, "chip.%") == 1 && sticker_count(lib->db, "chip.AY8910") == 1, "changed chip replaces the old set");
+        check(sticker_count(lib->db, "subtunes") == 1, "non-chip sticker kept");
+        check(scan(lib, rows, 1), "rescan without chips");
+        check(sticker_count(lib->db, "chip.%") == 0, "file that lost its chips keeps none");
+    }
 
     printf("dup_regroups=%lu dup_rebuilds=%lu\n", sel_db_dup_regroups(), sel_db_dup_rebuilds());
     sel_library_close(lib);

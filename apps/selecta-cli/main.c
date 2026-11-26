@@ -68,6 +68,7 @@ static int usage(FILE* to) {
           "  devilbox login <user> [--password-stdin] [--config-dir <dir>]  log in to DEViLBOX, store the token (password from stdin) (I173)\n"
           "  lastfm login [--config-dir <dir>]  authorise the last.fm scrobbler, store the session key in prefs.conf (I177b)\n"
           "  record <url> <file> [--bytes N] [--seconds S]  stream-to-disk: write the raw stream bytes as they arrive\n"
+          "  ytrelay [--port N] [--login none|safari|chrome|firefox]  serve yt-dlp sites as MP3 at /s/<source>/<path>.mp3 for the Amiga (I285i, I285p-P8)\n"
           "  support list|get <id|all>|path <file> --cache-dir <d> [--config-dir <d>]  maker-owned support files, opt-in, SHA-256 checked (I751)\n"
           "  fetch <url> [--method M] [--range a-b] [--out file]  one HTTP request, print http_status= and net counters\n"
           "  share make song|playlist|view ...  build a share link, print both forms and the parse round trip (T84)\n"
@@ -336,6 +337,7 @@ static void print_event(void* ctx, const sel_message* evt) {
  *   @ratings_wait       the DEViLBOX push thread is idle (I173c; @ratings waits too)
  *   @ratings            RATINGS rating_pushes=N rating_batches=N rating_pending=N (T79)
  *   @votes              VOTES vote_posts=N status=ok|rate|bad|missing|down|none count=N yours=N m=<key>; waits for the vote request (I174, T80)
+ *   @chapters           CHAPTERS yt_chapters=N chapter_count=N chapter_index=I title=<current chapter title> (I285o3)
  *   @lyrics             LYRICS lyric_source=none|lrc|message|devilbox lyric_line=N lyric_lines=N lyric_fetches=N text=<current line or plain text>;
  *                       waits for the lyrics request and prints devilbox_missing=lyrics when the endpoint is missing (I193, T93)
  *   @ratings_read <source> <n> [<path>...]  batch-read n ratings from DEViLBOX (named paths first), store the own ones (T79)
@@ -442,6 +444,14 @@ static void script_directive(sel_engine* e, const char* line) {
         printf("QUEUE version=%u playing=%u ids=", (unsigned)st->queue_version, (unsigned)st->queue_playing);
         for (i = 0; i < st->queue_count; i++) {
             printf(i ? ",%u" : "%u", (unsigned)st->queue[i].id);
+        }
+        printf("\n");
+    } else if (strcmp(line, "@queue_keys") == 0) { /* test hook (I285n2j3): the key of every queue entry, in order */
+        uint32_t i;
+        const sel_state* st = sel_engine_state(e);
+        printf("QUEUE_KEYS");
+        for (i = 0; i < st->queue_count; i++) {
+            printf(" %s", st->queue_text + st->queue[i].path_offset);
         }
         printf("\n");
     } else if (strcmp(line, "@playlist") == 0) {
@@ -736,6 +746,18 @@ static int cmd_script_file(FILE* f, int argc, char** argv) {
             if (vr.done && strcmp(sel_vote_status_name(vr.status), "missing") == 0) printf("devilbox_missing=hip_vote\n");
             printf("VOTES vote_posts=%u status=%s count=%u yours=%u m=%s\n", (unsigned)es.vote_posts,
                    vr.done ? sel_vote_status_name(vr.status) : "none", vr.count, vr.yours, vr.mkey);
+            continue;
+        }
+        if (strcmp(line, "@chapters") == 0) { /* test hook (I285o3): the playing song's chapters */
+            sel_engine_stats es;
+            const sel_song_state* so;
+
+            sel_engine_pump(e, NULL, NULL); /* asks the source for extras when due */
+            sel_engine_stats_get(e, &es);
+            so = &sel_engine_state(e)->song;
+            printf("CHAPTERS yt_chapters=%u chapter_count=%u chapter_index=%d title=%s\n", (unsigned)es.yt_chapters,
+                   (unsigned)so->chapter_count, (int)so->chapter_index,
+                   so->chapter_index >= 0 && so->chapters != NULL ? so->chapters[so->chapter_index].title : "");
             continue;
         }
         if (strcmp(line, "@lyrics") == 0) { /* test hook: wait for the lyrics request (I193), print the lyrics state */
@@ -1163,6 +1185,9 @@ int main(int argc, char** argv)
     }
     if (strcmp(cmd, "record") == 0) {
         return sel_cli_record(argc - 2, argv + 2);
+    }
+    if (strcmp(cmd, "ytrelay") == 0) {
+        return sel_cli_ytrelay(argc - 2, argv + 2);
     }
     if (strcmp(cmd, "render") == 0) {
         return sel_cli_render(argc - 2, argv + 2);

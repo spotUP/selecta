@@ -52,7 +52,7 @@ const char** DivPlatformArcade::getRegisterSheet() {
 }
 
 void DivPlatformArcade::acquire_nuked(short** buf, size_t len) {
-  thread_local int o[2];
+  thread_local int32_t o[2]; // m68k int32_t is long: the chip cores take int32_t*
 
   for (int i=0; i<8; i++) {
     oscBuf[i]->begin(len);

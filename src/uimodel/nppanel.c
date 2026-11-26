@@ -18,11 +18,6 @@ static sel_uim_np_line* add(sel_uim_np_line* out, uint32_t max, uint32_t* n, sel
     return l;
 }
 
-static const char* basename_of(const char* path) {
-    const char* slash = strrchr(path, '/');
-    return slash != NULL ? slash + 1 : path;
-}
-
 const sel_uim_np_line* sel_uim_np_find(const sel_uim_np_line* lines, uint32_t n, sel_uim_np_kind kind, uint32_t from) {
     uint32_t i;
     for (i = from; i < n; i++) {
@@ -33,7 +28,22 @@ const sel_uim_np_line* sel_uim_np_find(const sel_uim_np_line* lines, uint32_t n,
     return NULL;
 }
 
-uint32_t sel_uim_np_lines(const sel_uim* m, const sel_state* st, sel_uim_np_line* out, uint32_t max) {
+uint32_t sel_uim_chapter_marks(const sel_song_state* song, uint32_t width, uint16_t* out, uint32_t cap) {
+    uint32_t i, n = 0, last = 0;
+    if (song->duration_ms == 0u || width == 0u) {
+        return 0;
+    }
+    for (i = 0; i < song->chapter_count && n < cap; i++) {
+        uint32_t x = (uint32_t)((uint64_t)song->chapters[i].start_ms * width / song->duration_ms);
+        if (x > last && x < width) {
+            out[n++] = (uint16_t)x;
+            last = x;
+        }
+    }
+    return n;
+}
+
+uint32_t sel_uim_np_lines(const sel_uim* m, const sel_state* st, sel_engine* e, sel_uim_np_line* out, uint32_t max) {
     uint32_t n = 0, k, first, pairs = 0;
     const char* ctx = st->ctx_name; /* I994e: the engine names the context the playing song started from */
     const char* note;
@@ -54,6 +64,12 @@ uint32_t sel_uim_np_lines(const sel_uim* m, const sel_state* st, sel_uim_np_line
     add(out, max, &n, SEL_UIM_NP_TITLE, "", m->frame.title);
     if (m->frame.artist[0] != '\0') {
         add(out, max, &n, SEL_UIM_NP_ARTIST, "", m->frame.artist);
+    }
+    if (st->song.chapter_index >= 0 && (uint32_t)st->song.chapter_index < st->song.chapter_count) {
+        char buf[sizeof l->val];
+        snprintf(buf, sizeof buf, "Chapter %d of %u: %s", (int)st->song.chapter_index + 1, (unsigned)st->song.chapter_count,
+                 st->song.chapters[st->song.chapter_index].title);
+        add(out, max, &n, SEL_UIM_NP_CHAPTER, "", buf);
     }
     if (st->panel != NULL) {
         const char* p = st->panel;
@@ -103,8 +119,9 @@ uint32_t sel_uim_np_lines(const sel_uim* m, const sel_state* st, sel_uim_np_line
     }
     add(out, max, &n, SEL_UIM_NP_UPNEXT_HDR, "", "Next in Queue");
     for (first = ++k; k < st->queue_count && k - first < SEL_UIM_NP_UPNEXT_MAX; k++) {
-        char tidy[96];
-        sel_uim_tidy_title(basename_of(st->queue_text + st->queue[k].path_offset), tidy, sizeof tidy);
+        char name[256], tidy[96];
+        (void)sel_engine_queue_name(e, st->queue_text + st->queue[k].path_offset, name, sizeof name); /* I1522-YTNAME2 */
+        sel_uim_tidy_title(name, tidy, sizeof tidy);
         add(out, max, &n, SEL_UIM_NP_UPNEXT, "", tidy);
     }
     return n;

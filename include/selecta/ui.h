@@ -16,6 +16,7 @@ typedef struct sel_ui_art {
     uint32_t (*get)(void* ctx, int64_t album, const char* kind, uint8_t* out, uint32_t cap);   /* blob size, 0 = none */
     int (*put)(void* ctx, int64_t album, const char* kind, const uint8_t* data, uint32_t len); /* 1 = stored */
     uint32_t (*kinds)(void* ctx, int64_t album); /* I1384b: stills of the album: bit 0 'cover', bit n 'dz<n>' (n 1..7), bit 8 a 'dz_video' link; NULL or 0 = just the cover */
+    int (*album_name)(void* ctx, int64_t album, char* out, uint32_t cap); /* I1390a: the album's name, 1 = written; NULL = none */
 } sel_ui_art;
 #define SEL_ART_KIND_PHOTO (1u << 9) /* I1488: bit of sel_ui_art.kinds: the cover is an artist/composer photo (a 'cover_photo' marker row), not a screenshot or album art */
 #define SEL_ART_KIND_VIDEO (1u << 8) /* I1384b: bit of sel_ui_art.kinds: the album holds a 'dz_video' link row */

@@ -14,9 +14,18 @@ add_library(selecta_tiatracker STATIC engine.cpp
 target_include_directories(selecta_tiatracker PRIVATE "${TIA_DIR}/shim" "${TIA_DIR}" "${TIA_DIR}/track" "${TIA_DIR}/tiasound")
 target_include_directories(selecta_tiatracker PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_options(selecta_tiatracker PRIVATE -w -fvisibility=hidden)
-set_target_properties(selecta_tiatracker PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS ON
-  POSITION_INDEPENDENT_CODE ON)
+set_target_properties(selecta_tiatracker PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS ON)
+if(SEL_AMIGA) # I1503A: no -fPIC (m68k gcc 6.5 ICE), C++ exceptions on
+  target_compile_options(selecta_tiatracker PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions>)
+else()
+  set_target_properties(selecta_tiatracker PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
+if(SEL_AMIGA)
+  sel_add_plugin(tiatracker 1 adapter.c AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(sel_seg_tiatracker PRIVATE selecta_tiatracker stdc++ m)
+else()
 sel_add_plugin(tiatracker 1 MODULE adapter.c THIRD_PARTY_INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(sel_module_tiatracker PRIVATE selecta_tiatracker)
+endif()

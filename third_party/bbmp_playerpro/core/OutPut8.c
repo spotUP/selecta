@@ -35,7 +35,7 @@ void Sampler8in8AddPolyStereo(MADChannel *curVoice, char* ASCBuffer, short chanN
 	
 #if defined(HAS_LONG_DOUBLE)
 	{
-		long double temp = ((long double)AMIGA_CLOCKFREQ2) / (long double) (curVoice->period * (intDriver->DriverSettings.outPutRate) * intDriver->DriverSettings.oversampling);
+		PP_LDOUBLE temp = ((PP_LDOUBLE)AMIGA_CLOCKFREQ2) / (PP_LDOUBLE) (curVoice->period * (intDriver->DriverSettings.outPutRate) * intDriver->DriverSettings.oversampling);
 		aDD = temp * (1 << BYTEDIV);
 	}
 #else
@@ -91,7 +91,7 @@ void Sampler8in8AddPoly(MADChannel *curVoice, char* ASCBuffer, short chanNo, MAD
 	
 #if defined(HAS_LONG_DOUBLE)
 	{
-		long double temp = ((long double)AMIGA_CLOCKFREQ2) / (long double) (curVoice->period * (intDriver->DriverSettings.outPutRate) * intDriver->DriverSettings.oversampling);
+		PP_LDOUBLE temp = ((PP_LDOUBLE)AMIGA_CLOCKFREQ2) / (PP_LDOUBLE) (curVoice->period * (intDriver->DriverSettings.outPutRate) * intDriver->DriverSettings.oversampling);
 		aDD = temp * (1 << BYTEDIV);
 	}
 #else
@@ -141,7 +141,7 @@ void Sampler16in8AddPolyStereo(MADChannel *curVoice, char* ASCBuffer, short chan
 	
 #if defined(HAS_LONG_DOUBLE)
 	{
-		long double temp = ((long double)AMIGA_CLOCKFREQ2) / (long double) (curVoice->period * (intDriver->DriverSettings.outPutRate) * intDriver->DriverSettings.oversampling);
+		PP_LDOUBLE temp = ((PP_LDOUBLE)AMIGA_CLOCKFREQ2) / (PP_LDOUBLE) (curVoice->period * (intDriver->DriverSettings.outPutRate) * intDriver->DriverSettings.oversampling);
 		aDD = temp * (1 << BYTEDIV);
 	}
 #else
@@ -197,7 +197,7 @@ void Sampler16in8AddPoly(MADChannel *curVoice, char* ASCBuffer, short chanNo, MA
 	
 #if defined(HAS_LONG_DOUBLE)
 	{
-		long double temp = ((long double)AMIGA_CLOCKFREQ2) / (long double) (curVoice->period * (intDriver->DriverSettings.outPutRate) * intDriver->DriverSettings.oversampling);
+		PP_LDOUBLE temp = ((PP_LDOUBLE)AMIGA_CLOCKFREQ2) / (PP_LDOUBLE) (curVoice->period * (intDriver->DriverSettings.outPutRate) * intDriver->DriverSettings.oversampling);
 		aDD = temp * (1 << BYTEDIV);
 	}
 #else

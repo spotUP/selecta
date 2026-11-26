@@ -12,6 +12,12 @@
 #define SEL_CAST_HTTP_TOKEN_LEN 32
 #define SEL_CAST_HTTP_E_FILE -100
 #define SEL_CAST_HTTP_E_ENTROPY -101 /* entropy pool not ready: no unguessable token, so no server */
+#define SEL_CAST_HTTP_NAME_MAX 48     /* longest entry name in entries mode */
+
+/* Entries mode (I1390d2): answers GET /<token>/<name>. `name` holds only [A-Za-z0-9._-], never "..", and is at most
+ * SEL_CAST_HTTP_NAME_MAX bytes; the server checks that before the call. Return 0 with a malloc'd copy in *data (the
+ * server frees it), its length and a static MIME string, or -1 for 404. Called on the thread that polls. */
+typedef int (*sel_cast_http_get_fn)(void* ctx, const char* name, unsigned char** data, size_t* len, const char** mime);
 
 typedef struct sel_cast_http {
     int lh; /* listen handle, -1 when closed */
@@ -19,6 +25,8 @@ typedef struct sel_cast_http {
     char token[SEL_CAST_HTTP_TOKEN_LEN + 1];
     char file[SEL_CAST_HTTP_PATH_MAX];
     char mime[48];
+    sel_cast_http_get_fn get; /* entries mode when set; file and mime are unused then */
+    void* get_ctx;
     unsigned requests;        /* requests answered (any status) */
     unsigned long bytes_sent; /* body bytes written */
 } sel_cast_http;
@@ -26,6 +34,11 @@ typedef struct sel_cast_http {
 /* Starts listening on an ephemeral port and registers `file` with its MIME type. Returns 0, a negative SEL_NET_E_*
  * code, SEL_CAST_HTTP_E_FILE when the file cannot be opened, or SEL_CAST_HTTP_E_ENTROPY when the entropy pool is not ready. */
 int sel_cast_http_open(sel_cast_http* s, const char* file, const char* mime);
+
+/* Entries mode: like sel_cast_http_open, but serves named in-memory entries from `get` (see sel_cast_http_get_fn).
+ * Each connection answers one request and closes ("Connection: close"), so one client polling a live playlist never
+ * holds the single-threaded server away from another. */
+int sel_cast_http_open_entries(sel_cast_http* s, sel_cast_http_get_fn get, void* ctx);
 
 /* "http://<ip>:<port>/<token>" for the receiver; ip is the local address on the link to the receiver
  * (sel_net_local_ip of the control connection). 0 on success. */

@@ -31,7 +31,9 @@
 
 #include <cstdlib>
 #include <cstring>
+#ifndef __amigaos__
 #include <iconv.h>
+#endif
 
 #include <adplug/nemuopl.h>
 
@@ -74,6 +76,9 @@ std::string json(const std::string& s) {
 }  // namespace
 
 std::string fromCp437(const std::string& s) {
+#ifdef __amigaos__ /* I1503A: no iconv on the Amiga; song texts stay raw CP437 bytes */
+  return s;
+#else
   iconv_t cd = iconv_open("UTF-8", "CP437");
   if (cd == (iconv_t)-1) return s;
   std::string in(s), out(in.size() * 4 + 4, '\0');
@@ -85,6 +90,7 @@ std::string fromCp437(const std::string& s) {
   if (!ok) return std::string();
   out.resize(out.size() - ol);
   return out;
+#endif
 }
 
 std::string field(const void* p, size_t size) {
