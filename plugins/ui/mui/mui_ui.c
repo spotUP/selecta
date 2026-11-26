@@ -5633,7 +5633,7 @@ static void mui_control_fire(mui_state* s, LONG id) {
                     r += strlen(r) + 1u;
                     r += strlen(r) + 1u;
                 }
-                if (sel_uim_drill_child(pg->drill_path, pg->drill, r, child, sizeof child) != 0) {
+                if (sel_uim_drill_child(s->drl_src, pg->drill_path, pg->drill, r, child, sizeof child) != 0) {
                     sel_uim_drill_key(s->drl_src, child, 0u, "", key, sizeof key);
                     mui_route_click(&s->route, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, key, pg->title, "", mui_route_send, s);
                 }

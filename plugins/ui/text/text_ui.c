@@ -753,7 +753,9 @@ static int tui_coll_line(const sel_collection_page* pg, const sel_uim_briefs* br
                     char lab[160];
                     sel_uim_drill_label(pg->drill, pg->drill_path, r, lab, sizeof lab);
                     snprintf(buf, cap, "%s  %s", lab, cnt);
-                    if (sel_uim_drill_child(pg->drill_path, pg->drill, r, child, sizeof child)) {
+                    char src[64];
+                    snprintf(src, sizeof src, "%.*s", (int)strcspn(pg->key, "\x1f\x1e"), pg->key);
+                    if (sel_uim_drill_child(src, pg->drill_path, pg->drill, r, child, sizeof child)) {
                         tile->kind = (uint32_t)SEL_LIB_ITEM_SOURCE;
                         snprintf(tile->key, sizeof tile->key, "%s\x1f%s", pg->key, child);
                         snprintf(tile->name, sizeof tile->name, "%s", lab);

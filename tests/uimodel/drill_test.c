@@ -47,11 +47,12 @@ int main(void) {
     crumb("tags", 2u, "Tags", "tags");
     { /* I1521c: the browse facets */
         char ch[160], up[160], lab[96], rl[420];
-        CHECK(sel_uim_drill_child("years", SEL_DRILL_PAGE_GROUPS, "2005", ch, sizeof ch) && strcmp(ch, "year\x1f" "2005") == 0, "years child [%s]", ch);
-        CHECK(sel_uim_drill_child("year\x1f" "2005", SEL_DRILL_PAGE_GROUPS, "Jogeir", ch, sizeof ch) && strcmp(ch, "year\x1f" "2005\x1f" "Jogeir") == 0, "year artist child [%s]", ch);
-        CHECK(sel_uim_drill_child("letters", SEL_DRILL_PAGE_GROUPS, "M", ch, sizeof ch) && strcmp(ch, "letter\x1f" "M") == 0, "letters child [%s]", ch);
-        CHECK(sel_uim_drill_child("chips", SEL_DRILL_PAGE_GROUPS, "6581", ch, sizeof ch) && strcmp(ch, "chip\x1f" "6581") == 0, "chips child [%s]", ch);
-        CHECK(sel_uim_drill_child("albums", SEL_DRILL_PAGE_GROUPS, "Zak", ch, sizeof ch) && strcmp(ch, "album\x1f" "Zak") == 0, "albums child [%s]", ch);
+        CHECK(sel_uim_drill_child("modland", "years", SEL_DRILL_PAGE_GROUPS, "2005", ch, sizeof ch) && strcmp(ch, "year\x1f" "2005") == 0, "years child [%s]", ch);
+        CHECK(sel_uim_drill_child("modland", "year\x1f" "2005", SEL_DRILL_PAGE_GROUPS, "Jogeir", ch, sizeof ch) && strcmp(ch, "year\x1f" "2005\x1f" "Jogeir") == 0, "year artist child [%s]", ch);
+        CHECK(sel_uim_drill_child("deepsid", "year\x1f" "1991", SEL_DRILL_PAGE_GROUPS, "X", ch, sizeof ch) && strcmp(ch, "event\x1f" "X") == 0, "deepsid compo year child [%s]", ch);
+        CHECK(sel_uim_drill_child("modland", "letters", SEL_DRILL_PAGE_GROUPS, "M", ch, sizeof ch) && strcmp(ch, "letter\x1f" "M") == 0, "letters child [%s]", ch);
+        CHECK(sel_uim_drill_child("modland", "chips", SEL_DRILL_PAGE_GROUPS, "6581", ch, sizeof ch) && strcmp(ch, "chip\x1f" "6581") == 0, "chips child [%s]", ch);
+        CHECK(sel_uim_drill_child("modland", "albums", SEL_DRILL_PAGE_GROUPS, "Zak", ch, sizeof ch) && strcmp(ch, "album\x1f" "Zak") == 0, "albums child [%s]", ch);
         sel_uim_drill_up("letter\x1f" "M\x1f" "Mr X", up, sizeof up);
         CHECK(strcmp(up, "letter\x1f" "M") == 0, "up songs [%s]", up);
         sel_uim_drill_up("letter\x1f" "M", up, sizeof up);

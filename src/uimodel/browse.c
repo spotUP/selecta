@@ -241,13 +241,14 @@ static uint32_t drill_split(const char* path, char (*part)[96]) {
 }
 
 /* I1440s: the rule moved from the Mac drl_child (I790); the C64 SID kinds go through sel_uim_ds_child. SEL_DRILL_PAGE_ROOT is 1. */
-int sel_uim_drill_child(const char* drill_path, uint32_t drill_page, const char* name, char* out, size_t cap) {
+int sel_uim_drill_child(const char* source, const char* drill_path, uint32_t drill_page, const char* name, char* out, size_t cap) {
     char part[3][96];
     uint32_t np = drill_split(drill_path, part);
     out[0] = '\0';
     if (drill_page == 1u) {
         snprintf(out, cap, "%s", name);
-    } else if (np >= 1u && sel_uim_ds_child(part[0], name, out, cap)) {
+    } else if (np >= 1u && (strcmp(source, "deepsid") == 0 || strcmp(part[0], "year") != 0) && sel_uim_ds_child(part[0], name, out, cap)) {
+        /* DeepSID's compos year lists its events; elsewhere "year" is the I1521c facet (year -> artist), so only deepsid maps it */
     } else if (np == 1u && strcmp(part[0], "formats") == 0) {
         snprintf(out, cap, "format\x1f%s", name);
     } else if (np == 1u && strcmp(part[0], "artists") == 0) {

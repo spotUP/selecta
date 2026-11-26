@@ -6643,7 +6643,9 @@ static void drl_open_q(desk* d, const char* path, uint32_t skip, const char* q) 
 
 /* The path one click on drill row `name` opens, or "" when the row is a leaf for now. */
 static int drl_child(const desk* d, const char* name, char* out, size_t cap) {
-    return sel_uim_drill_child(d->drl_path, d->drl_page, name, out, cap); /* I1440s: the shared rule */
+    char src[64];
+    snprintf(src, sizeof src, "%.*s", (int)strcspn(d->col_key, "\x1f\x1e"), d->col_key); /* the page key starts with its source id */
+    return sel_uim_drill_child(src, d->drl_path, d->drl_page, name, out, cap); /* I1440s: the shared rule */
 }
 
 static uint32_t drl_crumbs(const desk* d, char (*label)[96], char (*path)[160]) {
