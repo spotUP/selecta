@@ -61,6 +61,12 @@ int main(void) {
             CHECK(strcmp(l2 + strlen(l2) + 1, "Demo, Censor, 1990, C64 Music (csdb.dk/release/?id=124)") == 0);
         }
     }
+    { /* I1522-PARTY: the first placing with a competition is the song's party */
+        char party[64];
+        int year = 0;
+        CHECK(sel_deepsid_party(FULL, party, sizeof party, &year) == 1 && strcmp(party, "Assembly") == 0 && year == 1994);
+        CHECK(sel_deepsid_party("{\"placings\":[]}", party, sizeof party, &year) == 0);
+    }
     rows = 0;
     CHECK(sel_deepsid_rows("{\"id\":1,\"tags\":[],\"placings\":[],\"gb64\":null}", e, sizeof e, &rows) == 0 && rows == 0 && e[0] == '\0');
     CHECK(sel_deepsid_rows(FULL, e, sizeof e, &rows) <= 3); /* a full buffer drops rows, never overruns */

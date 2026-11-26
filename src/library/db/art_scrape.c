@@ -370,6 +370,51 @@ const char* sel_dz_pick(const char* js, const char* fam, const char** end) {
     return NULL;
 }
 
+int sel_dz_party(const char* js, const char* at, char* party, size_t cap, int* year) {
+    const char *p = strstr(js, "\"production_id\""), *start = NULL, *next, *q;
+    char num[16];
+
+    *year = 0;
+    if (cap > 0) party[0] = '\0';
+    while (p != NULL && p <= at) { /* the production object holding `at` starts at the last production_id before it */
+        start = p;
+        p = strstr(p + 1, "\"production_id\"");
+    }
+    if (start == NULL) return 0;
+    next = p;
+    q = json_str(start, "party", party, cap);
+    if (q == NULL || (next != NULL && q > next) || party[0] == '\0') {
+        if (cap > 0) party[0] = '\0';
+        return 0;
+    }
+    /* numbers: json_value gives the text after the colon */
+    if (((q = strstr(start, "\"party_year\"")) != NULL && (next == NULL || q < next) && (q = json_value(q + 12)) != NULL) ||
+        ((q = strstr(start, "\"year\"")) != NULL && (next == NULL || q < next) && (q = json_value(q + 6)) != NULL)) {
+        snprintf(num, sizeof num, "%.15s", q);
+        *year = atoi(num);
+    }
+    return 1;
+}
+
+void sel_library_party_put(sel_library* lib, const char* key, const char* party, int year, int own) {
+    char have[SEL_STICKER_VALUE_MAX], y[16];
+
+    if (party == NULL || party[0] == '\0') return;
+    if (!own && sel_library_sticker_get(lib, key, "party", have, sizeof have) && have[0] != '\0') return; /* merge order: CSDb event, then Demozoo */
+    if (sel_library_sticker_get(lib, key, "party", have, sizeof have) && strcmp(have, party) == 0) {
+        if (year <= 0) return;
+        snprintf(y, sizeof y, "%d", year);
+        if (sel_library_sticker_get(lib, key, "party.year", have, sizeof have) && strcmp(have, y) == 0) return; /* unchanged: no write per play */
+    }
+    sel_library_sticker_set(lib, key, "party", party);
+    if (year > 0) {
+        snprintf(y, sizeof y, "%d", year);
+        sel_library_sticker_set(lib, key, "party.year", y);
+    } else {
+        sel_library_sticker_del(lib, key, "party.year");
+    }
+}
+
 int sel_dz_query(const char* key, const char* title, const char* artist, const char* platform, char* out, size_t cap) {
     char a[600], b[600];
     int n;
@@ -685,7 +730,11 @@ static int dz_step(sel_library* lib, const char* own, sel_scrape_stats* st) {
         if (p == NULL || strncmp(p, "true", 4) != 0) r = 0;
     }
     if (r == 1) { /* the first production (earliest release) on the song's platform only: its screenshots end where its video_url starts */
+        char party[SEL_STICKER_VALUE_MAX];
+        int year;
+
         p = sel_dz_pick((const char*)js.data, fam, &end);
+        if (p != NULL && sel_dz_party((const char*)js.data, p, party, sizeof party, &year)) sel_library_party_put(lib, key, party, year, 0); /* I1522-PARTY */
         while (p != NULL && n < shots_max && !SCR_QUIT(lib) && (p = json_str(p, "url", shot, sizeof shot)) != NULL && (end == NULL || p < end)) {
             if (strncmp(shot, "http", 4) != 0) continue;
             r = scrape_get(shot, &img, st);
@@ -863,6 +912,14 @@ static void ds_tags(sel_library* lib, const char* key, const char* json) {
     sel_library_sticker_set(lib, key, "deepsid.tags", all);
 }
 
+/* I1522-PARTY (design 5.4.1): the CSDb event of the tune's first compo placing is its party; it outranks the Demozoo lookup's party. */
+static void ds_party(sel_library* lib, const char* key, const char* json) {
+    char party[SEL_STICKER_VALUE_MAX];
+    int year;
+
+    if (sel_deepsid_party(json, party, sizeof party, &year)) sel_library_party_put(lib, key, party, year, 1);
+}
+
 
 /* I1440m: one DeepSID list (spec = what US arg) into its 'ds_list' row. Returns 1 done, -1 network trouble (nothing recorded). */
 static int ds_list_step(sel_library* lib, const char* spec, sel_scrape_stats* st) {
@@ -941,6 +998,7 @@ static int ds_step(sel_library* lib, const char* ref, sel_scrape_stats* st) {
             js.data[r < (int)js.cap ? r : (int)js.cap] = '\0';
             base_url("SELECTA_DEEPSID_URL", "https://hippoplayer.se", base, sizeof base);
             ds_tags(lib, key, (const char*)js.data); /* I1465b: songs cached before the tags sticker existed get it too, no fetch */
+            ds_party(lib, key, (const char*)js.data); /* I1522-PARTY: same, from the cached answer */
             ds_video(lib, key, (const char*)js.data); /* I1465b5: local parse of the cached answer, no fetch; fills songs cached before ds_video existed */
             if (dz_has(lib, id, "ds_csdb", NULL, 0) <= 0) ds_csdb_step(lib, base, key, &js, st);
         }
@@ -959,6 +1017,7 @@ static int ds_step(sel_library* lib, const char* ref, sel_scrape_stats* st) {
     r = ds_fetch(lib, key, "ds_file", url, &js, st);
     if (r == 1) {
         ds_tags(lib, key, (const char*)js.data);
+        ds_party(lib, key, (const char*)js.data);
         ds_video(lib, key, (const char*)js.data);
         ds_csdb_step(lib, base, key, &js, st);
         slash = strrchr(key, '/');

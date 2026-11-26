@@ -544,6 +544,7 @@ struct sel_engine {
     char* formats;                             /* I615c: "format\0songs\0" per song format, then "\0"; NULL before the first FORMATS_SHOW */
     char* composer_page;                       /* the drilled-into composer: "canon\0display\0songs\0" then "key\0name\0" per song, then "\0"; grown to its songs (I303), NULL: none */
     char* top_composers;                       /* I1522-SHELVES: the composers with the most songs, "canon\0display\0songs\0" per row (at most SEL_TOP_COMPOSERS), then "\0"; NULL before the first read */
+    char* top_parties;                         /* I1522-PARTY: "party\0year\0songs\0" per row (at most SEL_TOP_PARTIES), then "\0"; read with top_composers */
     uint32_t top_clean;                        /* 1 while top_composers matches the library; 0 (the start, and every library change) re-reads it once no scan runs */
     uint32_t composers_open, composer_queries; /* the Library page is up / queries made against the library for it */
     char composer_filter[64];                  /* I611: COMPOSERS_VIEW text filter on the composer rows (empty: all) */
@@ -881,6 +882,7 @@ struct sel_engine {
     char* rd_comp_blk;
     char* rd_comp_page_blk;
     char* rd_top_blk; /* I1522-SHELVES: written by top_composers_read_run only */
+    char* rd_party_blk; /* I1522-PARTY: same */
     char rd_comp_next_want[SEL_COMPOSER_MAX], rd_comp_want[SEL_COMPOSER_MAX];
     char rd_comp_next_filter[64], rd_comp_filter[64];
     uint32_t rd_comp_next_sort, rd_comp_sort;
@@ -8306,6 +8308,17 @@ static void composers_read_run(sel_engine* e) {
     }
 }
 
+/* I1522-PARTY: one party row of the top parties read: party, year, song count. */
+static void party_list_row(void* ctx, const char* party, const char* year, uint32_t songs) {
+    char num[16];
+    const char* parts[3];
+    snprintf(num, sizeof num, "%u", (unsigned)songs);
+    parts[0] = party;
+    parts[1] = year;
+    parts[2] = num;
+    composer_put((composer_fill*)ctx, parts, 3);
+}
+
 /* I1522-SHELVES: the top composers read: the whole composer list, most songs first (the Recently added sort of a composer, I611), cut
  * after SEL_TOP_COMPOSERS rows. No filter, no view: the TV Browse shelf reads it without opening the Library page. Writes only rd_top_blk. */
 static void top_composers_read_run(sel_engine* e) {
@@ -8317,6 +8330,13 @@ static void top_composers_read_run(sel_engine* e) {
             for (k = 0; k < 3u; k++) p += strlen(p) + 1u;
         }
         if (*p != '\0') *p = '\0'; /* the list end; k_composers_empty is "" already and never written */
+    }
+    {
+        composer_fill f;
+        memset(&f, 0, sizeof f);
+        f.host = e->host;
+        if (sel_library_party_list(e->lib, SEL_TOP_PARTIES, party_list_row, &f) < 0) composer_release(e->host, &f.buf);
+        e->rd_party_blk = composer_take(&f);
     }
 }
 
@@ -11899,6 +11919,9 @@ static void lib_reads_collect(sel_engine* e) {
         composer_release(e->host, &e->top_composers);
         e->top_composers = e->rd_top_blk;
         e->rd_top_blk = NULL;
+        composer_release(e->host, &e->top_parties);
+        e->top_parties = e->rd_party_blk;
+        e->rd_party_blk = NULL;
         if (e->rd_top.again) lib_read_post(e, &e->rd_top, top_composers_read_run);
     }
     if (lib_read_take(&e->rd_folders)) {
@@ -13525,6 +13548,7 @@ void sel_engine_destroy(sel_engine* e) {
         composer_release(e->host, &e->rd_comp_blk);
         composer_release(e->host, &e->rd_comp_page_blk);
         composer_release(e->host, &e->rd_top_blk);
+        composer_release(e->host, &e->rd_party_blk);
         if (e->search_bucket) e->host->mem_free(e->host, e->search_bucket);
         if (e->rd_res_text) e->host->mem_free(e->host, e->rd_res_text);
         if (e->rd_res_meta) e->host->mem_free(e->host, e->rd_res_meta);
@@ -13551,6 +13575,7 @@ void sel_engine_destroy(sel_engine* e) {
         sel_history_free(&e->history, e->host);
         composer_release(e->host, &e->composers);
         composer_release(e->host, &e->top_composers);
+        composer_release(e->host, &e->top_parties);
         composer_release(e->host, &e->composer_page);
         composer_release(e->host, &e->coll_rows);
         composer_release(e->host, &e->coll_titles);
@@ -13833,6 +13858,7 @@ static void refresh_snapshot(sel_engine* e) {
     e->state.composer_page = e->composers_open ? e->composer_page : NULL;
     e->state.formats = e->formats;
     e->state.top_composers = e->top_composers;
+    e->state.top_parties = e->top_parties;
     e->state.collection = e->coll.serial != 0u ? &e->coll : NULL;
     e->state.panel = e->panel_rows > 0 ? e->panel : NULL;
     e->state.panel_rows = e->panel_rows;

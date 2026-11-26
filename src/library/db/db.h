@@ -63,7 +63,9 @@ enum {
     SEL_LIBRARY_ITEMS,  /* I678a: the Your Library list of the kinds in `mask`, rows [offset, offset + limit) streamed through `row`: kind, key, name, sub, songs, added, last played, art id, pinned, opened, majority format (I691c; decimal text except the last); reply [2] = total row count */
     SEL_COLLECTION,     /* I678f: one list of the collection page of item kind `offset`, key `key`: shelf `mask` (SEL_COLL_*) streamed through `row`: key, name, artist, year, number, majority format (I691c), added, duration_ms (I994d1; "0" outside a SEL_COLL_SONGS list; decimal text except the format); reply [2] = row count */
     SEL_UADE_FILL,    /* I774m: fills the blanks of song key `key` from the UADE bake files beside library.db (D2: tags and catalogue win): format, year, album, channels, publisher, song_composers; `value` = its UADE key (NULL: songs.uade_key); reply [0] = 1 when the key is in the bake */
-    SEL_SAME_TUNE     /* I774o R13: the other songs of song key `key` that sit in its UADE same-tune group (uadegroups.bin beside library.db) streamed through `row`: key; reply [2] = row count */
+    SEL_SAME_TUNE,    /* I774o R13: the other songs of song key `key` that sit in its UADE same-tune group (uadegroups.bin beside library.db) streamed through `row`: key; reply [2] = row count */
+    SEL_PARTY_LIST    /* I1522-PARTY: the demo parties of the library's songs (sticker "party", year from "party.year"), most songs first, at most `limit`
+                       * rows, streamed through `row`: party name, year (decimal, "" unknown), song count (decimal); reply [2] = row count */
 };
 /* One albums/artwork operation (SEL_LIB_REQ_ART, DUI-P2-4). Reply INT [0]: SEL_ART_FIND the id of the albums row the song belongs to (0: none),
  * SEL_ART_GET the blob size (0: none; `data` holds min(size, cap) bytes), SEL_ART_PUT 1 when stored,
@@ -825,6 +827,16 @@ int sel_library_drill_random(sel_library* lib, const char* source, const char* f
  * number of formats, or -1 without a library. */
 typedef void (*sel_format_list_fn)(void* ctx, const char* format, uint32_t songs);
 int sel_library_format_list(sel_library* lib, sel_format_list_fn fn, void* ctx);
+/* I1522-PARTY: the demo parties of the library (SEL_PARTY_LIST), at most `max` rows (0: all), most songs first; year "" when unknown. Rows streamed. */
+typedef void (*sel_party_list_fn)(void* ctx, const char* party, const char* year, uint32_t songs);
+int sel_library_party_list(sel_library* lib, uint32_t max, sel_party_list_fn fn, void* ctx);
+/* I1522-PARTY (design 5.4.1): the stickers "party" and "party.year" of meta key `key`. `own` 1: the source is the song's own compo entry (CSDb
+ * event of DeepSID), it replaces any value; 0 (Demozoo lookup): written only when the key has no party yet. Empty `party` writes nothing. */
+void sel_library_party_put(sel_library* lib, const char* key, const char* party, int year, int own);
+/* I1522-PARTY: the party name and year of the first "placings" entry of a DeepSID file answer ("competition", "year"); 1 found, 0 none. Pure. */
+int sel_deepsid_party(const char* json, char* party, size_t cap, int* year);
+/* I1522-PARTY: the "party" (and "party_year", else "year") of the Demozoo production that holds `at` (a pointer into `js`, from sel_dz_pick); 1 found. Pure. */
+int sel_dz_party(const char* js, const char* at, char* party, size_t cap, int* year);
 /* Songs rows of source id `source` (the SOURCES command, DUI-P4-3); -1 on a library error. */
 int sel_library_source_songs(sel_library* lib, const char* source);
 /* I1231 test sentinels: SEL_LIB_REQ_SEARCH and SEL_LIB_REQ_SEARCH_SOURCES requests the worker ran. */
