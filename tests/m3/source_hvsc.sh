@@ -57,6 +57,17 @@ cred=$(sqlite3 "$root/h.db" "SELECT artist||'|'||album||'|'||year FROM songs WHE
 [ "$cred" = "Fairlight|Fairlight|1988" ] || fail "Cherries credit: $cred"
 [ "$(sqlite3 "$root/h.db" "SELECT COALESCE(year,0) FROM songs WHERE path='MUSICIANS/H/Hubbard_Rob/Monty_on_the_Run.sid'")" = 0 ] || fail "Monty year"
 
+# I1443 (Johan 2026-11-27 "Copy credits over"): the Modland mirror row of a DEMOS song (modland:pub/modules/HVSC/<path>) takes
+# the HVSC credits on the next sync; only its empty fields fill, a group it already has stays
+ml=pub/modules/HVSC/DEMOS/0-9/1000_Cherries.sid
+sqlite3 "$root/h.db" "INSERT INTO songs(key, source, path, name, album) VALUES('modland:$ml', 'modland', '$ml', '1000 Cherries', 'Kept Group')"
+"$cli" library sync --db "$root/h.db" --now 1792756800 hvsc "$root" >/dev/null
+mcred=$(sqlite3 "$root/h.db" "SELECT artist||'|'||album||'|'||year FROM songs WHERE key='modland:$ml'")
+[ "$mcred" = "Fairlight|Kept Group|1988" ] || fail "Modland Cherries credit: $mcred"
+hcomp=$(sqlite3 "$root/h.db" "SELECT display FROM song_composers WHERE song_key='hvsc:DEMOS/0-9/1000_Cherries.sid'")
+[ -n "$hcomp" ] && [ "$(sqlite3 "$root/h.db" "SELECT display FROM song_composers WHERE song_key='modland:$ml'")" = "$hcomp" ] ||
+    fail "Modland Cherries composer"
+
 # STIL notes attach to their song keys, per file and per subtune
 st=$(echo "$out" | sed -n 's/^hvsc_sticker=//p')
 echo "$st" | grep -qxF 'MUSICIANS/H/Hubbard_Rob/Monty_on_the_Run.sid|stil.1.title|Monty on the Run (main)' || fail "STIL title subtune 1"
