@@ -934,8 +934,11 @@ int main(int argc, char** argv)
                 return 1;
             }
             cfg.library = library;
-            /* I1397: the Radios list (Modules.pl Radio first) in Your Library on every UI; a scripted run keeps its test DB as written. */
-            if (!scripted_run(argc, argv, has_keys, is_null)) (void)sel_library_radios_seed(library);
+            /* I1397: the Radios list (Modules.pl Radio first) in Your Library on every UI; a scripted run keeps its test DB as written.
+             * CTFIX-D4F7: an --exec run is scripted too (a test seeding its playlists by id: the seeded Radios list took id 1, so
+             * PLAYLIST_ADD_SONG 1 filled Radios instead of the test's first playlist). Not added to scripted_run, which also gates the
+             * control socket and the keystore of --exec runs. */
+            if (!scripted_run(argc, argv, has_keys, is_null) && option(argc, argv, "--exec", NULL) == NULL) (void)sel_library_radios_seed(library);
         }
     }
     cfg.config_dir = option(argc, argv, "--config-dir", NULL);
