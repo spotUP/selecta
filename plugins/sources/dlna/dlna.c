@@ -603,7 +603,8 @@ static int state_stage(run* r, state* st, int full, const char* x, const char* p
     if (pf != NULL) {
         fclose(pf);
     }
-    ok &= fclose(o) == 0 && ferror(o) == 0;
+    ok &= ferror(o) == 0; /* ferror before fclose: o is gone after */
+    ok &= fclose(o) == 0;
     return ok && rename(tmp, st->file) == 0;
 }
 

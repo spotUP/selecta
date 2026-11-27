@@ -258,9 +258,10 @@ static void worker(void* ctx) {
         }
         j->kmask[i] = j->src->kinds(j->src->ctx, j->album[i]);
         if ((j->kmask[i] & SEL_ART_KIND_VIDEO) != 0u && (v = fetch(j->src, j->album[i], "dz_video", &len)) != NULL) {
-            j->video[i] = (char*)realloc(v, (size_t)len + 1u);
-            if (j->video[i] != NULL) {
-                j->video[i][len] = '\0';
+            char* nv = (char*)realloc(v, (size_t)len + 1u);
+            if (nv != NULL) {
+                nv[len] = '\0';
+                j->video[i] = nv;
             } else {
                 free(v);
             }

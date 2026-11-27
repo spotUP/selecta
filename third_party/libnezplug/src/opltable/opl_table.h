@@ -18,6 +18,6 @@ typedef struct opl_table_s {
   uint32_t pm_table2[256];
 } opl_table_t;
 
-PROTECTED_VAR const opl_table_t opl_table_i;
+extern PROTECTED_VAR const opl_table_t opl_table_i;
 
 #endif

@@ -52,10 +52,11 @@ typedef struct bbpsy_state {
 
 #ifndef SEL_AMIGA
 /* <module folder>/bbmp_psycle, or 0 when the module's folder is unknown. */
+static const char g_home_anchor = 0; /* any object in this module; a function address cast to void* is not ISO C */
 static int find_home(char* home, size_t cap) {
     Dl_info di;
     char* slash;
-    if (dladdr((void*)&find_home, &di) == 0 || di.dli_fname == NULL || strlen(di.dli_fname) + 16u >= cap) {
+    if (dladdr(&g_home_anchor, &di) == 0 || di.dli_fname == NULL || strlen(di.dli_fname) + 16u >= cap) {
         return 0;
     }
     strcpy(home, di.dli_fname);
