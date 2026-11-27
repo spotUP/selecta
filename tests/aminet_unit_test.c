@@ -136,6 +136,9 @@ int main(void) {
     CHECK(sel_aminet_parse_line("x.lha mods/a 1K 1 y", &g_rows[0])); /* a well formed mods line parses */
     CHECK(!sel_aminet_parse_line("x.mp3 mods/a 1K 1 y", &g_rows[0]));
     CHECK(!sel_aminet_parse_line("x.lha util/a 1K 1 y", &g_rows[0]));
+    /* I1530f: a Latin-1 artist (lone 0xfc) is stored as UTF-8 (c3 bc). */
+    CHECK(sel_aminet_parse_line("x.lha mods/a 1K 1 y by J\xfcr  ***", &g_rows[0]));
+    CHECK(strcmp(g_rows[0].artist, "J\xc3\xbcr") == 0);
     CHECK(!sel_aminet_parse_line("x.lha mods/../a 1K 1 y", &g_rows[0]));
 
     {

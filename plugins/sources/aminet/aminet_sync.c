@@ -1,6 +1,7 @@
 /* See aminet_sync.h. No float, one block from the host. */
 #include "aminet_sync.h"
 
+#include "source/latin1.h"
 #include "source/sync_text.h"
 #include "source/xml_scan.h"
 
@@ -121,8 +122,12 @@ int sel_aminet_parse_line(const char* line, sel_aminet_row* row) {
         row->cut = 0;
         memcpy(row->artist, UNKNOWN_ARTIST, sizeof UNKNOWN_ARTIST);
     } else {
-        memcpy(row->artist, by, n);
-        row->artist[n] = '\0';
+        char raw[SEL_AMINET_TEXT_MAX];
+
+        memcpy(raw, by, n);
+        raw[n] = '\0';
+        /* I1530f: the INDEX is Latin-1 ("J\xfcr"); the library stores UTF-8, so an invalid artist is read as Latin-1. */
+        sel_text_to_utf8(row->artist, sizeof row->artist, raw);
     }
     return 1;
 }
