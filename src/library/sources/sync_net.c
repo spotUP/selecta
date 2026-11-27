@@ -22,6 +22,12 @@ typedef struct net_ctx {
  * (aminet.net INDEX, 7.3 MB) passes on a slow link too; the loop stops as soon as a resume brings no bytes. */
 #define RESUME_MAX 20
 
+/* I1547: total deadline of one whole-file GET. The client default (30 s) cut uhc.megaburken.net/turran/filelist.zip
+ * (22.8 MB at ~125 KB/s, ~3 min) and that server answers every Range with 503 (Accept-Ranges: none), so the I1413
+ * resume cannot finish it. 20 min holds 22.8 MB down to ~20 KB/s.
+ * shortcut: a socket that stalls silently holds the sync up to this long; add an idle cap in http.c if that bites. */
+#define WHOLE_FILE_TOTAL_MS (20u * 60u * 1000u)
+
 static int file_sink(void* ctx, const void* data, size_t len) {
     net_ctx* c = ctx;
 
@@ -56,6 +62,7 @@ static int get_file(const char* url, const char* path, int has_range, unsigned l
     req.range_from = from;
     req.range_to = to;
     req.first_byte_ms = first_byte_ms; /* 0: the client default */
+    req.total_ms = has_range ? 0u : WHOLE_FILE_TOTAL_MS;
     err = sel_http_request(&req, file_sink, &c, &res);
     *requests += res.requests;
     /* A 200 body cut by the server or the total deadline: ask for the rest with a Range from the bytes kept. */
