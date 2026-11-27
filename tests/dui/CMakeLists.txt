@@ -77,7 +77,7 @@ if(NOT SEL_AMIGA)
     list(GET pair 1 script)
     add_test(NAME ${tname}
       COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>" "-DSONGS=${PROJECT_BINARY_DIR}/tests/songs" "-DBUILD_TYPE=${CMAKE_BUILD_TYPE}"
-        "-DWORK=${PROJECT_BINARY_DIR}/tests/${tname}" "-DGOLDEN=${PROJECT_SOURCE_DIR}/tests/golden" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>"
+        "-DWORK=${PROJECT_BINARY_DIR}/tests/${tname}" "-DNETWORK=${SEL_NET_WORK}" "-DGOLDEN=${PROJECT_SOURCE_DIR}/tests/golden" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>"
         "-DSDL_BUILT=${SELECTA_UI_DESKTOP}" "-DKRK_BUILT=${SEL_HAVE_KRAKATOA}" "-DSID_MODULES=${PROJECT_BINARY_DIR}/tests/fixtures/plugin_sidfeed/mod" "-DGENMOD=$<TARGET_FILE:gen_testmod>" "-DUNIT=$<TARGET_FILE:dui_draw_unit>" "-DTAGGED=${PROJECT_SOURCE_DIR}/tests/m3/stream" "-DGUISRC=${PROJECT_SOURCE_DIR}/src/gui" "-DGUIHDR=${PROJECT_SOURCE_DIR}/include/selecta/gui" -P "${CMAKE_CURRENT_SOURCE_DIR}/${script}.cmake")
     # Each test owns its default control socket path ($TMPDIR/selecta-<uid>.sock): two tests sharing
     # the per-user default collide under ctest -j ("selecta: already running"). TMPDIR, not
@@ -243,6 +243,9 @@ if(NOT SEL_AMIGA)
     endif()
     set_tests_properties(${tname} PROPERTIES LABELS "${tlabel}" TIMEOUT 120 ENVIRONMENT "${tenv}")
   endforeach()
+  # CTFIX-D4F7: the Search click tests type a query that fans out to every online source; dui_offline_net maps the search hosts
+  # to the net fixture (and fakes curl/yt-dlp), so they need the fixture server and its lock like dui-search-station-click.
+  set_tests_properties(dui-search-dblclick dui-search-artist-click dui-search-album-click PROPERTIES FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture)
   # I906e: eight live SDL runs (six moved sites plus setup scans) take about 105 s; the shared 120 s leaves no margin.
   set_tests_properties(dui-direct-calls-async PROPERTIES TIMEOUT 300)
   set_tests_properties(dui-nav-turn-cost PROPERTIES TIMEOUT 300) # I959: three live SDL scenarios, each retried up to 3 times on a loaded machine

@@ -10634,6 +10634,10 @@ static void search_jobs_end(sel_engine* e) {
     for (j = e->search_jobs; j != NULL; j = j->next) {
         j->cancel++;
     }
+    /* CTFIX-D4F7: the cancel does not reach a thread blocked in fread on a curl / yt-dlp pipe; killing the helper groups
+     * gives it EOF, so the join is bounded instead of waiting out the 20 s curl / 60 s yt-dlp limit. */
+    /* CTFIX-D4F7: unconditional, so the background yt-dlp resolver (ytr_start, own process group) also ends at quit. */
+    sel_net_kill_children();
     while (e->search_jobs != NULL) {
         j = e->search_jobs;
         e->search_jobs = j->next;

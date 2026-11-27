@@ -49,6 +49,15 @@ int ytdlp_command(const sel_host* host, const char* flags, const char* arg, char
 int ytdlp_status(int st, const char* what, const char* tag);
 /* Runs `yt-dlp <flags> <arg>` under a 60 s alarm and returns its stdout (close with ytdlp_close). Counts a run. */
 FILE* ytdlp_open(const sel_host* host, const char* flags, const char* arg);
+#ifdef __amigaos__
+#define ytdlp_popen(cmd) ((void)(cmd), (FILE*)NULL) /* no helper children on the Amiga (I285i) */
+#define ytdlp_pclose(f) ((void)(f), -1)
+#else
+/* popen(cmd, "r") whose child leads its own process group, so engine destroy can kill it and its grandchildren (CTFIX-D4F7).
+ * Close with ytdlp_pclose (returns the wait status). */
+FILE* ytdlp_popen(const char* cmd);
+int ytdlp_pclose(FILE* f);
+#endif
 /* pclose plus state: 1 on success; on failure 0 and one stderr line "<tag>: yt-dlp <what> failed (...)". */
 int ytdlp_close(FILE* f, const char* what, const char* tag);
 /* One background `--simulate` per process to warm yt-dlp's caches (I285z2b); skipped under SELECTA_YTDLP_DIRS. */

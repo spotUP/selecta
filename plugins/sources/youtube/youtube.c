@@ -289,7 +289,7 @@ static int music_search(const char* query, sel_search_sink* out, int pl) {
         return -1;
     }
     strcat(cmd, " 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false' 2>/dev/null");
-    if ((buf = malloc(cap)) == NULL || (f = popen(cmd, "r")) == NULL) {
+    if ((buf = malloc(cap)) == NULL || (f = ytdlp_popen(cmd)) == NULL) {
         free(buf);
         return -1;
     }
@@ -297,7 +297,7 @@ static int music_search(const char* query, sel_search_sink* out, int pl) {
         got += o;
     }
     buf[got] = '\0';
-    st = pclose(f);
+    st = ytdlp_pclose(f);
     rows = st == 0 ? music_rows(buf, out, pl) : -1;
     free(buf);
     return rows;
