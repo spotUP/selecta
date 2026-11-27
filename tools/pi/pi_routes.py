@@ -302,7 +302,7 @@ def make_record(cfg):
     state = {"proc": None, "path": ""}
     lock = threading.Lock()
     out_dir = cfg.get("record_dir", "/var/lib/selecta-pi/recordings")
-    device = cfg.get("record_device", "hw:1")  # Johan's Pi: STK1160 ALSA input, 48 kHz stereo
+    device = cfg.get("record_device", "hw:CARD=STK1160,DEV=0")  # by card name: the index moves; set "stk" (dsnoop) to share with camserver
 
     def stop_locked():
         p = state["proc"]
