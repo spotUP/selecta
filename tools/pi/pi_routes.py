@@ -185,14 +185,23 @@ def build_catalogue(db_path, tsv_lines):
     return n
 
 
+def _tsv_text(b):
+    # Latin-1 fallback per bad line: 'replace' turns 0xfc into U+FFFD (path and search word lost) and SQLite rejects
+    # surrogateescape's lone surrogates, so a legacy 8-bit name (Modland 'M\xfcller') stays readable and searchable.
+    try:
+        return b.decode("utf-8")
+    except UnicodeDecodeError:
+        return b.decode("latin-1")
+
+
 def build_catalogue_file(tsv_path, db_path):
     """Builds db_path from a `selecta-cli library export-catalogue` TSV; a running /search keeps the old db until
     the new one is complete (atomic rename)."""
     tmp = db_path + ".new"
     if os.path.exists(tmp):
         os.remove(tmp)
-    with open(tsv_path, encoding="utf-8", errors="replace") as f:
-        n = build_catalogue(tmp, f)
+    with open(tsv_path, "rb") as f:
+        n = build_catalogue(tmp, (_tsv_text(b) for b in f))
     os.replace(tmp, db_path)
     return n
 

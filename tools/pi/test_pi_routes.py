@@ -107,6 +107,17 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(body.decode().split("\t")[0], "hvsc")
         self.assertEqual(pr.make_search({"catalogue_db": db})(Req(), q(q=" "))[0], 400)
 
+    def test_catalogue_file_non_utf8_line(self):
+        # A Latin-1 byte in one exported row (seen on amigrabber: 0xfc) must not lose that row or garble UTF-8 rows.
+        tsv = os.path.join(self.d, "catalogue.tsv")
+        with open(tsv, "wb") as f:
+            f.write(b"modland\tmodland:p/m\xfcller.mod\tm\xfcller\tx\nmodland\tmodland:p/\xc3\xa5.mod\t\xc3\xa5\ty\n")
+        db = os.path.join(self.d, "catalogue.db")
+        self.assertEqual(pr.build_catalogue_file(tsv, db), 2)
+        st, _, body = pr.make_search({"catalogue_db": db})(Req(), q(q="m\u00fcller"))
+        self.assertEqual((st, body.decode()), (200, "modland\tmodland:p/m\u00fcller.mod\tm\u00fcller\tx\n"))
+        self.assertEqual(pr.make_search({"catalogue_db": db})(Req(), q(q="\u00e5"))[0], 200)
+
     def test_catalogue_file_from_export(self):
         # The `selecta-cli library export-catalogue` format: source, path, title, author; empty tags stay as fields.
         tsv = os.path.join(self.d, "catalogue.tsv")
