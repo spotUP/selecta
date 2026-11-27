@@ -4,8 +4,8 @@
 # found nothing although the HVSC catalogue holds Jammer songs. -DSELECTA -DSQLITE3 -DWORK
 # Flow through the real input path: seeded library DB (two HVSC catalogue rows that match "jammer" by path and by artist, nothing in
 # the page's loaded rows), the Sources chip (right chevron x5), the HVSC row of Your Library, a real click on the TOP BAR search
-# field (rect from the dump) then j a m m e r Enter. I1229a: the page's own "Search in this collection" field is gone on a
-# searchable source page (collection_tools shown=1 field=0); the top bar already scopes Search to the source (I1224).
+# field (rect from the dump) then j a m m e r Enter. LIST-FILTERS-D4F7 (I851): the page keeps its own field, labelled "Filter this
+# list" (it filters the loaded rows only, collection_tools shown=1 field=1); the top bar scopes Search to the source (I1224).
 # Proof: nav page=search, and
 # `online scope=hvsc searches>=1 rows=2` (the worker's catalogue search for HVSC ran and both seeded hits came back).
 # Before the fix the run stays on the collection page with q=[jammer] shown=0 and the online search never runs.
@@ -53,13 +53,13 @@ math(EXPR mx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR my "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
 set(open "${sources}wait 300\nmove ${mx} ${my}\nclick ${mx} ${my}\nwait 300\n")
 
-# Pass 2: the HVSC source page is open; it has no local search field (I1229a) and the top bar field is the way in.
+# Pass 2: the HVSC source page is open; it has the local list filter (I851) and the top bar field searches the catalogue.
 sp_run(c2 "wait 300\n${open}")
 if(NOT "${c2}" MATCHES "nav page=collection")
   message(FATAL_ERROR "the HVSC row must open its source page:\n${c2}")
 endif()
-if(NOT "${c2}" MATCHES "collection_tools shown=1 field=0\n")
-  message(FATAL_ERROR "I1229a: a searchable source page keeps the list tools but has no Search in this collection field (shown=1 field=0):\n${c2}")
+if(NOT "${c2}" MATCHES "collection_tools shown=1 field=1\n")
+  message(FATAL_ERROR "LIST-FILTERS-D4F7 (I851): a searchable source page keeps the list tools and the Filter this list field (shown=1 field=1):\n${c2}")
 endif()
 if(NOT "${c2}" MATCHES "topbar draws=[0-9]+ shown=1 home [-0-9 ]+ field (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) ")
   message(FATAL_ERROR "no top bar field on the HVSC page in:\n${c2}")

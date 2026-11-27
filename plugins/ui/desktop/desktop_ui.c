@@ -6355,14 +6355,14 @@ static const char* col_source_scope(const desk* d) {
     return d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE ? sel_uim_search_scope_of_source(d->src, d->src_n, d->col_key) : NULL;
 }
 
-/* I1229a: the local row filter field. A searchable source page has none: its catalogue is searched from the top bar (I1224),
- * which opens the Search page scoped to the source; playlists and non-searchable sources keep the field as their row filter. */
+/* I1229a: the catalogue of a searchable source is searched from the top bar (I1224), which opens the Search page scoped to the source. */
 static int drl_filterable(const desk* d);
 
-/* I1235: a drill list (Modland Formats) keeps the field: it filters the list on the page, not the catalogue. */
-/* FILTER-ALL-D4F7: a radio source page (Radio Browser) keeps the field too: its synced station list is a list to filter on the page. */
+/* I1235: a drill list (Modland Formats) keeps the field: it filters the list on the page, not the catalogue.
+ * LIST-FILTERS-D4F7 (I851, Johan 2026-11-27 "a search filter for every list"): every page with list tools has the field, searchable
+ * source pages too; there it filters the rows on the page and says so ("Filter this list"), the top bar still searches the catalogue. */
 static int col_field_shown(const desk* d) {
-    return (col_tools_shown(d) && (col_source_scope(d) == NULL || sel_uim_radio_source(d->col_key))) || drl_filterable(d);
+    return col_tools_shown(d) || drl_filterable(d);
 }
 
 static sel_gui_rect col_sort_rect(desk* d, sel_gui_rect mn) {
@@ -7297,7 +7297,7 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
         }
         if (col_field_shown(d)) {
             sel_gui_round_rect(d->canvas, fr, rad, surf);
-            draw_text(d, rect_of(fr.x + lpx(d, 12), fr.y, fr.w - lpx(d, 24), fr.h), d->col_qlen > 0u ? d->col_q : "Search in this collection", 0, 13, d->col_qlen > 0u ? text : muted);
+            draw_text(d, rect_of(fr.x + lpx(d, 12), fr.y, fr.w - lpx(d, 24), fr.h), d->col_qlen > 0u ? d->col_q : col_source_scope(d) != NULL ? "Filter this list" : "Search in this collection", 0, 13, d->col_qlen > 0u ? text : muted);
         }
         if (d->col_search) {
             const sel_gui_atlas* at = desk_font(d, 0, 13);
