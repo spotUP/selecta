@@ -786,6 +786,9 @@ uint32_t sel_engine_library_items(sel_engine* e, uint32_t kind_mask, uint32_t of
  * the job and returns 1; else returns 0 at once. out NULL discards the result. Without a thread (Amiga) _post answers in its own call. The draw path never
  * waits: it posts, keeps the old list, and takes the result on a later frame. */
 int sel_engine_library_items_post(sel_engine* e, uint32_t kind_mask, uint32_t max);
+/* I1551: the same read kept to the rows whose name holds `match` (ASCII case-insensitive, NULL or "" = every row; up to 63 bytes),
+ * matched in the library query so a filter reaches rows past the first `max` of a big kind. */
+int sel_engine_library_items_post_match(sel_engine* e, uint32_t kind_mask, uint32_t max, const char* match);
 int sel_engine_library_items_busy(sel_engine* e);
 int sel_engine_library_items_take(sel_engine* e, uint32_t* kind_mask, sel_engine_library_item* out, uint32_t max, uint32_t* n,
                                   uint32_t* total);

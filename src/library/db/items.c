@@ -154,6 +154,24 @@ static int build_sql(uint32_t mask, char* sql, size_t cap) {
 
 static void num(char* buf, size_t cap, sqlite3_stmt* st, int col) { snprintf(buf, cap, "%lld", (long long)sqlite3_column_int64(st, col)); }
 
+/* I1551: ASCII case-insensitive substring test, the same rule as sel_uim_lfilter_match (no strcasestr on the Amiga libc). */
+static int name_holds(const char* name, const char* needle) {
+    size_t i, j;
+    if (needle == NULL || needle[0] == '\0') return 1;
+    if (name == NULL) return 0;
+    for (i = 0; name[i] != '\0'; i++) {
+        for (j = 0; needle[j] != '\0'; j++) {
+            char a = name[i + j], b = needle[j];
+            if (a == '\0') return 0;
+            if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+            if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+            if (a != b) break;
+        }
+        if (needle[j] == '\0') return 1;
+    }
+    return 0;
+}
+
 static const char* text(sqlite3_stmt* st, int col) {
     const char* t = (const char*)sqlite3_column_text(st, col);
 
@@ -294,6 +312,9 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
     rc = sqlite3_prepare_v2(lib->db, sql, -1, &st, NULL);
     if (rc != SQLITE_OK) return rc;
     while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+        if (op->value != NULL && !name_holds(text(st, 1), op->value)) {
+            continue; /* I1551: a filtered list skips the row before it counts toward the offset, the limit and the total */
+        }
         if (total >= (int64_t)op->offset && emitted < op->limit) {
             char kind[24], songs[24], added[24], last[24], art[24], pinned[24], opened[24];
             char fmt[16];
@@ -360,6 +381,11 @@ static int items_row(void* ctx, const char* const* f) {
 }
 
 int sel_library_items(sel_library* lib, uint32_t kind_mask, uint32_t offset, sel_library_item* out, uint32_t max, uint32_t* total) {
+    return sel_library_items_match(lib, kind_mask, offset, out, max, total, NULL);
+}
+
+int sel_library_items_match(sel_library* lib, uint32_t kind_mask, uint32_t offset, sel_library_item* out, uint32_t max, uint32_t* total,
+                            const char* match) {
     items_sink k;
     sel_genre_op op;
     int64_t rows = 0;
@@ -375,6 +401,7 @@ int sel_library_items(sel_library* lib, uint32_t kind_mask, uint32_t offset, sel
     op.mask = kind_mask;
     op.offset = offset;
     op.limit = max;
+    op.value = match != NULL && match[0] != '\0' ? match : NULL;
     op.row = items_row;
     op.row_ctx = &k;
     if (sel_genre_call(lib, &op, &rows) < 0) return -1;

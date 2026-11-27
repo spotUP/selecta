@@ -658,6 +658,7 @@ typedef struct desk {
     uint32_t side_n, side_stale, side_draws, side_rows, side_opens, side_empty_draws, side_create_clicks; /* items held, reload wanted, frames drawn, rows drawn in the last one, rows opened */
     uint32_t side_touch_seen;   /* I678c: lib_touch_calls last seen; a change reloads the list */
     uint32_t side_item_calls; /* I678b: mixed-list reads */
+    char side_post_text[64]; /* I1551: the name filter the posted read used (the typed lf_text) */
     uint32_t side_loaded, side_inflight, side_post_mask, side_posts, side_takes, side_flight_frames, side_flight_frames_seen; /* I787: async list read: in flight, its mask, posts, takes, frames drawn while in flight (sentinels) */
     uint32_t side_open_n, side_open_tries; /* I646: the sidebar count a just created playlist brings the list to (0 = none pending), frames waited */
     uint32_t shelf_open;                                   /* I617: the 1-based shelf the Shelf page shows in full, 0 when none */
@@ -749,6 +750,8 @@ typedef struct desk {
     uint32_t flow_rec_n;
     sel_uim_flow_cover flow_cv[SEL_UIM_FLOW_MAX]; /* I1473g8b5: the last cover flow layout, far to near, for side-cover clicks */
     int32_t flow_wheel_q16;                        /* I1473g8b5: wheel notches not yet a whole cover step (trackpad deltas) */
+    sel_gui_rect flow_nav[2];                      /* I1550: the previous / next circled arrow buttons of the last cover flow frame */
+    int flow_nav_mode;                             /* I1550: what they step: 0 none (Search), 1 the engine view (Library), 2 a collection */
     char flow_snaps[2048];                        /* script `flowsnap` lines: the covers of the frame drawn so far, one line per snap (I400 test) */
     uint32_t lib_mode;       /* Library page mode: 0 composers, 1 tree, 2 column browser (DUI-P4-3 slices B, C; I678i retired files, history, sources) */
     sel_uim_src_row src[SEL_SOURCE_MAX]; /* the SOURCES rows of the Sources tab (I265) */
@@ -7086,7 +7089,8 @@ static void pls_link_rects(desk* d, sel_gui_rect r, uint32_t i, sel_gui_rect* ar
 
 static void draw_style_segs(desk* d, const sel_gui_rect* r, uint32_t sel);
 static void draw_grid_rows(desk* d, sel_gui_rect mn, const sel_view_state* v, int32_t y0, int lib_reg);
-static void draw_flow_rows(desk* d, sel_gui_rect mn, const sel_view_state* v, int32_t body_y, int lib_reg);
+static void draw_flow_rows(desk* d, sel_gui_rect mn, const sel_view_state* v, int32_t body_y, int lib_reg, int nav);
+static int flow_nav_click(desk* d, int32_t x, int32_t y);
 
 /* I1388L-VIEW: the collection's songs, in the shown order, as Grid or Cover Flow tiles through the Library renderers. */
 static void draw_col_tiles(desk* d, sel_gui_rect mn, int32_t y0) {
@@ -7120,7 +7124,7 @@ static void draw_col_tiles(desk* d, sel_gui_rect mn, int32_t y0) {
         draw_grid_rows(d, mn, &fv, y0, 0);
     } else {
         fv.style = (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
-        draw_flow_rows(d, mn, &fv, y0, 0);
+        draw_flow_rows(d, mn, &fv, y0, 0, 2);
     }
 }
 
@@ -7573,6 +7577,9 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
                 d->uim.dirty |= SEL_UIM_DIRTY_ALL;
                 return 1;
             }
+        }
+        if (d->col_view == 2u && flow_nav_click(d, ev->x, ev->y)) {
+            return 1;
         }
         if (d->col_view == 2u) {
             int32_t g = sel_uim_flow_hit(d->flow_cv, d->flow_rec_n, ev->x, ev->y, 0);
@@ -11788,7 +11795,7 @@ static void draw_lib_grid(desk* d, sel_gui_rect mn) {
  * darkening the far ones. No perspective. Each cover sits at a fractional slot p = index - centre (16.16); its size, offset and
  * scrim are continuous in |p| and the covers are drawn far to near, so a glide moves every cover smoothly from its old slot to
  * its new one (I400). */
-static void draw_flow_rows(desk* d, sel_gui_rect mn, const sel_view_state* v, int32_t body_y, int lib_reg) {
+static void draw_flow_rows(desk* d, sel_gui_rect mn, const sel_view_state* v, int32_t body_y, int lib_reg, int nav) {
     int32_t mg = lpx(d, LIB_MARGIN), right = mn.x + mn.w; /* the flow has no Statistics strip and uses the whole main width (I382, I391) */
     int32_t ref = lpx(d, FLOW_ART), avail = right - mn.x - 2 * mg, cx = (mn.x + right) / 2, y0;
     int32_t capt = lpx(d, HOME_TILE_TEXT_GAP + HOME_TITLE_H + HOME_META_H); /* the caption block under the centre cover */
@@ -11847,11 +11854,20 @@ static void draw_flow_rows(desk* d, sel_gui_rect mn, const sel_view_state* v, in
         lib_tile_text(d, rect_of(cx - big / 2, y0 + big + lpx(d, HOME_TILE_TEXT_GAP), big, 0), y0 + big + lpx(d, HOME_TILE_TEXT_GAP), cr,
                       ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]), 1);
     }
+    d->flow_nav_mode = nav;
+    d->flow_nav[0] = d->flow_nav[1] = rect_of(0, 0, 0, 0);
+    if (nav != 0) { /* I1550: circled previous / next buttons at the sides of the flow, level with the centre cover */
+        int32_t bs = lpx(d, 40), by = y0 + (big - bs) / 2;
+        d->flow_nav[0] = rect_of(mn.x + mg, by, bs, bs);
+        d->flow_nav[1] = rect_of(right - mg - bs, by, bs, bs);
+        draw_chevron_button(d, d->flow_nav[0], 0, v->cursor > 0u);
+        draw_chevron_button(d, d->flow_nav[1], 1, v->cursor + 1u < v->row_count);
+    }
     sel_gui_dirty_add(d->canvas, rect_of(mn.x, top, right - mn.x, area_h)); /* the whole free area: the stack moves with the canvas size */
 }
 
 static void draw_lib_flow(desk* d, sel_gui_rect mn) {
-    draw_flow_rows(d, mn, sel_engine_state(d->engine)->view, mn.y + lib_body_y(d, sel_engine_state(d->engine)), 1);
+    draw_flow_rows(d, mn, sel_engine_state(d->engine)->view, mn.y + lib_body_y(d, sel_engine_state(d->engine)), 1, 1);
 }
 
 static void draw_library(desk* d) {
@@ -12287,6 +12303,28 @@ static int lib_flow_on(const sel_state* st) {
     return lib_grid_on(st) && st->view->style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
 }
 
+/* I1550: a click on a cover flow arrow button steps one cover, the path the keys and the wheel take. The mode is checked
+ * against what is open now so a button of an earlier page never catches a click. */
+static int flow_nav_click(desk* d, int32_t x, int32_t y) {
+    int dir = in_rect(d->flow_nav[0], x, y) ? -1 : in_rect(d->flow_nav[1], x, y) ? 1 : 0;
+    if (dir == 0) {
+        return 0;
+    }
+    if (d->flow_nav_mode == 1 && d->page == SEL_UIM_PG_FOLDERS && lib_flow_on(sel_engine_state(d->engine))) {
+        flow_move(d, dir < 0 ? "VIEW_CURSOR -1" : "VIEW_CURSOR +1");
+        return 1;
+    }
+    if (d->flow_nav_mode == 2 && d->pl_page && d->col_view == 2u && col_tiles_on(d)) {
+        if (dir < 0 && d->col_cur > 0u) {
+            col_tile_go(d, d->col_cur - 1u);
+        } else if (dir > 0 && d->col_cur + 1u < col_song_rows(d)) {
+            col_tile_go(d, d->col_cur + 1u);
+        }
+        return 1;
+    }
+    return 0;
+}
+
 /* One wheel notch is one cover; down (negative dy) moves toward the end. Fractions accumulate into whole steps. */
 static int flow_wheel(desk* d, int32_t dy) {
     char line[32];
@@ -12497,6 +12535,9 @@ static int library_click(desk* d, int32_t x, int32_t y, uint32_t clicks) {
     }
     if (d->page != SEL_UIM_PG_FOLDERS || st->composers == NULL) { /* the rows and tabs below are drawn on the Library page only (dui-search) */
         return 0;
+    }
+    if (lib_flow_on(st) && flow_nav_click(d, x, y)) {
+        return 1;
     }
     if (lib_flow_on(st)) { /* I1473g8b5: a side cover moves the flow to it; the front cover keeps its row click */
         int32_t g = sel_uim_flow_hit(d->flow_cv, d->flow_rec_n, x, y, 0);
@@ -13348,7 +13389,7 @@ static void draw_search(desk* d) {
             draw_grid_rows(d, mn, &fv, y, 0);
             d->search_grid_draws++;
         } else {
-            draw_flow_rows(d, mn, &fv, y, 0);
+            draw_flow_rows(d, mn, &fv, y, 0, 0); /* shortcut: no arrow buttons, the search tiles are a filtered copy of the view; add when Search flow gets keys */
             d->search_flow_draws++;
         }
         d->search_drawn = n;
@@ -13403,12 +13444,7 @@ static void draw_search(desk* d) {
                 if (show && y + lpx(d, 32) > top && y < bottom) {
                     draw_text(d, rect_of(mn.x + mg, y, mn.w - 2 * mg, lpx(d, 28)), t, 1, 18, text);
                     drawn_all++;
-                    if (group == 4u && k + 1u < v->row_n && v->rows[k + 1u].kind != SEL_ROW_HEADING && v->rows[k + 1u].key == NULL &&
-                        v->rows[k + 1u].text != NULL && strcmp(v->rows[k + 1u].text, "Searching") == 0) {
-                        /* I1400f: the per-source loading mark; the fast sections above already show while this source is still out */
-                        int32_t tw = sel_gui_text_width(desk_font(d, 1, 18), t, strlen(t));
-                        draw_search_spinner(d, mn.x + mg + tw + lpx(d, 16), y + lpx(d, 14), lpx(d, 7));
-                    }
+                    /* I1552: no per-source spinner beside the heading any more; the skeleton rows of a source still out cover loading */
                 }
                 ord = 0;
                 lim = show && sel_uim_search_section_rows(v->rows, v->row_n, k) > SEL_UIM_SEARCH_FOLD_ROWS && !sel_uim_search_expanded(t)
@@ -15299,7 +15335,7 @@ static int side_lib_take(desk* d) {
     if (!d->side_inflight) {
         return 0;
     }
-    fresh = d->side_post_mask == side_lib_want(d);
+    fresh = d->side_post_mask == side_lib_want(d) && strcmp(d->side_post_text, d->lf_text) == 0; /* I1551: typed filter too */
     if (!sel_engine_library_items_take(d->engine, &m, fresh ? d->side_items : NULL, SIDE_LIB_MAX, &got, NULL)) {
         return 0;
     }
@@ -15322,7 +15358,10 @@ static void side_lib_reload(desk* d) {
         return; /* side_stale stays set: the follow turn reads again once the shared items slot is free (I906e) */
     }
     d->side_post_mask = side_lib_want(d);
-    if (!sel_engine_library_items_post(d->engine, d->side_post_mask, SIDE_LIB_MAX)) {
+    snprintf(d->side_post_text, sizeof d->side_post_text, "%s", d->lf_text);
+    /* I1551: the typed filter goes into the query; the first SIDE_LIB_MAX rows of 36k artists rarely held the typed name, so a filter
+     * on them alone showed "Nothing here yet." The local lfilter pass in side_lib_apply stays and keeps the same rows. */
+    if (!sel_engine_library_items_post_match(d->engine, d->side_post_mask, SIDE_LIB_MAX, d->side_post_text)) {
         d->side_n = 0u; /* no library */
         d->side_loaded = 1u;
         d->side_stale = 0u;
@@ -18135,6 +18174,26 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
     }
     if (desk_focus_route(d, ev)) {
         return 0; /* the engine answers a player key; the page list did not move */
+    }
+    if (ev->mods == 0u && d->pl_page && d->pls_id != 0u && col_tiles_on(d) &&
+        (ev->code == TXT_KEY_LEFT || ev->code == TXT_KEY_RIGHT || ev->code == TXT_KEY_UP || ev->code == TXT_KEY_DOWN)) {
+        /* I1550: a collection's Grid / Cover Flow steps by key like its wheel: Left/Right one tile, Up/Down a Grid row (the flow ignores them) */
+        uint32_t n = col_song_rows(d), step = 1u;
+        int back = ev->code == TXT_KEY_LEFT || ev->code == TXT_KEY_UP;
+        if (ev->code == TXT_KEY_UP || ev->code == TXT_KEY_DOWN) {
+            if (d->col_view == 2u) {
+                return 0;
+            }
+            step = d->grid_cols > 0u ? d->grid_cols : 1u;
+        }
+        if (!back && d->col_cur + step < n) {
+            col_tile_go(d, d->col_cur + step);
+        } else if (back && d->col_cur > 0u) {
+            col_tile_go(d, d->col_cur > step ? d->col_cur - step : 0u);
+        }
+        d->kb_list = 1;
+        d->arrows++;
+        return 1;
     }
     if (d->songs && songs_list_key(d, ev)) {
         return 1;
