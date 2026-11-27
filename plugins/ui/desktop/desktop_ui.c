@@ -9653,7 +9653,7 @@ static void draw_tvpage(desk* d) {
     char buf[160], t2[24], ext[16];
     /* LOOK8 (mockup .artswap 1 s, .enter > * rise 0.9 s, 80 ms apart): after a song change the cover fades in and the
      * kicker, title, by-line and facts fade in one after the other while rising 28 px into place.
-     * shortcut: the cover fades without the mockup's 0.96 to 1 scale; scale it if the swap looks flat. */
+     * The cover also scales from 0.96 to 1 (d4f7 LOOK7 finish). */
     uint32_t el = d->tv_song_ms != 0u ? sel_engine_plugin_host(d->engine)->clock_ms(sel_engine_plugin_host(d->engine)) - d->tv_song_ms : 0xFFFFFFFFu;
     tv_fade fd;
     int32_t up;
@@ -9672,6 +9672,16 @@ static void draw_tvpage(desk* d) {
         d->pc_page = 0;
     } else {
         song_platform_cover(d, ar, st->song.path, tv_ext(st->song.path, ext, sizeof ext) ? ext : f->title, &d->pc_page);
+    }
+    if (fd.under != NULL) { /* mockup .artswap scale 0.96 to 1: the cover drawn at full size is shrunk, so no decode per size */
+        sel_gui_rect gr = fd.r;
+        uint32_t* cov = tv_grab(d->canvas, &gr);
+        int32_t in = (int32_t)(((int64_t)gr.w * (65536 - fd.q)) / ((int64_t)50 * 65536));
+        if (cov != NULL && in > 0) {
+            tv_mix(d->canvas, gr, fd.under, 65536);
+            sel_gui_blit_image(d->canvas, rect_of(gr.x + in, gr.y + in, gr.w - 2 * in, gr.h - 2 * in), cov, gr.w, gr.h, gr.w, 1);
+        }
+        free(cov);
     }
     tv_fade_end(d, &fd);
     d->tv_parts++;
