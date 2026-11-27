@@ -14,6 +14,7 @@ typedef struct sel_coll_rec {
     const char* album;
     int64_t added; /* songs.added, seconds */
     int64_t duration_ms;
+    int stars;        /* I1388L: rating 0..5, 0 unrated (SEL_COLL_SORT_RATING) */
     const char* tags; /* I1440n2: the song's DeepSID tags, names joined by ", "; NULL or "" when none is known */
 } sel_coll_rec;
 

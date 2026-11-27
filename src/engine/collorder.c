@@ -43,6 +43,7 @@ static int row_cmp(const void* pa, const void* pb) {
     case SEL_COLL_SORT_ALBUM: c = ci_cmp(a->album, b->album); break;
     case SEL_COLL_SORT_ADDED: c = cmp_i64(a->added, b->added); break;
     case SEL_COLL_SORT_DURATION: c = cmp_i64(a->duration_ms, b->duration_ms); break;
+    case SEL_COLL_SORT_RATING: c = a->stars - b->stars; break;
     default: break;
     }
     if (c != 0) return g_desc ? -c : c;

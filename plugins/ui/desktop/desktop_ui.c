@@ -363,7 +363,7 @@ typedef struct desk {
     char pl_name[64];
     uint32_t* pls_ord;       /* I678e: the shown songs as indices into pls_off: the search filter, then the sort */
     char col_tag[64]; /* I1440n2: the DeepSID tag filter chip's active tag, empty for none */
-    uint32_t pls_vn, col_sort, col_color, col_top; /* shown songs, sort (0 custom order, 1 title), header cover colour and the band's top colour */
+    uint32_t pls_vn, col_sort, col_color, col_top; /* shown songs, sort (SEL_COLL_SORT_CUSTOM, _TITLE or _RATING), header cover colour and the band's top colour */
     int col_cover;           /* 1 when col_color came from the first song's cover */
     int col_cover_wait;      /* I906c: the header cover is queued on the art worker; the header refreshes when it lands */
     int col_search;          /* 1 while the collection's search field has the keyboard */
@@ -6106,7 +6106,8 @@ static void col_changed(desk* d) {
         return;
     }
     char line[128];
-    snprintf(line, sizeof line, "COLLECTION_VIEW \"%s\" %u", d->col_q, (unsigned)d->col_sort); /* I994d5: the engine filters and sorts, the page redraws when the new serial lands */
+    /* I1388L: Rating sorts highest first */
+    snprintf(line, sizeof line, "COLLECTION_VIEW \"%s\" %u%s", d->col_q, (unsigned)d->col_sort, d->col_sort == (uint32_t)SEL_COLL_SORT_RATING ? " 1" : ""); /* I994d5: the engine filters and sorts, the page redraws when the new serial lands */
     desk_send(d, line);
     drl_filter(d); /* I1235: a drill list inside one window filters its loaded rows */
     d->pls_scroll = 0u;
@@ -7091,7 +7092,7 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
     draw_button(d, pls_more_rect(d, mn), surf, d->col_kind == 0u ? "More" : crumbs ? "Play Random" : "Shuffle", 13, text); /* I1521c: a drill level plays random songs from its scope */
     if (col_tools_shown(d)) { /* I678e: the sort button and the search field */
         sel_gui_rect fr = col_find_rect(d, mn);
-        draw_button(d, col_sort_rect(d, mn), surf, d->col_sort == 1u ? "Sort: Title" : "Sort: Custom Order", 13, text);
+        draw_button(d, col_sort_rect(d, mn), surf, d->col_sort == 1u ? "Sort: Title" : d->col_sort == (uint32_t)SEL_COLL_SORT_RATING ? "Sort: Rating" : "Sort: Custom Order", 13, text);
         if (col_tag_shown(d)) { /* I1440n2: the active tag fills the chip with the accent */
             char tl[96];
             int on = d->col_tag[0] != '\0';
@@ -7390,9 +7391,9 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
             }
         }
     }
-    if (col_tools_shown(d)) { /* I678e: the sort button cycles Custom Order and Title; the search field takes the keyboard */
+    if (col_tools_shown(d)) { /* I678e: the sort button cycles Custom Order, Title and Rating (I1388L); the search field takes the keyboard */
         if (in_rect(col_sort_rect(d, mn), ev->x, ev->y)) {
-            d->col_sort = d->col_sort == 0u ? 1u : 0u;
+            d->col_sort = d->col_sort == 0u ? 1u : d->col_sort == 1u ? (uint32_t)SEL_COLL_SORT_RATING : 0u;
             d->col_search = 0;
             d->pl_edit = 0;
             col_changed(d);
