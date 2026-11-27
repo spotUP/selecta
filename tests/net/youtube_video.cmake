@@ -107,10 +107,12 @@ endif()
 fake(slow)
 file(REMOVE "${dir}/survived" "${dir}/slow.pid")
 string(TIMESTAMP t0 "%s")
-run(slow "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/sssssssssss\nPLAY\n@render 4410\n@sleep 1500\nSTATUS\nSTOP\n@sleep 100\n")
+run(slow "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/sssssssssss\nPLAY\n@render 4410\n@sleep 5000\nSTATUS\nSTOP\n@sleep 100\n")
 string(TIMESTAMP t1 "%s")
 math(EXPR took "${t1} - ${t0}")
 need("slow audio plays" "${out}" "state=playing")
+# CTFIX-D4F7: 1.5 s before STOP was too short on a loaded machine: the lookup thread had not forked yet, STOP's cancel made it give up
+# (by design), and no -g ran at all. 5 s keeps the 30 s bound meaningful (5 s + a loaded run's 14 s stays under 30 s).
 # under load STOP can land while the helper still logs its argv (killed before "-g"): slow.pid also proves the -g branch ran
 if(NOT EXISTS "${dir}/slow.pid")
   need("slow -g ran" "${argv}" "\n-g\n")
