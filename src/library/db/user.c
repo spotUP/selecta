@@ -1063,7 +1063,8 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
                 { /* I285n2h (design D2): one "Online Link" row with the origin's public URL; the UIs open https rows */
                     const char* origin = (const char*)sqlite3_column_text(st, 9);
                     char url[1024];
-                    if (origin != NULL && sel_song_url_of_key(origin, url, sizeof url)) {
+                    /* I1553: a song with no origin sticker (played straight from its source) links its own page */
+                    if ((origin != NULL && sel_song_url_of_key(origin, url, sizeof url)) || sel_song_url_of_key(op->key, url, sizeof url)) {
                         rows += (int64_t)panel_put(op->out, op->out_cap, &used, "Online Link", url);
                     }
                 }
