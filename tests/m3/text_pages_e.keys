@@ -1,0 +1,24 @@
+# LIST-FILTERS-D4F7d: as text_pages_c up to the artist page, then / types Ambient and Enter: the song list narrows to the one song.
+wait 400
+H
+wait 500
+Down
+wait 100
+Down
+wait 100
+Down
+wait 100
+Down
+wait 100
+e
+wait 400
+/
+A
+m
+b
+i
+e
+n
+t
+Enter
+wait 800
