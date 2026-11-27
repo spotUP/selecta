@@ -128,6 +128,7 @@ int main(void) {
 
     /* Deeper levels stay inside the window; each reads through the drill (sentinel moves). */
     snprintf(key, sizeof key, "modland\x1f" "format\x1f" "Protracker");
+    sel_engine_stats_get(e, &st); /* the noart page above also read drill rows */
     before = st.drill_rows;
     pg = open_page(e, key);
     CHECK(pg->drill == SEL_DRILL_PAGE_GROUPS && pg->songs == SEL_DRILL_WINDOW); /* 1667 artists in the format, 200 in the window */

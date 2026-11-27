@@ -13640,11 +13640,9 @@ sel_engine* sel_engine_create(const sel_host* host, const sel_engine_config* cfg
         sel_source_set_plugins(cfg->registry_count, cfg->registry_get, host);
         e->lib = cfg->library;
         if (e->lib != NULL) {
+            /* The Radios list is seeded by apps/selecta/main.c (every UI, skipped on scripted and --exec runs), not here: an engine
+             * seed ran for tests and CLI too and took playlist id 1 from their fixtures (CTFIX8-D4F7). */
             sel_library_set_registry(e->lib, cfg->registry_count, cfg->registry_get);
-            /* I1554: the Radios list (Modules.pl Radio first, src/library/radio.c) had no caller, so no UI ever listed it. Made here
-             * once per library, before write_gen_seen so it is not a change. shortcut: a user who deletes the whole Radios list gets
-             * it back on the next start; a seeded mark would keep it gone. */
-            (void)sel_library_radios_seed(e->lib);
         }
         e->write_gen_seen = sel_library_write_gen(e->lib); /* I1077c: commits made before the engine existed (open, migrate) are not changes */
         e->pin_gen_seen = sel_library_pin_gen(e->lib);
