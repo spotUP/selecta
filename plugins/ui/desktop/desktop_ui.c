@@ -13413,7 +13413,7 @@ static void draw_search(desk* d) {
                 const char* par = strchr(t, '(');
                 group = sel_uim_search_group(t);
                 hid = sel_uim_search_section_hidden(v->rows, v->row_n, k);
-                if (hid) { /* I1206: a zero-hit category leaves the page, pending ones until hits arrive */
+                if (hid) { /* I1206: a zero-hit category leaves the page; I1400f: a pending source stays with its loading mark */
                     d->search_hidden++;
                     show = 0;
                 } else {
@@ -13444,6 +13444,12 @@ static void draw_search(desk* d) {
                 if (show && y + lpx(d, 32) > top && y < bottom) {
                     draw_text(d, rect_of(mn.x + mg, y, mn.w - 2 * mg, lpx(d, 28)), t, 1, 18, text);
                     drawn_all++;
+                    if (group == 4u && k + 1u < v->row_n && v->rows[k + 1u].kind != SEL_ROW_HEADING && v->rows[k + 1u].key == NULL &&
+                        v->rows[k + 1u].text != NULL && strcmp(v->rows[k + 1u].text, "Searching") == 0) {
+                        /* I1400f: the per-source loading mark; the fast sections above already show while this source is still out */
+                        int32_t tw = sel_gui_text_width(desk_font(d, 1, 18), t, strlen(t));
+                        draw_search_spinner(d, mn.x + mg + tw + lpx(d, 16), y + lpx(d, 14), lpx(d, 7));
+                    }
                 }
                 ord = 0;
                 lim = show && sel_uim_search_section_rows(v->rows, v->row_n, k) > SEL_UIM_SEARCH_FOLD_ROWS && !sel_uim_search_expanded(t)
