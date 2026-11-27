@@ -5497,3 +5497,9 @@ if(NOT SEL_AMIGA)
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/text_menu.cmake")
   set_tests_properties(text-ui-menu PROPERTIES LABELS m3)
 endif()
+
+# PI-EXIT-SEGV: each replayer adapter's g_hooks array is big enough for the tags its entry point writes (bbmp_ay overran
+# into a static std::string and every Pi render crashed in exit()).
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+add_test(NAME plugin-hook-capacity COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_hook_capacity.py" "${PROJECT_SOURCE_DIR}")
+set_tests_properties(plugin-hook-capacity PROPERTIES TIMEOUT 30)
