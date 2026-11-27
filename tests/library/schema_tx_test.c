@@ -105,6 +105,16 @@ int main(int argc, char** argv) {
     check(scalar(db, "SELECT count(*) FROM artwork WHERE album_id = 3 AND kind = 'ds_csdb'") == 1, "v27: the DeepSID answer stays");
     check(scalar(db, "SELECT count(*) FROM artwork WHERE album_id IN (5,6)") == 4, "v27: other stills stay");
 
+    /* I1443: v31 forgets the HVSC sync time (the credits fill rides on the next sync) and keeps every other source's. */
+    check(sqlite3_exec(db,
+                       "INSERT OR REPLACE INTO meta(key, value) VALUES('sync.hvsc','1794316614'),('sync.modland','1794814573');"
+                       "PRAGMA user_version=30;",
+                       NULL, NULL, NULL) == SQLITE_OK,
+          "seed v30 sync times");
+    check(sel_schema_migrate(db, host) == 1, "v30 migrate succeeds");
+    check(scalar(db, "SELECT count(*) FROM meta WHERE key = 'sync.hvsc'") == 0, "v31: HVSC sync time forgotten");
+    check(scalar(db, "SELECT count(*) FROM meta WHERE key = 'sync.modland'") == 1, "v31: other sync times stay");
+
     sqlite3_close(db);
     remove(path);
     if (fails == 0) {

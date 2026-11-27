@@ -22,7 +22,8 @@
 /* I774p: v25 (song_strings): BEGIN, the table, the user_version write, COMMIT = 4, plus 9 statements SQLite runs inside CREATE VIRTUAL TABLE fts5 (shadow tables _data _idx _content _docsize _config and their initial rows; measured 57 total). */
 /* I1465a: v26 (song_meta_key): BEGIN, the table, the user_version write, COMMIT = 4 more. */
 /* I1465c: v27 (SID stills purge): BEGIN, the DELETE, the user_version write, COMMIT = 4 more. */
-#define MAX_STMTS_EMPTY (14 + 6 + 4 + 4 + 5 + 5 + 6 + 4 + 9 + 4 + 4)
+/* I1443: v31 (forget the HVSC sync time): BEGIN, the DELETE, the user_version write, COMMIT = 4 more. */
+#define MAX_STMTS_EMPTY (14 + 6 + 4 + 4 + 5 + 5 + 6 + 4 + 9 + 4 + 4 + 4)
 
 static int g_fail;
 static int g_stmts;
