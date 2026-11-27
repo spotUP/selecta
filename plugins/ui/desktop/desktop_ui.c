@@ -566,6 +566,7 @@ typedef struct desk {
     uint32_t sort_col;       /* 0 title, 1 format */
     uint32_t sort_dir;       /* 0 queue order, 1 ascending, 2 descending */
     int sm_open;             /* the shared song menu is open (I305) */
+    uint32_t sm_redraws_top; /* AIRPLAY-MENU-D4F7: song menu redrawn after the footer widgets (dump sentinel) */
     int sm_lit;              /* I874: the menu item drawn highlighted by the last paint, -1 for none (dump line smenu_lit) */
     int sm_key;              /* I1150: the menu item the arrow keys lit, -1 for none; valid only while sm_key_menu == menus and sm_key_step == sm_step */
     uint32_t sm_key_menu;
@@ -11508,6 +11509,7 @@ static const char* library_dump_build(desk* d) {
             /* I1042: the engine's own pref value (host config_get), so a pick that never reached PREF_SET, or did not survive
              * a restart, shows here whatever the UI remembered locally. */
             o = dump_put(d, o, "devices pref=%s\n", desk_pref(d, "output.device", ""));
+            o = dump_put(d, o, "devices menu open=%d step=%d top_redraws=%u\n", d->sm_open, (int)d->sm_step, (unsigned)d->sm_redraws_top);
         }
     }
     if (o + 200u < sizeof d->library_dump) { /* the hover state (I272) */
@@ -20254,6 +20256,18 @@ static int desk_present(desk* d) {
         } else if (bit == SEL_UIM_DIRTY_STATUS) {
             desk_hash(d, f->status);
         }
+    }
+    if (d->sm_open && (dirty & ((SEL_UIM_DIRTY_STATUS << 1) - 1u)) != 0u) {
+        /* AIRPLAY-MENU-D4F7: the footer widgets (clock, seek, volume, transport) repaint every tick under the device menu,
+         * which opens above the footer, so the menu was drawn over by them. Redrawn last, clipped to its opaque panel so
+         * the shadow is not blended again over itself each tick. */
+        sel_gui_rect a = song_menu_item_rect(d, 0);
+        a.h *= song_menu_n(d);
+        if (sel_gui_clip_push(d->canvas, a)) {
+            song_menu_draw(d);
+            sel_gui_clip_pop(d->canvas);
+        }
+        d->sm_redraws_top++;
     }
     desk_draw_focus(d);
     desk_pt_lap(d, PT_FOCUS);

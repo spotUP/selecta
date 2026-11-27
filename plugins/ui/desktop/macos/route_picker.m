@@ -60,11 +60,24 @@ void* sel_route_picker_new(void) {
 void* sel_route_picker_new_video(void) {
     @autoreleasepool {
         SelRoutePicker* p = route_picker_make();
-        p.player = [[AVPlayer alloc] init];
-        p.player.allowsExternalPlayback = YES;
-        p.player.automaticallyWaitsToMinimizeStalling = NO;
-        p.player.muted = YES;
-        p.view.player = p.player;
+        __weak SelRoutePicker* wp = p;
+        /* AIRPLAY-MENU-D4F7: the first AVPlayer in a process loads the media stack (60-95 ms idle, 421-945 ms under load,
+         * abe55686), and this ran on the UI thread the first time the device menu opened: the beach ball on the AirPlay
+         * button. The player is built on a global queue and installed on the main queue; until then p.player is nil, which
+         * every video call already treats as "no stream yet". */
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            AVPlayer* pl = [[AVPlayer alloc] init];
+            pl.allowsExternalPlayback = YES;
+            pl.automaticallyWaitsToMinimizeStalling = NO;
+            pl.muted = YES;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                SelRoutePicker* sp = wp;
+                if (sp != nil) {
+                    sp.player = pl;
+                    sp.view.player = pl;
+                }
+            });
+        });
         return (__bridge_retained void*)p;
     }
 }
