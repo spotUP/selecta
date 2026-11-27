@@ -174,6 +174,21 @@ endif()
 pl_run(s2 "click ${slot0}\nwait 100\nkey escape\nwait 50\nclick ${btn2}\nwait 100\n")
 expect_eq("entries of the playlist after one dropped song" "${s2_queue}" 2)
 
+# LIST-FILTERS-D4F7a: the list filter field right of Name. s2 left one playlist (New Playlist) on PLDB: "zzz" hides it (no plrow,
+# the empty state shows), "new" keeps it, and a click where the row sat with the filter on hits nothing.
+if(NOT "${s2_out}" MATCHES "plfind ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) edit=0 text=\\[\\]")
+  message(FATAL_ERROR "no plfind line in:\n${s2_out}")
+endif()
+centre_of_line(find "${s2_out}" "plfind")
+pl_run(fz "click ${find}\nwait 50\nkey z\nkey z\nkey z\nwait 100\n")
+if(NOT "${fz_out}" MATCHES "plfind [0-9]+ [0-9]+ [0-9]+ [0-9]+ edit=1 text=\\[zzz\\] shown=0" OR "${fz_out}" MATCHES "plrow ")
+  message(FATAL_ERROR "the filter zzz must hide every playlist row in:\n${fz_out}")
+endif()
+pl_run(fn "click ${find}\nwait 50\nkey n\nkey e\nkey w\nwait 100\n")
+if(NOT "${fn_out}" MATCHES "plfind [0-9]+ [0-9]+ [0-9]+ [0-9]+ edit=1 text=\\[new\\] shown=1" OR NOT "${fn_out}" MATCHES "plrow 0 playlist")
+  message(FATAL_ERROR "the filter new must keep the New Playlist row in:\n${fn_out}")
+endif()
+
 # 4. the golden of the untouched page
 set(gfile "${GOLDEN}/desktop/playlists-rgba32-1280x800@1.hash")
 if("$ENV{SELECTA_GOLDEN_UPDATE}" STREQUAL "1")

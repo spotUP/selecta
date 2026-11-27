@@ -208,6 +208,22 @@ if(NOT "${g_out}" MATCHES "qgroups 0\n")
   message(FATAL_ERROR "a .prg queue keeps only its dividers in:\n${g_out}")
 endif()
 
+# LIST-FILTERS-D4F7b: the Queue filter field right of the buttons. Typing "ban" keeps only banana, which moves up to slot 0
+# (no gap): the dump lists qrow 0 only, shown=1, and a click on slot 0 now hits banana (its Remove empties the queue to 3 left).
+if(NOT "${a_out}" MATCHES "qfind ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) edit=0 text=\\[\\] shown=4")
+  message(FATAL_ERROR "no qfind line with all 4 entries shown in:\n${a_out}")
+endif()
+math(EXPR qfx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
+math(EXPR qfy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+queue_run(f "click ${qfx} ${qfy}\nwait 50\nkey b\nkey a\nkey n\nwait 100\n" ${adds})
+if(NOT "${f_out}" MATCHES "qfind [0-9]+ [0-9]+ [0-9]+ [0-9]+ edit=1 text=\\[ban\\] shown=1")
+  message(FATAL_ERROR "the filter ban must keep one entry and keep the keyboard in:\n${f_out}")
+endif()
+if(NOT "${f_out}" MATCHES "qrow 0 " OR "${f_out}" MATCHES "qrow 1 ")
+  message(FATAL_ERROR "the filtered queue must draw exactly the one matching row in:\n${f_out}")
+endif()
+expect_eq("entries after filtering (the filter hides rows, it removes none)" "${f_count}" 4)
+
 set(gfile "${GOLDEN}/desktop/queue-rgba32-1280x800@1.hash")
 if("$ENV{SELECTA_GOLDEN_UPDATE}" STREQUAL "1")
   file(WRITE "${gfile}" "${a_canvas}\n")
