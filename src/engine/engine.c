@@ -7336,6 +7336,8 @@ static void sources_row(void* ctx, const char* id, const char* name, const char*
     snoozed = sel_source_snooze_at(e->prefs.value[SEL_PREF_LIBRARY_SYNC_SNOOZED], id); /* I582: per source, beside the global Not now */
     notice = strtoll(e->prefs.value[SEL_PREF_LIBRARY_SYNC_NOTICE_AT], NULL, 10);
     t[7].value = (remote && enabled && sel_source_find(id) != NULL && sel_source_find(id)->sync != NULL && /* I814: no sync hook, nothing to offer */ e->lib != NULL &&
+                  /* SYNC-AGAIN-D4F7: a source missing its credentials (Jamendo, no client id) fails every sync: not due */
+                  (sel_source_find(id)->search_ready == NULL || sel_source_find(id)->search_ready(&e->pl_host)) &&
                   sel_source_sync_due(synced, snoozed > notice ? snoozed : notice, (int64_t)time(NULL),
                                       (uint32_t)strtoul(e->prefs.value[SEL_PREF_LIBRARY_SYNC_STALE_DAYS], NULL, 10)))
                      ? 1u : 0u;
