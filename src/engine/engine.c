@@ -2212,6 +2212,7 @@ static void catalogue_length_read(sel_engine* e, sel_slot* sl) {
 }
 
 static uint32_t songlen_db_ms(sel_engine* e, sel_slot* sl);
+static const sel_search_hit* search_find(sel_engine* e, const char* key, const char** source);
 
 /* I434f: THE song length (ms, 0 = unknown) of the slot's current subsong; the display duration and the hardware replayer's
  * end (rp_hw_length) both come from here. Order: what the player itself published (exact for the tune), then the user's
@@ -2222,7 +2223,13 @@ static uint32_t song_length_ms(sel_engine* e, sel_slot* sl) {
     if (ms == 0u) ms = songlen_db_ms(e, sl);
     if (ms == 0u) catalogue_length_read(e, sl); /* I434: every replayer kind, not only the hardware path */
     if (ms == 0u && sl->cat_sub == sl->subsong + 1u) ms = sl->cat_ms;
-    if (ms == 0u && sl->path != NULL && e->hit_len_key[0] != '\0' && strcmp(sl->path, e->hit_len_key) == 0) ms = e->hit_len_ms; /* I285l: the search hit's length (a pipe stream has none of its own) */
+    if (ms == 0u && sl->path != NULL) { /* I285l: the search hit's length (a pipe stream has none of its own) */
+        /* YT-SEEK-QUEUE-D4F7: every queued hit still in the table, not only the one hit_len remembers (the song-start sticker read can
+         * run before the pin op wrote lengths_ms, and hit_len holds only the first hit of the last pin) */
+        const sel_search_hit* hit = search_find(e, sl->path, NULL);
+        if (hit != NULL) ms = hit->duration * 1000u;
+        if (ms == 0u && e->hit_len_key[0] != '\0' && strcmp(sl->path, e->hit_len_key) == 0) ms = e->hit_len_ms;
+    }
     return ms;
 }
 
