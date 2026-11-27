@@ -259,8 +259,10 @@ static int music_rows(char* body, sel_search_sink* out, int pl) {
 static int music_search(const char* query, sel_search_sink* out, int pl) {
     static const char head[] = "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20250101.01.00\",\"hl\":\"en\"}},"
                                "\"params\":\"";
-    /* songs filter, then (I285k step 2) the community playlists filter */
-    const char* params = pl ? "EgeKAQQoAEABagwQDhAKEAMQBBAJEAU=" : "EgWKAQIIAWoMEA4QChADEAQQCRAF";
+    /* songs filter, then (I285k step 2) the community playlists filter; pl 2 = the videos filter (YT-VIDEO-D4F7) */
+    const char* params = pl == 1 ? "EgeKAQQoAEABagwQDhAKEAMQBBAJEAU="
+                         : pl == 2 ? "EgWKAQIQAWoMEA4QChADEAQQCRAF"
+                                   : "EgWKAQIIAWoMEA4QChADEAQQCRAF";
     char body[700], cmd[1400], *buf;
     size_t o = sizeof head - 1u, got = 0, cap = 3u << 20;
     const char* off = getenv("SELECTA_YTMUSIC");
@@ -298,7 +300,7 @@ static int music_search(const char* query, sel_search_sink* out, int pl) {
     }
     buf[got] = '\0';
     st = ytdlp_pclose(f);
-    rows = st == 0 ? music_rows(buf, out, pl) : -1;
+    rows = st == 0 ? music_rows(buf, out, pl == 1) : -1;
     free(buf);
     return rows;
 }
@@ -409,18 +411,126 @@ static struct {
     int cancelled; /* I285g-5: a cancel the next (or running) lookup consumes */
 } g_vid;
 
+/* YT-VIDEO-D4F7: one `yt-dlp -g` run for `id`, killable by the cancel. The -O meta line ("channel<TAB>artist<TAB>track<TAB>secs")
+ * goes to meta (empty when absent); the first http line is the URL. Returns 1 with a URL, 0 when the helper gave none, -1 cancelled. */
+static int vid_run(const sel_host* host, const char* flags, const char* id, char* url, char* meta, size_t metan) {
+    char cmd[2048], line[VIDEO_URL_MAX];
+    size_t len;
+    int ok = 0, fd[2], st = -1, lines;
+    pid_t pid;
+    FILE* f;
+
+    url[0] = meta[0] = '\0';
+    if (!ytdlp_command(host, flags, id, cmd, sizeof cmd) || pipe(fd) != 0) {
+        return 0;
+    }
+    /* fork under the lock, so a cancel either sees the pid or comes before (and is consumed here) */
+    pthread_mutex_lock(&g_vid_lock);
+    if (g_vid.cancelled) {
+        g_vid.cancelled = 0;
+        pthread_mutex_unlock(&g_vid_lock);
+        close(fd[0]);
+        close(fd[1]);
+        return -1;
+    }
+    pid = fork();
+    if (pid == 0) {
+        setpgid(0, 0);
+        dup2(fd[1], 1);
+        close(fd[0]);
+        close(fd[1]);
+        execl("/bin/sh", "sh", "-c", cmd, (char*)NULL);
+        _exit(127);
+    }
+    if (pid > 0) {
+        setpgid(pid, pid); /* also from the parent: the group exists before a kill(-pid) can race the child's own setpgid */
+        g_vid.pid = pid;
+    }
+    pthread_mutex_unlock(&g_vid_lock);
+    close(fd[1]);
+    f = pid > 0 ? fdopen(fd[0], "r") : NULL;
+    if (f == NULL) {
+        close(fd[0]);
+    } else {
+        /* a line that fills the buffer is a truncated URL (googlevideo answers 403 to it): rejected, as the audio side does */
+        for (lines = 0; !ok && lines < 3 && fgets(line, sizeof line, f) != NULL; lines++) {
+            if ((len = strlen(line)) == 0u || line[len - 1u] != '\n') {
+                break;
+            }
+            line[--len] = '\0';
+            if (strncmp(line, "http", 4) == 0) {
+                ok = 1;
+                memcpy(url, line, len + 1u);
+            } else if (strchr(line, '\t') != NULL && len < metan) {
+                memcpy(meta, line, len + 1u);
+            }
+        }
+        while (fgetc(f) != EOF) {
+        }
+        fclose(f);
+    }
+    if (pid > 0) {
+        int killed;
+
+        pthread_mutex_lock(&g_vid_lock);
+        g_vid.pid = 0; /* before the reap: a kill(-pid) only ever reaches this unreaped group, never a reused pid */
+        killed = g_vid.cancelled;
+        g_vid.cancelled = 0; /* a cancel during this run is consumed by it */
+        pthread_mutex_unlock(&g_vid_lock);
+        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
+        }
+        if (killed) {
+            return -1; /* a cancelled run is no helper failure: the SOURCES state stays as it was */
+        }
+    }
+    return pid > 0 && ytdlp_status(st, "video url", "youtube") && ok ? 1 : 0;
+}
+
+/* YT-VIDEO-D4F7: a YouTube Music song hit is the art track (channel "<artist> - Topic", MUSIC_VIDEO_TYPE_ATV) whose picture is the
+ * square cover; the music video is another id. The first hit of the Music videos search for "artist track" whose title holds the
+ * track (ASCII case folded) and whose length is within 20 s of the song is taken as that video.
+ * shortcut: title + length match, not the OMV type flag; a lyric upload of the same length can win, upgrade to the type if seen. */
+typedef struct {
+    const char* track;
+    uint32_t secs;
+    char id[ID_LEN + 1];
+} vid_pick;
+
+static int vid_pick_row(void* ctx, const char* path, const char* title, const char* artist, const char* format, const char* album,
+                        uint32_t secs) {
+    vid_pick* p = ctx;
+    uint32_t d = secs > p->secs ? secs - p->secs : p->secs - secs;
+    size_t tl = strlen(p->track), i;
+
+    (void)artist, (void)format, (void)album;
+    if (strlen(path) != ID_LEN || !id_ok(path) || secs == 0u || d > 20u) {
+        return 1;
+    }
+    for (i = 0; title[i] != '\0'; i++) {
+        if (strncasecmp(title + i, p->track, tl) == 0) {
+            memcpy(p->id, path, ID_LEN + 1u);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int vid_pick_plain(void* ctx, const char* path, const char* title, const char* artist, const char* format) {
+    (void)ctx, (void)path, (void)title, (void)artist, (void)format;
+    return 1; /* music_rows calls row_ext when it is set */
+}
+
 /* I285g-5: the engine runs this lookup on its own thread after the audio opened; a NULL path is the cancel (STOP, next OPEN): it kills
  * the running helper's group, or makes the lookup about to start give up. One cancel is consumed by exactly one lookup call.
- * shortcut: one lookup slot per process (one engine), enough for the app; two engines would cancel each other's lookups. */
+ * shortcut: one lookup slot per process (one engine), enough for the app; two engines would cancel each other's lookups.
+ * shortcut: the Music videos search curl (art tracks only, max 20 s) is not killed by the cancel; the -g after it sees the cancel. */
 static int yt_video_url(const sel_host* host, const char* path, uint32_t quality, char* out, size_t n) {
     static const uint32_t ladder[] = {360u, 480u, 720u, 1080u};
     const char* on;
     uint32_t h = quality == 0u ? 720u : ladder[0];
-    char flags[96], cmd[2048], line[VIDEO_URL_MAX];
-    size_t i, len;
-    int ok = 0, fd[2], st = -1;
-    pid_t pid;
-    FILE* f;
+    char flags[160], line[VIDEO_URL_MAX], meta[512];
+    size_t i;
+    int r;
 
     pthread_mutex_lock(&g_vid_lock);
     if (path == NULL) {
@@ -458,65 +568,55 @@ static int yt_video_url(const sel_host* host, const char* path, uint32_t quality
         }
     }
     pthread_mutex_unlock(&g_vid_lock);
-    snprintf(flags, sizeof flags, "--no-playlist -g -f 'bestvideo[vcodec^=avc1][height<=%u]' ", (unsigned)h);
-    if (!ytdlp_command(host, flags, path, cmd, sizeof cmd) || pipe(fd) != 0) {
+    snprintf(flags, sizeof flags,
+             "--no-playlist -g -f 'bestvideo[vcodec^=avc1][height<=%u]' -O '%%(channel)s\t%%(artists.0)s\t%%(track)s\t%%(duration)s' ",
+             (unsigned)h);
+    r = vid_run(host, flags, path, line, meta, sizeof meta);
+    if (r < 0) {
         return 0;
     }
-    /* fork under the lock, so a cancel either sees the pid or comes before (and the cancelled check below catches it) */
-    pthread_mutex_lock(&g_vid_lock);
-    pid = g_vid.cancelled ? -1 : fork();
-    if (pid == 0) {
-        setpgid(0, 0);
-        dup2(fd[1], 1);
-        close(fd[0]);
-        close(fd[1]);
-        execl("/bin/sh", "sh", "-c", cmd, (char*)NULL);
-        _exit(127);
-    }
-    if (pid > 0) {
-        setpgid(pid, pid); /* also from the parent: the group exists before a kill(-pid) can race the child's own setpgid */
-        g_vid.pid = pid;
-    }
-    g_vid.cancelled = 0;
-    pthread_mutex_unlock(&g_vid_lock);
-    close(fd[1]);
-    f = pid > 0 ? fdopen(fd[0], "r") : NULL;
-    if (f == NULL) {
-        close(fd[0]);
-    } else {
-        /* a line that fills the buffer is a truncated URL (googlevideo answers 403 to it): rejected, as the audio side does */
-        if (fgets(line, sizeof line, f) != NULL && (len = strlen(line)) > 0u && line[len - 1u] == '\n') {
-            line[len - 1u] = '\0';
-            ok = strncmp(line, "http", 4) == 0 && len < n;
-        }
-        while (fgetc(f) != EOF) {
-        }
-        fclose(f);
-    }
-    if (pid > 0) {
-        int killed;
-
-        pthread_mutex_lock(&g_vid_lock);
-        g_vid.pid = 0; /* before the reap: a kill(-pid) only ever reaches this unreaped group, never a reused pid */
-        killed = g_vid.cancelled;
-        g_vid.cancelled = 0; /* a cancel during this run is consumed by it */
-        pthread_mutex_unlock(&g_vid_lock);
-        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
-        }
-        if (killed) {
-            return 0; /* a cancelled run is no helper failure: the SOURCES state stays as it was */
-        }
-    }
-    ok = pid > 0 && ytdlp_status(st, "video url", "youtube") && ok;
-    if (pid > 0 && !ok) {
+    if (r == 0) {
         pthread_mutex_lock(&g_vid_lock); /* the helper ran and gave no URL: remembered (a cancelled run returned above) */
         i = g_vid.miss_next++ % VID_MISS_SLOTS;
         memcpy(g_vid.miss[i].id, path, ID_LEN + 1u);
         g_vid.miss[i].height = h;
         g_vid.miss[i].at = time(NULL);
         pthread_mutex_unlock(&g_vid_lock);
+        return 0;
     }
-    if (!ok) {
+    {
+        char* artist = strchr(meta, '\t');
+        char* track = artist != NULL ? strchr(artist + 1, '\t') : NULL;
+        char* secs = track != NULL ? strchr(track + 1, '\t') : NULL;
+        char q[600], vurl[VIDEO_URL_MAX], vmeta[8];
+        size_t cl = artist != NULL ? (size_t)(artist - meta) : 0u;
+        vid_pick pick;
+        sel_search_sink sink;
+
+        if (secs != NULL && cl > 8u && strncmp(artist - 8, " - Topic", 8) == 0) { /* an art track: its picture is the cover */
+            *artist++ = '\0';
+            *track++ = '\0';
+            *secs++ = '\0';
+            pick.track = track;
+            pick.secs = (uint32_t)strtoul(secs, NULL, 10);
+            pick.id[0] = '\0';
+            memset(&sink, 0, sizeof sink);
+            sink.ctx = &pick;
+            sink.row = vid_pick_plain;
+            sink.row_ext = vid_pick_row;
+            snprintf(q, sizeof q, "%s %s", strcmp(artist, "NA") != 0 ? artist : "", track);
+            if (track[0] != '\0' && strcmp(track, "NA") != 0 && pick.secs > 0u && music_search(q, &sink, 2) >= 0 && pick.id[0] != '\0') {
+                r = vid_run(host, flags, pick.id, vurl, vmeta, sizeof vmeta);
+                if (r < 0) {
+                    return 0;
+                }
+                if (r > 0) {
+                    memcpy(line, vurl, strlen(vurl) + 1u); /* else the art track's own picture stays */
+                }
+            }
+        }
+    }
+    if (strlen(line) >= n) {
         return 0;
     }
     memcpy(out, line, strlen(line) + 1u);

@@ -7,6 +7,7 @@
 #  5. a URL line that fills the 2048-byte buffer is rejected;
 #  6. I285g-5: a slow -g (30 s) does not hold the audio open (no video_url yet at the first STATUS) and STOP kills it (its pid is gone
 #     when the CLI exits). Load-proof: the 30 s bound is far above a loaded run (seen 14 s), and the kill is checked by pid, not by time.
+#  7. YT-VIDEO-D4F7: an art track ("- Topic") swaps to the Music videos hit of the same title and length; a plain upload does not.
 # -DCLI=<selecta-cli> -DWORK=<scratch dir> -DSONG=<a .mod>
 set(dir "${WORK}/yt-video")
 file(REMOVE_RECURSE "${dir}")
@@ -131,6 +132,52 @@ endif()
 if(EXISTS "${dir}/survived" OR (DEFINED alive AND alive EQUAL 0))
   message(FATAL_ERROR "I285g-5: STOP did not kill the yt-dlp -g helper (it ran to the end)")
 endif()
+
+# 7 (YT-VIDEO-D4F7): a YouTube Music song hit is the art track ("- Topic" channel, square cover picture). Its -O meta line sends a
+# Music videos search (fake curl, videos filter) for "artist track"; the hit with that title and a length within 20 s wins over a
+# same-title hit of another length, and its picture becomes video_url. A plain upload (no " - Topic") sends no search.
+file(WRITE "${dir}/bin/yt-dlp" "#!/bin/sh
+for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/argv.log\"; done
+case \" $* \" in
+  *aaaaaaaaaaa*) printf 'Daltone - Topic\\tDaltone\\tDu har ingen aning\\t228\\n'; echo 'https://rr1.example/videoplayback?id=atv'; exit 0;;
+  *mmmmmmmmmmm*) printf 'DaltoneMusic\\tNA\\tNA\\t233\\n'; echo 'https://rr1.example/videoplayback?id=omv'; exit 0;;
+  *ddddddddddd*) echo 'https://rr1.example/videoplayback?id=decoy'; exit 0;;
+  *ppppppppppp*) printf 'Some Uploader\\tNA\\tNA\\t200\\n'; echo 'https://rr1.example/videoplayback?id=plain'; exit 0;;
+esac
+dd if='${SONG}' 2>/dev/null
+")
+set(row "{\"musicResponsiveListItemRenderer\":{\"playlistItemData\":{\"videoId\":\"@ID@\"},\"flexColumns\":[{\"text\":{\"runs\":[{\"text\":\"Daltone - Du har ingen aning (med Roffe Ruff)\"}]}},{\"text\":{\"runs\":[{\"text\":\"DaltoneMusic\"},{\"text\":\" \\u2022 \"},{\"text\":\"161K views\"},{\"text\":\" \\u2022 \"},{\"text\":\"@LEN@\"}]}}],\"menu\":{}}}")
+string(REPLACE "@ID@" "ddddddddddd" decoy "${row}")
+string(REPLACE "@LEN@" "9:59" decoy "${decoy}")
+string(REPLACE "@ID@" "mmmmmmmmmmm" omv "${row}")
+string(REPLACE "@LEN@" "3:53" omv "${omv}")
+file(WRITE "${dir}/videos.json" "{\"contents\":[${decoy},${omv}]}")
+file(WRITE "${dir}/bin/curl" "#!/bin/sh
+for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/curl.log\"; done
+cat '${dir}/videos.json'
+")
+file(CHMOD "${dir}/bin/yt-dlp" "${dir}/bin/curl" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+set(ENV{SELECTA_YTMUSIC} "1")
+file(REMOVE "${dir}/curl.log")
+run(atv "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/aaaaaaaaaaa\nPLAY\n@render 4410\n@sleep 500\n@sleep 3000\nSTATUS\n@sleep 100\n")
+need("art track maps to the music video" "${out}" "video_url=https://rr1.example/videoplayback\\?id=omv")
+need("meta template" "${argv}" "%\\(channel\\)s")
+file(READ "${dir}/curl.log" curl)
+need("videos filter" "${curl}" "EgWKAQIQAWoMEA4QChADEAQQCRAF")
+need("search query" "${curl}" "Daltone Du har ingen aning")
+if("${argv}" MATCHES "ddddddddddd")
+  message(FATAL_ERROR "YT-VIDEO-D4F7: the same-title hit of another length was taken\n${argv}")
+endif()
+file(REMOVE "${dir}/curl.log")
+run(plain "PREF_SET sources.youtube_video on\nOPEN https://youtu.be/ppppppppppp\nPLAY\n@render 4410\n@sleep 500\n@sleep 3000\nSTATUS\n@sleep 100\n")
+need("plain upload keeps its own video" "${out}" "video_url=https://rr1.example/videoplayback\\?id=plain")
+if(EXISTS "${dir}/curl.log")
+  file(READ "${dir}/curl.log" curl)
+  if("${curl}" MATCHES "EgWKAQIQAWoMEA4QChADEAQQCRAF")
+    message(FATAL_ERROR "YT-VIDEO-D4F7: a plain upload sent a Music videos search\n${curl}")
+  endif()
+endif()
+set(ENV{SELECTA_YTMUSIC} "0")
 
 file(REMOVE_RECURSE "${dir}")
 message(STATUS "youtube_video_ok")
