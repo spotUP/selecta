@@ -413,6 +413,7 @@ typedef struct desk {
     int32_t songs_drag;      /* I448: the songs row held by the primary button, -1 when none; the drop targets show only then */
     int32_t qdrag_from, qdrag_gap, qdrag_x, qdrag_y; /* I258e: a held queue row drag; from -1 when none, gap = the index it would land at */
     uint32_t qdrag_paints;                           /* frames that drew the lifted row and the insertion line */
+    uint32_t q_tile_n;       /* VIEWSW-D4F7: the Queue songs drawn as Grid / Cover Flow tiles in the last frame */
     uint32_t queue_draws, queue_rows, queue_cmds; /* Queue page frames drawn (sentinel), rows in the last one, verbs it sent */
     struct {                 /* I258: the Queue page album groups, rebuilt when the queue changes */
         uint32_t hash, count, headers, valid, text_gen, pending; /* I906e: pending = a group lookup was still on the engine read */
@@ -5627,6 +5628,25 @@ static sel_gui_rect queue_find_rect(desk* d, sel_gui_rect mn) {
     return rect_of(b.x + b.w + lpx(d, QUEUE_BTN_GAP), b.y, lpx(d, 240), b.h);
 }
 
+/* VIEWSW-D4F7: the List / Grid / Cover Flow chooser of the collection pages (I1388L-VIEW) right of the Queue filter field; the
+ * Queue uses the same saved style (d->col_view, ui.collection_view) and the same tile renderers. */
+static int queue_view_shown(const desk* d) {
+    return d->queue_page && d->page == SEL_UIM_PG_QUEUE && sel_engine_state(d->engine)->queue_count > 0u;
+}
+
+static int queue_tiles_on(const desk* d) {
+    return queue_view_shown(d) && d->col_view != 0u;
+}
+
+static sel_gui_rect queue_style_rect(desk* d, sel_gui_rect mn, uint32_t i) {
+    sel_gui_rect f = queue_find_rect(d, mn);
+    return page_style_rect(d, f.x + f.w + lpx(d, LIB_STYLE_TAB_GAP), mn.x + mn.w - lpx(d, HOME_MARGIN), f.y, f.h, i);
+}
+
+static void draw_queue_tiles(desk* d, sel_gui_rect mn);
+static void draw_style_segs(desk* d, const sel_gui_rect* r, uint32_t sel);
+static int view_style_click(desk* d, sel_gui_rect mn, int32_t x, int32_t y, sel_gui_rect (*rect)(desk*, sel_gui_rect, uint32_t));
+
 /* Rebuilds the filtered layout when the queue or the filter text changed: qf_slot[i] is the slot of each entry the filter keeps,
  * QF_HIDDEN for the rest (dividers included: a header names no song). With an empty filter qf_on is 0 and the album groups lay out. */
 static void queue_filter_sync(desk* d) {
@@ -5695,8 +5715,19 @@ static void draw_queue(desk* d) {
         draw_text(d, rect_of(fd.x + lpx(d, 12), fd.y, fd.w - lpx(d, 24), fd.h), d->q_qlen > 0u ? d->q_q : "Filter this list", d->q_find_edit, 13,
                   d->q_qlen > 0u ? text : muted);
     }
+    if (queue_view_shown(d)) { /* VIEWSW-D4F7 */
+        sel_gui_rect vr[LIB_STYLES];
+        for (i = 0; i < (uint32_t)LIB_STYLES; i++) {
+            vr[i] = queue_style_rect(d, mn, i);
+        }
+        draw_style_segs(d, vr, d->col_view == 0u ? 2u : d->col_view - 1u);
+    }
     sel_gui_clip_push(d->canvas, queue_list_rect(d, mn));
-    for (i = 0; i < st->queue_count; i++) {
+    if (queue_tiles_on(d)) {
+        draw_queue_tiles(d, mn);
+        shown = d->q_tile_n;
+    }
+    for (i = 0; !queue_tiles_on(d) && i < st->queue_count; i++) {
         sel_gui_rect r = queue_row_rect(d, mn, i);
         if (!d->qf_on && d->qg.valid && d->qg.name[i] != 0u) { /* an album group header takes the row above its first song */
             sel_gui_rect hr = rect_of(r.x, r.y - lpx(d, QUEUE_ROW_H), r.w, r.h), lr = queue_list_rect(d, mn);
@@ -5772,6 +5803,9 @@ static int queue_pointer(desk* d, const sel_gui_input* ev) {
     int32_t row, to;
     queue_groups_sync(d);
     queue_filter_sync(d);
+    if (queue_tiles_on(d) && (ev->kind == SEL_GUI_IN_MOVE || ev->kind == SEL_GUI_IN_DRAG)) {
+        return 0; /* VIEWSW-D4F7: no list rows to lift while the songs show as tiles */
+    }
     if (ev->kind == SEL_GUI_IN_MOVE) { /* I258e: a held primary button over a queue row lifts it and shows where it would land */
         int was = d->qdrag_from >= 0;
         row = ev->code == 1u ? queue_row_at(d, mn, ev->x2, ev->y2) : -1;
@@ -5810,6 +5844,9 @@ static int queue_pointer(desk* d, const sel_gui_input* ev) {
         return 0;
     }
     d->q_find_edit = in_rect(queue_find_rect(d, mn), ev->x, ev->y); /* LIST-FILTERS-D4F7b */
+    if (queue_view_shown(d) && view_style_click(d, mn, ev->x, ev->y, queue_style_rect)) { /* VIEWSW-D4F7 */
+        return 1;
+    }
     for (k = 0; k < QUEUE_BUTTONS; k++) {
         if (in_rect(queue_btn_rect(d, mn, k), ev->x, ev->y)) {
             if (k == 3u) { /* Scope opens a menu of the three choices under the button; a pick sends SCOPE <name> */
@@ -5822,6 +5859,9 @@ static int queue_pointer(desk* d, const sel_gui_input* ev) {
             d->queue_cmds++;
             return desk_send(d, line);
         }
+    }
+    if (queue_tiles_on(d)) {
+        return 0; /* the tiles have no row buttons; the chooser and the flow took their clicks above */
     }
     row = queue_row_at(d, mn, ev->x, ev->y);
     if (row < 0) {
@@ -7188,9 +7228,29 @@ static void draw_flow_rows(desk* d, sel_gui_rect mn, const sel_view_state* v, in
 static int flow_nav_click(desk* d, int32_t x, int32_t y);
 
 /* I1388L-VIEW: the collection's songs, in the shown order, as Grid or Cover Flow tiles through the Library renderers. */
-static void draw_col_tiles(desk* d, sel_gui_rect mn, int32_t y0) {
-    static sel_view_row tiles[SEL_VIEW_WINDOW_MAX]; /* off the stack; the draw runs on the UI thread only */
+static sel_view_row song_tiles[SEL_VIEW_WINDOW_MAX]; /* off the stack; the draw runs on the UI thread only */
+
+/* The first n song_tiles as the Grid or Cover Flow of d->col_view, the selected tile d->col_cur (collections and the Queue). */
+static void draw_song_tiles(desk* d, sel_gui_rect mn, int32_t y0, uint32_t n) {
     sel_view_state fv;
+    if (d->col_cur >= n) {
+        d->col_cur = n > 0u ? n - 1u : 0u;
+    }
+    memset(&fv, 0, sizeof fv);
+    fv.rows = song_tiles;
+    fv.row_n = fv.row_count = n;
+    fv.cursor = d->col_cur;
+    if (d->col_view == 1u) {
+        fv.style = (uint32_t)SEL_VIEW_STYLE_GRID;
+        draw_grid_rows(d, mn, &fv, y0, 0);
+    } else {
+        fv.style = (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
+        draw_flow_rows(d, mn, &fv, y0, 0, 2);
+    }
+}
+
+static void draw_col_tiles(desk* d, sel_gui_rect mn, int32_t y0) {
+    sel_view_row* tiles = song_tiles;
     uint32_t n = col_song_rows(d), k;
     if (n > (uint32_t)SEL_VIEW_WINDOW_MAX) {
         n = (uint32_t)SEL_VIEW_WINDOW_MAX;
@@ -7207,20 +7267,33 @@ static void draw_col_tiles(desk* d, sel_gui_rect mn, int32_t y0) {
             tiles[k].art_id = d->pls_meta[i].album_id;
         }
     }
-    if (d->col_cur >= n) {
-        d->col_cur = n > 0u ? n - 1u : 0u;
+    draw_song_tiles(d, mn, y0, n);
+}
+
+/* VIEWSW-D4F7: the Queue's songs (no group headers, the filter applied) as the same tiles; the art key is the entry's path. */
+static void draw_queue_tiles(desk* d, sel_gui_rect mn) {
+    static char names[SEL_VIEW_WINDOW_MAX][128];
+    const sel_state* st = sel_engine_state(d->engine);
+    uint32_t i, n = 0u;
+    for (i = 0; i < st->queue_count && n < (uint32_t)SEL_VIEW_WINDOW_MAX; i++) {
+        if ((st->queue[i].flags & SEL_QUEUE_FLAG_DIVIDER) != 0u || queue_slot(d, i) == QF_HIDDEN) {
+            continue;
+        }
+        queue_title_show(d, st, i, names[n], sizeof names[n]);
+        memset(&song_tiles[n], 0, sizeof song_tiles[n]);
+        song_tiles[n].kind = (uint32_t)SEL_ROW_HOME;
+        song_tiles[n].id = n;
+        song_tiles[n].key = song_tiles[n].art_ref = st->queue_text + st->queue[i].path_offset;
+        song_tiles[n].text = names[n];
+        n++;
     }
-    memset(&fv, 0, sizeof fv);
-    fv.rows = tiles;
-    fv.row_n = fv.row_count = n;
-    fv.cursor = d->col_cur;
-    if (d->col_view == 1u) {
-        fv.style = (uint32_t)SEL_VIEW_STYLE_GRID;
-        draw_grid_rows(d, mn, &fv, y0, 0);
-    } else {
-        fv.style = (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
-        draw_flow_rows(d, mn, &fv, y0, 0, 2);
-    }
+    d->q_tile_n = n;
+    draw_song_tiles(d, mn, queue_list_rect(d, mn).y, n);
+}
+
+/* Songs in the tiles of the page now showing them (a collection or the Queue). */
+static uint32_t song_tile_n(const desk* d) {
+    return queue_tiles_on(d) ? d->q_tile_n : col_song_rows(d);
 }
 
 /* Move the collection's selected tile to g; the Cover Flow glides there like the Library's (I1473g8b5). */
@@ -7234,9 +7307,37 @@ static void col_tile_go(desk* d, uint32_t g) {
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;
 }
 
+/* I1388L-VIEW, VIEWSW-D4F7: a click on a song list's view chooser (segment rects from `rect`) saves the picked style; in Cover
+ * Flow the arrows and a side cover move the flow. 1 when the click was taken. Collections and the Queue share it. */
+static int view_style_click(desk* d, sel_gui_rect mn, int32_t x, int32_t y, sel_gui_rect (*rect)(desk*, sel_gui_rect, uint32_t)) {
+    uint32_t vi;
+    for (vi = 0; vi < (uint32_t)LIB_STYLES; vi++) {
+        if (in_rect(rect(d, mn, vi), x, y)) {
+            char pl[48];
+            d->col_view = vi == 2u ? 0u : vi + 1u;
+            snprintf(pl, sizeof pl, "PREF_SET ui.collection_view %u", (unsigned)d->col_view); /* I1388L-MUIGRID: one saved style for every UI */
+            desk_send(d, pl);
+            d->repaint = 1;
+            d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+            return 1;
+        }
+    }
+    if (d->col_view == 2u && flow_nav_click(d, x, y)) {
+        return 1;
+    }
+    if (d->col_view == 2u) {
+        int32_t g = sel_uim_flow_hit(d->flow_cv, d->flow_rec_n, x, y, 0);
+        if (g >= 0 && (uint32_t)g != d->col_cur) {
+            col_tile_go(d, (uint32_t)g);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* I1550: a collection's Grid / Cover Flow steps by key like its wheel: Left/Right one tile, Up/Down a Grid row */
 static void col_tile_key(desk* d, uint32_t code) {
-    uint32_t n = col_song_rows(d), step = 1u;
+    uint32_t n = song_tile_n(d), step = 1u;
     int back = code == TXT_KEY_LEFT || code == TXT_KEY_UP;
     if (code == TXT_KEY_UP || code == TXT_KEY_DOWN) {
         step = d->grid_cols > 0u ? d->grid_cols : 1u;
@@ -7683,35 +7784,10 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
             }
         }
     }
-    if (col_view_shown(d)) { /* I1388L-VIEW: the view chooser; in Cover Flow a side cover moves the flow to it */
-        uint32_t vi;
-        for (vi = 0; vi < (uint32_t)LIB_STYLES; vi++) {
-            if (in_rect(col_style_rect(d, mn, vi), ev->x, ev->y)) {
-                char pl[48];
-                d->col_view = vi == 2u ? 0u : vi + 1u;
-                snprintf(pl, sizeof pl, "PREF_SET ui.collection_view %u", (unsigned)d->col_view); /* I1388L-MUIGRID: one saved style for every UI */
-                desk_send(d, pl);
-                d->col_search = 0; /* I1550-KEYS: these clicks return before the col_tools block, which drops the find field's keyboard */
-                d->pl_edit = 0;
-                d->repaint = 1;
-                d->uim.dirty |= SEL_UIM_DIRTY_ALL;
-                return 1;
-            }
-        }
-        if (d->col_view == 2u && flow_nav_click(d, ev->x, ev->y)) {
-            d->col_search = 0;
-            d->pl_edit = 0;
-            return 1;
-        }
-        if (d->col_view == 2u) {
-            int32_t g = sel_uim_flow_hit(d->flow_cv, d->flow_rec_n, ev->x, ev->y, 0);
-            if (g >= 0 && (uint32_t)g != d->col_cur) {
-                d->col_search = 0;
-                d->pl_edit = 0;
-                col_tile_go(d, (uint32_t)g);
-                return 1;
-            }
-        }
+    if (col_view_shown(d) && view_style_click(d, mn, ev->x, ev->y, col_style_rect)) { /* I1388L-VIEW */
+        d->col_search = 0; /* I1550-KEYS: these clicks return before the col_tools block, which drops the find field's keyboard */
+        d->pl_edit = 0;
+        return 1;
     }
     if (col_tools_shown(d)) { /* I678e: the sort button cycles Custom Order, Title and Rating (I1388L); the search field takes the keyboard */
         if (in_rect(col_sort_rect(d, mn), ev->x, ev->y)) {
@@ -11460,6 +11536,13 @@ static const char* library_dump_build(desk* d) {
             o = dump_put(d, o, "qfind %d %d %d %d edit=%d text=[%s] shown=%u\n", (int)qf.x, (int)qf.y, (int)qf.w, (int)qf.h, d->q_find_edit, d->q_q,
                          (unsigned)(d->qf_on ? d->qf_shown : st->queue_count));
         }
+        if (queue_view_shown(d)) { /* VIEWSW-D4F7: the chooser's segments (0 Grid, 1 Cover Flow, 2 List) and the tiles drawn */
+            for (i = 0; i < (uint32_t)LIB_STYLES; i++) {
+                sel_gui_rect v = queue_style_rect(d, qmn, i);
+                o = dump_put(d, o, "qview %u %d %d %d %d\n", (unsigned)i, (int)v.x, (int)v.y, (int)v.w, (int)v.h);
+            }
+            o = dump_put(d, o, "qviews view=%u tiles=%u\n", (unsigned)d->col_view, (unsigned)(queue_tiles_on(d) ? d->q_tile_n : 0u));
+        }
         for (i = 0; d->sm_open && d->sm_step == 2 && i < 3u; i++) { /* the open Scope menu's items */
             sel_gui_rect m = song_menu_item_rect(d, (int32_t)i);
             o = dump_put(d, o, "qscope %u %d %d %d %d\n", (unsigned)i, (int)m.x, (int)m.y, (int)m.w, (int)m.h);
@@ -12490,10 +12573,10 @@ static int flow_nav_click(desk* d, int32_t x, int32_t y) {
         flow_move(d, dir < 0 ? "VIEW_CURSOR -1" : "VIEW_CURSOR +1");
         return 1;
     }
-    if (d->flow_nav_mode == 2 && d->pl_page && d->col_view == 2u && col_tiles_on(d)) {
+    if (d->flow_nav_mode == 2 && d->col_view == 2u && ((d->pl_page && col_tiles_on(d)) || queue_tiles_on(d))) {
         if (dir < 0 && d->col_cur > 0u) {
             col_tile_go(d, d->col_cur - 1u);
-        } else if (dir > 0 && d->col_cur + 1u < col_song_rows(d)) {
+        } else if (dir > 0 && d->col_cur + 1u < song_tile_n(d)) {
             col_tile_go(d, d->col_cur + 1u);
         }
         return 1;
@@ -14497,6 +14580,9 @@ static void desk_page_flags(desk* d, desk_page pg) {
     d->lib_focus = -1;
     d->kb_list = 0;
     d->queue_page = pg == SEL_UIM_PG_QUEUE;
+    if (d->queue_page) {
+        d->col_cur = 0u; /* VIEWSW-D4F7: the Queue's tiles start at the first song, as a collection's do */
+    }
     d->pl_page = pg == SEL_UIM_PG_PLAYLISTS || pg == SEL_UIM_PG_COLLECTION;
     d->pls_id = 0u;
     d->add_id = 0u; /* I652b: leaving or entering a page ends the Library's add mode */
@@ -18397,7 +18483,7 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
     if (desk_focus_route(d, ev)) {
         return 0; /* the engine answers a player key; the page list did not move */
     }
-    if (ev->mods == 0u && d->pl_page && d->pls_id != 0u && col_tiles_on(d) &&
+    if (ev->mods == 0u && ((d->pl_page && d->pls_id != 0u && col_tiles_on(d)) || queue_tiles_on(d)) &&
         (ev->code == TXT_KEY_LEFT || ev->code == TXT_KEY_RIGHT || ev->code == TXT_KEY_UP || ev->code == TXT_KEY_DOWN)) {
         if ((ev->code == TXT_KEY_UP || ev->code == TXT_KEY_DOWN) && d->col_view == 2u) {
             return 0; /* the flow ignores Up/Down */
@@ -19224,8 +19310,8 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
             d->uim.dirty |= SEL_UIM_DIRTY_ALL;
             return 1;
         }
-        if (d->pl_page && d->pls_id != 0u && ev->dy != 0 && col_tiles_on(d)) { /* I1388L-VIEW: Grid moves a tile row a notch, Cover Flow a cover */
-            uint32_t step = d->col_view == 1u ? (d->grid_cols > 0u ? d->grid_cols : 1u) : 1u, n = col_song_rows(d);
+        if (ev->dy != 0 && ((d->pl_page && d->pls_id != 0u && col_tiles_on(d)) || queue_tiles_on(d))) { /* I1388L-VIEW, VIEWSW-D4F7: Grid moves a tile row a notch, Cover Flow a cover */
+            uint32_t step = d->col_view == 1u ? (d->grid_cols > 0u ? d->grid_cols : 1u) : 1u, n = song_tile_n(d);
             if (ev->dy < 0 && d->col_cur + step < n) {
                 col_tile_go(d, d->col_cur + step);
             } else if (ev->dy > 0 && d->col_cur > 0u) {
