@@ -52,6 +52,21 @@ int main(void) {
         printf("FAIL: cut text \"%s\"\n", tiny);
         failures++;
     }
+    { /* I1328: the shared sync card line */
+        sel_sync_progress sp;
+        char line[96];
+        memset(&sp, 0, sizeof sp);
+        sp.active = 1u;
+        snprintf(sp.source, sizeof sp.source, "%s", "Modland");
+        sel_sync_progress_text(&sp, line, sizeof line);
+        failures += strcmp(line, "Fetching Modland") != 0;
+        sp.rows = 12u;
+        sel_sync_progress_text(&sp, line, sizeof line);
+        failures += strcmp(line, "Importing Modland: 12 songs") != 0;
+        sp.queued = 3u;
+        sel_sync_progress_text(&sp, line, sizeof line);
+        failures += strcmp(line, "Importing Modland: 12 songs, 3 more waiting") != 0;
+    }
     if (failures == 0) {
         printf("uim_open_progress_ok\n");
     }

@@ -346,6 +346,11 @@ typedef struct mui_state {
     Object* np_prog;                /* I1415: progress bar + Cancel while a slow open runs, hidden otherwise */
     Object* np_gauge;
     uint32_t prog_on, prog_pct;     /* I1415: shown now / last percent written (also the list signature) */
+    Object* sync_card;              /* I1328: sync card (text line, bar, Cancel) while a source sync runs, hidden otherwise */
+    Object* sync_text;
+    Object* sync_gauge;
+    char sync_buf[112];
+    uint32_t sync_on, sync_pct;     /* I1328: shown now / last bar value written */
     char prog_path[SEL_OPEN_PATH_MAX]; /* I1415: the OPEN path of the shown progress, the list row that gets the percent */
     Object* np_note;                /* I1127c: "Sample bank not found" under the album line */
     Object* np_tabs;                /* I960d: the Now Playing page's tab strip (Lyrics, Info, Tracks) */
@@ -845,6 +850,7 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
 #define CTL_SRC_SWITCH 0x2AC2L      /* I1175: the Sources page Switch button (the per-source toggle) */
 #define CTL_SCOPE 0x2AC4L           /* I1176: the Queue scope Cycle */
 #define CTL_OPEN_CANCEL 0x2AC5L     /* I1415: the now-playing Cancel button, posts CANCEL_OPEN */
+#define CTL_SYNC_CANCEL 0x2AD1L     /* I1328: the sync card Cancel button (sel_engine_sync_cancel, as the desktop card) */
 #define CTL_SRC_BASE 0x2AC8L        /* I1456: the From source chips, CTL_SRC_BASE + k; I1463b: off 0x2AD8, which CTL_ABOUT_OPEN + 0..11 swallowed */
 #define CTL_SI_PICK_BASE 0x2AF0L    /* I774n R11c: CTL_SI_PICK_BASE + k, a row of Song Information section list k (1..5) was picked */
 #define CTL_FCHIP_BASE 0x2AF8L      /* I774n R11c: CTL_FCHIP_BASE + 0..2: the Format, Channels, Publisher chips */
@@ -2747,6 +2753,19 @@ static Object* mui_detail_group(mui_state* s, int compact) {
         DoMethod(s->np_prog, OM_ADDMEMBER, s->np_gauge);
         DoMethod(s->np_prog, OM_ADDMEMBER, mui_make_button_w("Cancel", NULL, CTL_OPEN_CANCEL, 0));
     }
+    /* I1328: the sync card, the MUI twin of the desktop card (desktop_ui.c sync_card_draw): the shared line, a bar and Cancel. */
+    s->sync_text = mui_np_text(s->sync_buf, sizeof s->sync_buf, " ", MUI_LBL_UPCOMING);
+    s->sync_gauge = mui_aaprogress_new(0, 100);
+    s->sync_card = MUI_NewObject((char*)MUIC_Group, MUIA_ShowMe, (ULONG)FALSE, TAG_DONE);
+    if (s->sync_card != NULL && s->sync_text != NULL && s->sync_gauge != NULL) {
+        Object* row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, (ULONG)TRUE, TAG_DONE);
+        DoMethod(s->sync_card, OM_ADDMEMBER, s->sync_text);
+        if (row != NULL) {
+            DoMethod(row, OM_ADDMEMBER, s->sync_gauge);
+            DoMethod(row, OM_ADDMEMBER, mui_make_button_w("Cancel", NULL, CTL_SYNC_CANCEL, 0));
+            DoMethod(s->sync_card, OM_ADDMEMBER, row);
+        }
+    }
     {
         mui_aalist_spec sp;
         memset(&sp, 0, sizeof sp);
@@ -2804,6 +2823,9 @@ static Object* mui_detail_group(mui_state* s, int compact) {
         if (s->np_prog != NULL) {
             DoMethod(txt, OM_ADDMEMBER, s->np_prog);
         }
+        if (s->sync_card != NULL) {
+            DoMethod(txt, OM_ADDMEMBER, s->sync_card);
+        }
         DoMethod(top, OM_ADDMEMBER, txt);
         if (like != NULL) {
             DoMethod(top, OM_ADDMEMBER, like);
@@ -2819,6 +2841,9 @@ static Object* mui_detail_group(mui_state* s, int compact) {
         DoMethod(g, OM_ADDMEMBER, s->np_note);
         if (s->np_prog != NULL) {
             DoMethod(g, OM_ADDMEMBER, s->np_prog);
+        }
+        if (s->sync_card != NULL) {
+            DoMethod(g, OM_ADDMEMBER, s->sync_card);
         }
         if (like != NULL) {
             DoMethod(g, OM_ADDMEMBER, like);
@@ -3806,6 +3831,46 @@ static void mui_open_sync(mui_state* s) {
     }
 }
 
+/* I1328: poll the source sync on the refresh tick, as the desktop desk_sync_follow: a snapshot read under no lock, so it never waits
+ * on the sync. Shown while a sync runs: the shared line (sel_sync_progress_text), the bar by done/total (empty while the source gave
+ * no total) and Cancel; hidden when the engine reports the sync ended. */
+static void mui_sync_card_sync(mui_state* s) {
+    sel_sync_progress sp;
+    int on;
+    if (s->sync_card == NULL) {
+        return;
+    }
+    sel_engine_sync_progress(s->engine, &sp);
+    on = sp.active != 0u;
+    if (on) {
+        char txt[sizeof s->sync_buf];
+        uint32_t pct = sp.total > 0u ? (uint32_t)(((uint64_t)(sp.done < sp.total ? sp.done : sp.total) * 100u) / sp.total) : 0u;
+        sel_sync_progress_text(&sp, txt, sizeof txt);
+        if (strcmp(txt, s->sync_buf) != 0) {
+            snprintf(s->sync_buf, sizeof s->sync_buf, "%s", txt);
+            mui_text_set(s->sync_text, s->sync_buf);
+        }
+        if (pct + 1u != s->sync_pct) {
+            set(s->sync_gauge, UPA_Progress_Value, (ULONG)pct);
+            s->sync_pct = pct + 1u;
+        }
+    } else {
+        s->sync_pct = 0u;
+    }
+    if (on != (int)s->sync_on) {
+        ULONG parent = 0;
+        s->sync_on = (uint32_t)on;
+        GetAttr(MUIA_Parent, s->sync_card, &parent);
+        if (parent != 0) {
+            DoMethod((Object*)parent, MUIM_Group_InitChange);
+        }
+        set(s->sync_card, MUIA_ShowMe, on ? TRUE : FALSE);
+        if (parent != 0) {
+            DoMethod((Object*)parent, MUIM_Group_ExitChange);
+        }
+    }
+}
+
 /* I1455 / I1454: the Now Playing cover's download spinner and cover slide show, once per refresh. The spinner turns
  * while a cover is fetched (the Mac draws the same ring); the slide show steps the playing song's stills (cover + dz<k>)
  * every art.slideshow_seconds, and a hard cut to the next still (the crossfade and side scroll are not built). Both cap the
@@ -4124,6 +4189,7 @@ static void mui_refresh(mui_state* s) {
     mui_subsong_sync(s, f);
     mui_palette_sync(s);
     mui_open_sync(s);
+    mui_sync_card_sync(s);
     mui_detail_refresh(s, st);
     mui_cover_tick(s, st);
     mui_src_chips_sync(s);
@@ -5711,6 +5777,8 @@ static void mui_control_fire(mui_state* s, LONG id) {
         }
     } else if (id == CTL_OPEN_CANCEL) { /* I1415 */
         (void)mui_engine_line(s, "CANCEL_OPEN");
+    } else if (id == CTL_SYNC_CANCEL) { /* I1328: the sync stops at its next batch; the card hides when the engine reports it ended */
+        sel_engine_sync_cancel(s->engine);
     } else if (id == CTL_COL_SRC_SWITCH) { /* I1484: the shared off-list line (mui_srcs_toggle), as the desktop src_toggle_send */
         const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
         char tx[96];

@@ -58,3 +58,13 @@ void sel_open_progress_text(const sel_open_progress* p, char* out, size_t n) {
         snprintf(out, n, "Downloading %s", what);
     }
 }
+
+void sel_sync_progress_text(const sel_sync_progress* sp, char* out, size_t cap) {
+    if (sp->rows == 0u) {
+        snprintf(out, cap, "Fetching %s", sp->source);
+    } else if (sp->queued > 0u) {
+        snprintf(out, cap, "Importing %s: %u songs, %u more waiting", sp->source, (unsigned)sp->rows, (unsigned)sp->queued);
+    } else {
+        snprintf(out, cap, "Importing %s: %u songs", sp->source, (unsigned)sp->rows);
+    }
+}
