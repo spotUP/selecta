@@ -157,7 +157,8 @@ static int sync_row(void* ctx, const char* dir, const char* file, const char* ti
 
 static int sync(const sel_host* host, const char* arg, int64_t now, sel_tag* stats, uint32_t cap) {
     sel_uhc_sync_stats st;
-    int ok = sel_uhc_sync(host, "modulespl", "SELECTA_MODULESPL_UHC", arg, "modulessearch", sync_row, now, &st);
+    int ok = sel_uhc_sync(host, "modulespl", "SELECTA_MODULESPL_UHC", "modulessearch", sync_row, now, &st);
+    (void)arg; /* the site home, not the index (SYNC-AGAIN-D4F7) */
 
     sel_uhc_sync_report(stats, cap, &st);
     return ok;

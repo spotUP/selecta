@@ -121,12 +121,14 @@ static int base_ok(const char* b) {
     return b != NULL && (strncmp(b, "http://", 7) == 0 || strncmp(b, "https://", 8) == 0);
 }
 
-int sel_uhc_sync(const sel_host* host, const char* source_id, const char* base_env, const char* arg, const char* searchtype,
-                 sel_uhc_row_fn row, int64_t now, sel_uhc_sync_stats* st) {
+int sel_uhc_sync(const sel_host* host, const char* source_id, const char* base_env, const char* searchtype, sel_uhc_row_fn row,
+                 int64_t now, sel_uhc_sync_stats* st) {
     const sel_net* net = host->net != NULL ? host->net(host) : NULL;
     const sel_catalogue* cat = host->catalogue != NULL ? host->catalogue(host) : NULL;
     const char* env = base_env != NULL ? getenv(base_env) : NULL;
-    const char* base = base_ok(env) ? env : base_ok(arg) ? arg : "https://uhc.megaburken.net";
+    /* SYNC-AGAIN-D4F7: never the sync argument; every UI sends the source's site home there (amp.dascene.net answers 403,
+     * www.modules.pl 302), so AMP and Modules.pl never synced. */
+    const char* base = base_ok(env) ? env : "https://uhc.megaburken.net";
     sel_uhc_sync_sink* s;
     char dir[512];
     char path[600];
