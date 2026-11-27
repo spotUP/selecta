@@ -331,6 +331,14 @@ typedef struct desk {
     uint32_t pls_family;     /* I691d: the majority family of the songs on the open page (an album, a person, a playlist), the header cover and the avatar */
     int pl_edit;             /* 1 while the name field has the keyboard */
     char pl_name[64];
+    char pl_q[64];           /* LIST-FILTERS-D4F7a: the Playlists list filter field text */
+    size_t pl_qlen;
+    int pl_find_edit;        /* 1 while the Playlists list filter field has the keyboard */
+    char q_q[64];            /* LIST-FILTERS-D4F7b: the Queue page filter field text */
+    size_t q_qlen;
+    int q_find_edit;         /* 1 while the Queue filter field has the keyboard */
+    uint32_t* qf_slot;       /* Queue filter: layout slot of entry i, QF_HIDDEN when the filter hides it; valid while qf_key matches */
+    uint32_t qf_cap, qf_key, qf_shown, qf_on;
     uint32_t* pls_ord;       /* I678e: the shown songs as indices into pls_off: the search filter, then the sort */
     char col_tag[64]; /* I1440n2: the DeepSID tag filter chip's active tag, empty for none */
     uint32_t pls_vn, col_sort, col_color, col_top; /* shown songs, sort (0 custom order, 1 title), header cover colour and the band's top colour */
@@ -5017,7 +5025,7 @@ static uint32_t lib_hash(const desk* d, const sel_state* st) {
  * Remove action per row, drag reorder, and the Undo, Redo, Reshuffle and Scope buttons. The engine owns the queue, the
  * undo history and the shuffle (QUEUE_MOVE, QUEUE_REMOVE, QUEUE_PLAY_NEXT, UNDO, REDO, RESHUFFLE, SCOPE); the page only
  * draws and sends those verbs. */
-enum { QUEUE_BTN_Y = 64, QUEUE_BTN_H = 32, QUEUE_BTN_W = 128, QUEUE_BTN_GAP = 8, QUEUE_LIST_Y = 112, QUEUE_ROW_H = 40,
+enum { QF_HIDDEN = 0x7fffffffu, QUEUE_BTN_Y = 64, QUEUE_BTN_H = 32, QUEUE_BTN_W = 128, QUEUE_BTN_GAP = 8, QUEUE_LIST_Y = 112, QUEUE_ROW_H = 40,
        QUEUE_NEXT_W = 104, QUEUE_DEL_W = 40, QUEUE_BUTTONS = 4 };
 
 static uint32_t queue_scope_index(const sel_state* st) {
@@ -5031,7 +5039,7 @@ static sel_gui_rect queue_btn_rect(desk* d, sel_gui_rect mn, uint32_t k) {
 
 /* Largest Queue scroll offset in logical pixels, Q16: the rows' height beyond the room under the list top (I258). */
 static int32_t queue_max_q16(desk* d, sel_gui_rect mn, const sel_state* st) {
-    int32_t max = (int32_t)(st->queue_count + (d->qg.valid ? d->qg.headers : 0u)) * QUEUE_ROW_H - px_to_logical(d, mn.h - lpx(d, page_y(d, QUEUE_LIST_Y)));
+    int32_t max = (int32_t)(d->qf_on ? d->qf_shown : st->queue_count + (d->qg.valid ? d->qg.headers : 0u)) * QUEUE_ROW_H - px_to_logical(d, mn.h - lpx(d, page_y(d, QUEUE_LIST_Y)));
     return max > 0 ? max << 16 : 0;
 }
 
@@ -5051,6 +5059,9 @@ static sel_gui_rect queue_list_rect(desk* d, sel_gui_rect mn) {
 
 /* Layout slot of entry i: its own index plus the album group headers above it (I258; the cache is rebuilt by queue_groups_sync). */
 static uint32_t queue_slot(const desk* d, uint32_t i) {
+    if (d->qf_on) { /* LIST-FILTERS-D4F7b: the filter lays the shown entries out without group headers or gaps */
+        return i < d->qf_cap ? d->qf_slot[i] : QF_HIDDEN;
+    }
     return d->qg.valid && i <= d->qg.count ? i + d->qg.before[i] : i;
 }
 
@@ -5062,6 +5073,9 @@ static sel_gui_rect queue_row_rect(desk* d, sel_gui_rect mn, uint32_t i) {
 /* 1 when any part of row i is in the list area (a half scrolled row is drawn clipped). */
 static int queue_row_visible(desk* d, sel_gui_rect mn, uint32_t i) {
     sel_gui_rect r = queue_row_rect(d, mn, i), l = queue_list_rect(d, mn);
+    if (queue_slot(d, i) == QF_HIDDEN) {
+        return 0;
+    }
     return r.y + r.h > l.y && r.y < l.y + l.h;
 }
 
@@ -5184,6 +5198,45 @@ static void queue_groups_sync(desk* d) {
     d->qg.valid = 1;
 }
 
+/* LIST-FILTERS-D4F7b: the Queue filter field right of the four buttons. */
+static sel_gui_rect queue_find_rect(desk* d, sel_gui_rect mn) {
+    sel_gui_rect b = queue_btn_rect(d, mn, QUEUE_BUTTONS - 1u);
+    return rect_of(b.x + b.w + lpx(d, QUEUE_BTN_GAP), b.y, lpx(d, 240), b.h);
+}
+
+/* Rebuilds the filtered layout when the queue or the filter text changed: qf_slot[i] is the slot of each entry the filter keeps,
+ * QF_HIDDEN for the rest (dividers included: a header names no song). With an empty filter qf_on is 0 and the album groups lay out. */
+static void queue_filter_sync(desk* d) {
+    const sel_state* st = sel_engine_state(d->engine);
+    uint32_t key = queue_hash(st), i, n = st->queue_count, slot = 0u;
+    char buf[300];
+    d->qf_on = 0u;
+    if (d->q_qlen == 0u || n == 0u) {
+        return;
+    }
+    for (i = 0; i < d->q_qlen; i++) {
+        key = (key ^ (uint32_t)(unsigned char)d->q_q[i]) * 16777619u;
+    }
+    if (d->qf_cap < n) { /* grow (never shrinks) */
+        uint32_t* np = (uint32_t*)realloc(d->qf_slot, ((size_t)n + 1u) * sizeof *np);
+        if (np == NULL) {
+            return;
+        }
+        d->qf_slot = np;
+        d->qf_cap = n;
+        d->qf_key = key + 1u;
+    }
+    if (d->qf_key != key) {
+        for (i = 0; i < n; i++) {
+            queue_title_show(st, i, buf, sizeof buf);
+            d->qf_slot[i] = (st->queue[i].flags & SEL_QUEUE_FLAG_DIVIDER) == 0u && sel_uim_lfilter_match(buf, d->q_q) ? slot++ : QF_HIDDEN;
+        }
+        d->qf_shown = slot;
+        d->qf_key = key;
+    }
+    d->qf_on = 1u;
+}
+
 /* The one-line empty state of a page: a muted line at y under the page heading. Search, Queue, Playlists and Song Information
  * share it; the text is kept for the dump so a test sees what was drawn. */
 static void draw_empty_state(desk* d, sel_gui_rect mn, int32_t y, const char* text) {
@@ -5203,6 +5256,7 @@ static void draw_queue(desk* d) {
     char buf[300];
     sel_engine_stats_get(d->engine, &es);
     queue_groups_sync(d);
+    queue_filter_sync(d);
     d->empty_text[0] = '\0';
     sel_gui_clip_push(d->canvas, mn);
     draw_text(d, rect_of(mn.x + mg, mn.y + lpx(d, 16), mn.w - 2 * mg, lpx(d, page_title_h(d))), "Queue", 1, 32, text);
@@ -5212,10 +5266,16 @@ static void draw_queue(desk* d) {
         int live = i == 0u ? es.undo_depth > 0u : i == 1u ? es.redo_depth > 0u : 1;
         draw_button(d, b, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]), label, 13, live ? text : muted);
     }
+    {
+        sel_gui_rect fd = queue_find_rect(d, mn);
+        sel_gui_round_rect(d->canvas, fd, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]), ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]));
+        draw_text(d, rect_of(fd.x + lpx(d, 12), fd.y, fd.w - lpx(d, 24), fd.h), d->q_qlen > 0u ? d->q_q : "Filter this list", d->q_find_edit, 13,
+                  d->q_qlen > 0u ? text : muted);
+    }
     sel_gui_clip_push(d->canvas, queue_list_rect(d, mn));
     for (i = 0; i < st->queue_count; i++) {
         sel_gui_rect r = queue_row_rect(d, mn, i);
-        if (d->qg.valid && d->qg.name[i] != 0u) { /* an album group header takes the row above its first song */
+        if (!d->qf_on && d->qg.valid && d->qg.name[i] != 0u) { /* an album group header takes the row above its first song */
             sel_gui_rect hr = rect_of(r.x, r.y - lpx(d, QUEUE_ROW_H), r.w, r.h), lr = queue_list_rect(d, mn);
             if (hr.y + hr.h > lr.y && hr.y < lr.y + lr.h) {
                 draw_text(d, hr, d->qg.pool + d->qg.name[i] - 1u, 1, 13, muted);
@@ -5288,6 +5348,7 @@ static int queue_pointer(desk* d, const sel_gui_input* ev) {
     uint32_t k;
     int32_t row, to;
     queue_groups_sync(d);
+    queue_filter_sync(d);
     if (ev->kind == SEL_GUI_IN_MOVE) { /* I258e: a held primary button over a queue row lifts it and shows where it would land */
         int was = d->qdrag_from >= 0;
         row = ev->code == 1u ? queue_row_at(d, mn, ev->x2, ev->y2) : -1;
@@ -5325,6 +5386,7 @@ static int queue_pointer(desk* d, const sel_gui_input* ev) {
     if (ev->kind != SEL_GUI_IN_CLICK || ev->button != 0u) {
         return 0;
     }
+    d->q_find_edit = in_rect(queue_find_rect(d, mn), ev->x, ev->y); /* LIST-FILTERS-D4F7b */
     for (k = 0; k < QUEUE_BUTTONS; k++) {
         if (in_rect(queue_btn_rect(d, mn, k), ev->x, ev->y)) {
             if (k == 3u) { /* Scope opens a menu of the three choices under the button; a pick sends SCOPE <name> */
@@ -5372,6 +5434,18 @@ static sel_gui_rect pl_row_rect(desk* d, sel_gui_rect mn, uint32_t i) {
                    mn.w - 2 * lpx(d, HOME_MARGIN), lpx(d, QUEUE_ROW_H));
 }
 
+/* LIST-FILTERS-D4F7a: the filter field right of the Name field. */
+static sel_gui_rect pl_find_rect(desk* d, sel_gui_rect mn) {
+    sel_gui_rect nm = pl_name_rect(d, mn);
+    return rect_of(nm.x + nm.w + lpx(d, QUEUE_BTN_GAP), nm.y, lpx(d, 240), nm.h);
+}
+
+/* 1 when row i of the list passes the filter (an empty filter passes every row). */
+static int pl_row_shown(const desk* d, const sel_view_state* v, uint32_t i) {
+    return d->pl_qlen == 0u || sel_uim_lfilter_match(v->rows[i].text, d->pl_q);
+}
+
+/* The row slot i sits in is its rank among the shown rows, so a hidden row leaves no gap. */
 static int pl_row_visible(desk* d, sel_gui_rect mn, uint32_t i) {
     return mn.y + lpx(d, page_y(d, PL_LIST_Y)) + ((int32_t)i + 1) * lpx(d, QUEUE_ROW_H) <= mn.y + mn.h;
 }
@@ -5383,10 +5457,15 @@ static const sel_view_state* pl_view(const sel_state* st) {
 static int32_t pl_row_at(desk* d, sel_gui_rect mn, int32_t x, int32_t y) {
     const sel_view_state* v = pl_view(sel_engine_state(d->engine));
     uint32_t i;
-    for (i = 0; v != NULL && i < v->row_n && pl_row_visible(d, mn, i); i++) {
-        if (in_rect(pl_row_rect(d, mn, i), x, y)) {
+    uint32_t slot = 0;
+    for (i = 0; v != NULL && i < v->row_n && pl_row_visible(d, mn, slot); i++) {
+        if (!pl_row_shown(d, v, i)) {
+            continue;
+        }
+        if (in_rect(pl_row_rect(d, mn, slot), x, y)) {
             return (int32_t)i;
         }
+        slot++;
     }
     return -1;
 }
@@ -5833,6 +5912,7 @@ static void pls_open(desk* d, uint32_t id, const char* name) {
     d->pl_sel_kind = (uint32_t)SEL_ROW_PLAYLIST;
     d->pl_sel_id = id;
     d->pl_edit = 0;
+    d->pl_find_edit = 0;
     d->col_sort = 0u; /* I678e: a collection opens in its own order, unfiltered */
     d->col_tag[0] = '\0';
     d->col_qlen = 0u;
@@ -6906,7 +6986,7 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
 static void draw_playlists(desk* d) {
     const sel_state* st = sel_engine_state(d->engine);
     const sel_view_state* v = pl_view(st);
-    sel_gui_rect mn = draw_panel(d, "main"), nm = pl_name_rect(d, mn);
+    sel_gui_rect mn = draw_panel(d, "main"), nm = pl_name_rect(d, mn), fd = pl_find_rect(d, mn);
     int32_t mg = lpx(d, HOME_MARGIN), rad = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]);
     uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
     uint32_t surf = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]), accent = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]);
@@ -6930,8 +7010,15 @@ static void draw_playlists(desk* d) {
     sel_gui_round_rect(d->canvas, nm, rad, surf);
     draw_text(d, rect_of(nm.x + lpx(d, 12), nm.y, nm.w - lpx(d, 24), nm.h), d->pl_nlen > 0u ? d->pl_name : "Name", d->pl_edit, 13,
               d->pl_nlen > 0u ? text : muted);
-    for (i = 0; v != NULL && i < v->row_n && pl_row_visible(d, mn, i); i++, shown++) {
-        sel_gui_rect r = pl_row_rect(d, mn, i);
+    sel_gui_round_rect(d->canvas, fd, rad, surf);
+    draw_text(d, rect_of(fd.x + lpx(d, 12), fd.y, fd.w - lpx(d, 24), fd.h), d->pl_qlen > 0u ? d->pl_q : "Filter this list", d->pl_find_edit, 13,
+              d->pl_qlen > 0u ? text : muted);
+    for (i = 0; v != NULL && i < v->row_n && pl_row_visible(d, mn, shown); i++) {
+        sel_gui_rect r;
+        if (!pl_row_shown(d, v, i)) {
+            continue;
+        }
+        r = pl_row_rect(d, mn, shown++);
         int32_t ind = (int32_t)v->rows[i].depth * lpx(d, PL_INDENT);
         int folder = v->rows[i].kind == (uint32_t)SEL_ROW_FOLDER;
         if ((int32_t)i == sel) {
@@ -7213,6 +7300,7 @@ static int pl_pointer(desk* d, const sel_gui_input* ev) {
         }
     }
     d->pl_edit = in_rect(pl_name_rect(d, mn), ev->x, ev->y);
+    d->pl_find_edit = in_rect(pl_find_rect(d, mn), ev->x, ev->y);
     row = pl_row_at(d, mn, ev->x, ev->y);
     if (row >= 0) {
         d->pl_sel_kind = v->rows[row].kind;
@@ -7365,6 +7453,30 @@ static int col_key(desk* d, const sel_gui_input* ev) {
     default:
         break;
     }
+    return desk_present(d);
+}
+
+/* LIST-FILTERS-D4F7b: a typed key while the Queue filter field has the keyboard; the next frame re-lays the rows out. */
+static int q_find_key(desk* d, const sel_gui_input* ev) {
+    if (ev->code == 13u || ev->code == 27u) {
+        d->q_find_edit = 0;
+    } else if (field_edit(d, d->q_q, &d->q_qlen, sizeof d->q_q, '"', NULL, ev) == 0) {
+        return 0;
+    }
+    d->repaint = 1;
+    d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+    return desk_present(d);
+}
+
+/* LIST-FILTERS-D4F7a: a typed key while the Playlists list filter field has the keyboard; every change refilters the rows. */
+static int pl_find_key(desk* d, const sel_gui_input* ev) {
+    if (ev->code == 13u || ev->code == 27u) {
+        d->pl_find_edit = 0;
+    } else if (field_edit(d, d->pl_q, &d->pl_qlen, sizeof d->pl_q, '"', NULL, ev) == 0) {
+        return 0;
+    }
+    d->repaint = 1;
+    d->uim.dirty |= SEL_UIM_DIRTY_ALL;
     return desk_present(d);
 }
 
@@ -8865,6 +8977,7 @@ static const char* library_dump_build(desk* d) {
     }
     if (d->pl_page) { /* the Playlists page geometry and tree rows (DUI-P4-9) */
         const sel_view_state* pv = pl_view(st);
+        uint32_t j;
         sel_gui_rect pmn = region_rect(d, "main"), pn = pl_name_rect(d, pmn);
         o = dump_put(d, o,
                               "pl draws %u rows %u cmds %u opens %u count %u hash %08x sel %u queue %u\n", (unsigned)d->pl_draws,
@@ -8878,12 +8991,20 @@ static const char* library_dump_build(desk* d) {
         o = dump_put(d, o, "empty %s\n", d->empty_text);
         o = dump_put(d, o, "plname 0 %d %d %d %d\n", (int)pn.x, (int)pn.y, (int)pn.w,
                               (int)pn.h);
+        { /* LIST-FILTERS-D4F7a: the filter field geometry and the rows it leaves */
+            sel_gui_rect pf = pl_find_rect(d, pmn);
+            o = dump_put(d, o, "plfind %d %d %d %d edit=%d text=[%s] shown=%u\n", (int)pf.x, (int)pf.y, (int)pf.w, (int)pf.h, d->pl_find_edit, d->pl_q, (unsigned)d->pl_rows);
+        }
         for (i = 0; i < PL_SLOTS; i++) { /* the first row slots, rows or not: the geometry a script clicks before a row exists */
             sel_gui_rect r = pl_row_rect(d, pmn, i);
             o = dump_put(d, o, "plslot %u %d %d %d %d\n", (unsigned)i, (int)r.x,
                                   (int)r.y, (int)r.w, (int)r.h);
         }
-        for (i = 0; pv != NULL && i < pv->row_n && pl_row_visible(d, pmn, i) && o + 400u < sizeof d->library_dump; i++) {
+        for (i = 0, j = 0; pv != NULL && i < pv->row_n && pl_row_visible(d, pmn, j) && o + 400u < sizeof d->library_dump; i++) {
+            if (!pl_row_shown(d, pv, i)) {
+                continue;
+            }
+            j++;
             o = dump_put(d, o, "plrow %u %s %u %u %s\n", (unsigned)i,
                                   pv->rows[i].kind == (uint32_t)SEL_ROW_FOLDER ? "folder" : "playlist", (unsigned)pv->rows[i].id,
                                   (unsigned)pv->rows[i].depth, pv->rows[i].text);
@@ -9096,6 +9217,7 @@ static const char* library_dump_build(desk* d) {
         sel_gui_rect qmn = region_rect(d, "main");
         sel_engine_stats_get(d->engine, &qs);
         queue_groups_sync(d);
+        queue_filter_sync(d);
         o = dump_put(d, o,
                               "queue draws %u rows %u cmds %u hash %08x count %u undo %u redo %u scope %s\n", (unsigned)d->queue_draws,
                               (unsigned)d->queue_rows, (unsigned)d->queue_cmds, (unsigned)queue_hash(st), (unsigned)st->queue_count,
@@ -9108,6 +9230,11 @@ static const char* library_dump_build(desk* d) {
         }
         o = dump_put(d, o, "empty %s\n", d->empty_text);
         o = dump_put(d, o, "qgroups %u\n", (unsigned)(d->qg.valid ? d->qg.headers : 0u));
+        { /* LIST-FILTERS-D4F7b: the filter field geometry and the entries it keeps */
+            sel_gui_rect qf = queue_find_rect(d, qmn);
+            o = dump_put(d, o, "qfind %d %d %d %d edit=%d text=[%s] shown=%u\n", (int)qf.x, (int)qf.y, (int)qf.w, (int)qf.h, d->q_find_edit, d->q_q,
+                         (unsigned)(d->qf_on ? d->qf_shown : st->queue_count));
+        }
         for (i = 0; d->sm_open && d->sm_step == 2 && i < 3u; i++) { /* the open Scope menu's items */
             sel_gui_rect m = song_menu_item_rect(d, (int32_t)i);
             o = dump_put(d, o, "qscope %u %d %d %d %d\n", (unsigned)i, (int)m.x, (int)m.y, (int)m.w, (int)m.h);
@@ -15329,7 +15456,7 @@ static int queue_list_key(desk* d, const sel_gui_input* ev) {
     sel_gui_rect mn = panel_rect(d, "main");
     int32_t view_h = px_to_logical(d, queue_list_rect(d, mn).h), n = (int32_t)st->queue_count, to, step;
     int32_t page = view_h / QUEUE_ROW_H > 1 ? view_h / QUEUE_ROW_H - 1 : 1;
-    if (ev->mods != 0u || n == 0) {
+    if (ev->mods != 0u || n == 0 || d->qf_on) {
         return 0;
     }
     if (ev->code == 13u) {
@@ -15600,6 +15727,12 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
     if (d->pl_page && d->col_search) { /* I678e: the collection's search field has the keyboard */
         return col_key(d, ev);
     }
+    if (d->pl_page && d->pls_id == 0u && d->pl_find_edit) { /* LIST-FILTERS-D4F7a */
+        return pl_find_key(d, ev);
+    }
+    if (d->queue_page && d->q_find_edit) { /* LIST-FILTERS-D4F7b */
+        return q_find_key(d, ev);
+    }
     if (d->pl_page && d->pl_edit) { /* the name field of the Playlists page has the keyboard */
         return pl_key(d, ev);
     }
@@ -15618,17 +15751,17 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
         draw_home(d);
         return 1;
     }
-    if (ev->code == 27u && ev->mods == 0u && d->open_ui.active && !(d->pl_page && d->pl_edit) && !(d->si_page && d->si_edit)) {
+    if (ev->code == 27u && ev->mods == 0u && d->open_ui.active && !(d->pl_page && (d->pl_edit || d->pl_find_edit)) && !(d->queue_page && d->q_find_edit) && !(d->si_page && d->si_edit)) {
         /* I1415: Escape cancels the song open before anything else, also with the search field focused (a result clicked from Search leaves it there; the first Escape used to only leave the field) */
         d->open_cancels++;
         return desk_send(d, "CANCEL_OPEN");
     }
-    if (ev->code == 27u && ev->mods == 0u && !(d->pl_page && d->pl_edit) && !(d->si_page && d->si_edit) &&
+    if (ev->code == 27u && ev->mods == 0u && !(d->pl_page && (d->pl_edit || d->pl_find_edit)) && !(d->queue_page && d->q_find_edit) && !(d->si_page && d->si_edit) &&
         d->focus != (int32_t)d->layout.count && sel_route_hist_can(&d->rh, -1)) { /* I1423: Escape backs up one page; only the root reaches the quit question */
         d->nav_keys++;
         return desk_page_walk(d, -1);
     }
-    if (ev->code == 27u && ev->mods == 0u && !(d->pl_page && d->pl_edit) && !(d->si_page && d->si_edit) &&
+    if (ev->code == 27u && ev->mods == 0u && !(d->pl_page && (d->pl_edit || d->pl_find_edit)) && !(d->queue_page && d->q_find_edit) && !(d->si_page && d->si_edit) &&
         d->focus != (int32_t)d->layout.count) { /* Escape with nothing open asks whether to quit (I623) */
         dlg_open_quit(d);
         draw_home(d);
@@ -17803,6 +17936,7 @@ static void desk_close(void* state) {
         if (d->input != NULL) {
             d->host->mem_free(d->host, d->input);
         }
+        free(d->qf_slot);
         free(d->qg.before);
         free(d->qg.name);
         free(d->qg.pool);
