@@ -40,6 +40,8 @@ if(SEL_AMIGA)
   # gnu++14 for M_PI; its predefined `amiga` macro (=1) is undefined because the engine has a member named DivInstrument::amiga.
   set_target_properties(furnace_engine PROPERTIES CXX_EXTENSIONS ON)
   target_compile_options(furnace_engine PRIVATE -Uamiga)
+  # reSIDfp throws SIDError on a bad chip model; keep exceptions on for that one file only.
+  set_source_files_properties("${FURNACE_DIR}/src/engine/platform/sound/c64_fp/SID.cpp" PROPERTIES COMPILE_OPTIONS -fexceptions)
   sel_add_plugin(furnace 1 adapter.c shim.cpp probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${FURNACE_DIR}/src")
   target_include_directories(sel_seg_furnace BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amiga_thread")
   target_compile_options(sel_seg_furnace PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w> $<$<COMPILE_LANGUAGE:CXX>:-Uamiga>)
