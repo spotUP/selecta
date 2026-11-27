@@ -485,6 +485,7 @@ static void fill_styled(sel_view* v, const sel_view_src* s) {
         r->id = s->queue->entries[qi].id;
         queue_row_text(buf, s, qi, row_votes(v, s, i, qi));
         r->text = buf;
+        r->stars = s->stars != NULL ? s->stars(s->stars_ctx, sel_queue_path(s->queue, qi), 0) : 0u; /* I1388L */
     }
 }
 
@@ -861,11 +862,15 @@ void sel_view_refresh(sel_view* v, const sel_view_src* s) {
         r->id = row_id(v, s, idx);
         if (text_src(v)) {
             *r = v->frows[idx];
+            if (s->stars != NULL && r->kind == (uint32_t)SEL_ROW_HOME && r->key != NULL && !r->album && !r->composer && !r->item_kind) {
+                r->stars = s->stars(s->stars_ctx, r->key, 1); /* I1388L: a song row of search or Home */
+            }
         } else if (p->source != SEL_VIEW_BROWSE) {
             r->kind = SEL_ROW_QUEUE;
             char* buf = v->row_text + (size_t)i * SEL_VIEW_TEXT_MAX;
             queue_row_text(buf, s, idx, row_votes(v, s, i, idx));
             r->text = buf;
+            r->stars = s->stars != NULL ? s->stars(s->stars_ctx, sel_queue_path(s->queue, idx), 0) : 0u;
             if (v->pub.style >= SEL_VIEW_STYLE_GRID) {
                 r->art_id = row_art(v, s, i, idx);
                 if (v->art_artist[(size_t)i * SEL_VIEW_ARTIST_MAX] != '\0') {
@@ -907,6 +912,7 @@ int sel_view_changed(sel_view* v, const sel_view_src* s, int* structure) {
     now.drill_n = v->pub.drill_n;
     now.folder_generation = v->fgen;
     now.votes_generation = s->votes_generation;
+    now.stars_generation = s->stars_generation;
     now.art_generation = s->art_generation;
     now.name_generation = s->name_generation;
     changed = memcmp(&now, &v->last, sizeof now) != 0;

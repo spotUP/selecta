@@ -35,6 +35,7 @@ add_library(selecta_core ${SEL_CORE_KIND}
   engine/shuffle.c
   engine/collorder.c
   engine/view.c
+  engine/starcache.c
   uimodel/title.c
   uimodel/sitekey.c
   engine/prefs.c
