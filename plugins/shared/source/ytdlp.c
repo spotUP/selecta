@@ -27,6 +27,96 @@
 #define YT_LOAD(p) __atomic_load_n(p, __ATOMIC_RELAXED)
 #endif
 
+#ifndef __amigaos__
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <signal.h>
+#include <sys/wait.h>
+
+/* CTFIX-D4F7 exit hang: popen's child shares the app's process group and a search thread blocked in fread on it ignores the
+ * search cancel, so engine destroy joined it for up to the 20 s curl / 60 s yt-dlp limit. This child leads its own process
+ * group, so sel_net_kill_children (engine destroy) ends it with its curl / perl / python grandchildren and the read sees EOF. */
+#define YT_KIDS 32
+static pthread_mutex_t g_kid_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+    FILE* f;
+    pid_t pid;
+} g_kids[YT_KIDS];
+
+FILE* ytdlp_popen(const char* cmd) {
+    int fd[2];
+    pid_t pid;
+    FILE* f;
+    size_t i;
+
+    if (pipe(fd) != 0) {
+        return NULL;
+    }
+    /* shortcut: no pipe2 on macOS, so a fork in another thread between pipe and fcntl can leak an end; window is tiny. */
+    (void)fcntl(fd[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(fd[1], F_SETFD, FD_CLOEXEC);
+    if ((pid = fork()) < 0) {
+        close(fd[0]);
+        close(fd[1]);
+        return NULL;
+    }
+    if (pid == 0) {
+        (void)setpgid(0, 0);
+        (void)dup2(fd[1], 1);
+        execl("/bin/sh", "sh", "-c", cmd, (char*)NULL);
+        _exit(127);
+    }
+    (void)setpgid(pid, pid);
+    close(fd[1]);
+    if ((f = fdopen(fd[0], "r")) == NULL) {
+        close(fd[0]);
+        (void)kill(-pid, SIGKILL);
+        while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
+        }
+        return NULL;
+    }
+    pthread_mutex_lock(&g_kid_lock);
+    for (i = 0; i < YT_KIDS && g_kids[i].f != NULL; i++) {
+    }
+    if (i < YT_KIDS) {
+        g_kids[i].f = f;
+        g_kids[i].pid = pid;
+    }
+    pthread_mutex_unlock(&g_kid_lock);
+    if (i == YT_KIDS) { /* table full: cannot reap later, so refuse rather than leak a zombie */
+        fclose(f);
+        (void)kill(-pid, SIGKILL);
+        while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {
+        }
+        return NULL;
+    }
+    return f;
+}
+
+int ytdlp_pclose(FILE* f) {
+    pid_t pid = -1;
+    int st = -1;
+    size_t i;
+
+    pthread_mutex_lock(&g_kid_lock);
+    for (i = 0; i < YT_KIDS; i++) {
+        if (g_kids[i].f == f) {
+            pid = g_kids[i].pid;
+            g_kids[i].f = NULL;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_kid_lock);
+    fclose(f);
+    if (pid > 0) {
+        while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
+        }
+    }
+    return st;
+}
+#endif
+
 static uint32_t g_runs;
 static const char* g_state = "idle"; /* a string literal pointer: ok, missing, failed */
 
@@ -110,7 +200,7 @@ int ytdlp_command(const sel_host* host, const char* flags, const char* arg, char
 FILE* ytdlp_open(const sel_host* host, const char* flags, const char* arg) {
     char cmd[2048];
 
-    return ytdlp_command(host, flags, arg, cmd, sizeof cmd) ? popen(cmd, "r") : NULL;
+    return ytdlp_command(host, flags, arg, cmd, sizeof cmd) ? ytdlp_popen(cmd) : NULL;
 }
 
 int ytdlp_status(int st, const char* what, const char* tag) {
@@ -126,7 +216,7 @@ int ytdlp_status(int st, const char* what, const char* tag) {
 }
 
 int ytdlp_close(FILE* f, const char* what, const char* tag) {
-    return ytdlp_status(pclose(f), what, tag);
+    return ytdlp_status(ytdlp_pclose(f), what, tag);
 }
 
 /* YOUTUBE SLOW START (design 2026-11-23-i285g-youtube-video section 11, 2026-11-24-i285p-ytdlp-sites section 5): yt-dlp's Python

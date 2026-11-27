@@ -25,7 +25,7 @@ char* curlsite_get(const char* url, size_t cap) {
         return NULL;
     }
     strcat(cmd, " 2>/dev/null");
-    if ((buf = malloc(cap)) == NULL || (f = popen(cmd, "r")) == NULL) {
+    if ((buf = malloc(cap)) == NULL || (f = ytdlp_popen(cmd)) == NULL) {
         free(buf);
         return NULL;
     }
@@ -33,7 +33,7 @@ char* curlsite_get(const char* url, size_t cap) {
         got += r;
     }
     buf[got] = '\0';
-    st = pclose(f);
+    st = ytdlp_pclose(f);
     if (st != 0 || got == 0u) {
         free(buf);
         return NULL;
