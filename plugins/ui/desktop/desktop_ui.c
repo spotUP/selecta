@@ -733,6 +733,7 @@ typedef struct desk {
     uint32_t library_sig;    /* hash of the Library page last drawn: a change redraws */
     sel_gui_rect grid_box;                       /* bounding box of the tiles of the last grid frame (I379) */
     sel_gui_rect flow_cover, flow_area;          /* the centre cover and the free area of the last cover flow frame (I391) */
+    sel_gui_rect cover_drawn;                    /* I1473n: the rect the last cover_draw filled (a non-square cover sits inside its slot); grid_row_cover resets it to the slot */
     uint32_t grid_draws, grid_tiles, grid_cols;   /* grid view frames drawn, tiles in the last one, columns of the last one (DUI-P4-5) */
     uint32_t flow_draws, flow_centre;             /* cover flow frames drawn and the listing index of the centred album in the last one */
     int64_t flow_from;                            /* the fractional centre (16.16, listing index) the glide started from (I400) */
@@ -2245,8 +2246,10 @@ static const uint32_t* slide_pixels(desk* d, const char* key, int32_t edge, uint
             d->slide_mix_px = px;
         }
         for (i = 0; i < px; i++) {
-            uint32_t a = prev[i], b = cur[i], o = 0xFF000000u, s;
-            for (s = 0u; s < 24u; s += 8u) {
+            uint32_t a = prev[i], b = cur[i], o = 0u, s;
+            if ((a >> 24) == 0u) a = b & 0xFFFFFFu; /* I1473n: a clear bar of a non-square still fades in or out as that */
+            if ((b >> 24) == 0u) b = a & 0xFFFFFFu; /* pixel of the other still, never through black */
+            for (s = 0u; s < 32u; s += 8u) {
                 int32_t x = (int32_t)((a >> s) & 255u), y = (int32_t)((b >> s) & 255u);
                 o |= (uint32_t)(x + (int32_t)(((int64_t)(y - x) * t) >> 16)) << s;
             }
@@ -2378,11 +2381,13 @@ static int cover_draw(desk* d, sel_gui_rect ar, const char* key, int32_t radius)
             big = art_big(d->art, key, ar.w);
         }
         if (big != NULL) {
+            d->cover_drawn = sel_gui_image_drawn_rect(ar, big, ar.w, ar.w, ar.w);
             sel_gui_blit_image_round(d->canvas, ar, big, ar.w, ar.w, ar.w, radius);
             sel_gui_set_region(d->canvas, SEL_GUI_RGN_UI);
             return 1;
         }
     }
+    d->cover_drawn = sel_gui_image_drawn_rect(ar, art, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE);
     sel_gui_blit_image_round(d->canvas, ar, art, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE, radius);
     sel_gui_set_region(d->canvas, SEL_GUI_RGN_UI);
     return 1; /* I1488e: a cover (tile) is on screen, so no spinner; cover_pending is global (any art batch or fetch) and spun over a shown portrait */
@@ -4722,10 +4727,11 @@ static void draw_shelves(desk* d, sel_gui_rect mn) {
             }
             d->tile_cards++;
             d->home_parts |= HP_TILE_CARD;
-            if (d->shadow_ready) {
-                sel_gui_shadow_draw_round(d->canvas, &d->shadow, ar, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]), lpx(d, HOME_COVER_SHADOW_LIFT));
-            }
             art = r->art_ref != NULL ? art_tile(d->art, r->art_ref) : NULL;
+            if (d->shadow_ready) { /* I1473n: under the picture a non-square cover draws, not under its square slot */
+                sel_gui_shadow_draw_round(d->canvas, &d->shadow, art != NULL ? sel_gui_image_drawn_rect(ar, art, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE) : ar,
+                                          lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]), lpx(d, HOME_COVER_SHADOW_LIFT));
+            }
             if (art != NULL) { /* the library cover; generated art only when the song or album has none (design 2.7) */
                 d->shelf_album_art_draws += r->album || r->item_kind == (uint32_t)SEL_LIB_ITEM_ALBUM + 1u ? 1u : 0u; /* I997: album item cards too */
                 sel_gui_set_region(d->canvas, SEL_GUI_RGN_TILE);
@@ -11491,6 +11497,7 @@ static void grid_row_cover(desk* d, sel_gui_rect ar, const sel_view_row* r, uint
     if (r->kind != (uint32_t)SEL_ROW_HOME && k != UINT32_MAX && sel_engine_view_row_path(d->engine, k, path, sizeof path)) {
         p = path;
     }
+    d->cover_drawn = ar;
     row_cover(d, ar, r, p, slot);
 }
 
@@ -11605,11 +11612,13 @@ static void draw_flow_rows(desk* d, sel_gui_rect mn, const sel_view_state* v, in
         d->grid_box = rect_union(d->grid_box, r);
         if (j + 1u == n) { /* the cover nearest the centre carries the shadow and the click target */
             d->flow_cover = r;
-            sel_gui_shadow_draw(d->canvas, &d->shadow, r, 0); /* the cover flow art is square */
         }
         grid_row_cover(d, r, row, lib_reg ? cv[j].g : UINT32_MAX, &d->pc_flow);
-        if (alpha > 0) {
-            sel_gui_scrim(d->canvas, r, ARGB(d->theme.token[SEL_GUI_TOKEN_SCRIM]) & 0xFFFFFFu, (uint32_t)alpha);
+        if (j + 1u == n) { /* I1473n: the ring draws outside the picture only, so after the cover it follows a non-square one */
+            sel_gui_shadow_draw(d->canvas, &d->shadow, d->cover_drawn, 0);
+        }
+        if (alpha > 0) { /* I1473n: dims the picture, not the clear bars of its slot */
+            sel_gui_scrim(d->canvas, d->cover_drawn, ARGB(d->theme.token[SEL_GUI_TOKEN_SCRIM]) & 0xFFFFFFu, (uint32_t)alpha);
         }
         if (j + 1u == n) {
             hover_reg(d, r); /* I1015: the front cover is the click target; the pointer on it lightens the art */
@@ -13640,8 +13649,9 @@ static void draw_home_content(desk* d) {
             art = art_tile(d->art, st->queue_text + st->queue[i].path_offset);
             sel_gui_prof_end(d->canvas, SEL_GUI_PROF_ART, t_art);
         }
-        if (d->shadow_ready) {
-            sel_gui_shadow_draw_round(d->canvas, &d->shadow, ar, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]), lpx(d, HOME_COVER_SHADOW_LIFT));
+        if (d->shadow_ready) { /* I1473n: under the picture a non-square cover draws, not under its square slot */
+            sel_gui_shadow_draw_round(d->canvas, &d->shadow, art != NULL ? sel_gui_image_drawn_rect(ar, art, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE, DESK_ART_TILE_EDGE) : ar,
+                                      lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]), lpx(d, HOME_COVER_SHADOW_LIFT));
         }
         if (art != NULL) {
             sel_gui_set_region(d->canvas, SEL_GUI_RGN_TILE);

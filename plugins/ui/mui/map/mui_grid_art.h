@@ -1,5 +1,5 @@
 /* I1473g3 (design 2026-11-20-i1473g-mui-cover-grid.md section 5, D2): the cover loader of the MUI grid. Tiles are drawn from a
- * tile cache at the grid edge; a miss reads the shared desktop thumbnail row "thumbf144" of the album (art_id = album id), or
+ * tile cache at the grid edge; a miss reads the shared desktop thumbnail row "thumba144" of the album (art_id = album id), or
  * decodes the stored cover, fits it into 144 x 144 and writes the thumbnail back so the Mac and the grid share it. */
 #ifndef MUI_GRID_ART_H
 #define MUI_GRID_ART_H
@@ -10,7 +10,7 @@
 
 #include <stdint.h>
 
-#define MUI_GRID_THUMB_EDGE 144 /* DESK_ART_TILE_EDGE: the stored thumbnail size, kind "thumbf144" */
+#define MUI_GRID_THUMB_EDGE 144 /* DESK_ART_TILE_EDGE: the stored thumbnail size, kind "thumba144" */
 
 /* I1473g8b6 (D-F1): the one loader serves both styles. Cover Flow loads at the shared thumbnail edge (side covers sharp, the front cover
  * is upscaled by the draw) in 12 slots (9 visible + 3 ahead); the grid keeps its own edge and 24 slots. */

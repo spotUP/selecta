@@ -895,16 +895,96 @@ static void blit_image_raw(sel_gui_canvas* c, sel_gui_rect dst, const uint32_t* 
     }
 }
 
+/* I1473n: the box of the source that holds any visible pixel: rows and columns that are clear (alpha 0) end to end are the bars
+ * sel_gui_image_fit_square leaves round a non-square picture. Most covers have a visible pixel in all four corners and return at
+ * once. Nothing visible: cw = ch = 0. */
+static void opaque_box(const uint32_t* src, int32_t sw, int32_t sh, int32_t sstride, int32_t* cx, int32_t* cy, int32_t* cw, int32_t* ch) {
+    int32_t x, y, y0 = 0, y1 = sh - 1, x0 = 0, x1 = sw - 1;
+#define SEEN(px, py) ((src[(size_t)(py) * (size_t)sstride + (size_t)(px)] >> 24) != 0u)
+    *cx = 0;
+    *cy = 0;
+    *cw = sw;
+    *ch = sh;
+    if (sw <= 0 || sh <= 0 || (SEEN(0, 0) && SEEN(sw - 1, 0) && SEEN(0, sh - 1) && SEEN(sw - 1, sh - 1))) {
+        return;
+    }
+    for (; y0 < sh; y0++) {
+        for (x = 0; x < sw && !SEEN(x, y0); x++) {}
+        if (x < sw) break;
+    }
+    if (y0 == sh) {
+        *cw = *ch = 0;
+        return;
+    }
+    for (; y1 > y0; y1--) {
+        for (x = 0; x < sw && !SEEN(x, y1); x++) {}
+        if (x < sw) break;
+    }
+    for (; x0 < sw; x0++) {
+        for (y = y0; y <= y1 && !SEEN(x0, y); y++) {}
+        if (y <= y1) break;
+    }
+    for (; x1 > x0; x1--) {
+        for (y = y0; y <= y1 && !SEEN(x1, y); y++) {}
+        if (y <= y1) break;
+    }
+#undef SEEN
+    *cx = x0;
+    *cy = y0;
+    *cw = x1 - x0 + 1;
+    *ch = y1 - y0 + 1;
+}
+
+/* I1473n: the part of `dst` that the source box (cx, cy, cw, ch) of an sw x sh source covers when the whole source maps onto dst. */
+static sel_gui_rect sub_rect(sel_gui_rect dst, int32_t sw, int32_t sh, int32_t cx, int32_t cy, int32_t cw, int32_t ch) {
+    sel_gui_rect r;
+    int32_t x1 = dst.x + (int32_t)((int64_t)(cx + cw) * dst.w / sw), y1 = dst.y + (int32_t)((int64_t)(cy + ch) * dst.h / sh);
+    r.x = dst.x + (int32_t)((int64_t)cx * dst.w / sw);
+    r.y = dst.y + (int32_t)((int64_t)cy * dst.h / sh);
+    r.w = x1 - r.x;
+    r.h = y1 - r.y;
+    return r;
+}
+
+sel_gui_rect sel_gui_image_drawn_rect(sel_gui_rect dst, const uint32_t* src, int32_t sw, int32_t sh, int32_t sstride) {
+    int32_t cx, cy, cw, ch;
+    sel_gui_rect r = dst;
+    if (src == NULL || sw <= 0 || sh <= 0) {
+        return dst;
+    }
+    opaque_box(src, sw, sh, sstride, &cx, &cy, &cw, &ch);
+    if (cw <= 0 || ch <= 0) {
+        r.w = r.h = 0;
+        return r;
+    }
+    return sub_rect(dst, sw, sh, cx, cy, cw, ch);
+}
+
 /* I477: nearest image blit whose corners follow a rounded rect of `radius` (the card behind it). Edge pixels blend the
  * source by round_cov coverage over what is already there. */
 static void blit_image_round_raw(sel_gui_canvas* c, sel_gui_rect dst, const uint32_t* src, int32_t sw, int32_t sh,
                                  int32_t sstride, int32_t radius, int32_t k) {
     sel_gui_rect v;
-    int32_t x, y, rad = imin(radius, imin(dst.w, dst.h * k) / 2), ry = (rad + k - 1) / k; /* k: I468 */
+    int32_t x, y, rad, ry, cx, cy, cw, ch;
     c->prims++;
     if (dst.w <= 0 || dst.h <= 0) {
         return;
     }
+    opaque_box(src, sw, sh, sstride, &cx, &cy, &cw, &ch); /* I1473n: a fitted non-square cover draws its own rect, corners on it */
+    if (cw <= 0 || ch <= 0) {
+        return;
+    }
+    if (cw != sw || ch != sh) {
+        dst = sub_rect(dst, sw, sh, cx, cy, cw, ch);
+        src += (size_t)cy * (size_t)sstride + (size_t)cx;
+        sw = cw;
+        sh = ch;
+        if (dst.w <= 0 || dst.h <= 0) {
+            return;
+        }
+    }
+    rad = imin(radius, imin(dst.w, dst.h * k) / 2);
+    ry = (rad + k - 1) / k; /* k: I468 */
     if (rad < 0) {
         rad = 0;
     }
