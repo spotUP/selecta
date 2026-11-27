@@ -65,4 +65,6 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     set(&g_desc[5], SEL_TAG_END, 0);
     return g_desc;
 }
+#else
+typedef int sel_openmpt_probe_unit; /* ISO C forbids an empty translation unit */
 #endif

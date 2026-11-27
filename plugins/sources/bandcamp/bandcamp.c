@@ -95,6 +95,7 @@ static int bc_from_url(const char* url, char* path, size_t n) {
 
 static const ytdlp_site g_site = {"bandcamp", "Bandcamp", bc_path_ok, bc_play_arg, NULL, NULL, 0, bc_from_url};
 
+#ifndef __amigaos__ /* host only: the Amiga goes through the relay */
 /* Reads the text between `open` (found after from) and the next '<' into dst; returns the position after it, NULL when absent. */
 static char* text_after(char* from, const char* open, char* dst, size_t n) {
     char* p = strstr(from, open);
@@ -215,6 +216,7 @@ static int bc_rows(char* body, sel_search_sink* out) {
     }
     return rows;
 }
+#endif
 
 static int bc_search_ready(const sel_host* host) {
 #ifdef __amigaos__

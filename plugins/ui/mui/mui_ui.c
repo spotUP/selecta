@@ -5583,9 +5583,9 @@ static void mui_control_fire(mui_state* s, LONG id) {
     } else if (id == CTL_NAME_STR) {
         uint32_t which = s->name_for;
         if (s->name_win != NULL && which == MUI_NAME_LINK) { /* I285n2i: the typed URL links the armed local song */
-            char url[512], line[1200];
+            char url[512], lline[1200];
             mui_str_utf8(s->str_name, url, sizeof url);
-            if (sel_uim_link_line(0u, s->link_key, url, line, sizeof line) > 0u && mui_engine_line(s, line)) {
+            if (sel_uim_link_line(0u, s->link_key, url, lline, sizeof lline) > 0u && mui_engine_line(s, lline)) {
                 mui_acct_toast(s, "Online Link added");
             } else {
                 mui_acct_toast(s, "Not an online link");

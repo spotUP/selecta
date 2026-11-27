@@ -9,6 +9,7 @@
 #define SITE_ABOUT "Search and play SoundCloud tracks through your own yt-dlp (not bundled; install it first)."
 #define SITE_SEARCH "scsearch25:"
 
+#ifndef __amigaos__ /* host only: the Amiga goes through the relay */
 /* 1 when the path (host/seg[/seg[/seg]]) names a list of tracks: a user page, a set, or a user's tracks/likes/albums/reposts tab. */
 static int site_is_collection(const char* path) {
     static const char* const tabs[] = {"sets", "likes", "tracks", "albums", "reposts", "popular-tracks"};
@@ -26,5 +27,6 @@ static int site_is_collection(const char* path) {
     }
     return strncmp(b + 1, "sets/", 5) == 0;
 }
+#endif
 
 #include "ytdlp_site.inc"

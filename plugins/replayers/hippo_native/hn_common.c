@@ -384,7 +384,7 @@ static int rp_start_impl(hn_inst* s) {
     s->name = s->d->id;
     s->is_data = s;
 #ifdef __m68k__
-    s->is_code = (void*)hn_vb_code;
+    s->is_code = (void*)(uintptr_t)hn_vb_code /* via an integer: ISO C has no function-to-object pointer cast */;
 #endif
     g_owner = s;
     s->playing = 1;

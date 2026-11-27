@@ -12,7 +12,9 @@
 #include <exec/interrupts.h>
 #include <exec/nodes.h>
 #include <hardware/intbits.h>
+#include <hardware/cia.h>
 #include <proto/exec.h>
+#define CIA_BASE_NAME g_cia /* the inline cia.h stubs take the resource base from this name */
 #include <proto/cia.h>
 #include <resources/cia.h>
 #endif
@@ -61,7 +63,7 @@ static int32_t hp_call(int32_t entry, const uint32_t d[5], void* const a[6], int
     register void* r_a5 __asm__("a5") = a[5];
     register uint8_t* r_a6 __asm__("a6") = g_run; /* the glue's a6 = image base (no replayer reads it) */
     __asm__ volatile("movem.l %%d2-%%d7/%%a2-%%a5,-(%%sp)\n\t"
-                     "jsr (%[e],%%a6.l)\n\t"
+                     "jsr (%%a6,%[e].l)\n\t"
                      "sne %%d1\n\t"
                      "movem.l (%%sp)+,%%d2-%%d7/%%a2-%%a5"
                      : "+d"(r_d0), "+d"(r_d1), "+a"(r_a0), "+a"(r_a1), "+a"(r_a2), "+a"(r_a3), "+a"(r_a4),
@@ -115,7 +117,7 @@ static void hp_irq_prepare(hp_state* s) {
     s->irq.is_Node.ln_Type = NT_INTERRUPT;
     s->irq.is_Node.ln_Name = (char*)"selecta hippo";
     s->irq.is_Data = s;
-    s->irq.is_Code = (void (*)())hp_irq;
+    s->irq.is_Code = (void (*)(void))hp_irq;
 }
 
 static void hp_irq_add(hp_state* s) {
@@ -143,7 +145,7 @@ static int hp_cia_add(hp_state* s, uint32_t ticks) {
     ciab[0xe00] &= 0xc0; /* CRA: stop timer A, continuous mode */
     ciab[0x400] = (uint8_t)ticks;
     ciab[0x500] = (uint8_t)(ticks >> 8);
-    AbleICR(g_cia, CIAICRF_SETINT | CIAICRF_TA);
+    AbleICR(g_cia, CIAICRF_SETCLR | CIAICRF_TA);
     ciab[0xe00] = (uint8_t)((ciab[0xe00] & 0xc0) | 0x11); /* force load, start */
     return 1;
 }
@@ -203,7 +205,7 @@ static void hp_end_calls(void) {
  * (the player finds itself by pc, a2 is not returned by InitPlayer: Hippo's own test harness passes it in a2/a3). */
 static int hp_ahx_init(hp_state* s) {
     uint32_t d[5] = {0, s->module[3] == 0 ? 1u : 0u, 0, 0, 0};
-    void* a[6] = {0, 0, (void*)hp_ahx_cb, 0, 0, 0};
+    void* a[6] = {0, 0, (void*)(uintptr_t)hp_ahx_cb /* via an integer: ISO C has no function-to-object pointer cast */, 0, 0, 0};
     int ne;
     hp_ahx_timer = 0;
     if (hp_call(g_player->init_entry, d, a, &ne) != 0) {
