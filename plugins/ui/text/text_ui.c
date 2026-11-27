@@ -1883,6 +1883,21 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
         u->overlay = name[0] == 'p' ? 1 : 2;
     } else if (strcmp(name, "menu") == 0) {
         tui_menu_open(u);
+    } else if (strcmp(name, "like") == 0 || strcmp(name, "add_playlist") == 0) {
+        /* I1542: the row actions the song menu lacks: Like is RATE 5 (desktop ROW_ACT_LIKE), Add to Playlist opens the menu at its
+         * playlist step. The song menu takes the cursor row, so a non-song row gets the menu's own refusal. */
+        tui_menu_open(u);
+        if (u->overlay == 4 && u->mn_key[0] != '\0' && name[0] == 'l') {
+            char rl[300];
+            snprintf(rl, sizeof rl, "RATE 5 \"%s\"", u->mn_key);
+            tui_menu_send(u, rl);
+            u->overlay = 0;
+        } else if (u->overlay == 4 && u->mn_key[0] != '\0') {
+            tui_menu_playlists(u);
+        } else if (u->overlay == 4) { /* a playlist tree row: not a song */
+            u->overlay = 0;
+            snprintf(u->cmd.status, sizeof u->cmd.status, "No song under the cursor");
+        }
     } else if (strcmp(name, "mark") == 0) {
         tui_mark(u);
     } else if (strcmp(name, "quit") == 0) {
@@ -2423,6 +2438,28 @@ static void tui_topbar(tui* u, uint32_t y) {
 
 #define TUI_GRID_CELL 24u
 
+/* I1542: the focused song row's actions, the desktop hover icons (sel_uim_row_act_label) as keys, right-aligned over the row's end;
+ * the key-only form when the full one leaves under 24 columns for the title, none when even that does not fit.
+ * shortcut: the keys are the defaults (keybind.c), a rebound key still shows its default; read txt_bindings when rebinding lands. */
+static void tui_row_acts(tui* u, uint32_t y, uint32_t width, txt_style st) {
+    static const char* const key[SEL_UIM_ROW_ACTS] = {"Enter", "L", "a", "P", "w"};
+    char full[160], brief[48];
+    size_t f = 0, b = 0, n;
+    uint32_t k;
+    const char* t;
+    for (k = 0; k < SEL_UIM_ROW_ACTS; k++) {
+        f += (size_t)snprintf(full + f, sizeof full - f, "%s[%s] %s", k > 0u ? "  " : "", key[k], sel_uim_row_act_label(k));
+        b += (size_t)snprintf(brief + b, sizeof brief - b, "%s[%s]", k > 0u ? " " : "", key[k]);
+    }
+    t = f + 24u < width ? full : b + 24u < width ? brief : NULL;
+    if (t == NULL) {
+        return;
+    }
+    n = strlen(t);
+    tui_pfill(u, width - (uint32_t)n - 2u, y, (uint32_t)n + 1u, 1, ' ', st);
+    tui_ptext(u, width - (uint32_t)n - 1u, y, t, (uint32_t)n, st);
+}
+
 /* I1186: the Grid, Cover Flow and Compact library styles as text. The engine lists the flat rows of the regular style for
  * them (view.c mode_of); the text UI lays them out. Grid: cells in columns. Cover Flow: the cursor row in the middle with
  * its neighbours around it (artwork has no text form, so the cover itself is exempt). Compact: one dense line per song. */
@@ -2574,6 +2611,10 @@ static void tui_pane(tui* u, const sel_state* s, uint32_t width) {
         }
         tui_pfill(u, 0, y, width, 1, ' ', st);
         tui_ptext(u, 1, y, buf, width - 1u, st);
+        if (at_cursor && r->kind != SEL_ROW_NODE && r->kind != SEL_ROW_DIR && r->kind != SEL_ROW_FOLDER && r->kind != SEL_ROW_PLAYLIST &&
+            r->kind != SEL_ROW_HEADING && r->kind != SEL_ROW_HOME) {
+            tui_row_acts(u, y, width, st);
+        }
         shown++;
     }
 }

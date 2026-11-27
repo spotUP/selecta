@@ -278,6 +278,11 @@ const char* sel_uim_song_menu_label(uint32_t item, int on_queue) {
     return item == 4u && on_queue ? "Remove from Queue" : items[item];
 }
 
+const char* sel_uim_row_act_label(uint32_t k) {
+    static const char* const label[SEL_UIM_ROW_ACTS] = {"Play", "Rate 5 stars", "Add to Queue", "Add to Playlist", "More Options"};
+    return k < SEL_UIM_ROW_ACTS ? label[k] : NULL;
+}
+
 void sel_uim_rate_line(uint32_t current, uint32_t star, char* out, size_t cap) {
     snprintf(out, cap, "RATE %u", (unsigned)(star > 5u ? 0u : current == star ? 0u : star));
 }

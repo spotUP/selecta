@@ -12,7 +12,7 @@
 static const char* const k_actions[] = {
     "quit",       "info",       "command",      "palette",       "help",         "add_file",
     "remove_entry", "play_pause", "next_style",   "next_group",    "back",         "switch_view",   "focus_region",
-    "subsong_prev", "subsong_next", "page_up",    "page_down",    "mark",
+    "subsong_prev", "subsong_next", "page_up",    "page_down",    "mark",       "like",       "add_playlist",
     "library",    "search",       "show_list",    "folders",     "home",
     "stats",      "c64_sid",    "sources",    "forward",    "lib_mode",   "queue_scope", "settings", "account",
     "viz",        "pattern",    "solo",         "voice1",        "voice2",       "voice3",
@@ -168,6 +168,7 @@ static const struct {
     {"x", "@queue_scope"},    {"S", "@settings"},   {"A", "@account"}, /* I1469t: Log In, Create Account, Log Out */
     {"e", "@artist_page"},   {"r", "@album_page"},
     {"w", "@menu"},         {"C", "@c64_sid"},   {"O", "@sources"},
+    {"L", "@like"},         {"P", "@add_playlist"}, /* I1542: the song row actions; Enter Play, a Add to Queue, w More Options */
     {"M-l", "FILTER_LED toggle"},
     /* Context rows. Left and Right page a list and seek when the pattern or viz panel fills the
        main pane; Alt+arrows seek everywhere. Terminal.app sends Option+Left and Option+Right as
