@@ -24,6 +24,8 @@ curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /
 chmod 755 /usr/local/bin/yt-dlp
 
 id selecta-pi >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin selecta-pi
+# The unit adds these via SupplementaryGroups; the amiga_tv.py CLI (sudo -u selecta-pi) needs them too.
+usermod -aG audio,video selecta-pi
 mkdir -p /opt/selecta-pi
 cp "$HERE/selecta_pi.py" "$HERE/pi_routes.py" "$HERE/amiga_tv.py" /opt/selecta-pi/
 cp "$HERE/selecta-pi.service" /etc/systemd/system/
@@ -44,7 +46,10 @@ else
             case $ans in y|Y|yes) FEATURES="${FEATURES:+$FEATURES,}$f" ;; esac
         done
     fi
-    (umask 077; printf 'name=%s\nkey=%s\nfeatures=%s\n' "$(hostname)" "$KEY" "$FEATURES" >"$CONF")
+    # Other settings (record_device, tv_dir, ...) survive a rerun with --features.
+    (umask 077; { printf 'name=%s\nkey=%s\nfeatures=%s\n' "$(hostname)" "$KEY" "$FEATURES"
+        [ -f "$CONF" ] && grep -v '^\(name\|key\|features\)=' "$CONF" || true; } >"$CONF.new")
+    mv "$CONF.new" "$CONF"
     chown selecta-pi "$CONF"
 fi
 

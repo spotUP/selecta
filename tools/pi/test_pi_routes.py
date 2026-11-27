@@ -166,6 +166,7 @@ class RoutesTest(unittest.TestCase):
         start, stop = pr.make_record({"record_dir": self.d})
         start(Req(), q(artist="Jester/Sanity", title="Elysium"))
         self.assertTrue(procs[0].args[-1].endswith("Jester_Sanity - Elysium.flac"))
+        self.assertIn("hw:CARD=STK1160,DEV=0", procs[0].args)  # card name, not an index that moves
         start(Req(), q(artist="B", title="C"))
         self.assertFalse(procs[0].alive)  # a new track ends the last file
         self.assertEqual(stop(Req(), q())[2], b"saved B - C.flac\n")
