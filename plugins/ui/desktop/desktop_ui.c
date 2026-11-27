@@ -3238,30 +3238,31 @@ static int desk_route(desk* d, sel_route_target target, uint32_t item_kind, uint
 static int desk_route_door(desk* d, desk_page pg);
 static void desk_composer_open(desk* d, const char* canon, const char* display);
 
-static void shelf_activate_row(desk* d, uint32_t row);
+static void shelf_activate_row(desk* d, uint32_t row, int play);
 static void desk_item_open(desk* d, sel_route_target via, uint32_t kind, uint32_t id, const char* key, const char* name, const char* sub);
 static void desk_quoted_request(char* line, size_t cap, const char* head, const char* arg);
 static void pls_open(desk* d, uint32_t id, const char* name);
 
-static void shelf_activate(desk* d, uint32_t s, uint32_t k) {
+static void shelf_activate(desk* d, uint32_t s, uint32_t k, int play) {
     const sel_state* st = sel_engine_state(d->engine);
     shelf sh[SHELF_MAX];
     if (home_shelves(st, sh) <= s) {
         return;
     }
-    shelf_activate_row(d, shelf_tile_row(st, &sh[s], k));
+    shelf_activate_row(d, shelf_tile_row(st, &sh[s], k), play);
 }
 
 /* I478: a quick-pick tile opens through the same row activation as a shelf tile. */
-static void quick_activate(desk* d, uint32_t k) {
+static void quick_activate(desk* d, uint32_t k, int play) {
     const sel_state* st = sel_engine_state(d->engine);
     shelf q;
     if (home_quick(st, &q) > k) {
-        shelf_activate_row(d, shelf_tile_row(st, &q, k));
+        shelf_activate_row(d, shelf_tile_row(st, &q, k), play);
     }
 }
 
-static void shelf_activate_row(desk* d, uint32_t row) {
+/* play is 0 for a single click: a page tile still opens, a song tile only takes the cursor (I1540: double click plays). */
+static void shelf_activate_row(desk* d, uint32_t row, int play) {
     const sel_state* st = sel_engine_state(d->engine);
     char line[48];
     if (row == 0xFFFFFFFFu) {
@@ -3277,6 +3278,9 @@ static void shelf_activate_row(desk* d, uint32_t row) {
     }
     snprintf(line, sizeof line, "VIEW_CURSOR %u", (unsigned)(st->view->window_start + row));
     desk_send(d, line);
+    if (!play) {
+        return;
+    }
     desk_send(d, "VIEW_ACTIVATE");
     desk_send(d, "VIEW_SOURCE home");
     d->shelf_plays++;
@@ -7603,6 +7607,11 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
                            d->pls_meta[real].artist);
                 return 1;
             }
+        }
+        if (ev->clicks < 2u) { /* I1540: a single click selects the row, a double click (or Enter) plays it */
+            d->col_focus = (int32_t)(d->pls_scroll + slot);
+            d->repaint = 1;
+            return 1;
         }
         return pls_play_pos(d, d->pls_scroll + slot);
     }
@@ -12329,7 +12338,7 @@ static int np_bar_pointer(desk* d, const sel_gui_input* ev) {
 }
 
 /* A click on a composer row opens that composer's collection page (I678f). */
-static int library_click(desk* d, int32_t x, int32_t y) {
+static int library_click(desk* d, int32_t x, int32_t y, uint32_t clicks) {
     const sel_state* st = sel_engine_state(d->engine);
     sel_gui_rect mn = panel_rect(d, "main");
     uint32_t i = 0;
@@ -12413,6 +12422,9 @@ static int library_click(desk* d, int32_t x, int32_t y) {
             for (k = 0; k < st->view->row_n; k++) {
                 if (lib_row_hit(d, mn, k, x, y)) {
                     snprintf(line, sizeof line, "VIEW_CURSOR %u", (unsigned)(st->view->window_start + k));
+                    if (clicks < 2u) { /* I1540: a single click moves the cursor only */
+                        return desk_send(d, line);
+                    }
                     desk_send(d, line);
                     return desk_send(d, "VIEW_ACTIVATE"); /* a node expands or drills in, a song plays */
                 }
@@ -12725,7 +12737,7 @@ static void online_draw_results(desk* d, sel_gui_rect mn, int32_t y) {
 }
 
 /* A click in the Search page's main region: a scope chip, a hit (opens and plays it). Returns 1 when used. */
-static int online_click(desk* d, sel_gui_rect pm, int32_t x, int32_t y) {
+static int online_click(desk* d, sel_gui_rect pm, int32_t x, int32_t y, uint32_t clicks) {
     uint32_t k, n = online_scope_count(d);
     for (k = 0; k < n; k++) {
         if (in_rect(online_chip_rect(d, pm, k), x, y)) {
@@ -12738,6 +12750,9 @@ static int online_click(desk* d, sel_gui_rect pm, int32_t x, int32_t y) {
     }
     for (k = 0; k < d->on_n; k++) {
         if (d->on_row[k].drawn && in_rect(d->on_row[k].rect, x, y)) {
+            if (clicks < 2u) { /* I1540: only a double click plays a hit */
+                return 1;
+            }
             /* I994e (D6): the hit plays inside the hit list, so the next hits follow; k is the engine's hit index (both cap at 120) */
             desk_play_context(d, (uint32_t)SEL_UIM_LIST_HITS, 0u, sel_engine_state(d->engine)->search_serial, k, "Search");
             d->on_plays++;
@@ -14342,7 +14357,7 @@ static int desk_route_door(desk* d, desk_page pg) {
 }
 
 /* A click at (x, y): opens the tile under it. Returns 1 when a tile opened. */
-static int desk_click(desk* d, int32_t x, int32_t y) {
+static int desk_click(desk* d, int32_t x, int32_t y, uint32_t clicks) {
     const sel_state* st = sel_engine_state(d->engine);
     sel_gui_rect mn = region_rect(d, "main");
     sel_gui_rect pa, pbx, pall;
@@ -14392,7 +14407,7 @@ static int desk_click(desk* d, int32_t x, int32_t y) {
             }
         }
     }
-    if (d->page == SEL_UIM_PG_SEARCH && in_rect(mn, x, y) && online_click(d, panel_rect(d, "main"), x, y)) { /* a scope chip or an online hit (I406a) */
+    if (d->page == SEL_UIM_PG_SEARCH && in_rect(mn, x, y) && online_click(d, panel_rect(d, "main"), x, y, clicks)) { /* a scope chip or an online hit (I406a) */
         return 1;
     }
     if (d->page == SEL_UIM_PG_SEARCH && in_rect(mn, x, y)) { /* a facet chip filters the drawn groups; without results it is kept for the next ones */
@@ -14499,14 +14514,14 @@ static int desk_click(desk* d, int32_t x, int32_t y) {
             return 1;
         }
         if (quick_hit(d, x, y, &k)) {
-            quick_activate(d, k);
+            quick_activate(d, k, clicks >= 2u);
             draw_home(d);
             return 1;
         }
         if (!shelf_hit(d, x, y, &s, &k)) {
             return 0;
         }
-        shelf_activate(d, s, k);
+        shelf_activate(d, s, k, clicks >= 2u);
         draw_home(d);
         return 1;
     }
@@ -18308,7 +18323,7 @@ static int select_key(desk* d, const sel_gui_input* ev) {
 /* I714: a double-click on a song row plays it on the lists whose single click does not (Search results, the Queue page), through
  * the same desk_play_path their Enter key calls. The row registry (song_row_reg) holds exactly the song rows drawn: a heading, an
  * album row or a queue divider is never in it, so those keep their click. The Songs page has its own double-click above; the
- * playlist and kind pages, the Library lists and the Home tiles already play on the first click. */
+ * playlist and kind pages, the Library lists, the online hits and the Home song tiles check ev->clicks in their own handlers (I1540). */
 static int song_row_dblclick(desk* d, const sel_gui_input* ev) {
     uint32_t i;
     if (ev->kind != SEL_GUI_IN_CLICK || ev->button != 0u || ev->clicks < 2u || d->songs || (d->page != SEL_UIM_PG_SEARCH && !d->queue_page)) {
@@ -18478,7 +18493,7 @@ static int desk_pointer_view(desk* d, const sel_gui_input* ev) {
     if ((in_main || (ev->kind == SEL_GUI_IN_MOVE && ev->code == 1u)) && lib_bar_pointer(d, ev)) { /* I541: the Library scrollbar */
         return 1;
     }
-    if (ev->kind == SEL_GUI_IN_CLICK && ev->button == 0u && in_main && library_click(d, ev->x, ev->y)) { /* the Library page */
+    if (ev->kind == SEL_GUI_IN_CLICK && ev->button == 0u && in_main && library_click(d, ev->x, ev->y, ev->clicks)) { /* the Library page */
         d->clicks++;
         return 1;
     }
@@ -18511,7 +18526,7 @@ static int desk_pointer_view(desk* d, const sel_gui_input* ev) {
     if (!d->songs) {
         if (ev->kind == SEL_GUI_IN_CLICK && ev->button == 0u) {
             d->clicks++;
-            return desk_click(d, ev->x, ev->y);
+            return desk_click(d, ev->x, ev->y, ev->clicks);
         }
         return 0;
     }
@@ -19393,10 +19408,10 @@ static int desk_replay_lines(desk* d, char* line) {
                 }
                 t = s < cnt ? shelf_tile_rect(d, s, left) : rect_of(-1, -1, 0, 0);
             }
-            opened |= desk_event_frame(d, desk_click(d, t.x + t.w / 2, t.y + t.h / 2));
+            opened |= desk_event_frame(d, desk_click(d, t.x + t.w / 2, t.y + t.h / 2, 2u) /* script tile = activate, as before I1540 */);
         } else if (sscanf(line, "quicktile %u", &n) == 1) { /* I478: a click on the centre of quick-pick tile n */
             sel_gui_rect t = quick_tile_rect(d, n);
-            opened |= desk_event_frame(d, desk_click(d, t.x + t.w / 2, t.y + t.h / 2));
+            opened |= desk_event_frame(d, desk_click(d, t.x + t.w / 2, t.y + t.h / 2, 2u));
         } else if (sscanf(line, "quickhover %u", &n) == 1) { /* I490: the pointer moves to the centre of quick-pick tile n */
             sel_gui_rect t = quick_tile_rect(d, n);
             sel_gui_input mv;
