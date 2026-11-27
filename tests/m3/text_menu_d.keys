@@ -1,0 +1,10 @@
+# I1542 d: l = library tree, Enter expands the group, Down onto a song: the focused row shows its actions; L = Like sends RATE 5.
+wait 400
+l
+wait 800
+Enter
+wait 500
+Down
+wait 300
+L
+wait 500

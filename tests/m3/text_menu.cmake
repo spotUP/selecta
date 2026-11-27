@@ -1,6 +1,6 @@
 # I1190 text-ui-menu: the text UI song menu and playlist menu (key w, overlay) over the uimodel label and line builders. The exit report
 # prints text_menu opens / picks / answers / log (the sentinel only the menu code moves). Real content: --db filled by --exec LIBRARY_SCAN.
-#   -DSELECTA=<exe> -DSONGS=<dir with .mod files> -DKEYS_<A,B,C>=<keys files> -DWORK=<dir>
+#   -DSELECTA=<exe> -DSONGS=<dir with .mod files> -DKEYS_<A,B,C,D>=<keys files> -DWORK=<dir>
 # Exemption: Save to Library for online rows is not in the text UI (no online rows there); no Amiga text UI check (no rig runs).
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}")
@@ -47,3 +47,9 @@ expect(b out_b "QUEUE_PLAY_NEXT")
 run(c "${KEYS_C}")
 expect(c out_c "text_menu opens=2 picks=3 answers=1")
 expect(c out_c "PLAYLIST_ADD_SONG 1 \"")
+
+# d (I1542): the focused song row shows its actions (the desktop hover icons as keys, full or key-only form), and L (Like) sends
+# RATE 5 for that song, the desktop like icon's line.
+run(d "${KEYS_D}")
+expect(d scr_d "[L]")
+expect(d out_d "RATE 5 \"")
