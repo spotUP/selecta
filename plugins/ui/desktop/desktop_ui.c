@@ -525,7 +525,7 @@ typedef struct desk {
     uint32_t src_waits;      /* I889: headless naps spent waiting for the final SOURCES answer */
     uint32_t sync_waits;     /* I1077d: headless naps spent waiting for a running LIBRARY_SYNC to end */
     uint32_t on_state;       /* online search: 0 none, 1 waiting for the answer, 2 answered */
-    uint32_t on_n, on_count, on_searches, on_drawn, on_plays, on_radio_plays, on_saves; /* rows kept, the engine's hit count, SOURCE_SEARCH lines sent, rows drawn, hits played, radio entries played from the source page */
+    uint32_t on_n, on_count, on_searches, on_drawn, on_plays, on_saves; /* rows kept, the engine's hit count, SOURCE_SEARCH lines sent, rows drawn, hits played */
     struct { char key[128], title[72], artist[40], format[12]; sel_gui_rect rect; int drawn; } on_row[120]; /* the SOURCE_SEARCH hits (the engine caps at 120) */
     struct { char id[64]; sel_gui_rect rect; } search_sync[16]; uint32_t search_sync_n, search_sync_clicks; /* I1053b: the Sync buttons of the Not synced sections the last frame drew */
     uint32_t search_hidden; /* I1206: the zero-hit categories the last list frame left out (the dump's sentinel that the shared predicate ran) */
@@ -6962,28 +6962,6 @@ static void col_round_art(desk* d, sel_gui_rect r) {
 static int src_toggle_send(desk* d, uint32_t flip);
 static int src_syncable(const desk* d, uint32_t i);
 
-typedef struct src_radio_entry {
-    const char* source;
-    const char* label;
-    const char* url;
-} src_radio_entry;
-
-/* A source's live radio station, a button on its source page (I1019h: it used to sit above the Search results); it is saved with
- * STREAM_ADD (the Streams playlist) and played through the one stream path. Plan 2026-10-26-online-sources 5.2: Modules.pl listen.pls. */
-static const src_radio_entry src_radio[] = {
-    {"modulespl", "Modules.pl Radio", "http://radio.modules.pl:8500/listen.pls"},
-};
-
-static const src_radio_entry* src_radio_of(const char* key) {
-    size_t i;
-    for (i = 0; i < sizeof src_radio / sizeof src_radio[0]; i++) {
-        if (strcmp(src_radio[i].source, key) == 0) {
-            return &src_radio[i];
-        }
-    }
-    return NULL;
-}
-
 static uint32_t col_src_index(const desk* d) {
     uint32_t i;
     if (d->col_kind != (uint32_t)SEL_LIB_ITEM_SOURCE) {
@@ -7003,17 +6981,6 @@ static sel_gui_rect col_src_row(desk* d, sel_gui_rect mn) {
     return rect_of(mn.x, cv.y + lpx(d, 44) + lpx(d, page_title_h(d)), mn.w - lpx(d, HOME_MARGIN) + lpx(d, 16), lpx(d, 40));
 }
 
-/* The radio button of the page, left of the Sync slot; zero width when the entry has no station or is switched off. */
-static sel_gui_rect col_src_radio_rect(desk* d, sel_gui_rect mn) {
-    uint32_t i = col_src_index(d);
-    sel_gui_rect r = col_src_row(d, mn), sy = src_sync_rect(d, r);
-    int32_t w = lpx(d, 200);
-    if (i >= d->src_n || !d->src[i].enabled || src_radio_of(d->src[i].key) == NULL) {
-        return rect_of(0, 0, 0, 0);
-    }
-    return rect_of(sy.x - lpx(d, 16) - w, sy.y, w, sy.h);
-}
-
 static void col_src_status(const desk* d, uint32_t i, char* out, size_t cap) {
     if (i >= d->src_n) {
         snprintf(out, cap, "Not a registered source");
@@ -7028,11 +6995,7 @@ static void draw_col_src(desk* d, sel_gui_rect mn, uint32_t muted) {
     int32_t kd = tg.h - lpx(d, 6), tx = pls_cover_rect(d, mn).x + pls_cover_rect(d, mn).w + lpx(d, PLS_GAP);
     char line[64];
     col_src_status(d, i, line, sizeof line);
-    sel_gui_rect rd = col_src_radio_rect(d, mn);
-    draw_text(d, rect_of(tx, r.y, (rd.w > 0 ? rd.x : src_sync_rect(d, r).x) - tx, r.h), line, 0, 13, muted);
-    if (rd.w > 0) {
-        draw_button(d, rd, ARGB(d->theme.token[SEL_GUI_TOKEN_TRACK]), src_radio_of(d->src[i].key)->label, 14, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]));
-    }
+    draw_text(d, rect_of(tx, r.y, src_sync_rect(d, r).x - tx, r.h), line, 0, 13, muted);
     if (i < d->src_n) {
         int on = d->src[i].enabled;
         if (src_syncable(d, i) && on) {
@@ -7047,19 +7010,8 @@ static void draw_col_src(desk* d, sel_gui_rect mn, uint32_t muted) {
 static int col_src_click(desk* d, sel_gui_rect mn, int32_t x, int32_t y) {
     uint32_t i = col_src_index(d);
     sel_gui_rect r = col_src_row(d, mn);
-    sel_gui_rect rd = col_src_radio_rect(d, mn);
-    if (i >= d->src_n) {
+    if (i >= d->src_n) { /* I1397: no station button here; Modules.pl Radio is a row of the Radios list (src/library/radio.c) */
         return 0;
-    }
-    if (rd.w > 0 && in_rect(rd, x, y)) { /* the station: saved to Streams, played through the one stream path */
-        const src_radio_entry* rad = src_radio_of(d->src[i].key);
-        char line[200];
-        snprintf(line, sizeof line, "STREAM_ADD %s", rad->url);
-        desk_send(d, line);
-        desk_play_path(d, rad->url);
-        d->on_radio_plays++;
-        desk_toast(d, "Saved to Streams");
-        return 1;
     }
     if (in_rect(src_toggle_rect(d, r), x, y)) {
         return src_toggle_send(d, i);
@@ -10930,8 +10882,8 @@ static const char* library_dump_build(desk* d) {
     o = dump_put(d, o, "qsel anchor %u caret %u copies %u mouse %u clip %s\n", (unsigned)d->qsel.anchor, (unsigned)d->qsel.caret, (unsigned)d->copies, (unsigned)d->sel_mouse, d->clip_out); /* I1243 */
     o = dump_put(d, o, "online_filter filtered=%d queries=%u\n", d->scope_filtered, (unsigned)d->searches); /* I1224 */
     o = dump_put(d, o, "online_hint %s\n", d->scope_hint); /* I285c: the install hint drawn in place of the results, empty when none */
-    o = dump_put(d, o, "online scope=%s searches=%u rows=%u drawn=%u state=%u plays=%u radio_plays=%u saves=%u\n", d->scope[0] != '\0' ? d->scope : "-",
-                 (unsigned)d->on_searches, (unsigned)d->on_n, (unsigned)d->on_drawn, (unsigned)d->on_state, (unsigned)d->on_plays, (unsigned)d->on_radio_plays, (unsigned)d->on_saves);
+    o = dump_put(d, o, "online scope=%s searches=%u rows=%u drawn=%u state=%u plays=%u saves=%u\n", d->scope[0] != '\0' ? d->scope : "-",
+                 (unsigned)d->on_searches, (unsigned)d->on_n, (unsigned)d->on_drawn, (unsigned)d->on_state, (unsigned)d->on_plays, (unsigned)d->on_saves);
     {
         sel_engine_stats pes; /* I406b: the engine's pin counters: the sentinel that the library pin path ran */
         sel_engine_stats_get(d->engine, &pes);
@@ -11150,15 +11102,15 @@ static const char* library_dump_build(desk* d) {
                              d->pls_name, (unsigned)d->col_year, (int)sh.x, (int)sh.y, (int)sh.w, (int)sh.h);
                 {
                     char khst[64];
-                    sel_gui_rect hrow = col_src_row(d, pmn), stg = src_toggle_rect(d, hrow), ssy = src_sync_rect(d, hrow), srd = col_src_radio_rect(d, pmn);
+                    sel_gui_rect hrow = col_src_row(d, pmn), stg = src_toggle_rect(d, hrow), ssy = src_sync_rect(d, hrow);
                     if (col_src_index(d) < d->src_n && !src_syncable(d, col_src_index(d))) {
                         ssy = rect_of(0, 0, 0, 0); /* I814: no Sync button for this source */
                     }
                     uint32_t si = col_src_index(d);
                     col_src_status(d, si, khst, sizeof khst);
-                    o = dump_put(d, o, "kindhead wordmark=%d played=%d source=%d status=[%s] toggle=%d,%d,%d,%d sync=%d,%d,%d,%d radio=%d,%d,%d,%d first=[%s]\n", col_wordmark(d),
+                    o = dump_put(d, o, "kindhead wordmark=%d played=%d source=%d status=[%s] toggle=%d,%d,%d,%d sync=%d,%d,%d,%d first=[%s]\n", col_wordmark(d),
                                  d->col_kind == (uint32_t)SEL_LIB_ITEM_RECENT, d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE, d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE ? khst : "",
-                                 (int)stg.x, (int)stg.y, (int)stg.w, (int)stg.h, (int)ssy.x, (int)ssy.y, (int)ssy.w, (int)ssy.h, (int)srd.x, (int)srd.y, (int)srd.w, (int)srd.h,
+                                 (int)stg.x, (int)stg.y, (int)stg.w, (int)stg.h, (int)ssy.x, (int)ssy.y, (int)ssy.w, (int)ssy.h,
                                  d->pls_n > 0u && d->pls_ord != NULL ? pls_key(d, d->pls_ord[0]) : "");
                 }
                 o = dump_put(d, o, "localicon side=%u head=%u folder=%u\n", (unsigned)d->local_icon_side, (unsigned)d->local_icon_head, (unsigned)SEL_GUI_ICON_FOLDER);

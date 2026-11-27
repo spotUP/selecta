@@ -8563,21 +8563,11 @@ enum { STREAM_ADD_NOMEM = 1000 };
 
 static void wq_stream_add_run(sel_library* lib, sel_wq_op* op) {
     static const char list_name[] = "Streams";
-    sel_library_item* items;
-    uint32_t id = 0, n, i;
-    items = (sel_library_item*)malloc(256u * sizeof *items);
-    if (items == NULL) {
+    uint32_t id = 0;
+    if (sel_library_playlist_named(lib, list_name, &id) < 0) {
         op->rc = STREAM_ADD_NOMEM;
         return;
     }
-    n = (uint32_t)sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST), 0u, items, 256u, NULL);
-    for (i = 0; i < n; i++) {
-        if (strcmp(items[i].name, list_name) == 0) {
-            id = (uint32_t)strtoul(items[i].key, NULL, 10);
-            break;
-        }
-    }
-    free(items);
     op->rc = SEL_FOLDER_OK;
     if (id == 0u) op->rc = sel_library_playlist_add(lib, list_name, 0u, "", &id);
     if (op->rc == SEL_FOLDER_OK) op->rc = sel_library_playlist_add_song(lib, id, op->s[0]);
