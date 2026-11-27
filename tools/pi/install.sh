@@ -56,6 +56,8 @@ fi
 # tv: pyatv gives atvremote (AirPlay play_url); pair once by hand: atvremote --id <atv> --protocol airplay pair
 case ",$(sed -n 's/^features=//p' "$CONF")," in *,tv,*)
     PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install pyatv || echo "pyatv install failed; tv needs it" >&2
+    # pyatv 0.18.0 pairing breaks on srptools 2.0 (SRPClientSession takes one positional argument there)
+    PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx inject --force pyatv 'srptools<2' || echo "srptools pin failed; pairing may break" >&2
     chmod -R go+rX /opt/pipx 2>/dev/null || true
     TV=1 ;;
 esac
