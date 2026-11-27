@@ -6354,8 +6354,9 @@ static const char* col_source_scope(const desk* d) {
 static int drl_filterable(const desk* d);
 
 /* I1235: a drill list (Modland Formats) keeps the field: it filters the list on the page, not the catalogue. */
+/* FILTER-ALL-D4F7: a radio source page (Radio Browser) keeps the field too: its synced station list is a list to filter on the page. */
 static int col_field_shown(const desk* d) {
-    return (col_tools_shown(d) && col_source_scope(d) == NULL) || drl_filterable(d);
+    return (col_tools_shown(d) && (col_source_scope(d) == NULL || sel_uim_radio_source(d->col_key))) || drl_filterable(d);
 }
 
 static sel_gui_rect col_sort_rect(desk* d, sel_gui_rect mn) {

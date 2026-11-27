@@ -66,8 +66,16 @@
     "IFNULL((SELECT at FROM opened WHERE kind=8 AND id=f.format),0) FROM" \
     " (SELECT format,COUNT(*) AS n FROM songs WHERE IFNULL(format,'')<>'' GROUP BY format) f"
 
+/* RADIO-CHIP-D4F7: the radio lists. Rows keep their own kinds (3 playlist, 7 source) so every UI opens them as it opens any
+ * playlist or source; the Radios and Streams playlists, then the Radio Browser source when it is registered. */
+#define PART_RADIO \
+    "SELECT 3,CAST(p.id AS TEXT),p.name,'You',(SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id=p.id),p.id,0,0,0,'',p.id," \
+    "IFNULL((SELECT at FROM opened WHERE kind=3 AND id=CAST(p.id AS TEXT)),0) FROM playlists p WHERE p.name IN ('Radios','Streams')" \
+    " UNION ALL SELECT 7,r.id,r.id,'',IFNULL((SELECT n FROM source_songs WHERE source=r.id),0),0,0,0,0,r.id,0," \
+    "IFNULL((SELECT at FROM opened WHERE kind=7 AND id=r.id),0) FROM reg r WHERE r.id='radiobrowser'"
+
 static const char* const k_part[SEL_LIB_ITEM_KINDS] = {PART_LIKED,  PART_RECENT, PART_LOCAL,    PART_PLAYLIST, PART_ALBUM,
-                                                       PART_ARTIST, PART_COMPOSER, PART_SOURCE, PART_FORMAT};
+                                                       PART_ARTIST, PART_COMPOSER, PART_SOURCE, PART_FORMAT, PART_RADIO};
 
 /* Helper tables the parts join (a CTE nobody reads costs nothing). I787: the history joins are CROSS JOINs, which fixes the loop
  * order: history (a few thousand rows) drives and songs is probed by its unique key. Left to the planner it walked the whole songs
@@ -120,8 +128,8 @@ static size_t put_reg(char* sql, size_t cap, size_t n) {
 /* Builds the statement for `mask`; 0 when it does not fit or the mask names no kind. */
 static int build_sql(uint32_t mask, char* sql, size_t cap) {
     static const char* const cte[CTE_COUNT] = {CTE_SA, CTE_LA, CTE_SR, CTE_LR, CTE_LC, CTE_LS, NULL};
-    /* bit i = cte[i]: albums read sa+la, artists sr+lr, composers lc, sources ls+reg. */
-    static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x03u, 0x0Cu, 0x10u, 0x60u, 0};
+    /* bit i = cte[i]: albums read sa+la, artists sr+lr, composers lc, sources ls+reg, radio reg. */
+    static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x03u, 0x0Cu, 0x10u, 0x60u, 0, 0x40u};
     uint32_t k, with = 0, parts = 0, i;
     size_t n = 0;
     int first = 1;
