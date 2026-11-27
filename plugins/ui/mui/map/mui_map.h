@@ -519,6 +519,8 @@ const char* mui_song_menu_follow(uint32_t item);
 uint32_t mui_ctx_kind(uint32_t row_kind);
 /* MUI-P4-7 likes and ratings: the Cycle entry index 0..5 (0 is None) to its line, and the heart. */
 void mui_rating_line(uint32_t cycle_index, char* out, size_t cap);
+/* I1388L-mui: RATE n "key" (desk_send_path quoting), rating song `key` without playing it; the line length, 0 when it does not fit. */
+uint32_t mui_rate_key_line(uint32_t stars, const char* key, char* out, size_t cap);
 const char* mui_like_line(void);
 /* MUI-P4-8 Now Playing: the objects of the group in order, and a synced lyric slot to its line index (-1: none). */
 uint32_t mui_np_objects(const char** names, uint32_t cap);
