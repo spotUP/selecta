@@ -44,7 +44,10 @@ else
             case $ans in y|Y|yes) FEATURES="${FEATURES:+$FEATURES,}$f" ;; esac
         done
     fi
-    (umask 077; printf 'name=%s\nkey=%s\nfeatures=%s\n' "$(hostname)" "$KEY" "$FEATURES" >"$CONF")
+    # Other settings (record_device, tv_dir, ...) survive a rerun with --features.
+    (umask 077; { printf 'name=%s\nkey=%s\nfeatures=%s\n' "$(hostname)" "$KEY" "$FEATURES"
+        [ -f "$CONF" ] && grep -v '^\(name\|key\|features\)=' "$CONF" || true; } >"$CONF.new")
+    mv "$CONF.new" "$CONF"
     chown selecta-pi "$CONF"
 fi
 
