@@ -21,6 +21,7 @@ function(hippo_player NAME SRC)
     COMMAND "${CMAKE_COMMAND}" -DIN="${HP_BIN}" -DOUT="${HP_C}" -DSYM=sel_${NAME} -P "${HP_COMMON}/bin2c.cmake"
     DEPENDS "${HP_BIN}" "${HP_COMMON}/bin2c.cmake"
     COMMENT "Embedding ${NAME}")
-  sel_add_plugin(${NAME} 1 adapter.c "${HP_COMMON}/hippo.c" probe.c "${HP_C}" AMIGA_MANIFEST probe.c)
-  target_include_directories(${NAME} PRIVATE "${HP_COMMON}")
+  # The plugin targets are sel_seg_/sel_plugin_<name>, never <name>: the include root goes through sel_add_plugin.
+  sel_add_plugin(${NAME} 1 adapter.c "${HP_COMMON}/hippo.c" probe.c "${HP_C}" AMIGA_MANIFEST probe.c
+    THIRD_PARTY_INCLUDES "${HP_COMMON}")
 endfunction()
