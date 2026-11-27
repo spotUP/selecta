@@ -314,8 +314,10 @@ int sel_pi_tls_url(char* out, size_t n, const char* url, int pi_tls_on, const ch
     return tls_rewrite(out, n, url, usable, addr, port, key);
 }
 
-/* The stored setting. usable drops to 0 before the strings change and comes back after, so a fetch on another thread
- * sees either the old route, the new one or the direct path, never half an address. */
+/* The stored setting. usable drops to 0 before the strings change and comes back after, so a fetch that starts after
+ * the change sees the new route or the direct path.
+ * shortcut: no lock or barrier, so a fetch thread that read usable==1 just before an address change can copy a
+ * half-written addr/key once (that fetch fails); add a lock if pi.addr changes while fetches run. */
 static struct {
     volatile int usable;
     char addr[sizeof g_cache[0].addr]; /* every address sel_pi_available takes, raspberrypi.local included */
