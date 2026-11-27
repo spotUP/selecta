@@ -223,11 +223,14 @@ class RoutesTest(unittest.TestCase):
 class TvTest(unittest.TestCase):
     def test_pipeline_and_airplay_args(self):
         import amiga_tv
-        args = amiga_tv.ffmpeg_args({"tv_dir": "/t", "tv_audio": "hw:2"})
+        args = amiga_tv.ffmpeg_args({"tv_dir": "/t", "tv_audio": "http://c/a.pcm"})
         self.assertEqual(args[-1], "/t/tv.m3u8")
         self.assertIn("h264_v4l2m2m", args)
-        self.assertEqual(args[args.index("alsa") + 6], "hw:2")
+        self.assertIn("http://127.0.0.1:8090/stream.mjpg", args)  # chains off camserver, never opens /dev/video0
+        self.assertEqual(args[args.index("s16le") + 6], "http://c/a.pcm")
+        self.assertEqual(args[args.index("-hls_segment_type") + 1], "fmp4")
         self.assertEqual(amiga_tv.atv_args({"tv_url": "http://p/tv/tv.m3u8"}, "Den")[-1], "play_url=http://p/tv/tv.m3u8")
+        self.assertIn("/var/lib/selecta-pi/pyatv.conf", amiga_tv.atv_args({"tv_url": "u"}, "Den"))
 
 
 if __name__ == "__main__":
