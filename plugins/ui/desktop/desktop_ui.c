@@ -317,6 +317,7 @@ typedef struct desk {
     uint32_t col_open_serial; /* serial of the published collection page when this page was opened: only a newer page is this page's */
     char col_key[256];       /* the item key of a kind page (album id, artist name, composer canon) */
     uint32_t* col_plays;     /* plays of each loaded song of a kind page */
+    uint8_t* col_stars;      /* I1388L: rating 0..5 of each loaded song (copy of sel_collection_page.stars, set at once on a row star click); NULL when the page has none */
     uint32_t col_popular;    /* artist page: Popular rows shown (5, or 10 after Show more) */
     sel_engine_collection_row col_shelf[4][24]; /* the shelves of a kind page, index = shelf - 1: Albums, Appears On, More by, Spellings */
     uint32_t col_shelf_n[4], col_shelf_total[4];
@@ -581,13 +582,15 @@ typedef struct desk {
     uint32_t dlg_playlists;  /* playlists the Clear Library dialog names */
     int quit_req;            /* I623: the Quit Selecta dialog was confirmed; the turn ends the UI loop like a closed window */
     uint32_t dlg_opens, dlg_confirms, dlg_cancels; /* sentinels: dialogs opened / confirmed / cancelled */
-    int sm_step;             /* 0 the items, 1 the playlist chooser, 2 the Queue scope choices (I258), 3 the playlist or folder menu (I647), 6 the DeepSID tag list (I1440n2) */
+    int sm_step;             /* 0 the items, 1 the playlist chooser, 2 the Queue scope choices (I258), 3 the playlist or folder menu (I647), 6 the DeepSID tag list (I1440n2), 7 the Rate stars (I1388L) */
     uint32_t sm_pl_id;       /* I647: the playlist or folder the step 3 menu acts on */
     uint32_t sm_pl_folder;   /* 1 = that row is a folder (the menu offers Delete only) */
     char sm_pl_name[64];
     uint32_t dlg_pl_id, dlg_pl_folder; /* the playlist or folder a Delete dialog names (I647) */
     song_ref sm_ref;         /* the song it was opened on */
     song_row sm_rows[SM_ROWS]; /* the song rows drawn in the main region this frame: the one registry every page feeds */
+    struct { sel_gui_rect r[5]; uint32_t stars; uint8_t* slot; char key[512]; } rate_rows[64]; /* I1388L: the rating marks drawn on list rows this frame */
+    uint32_t rate_n, rate_clicks;
     sel_engine_library_item sm_pls[8]; /* the song menu's Add to Playlist step: all playlists, not the sidebar's filtered list */
     uint32_t sm_pl_n, sm_want, sm_inflight, sm_posts, sm_takes; /* I906e: the Add to Playlist list is read on the engine's items slot, shared with the sidebar's (one at a time) */
     uint32_t sm_multi_n;    /* I632: songs the open song menu acts on when it was opened on a selected row of a multi-selection (0 = the one row, sm_ref) */
@@ -1346,6 +1349,55 @@ static uint32_t hover_fill_of(desk* d, sel_gui_rect box, uint32_t base) {
         d->hover_paints++;
     }
     return out;
+}
+
+/* I1388L: the five rating marks, one helper for Now Playing and every song list row. Lays out the marks from x at vertical centre cy
+ * (mark size m) into out[5], previews the hovered mark N as rating N (I1388), else fills the stored rating. */
+enum { RATE_MARK = 12, RATE_GAP = 6, RATE_COL_W = 5 * RATE_MARK + 4 * RATE_GAP + 16 };
+
+static void rate_marks_layout(desk* d, int32_t x, int32_t cy, sel_gui_rect out[5]) {
+    int32_t m = lpx(d, RATE_MARK), k;
+    for (k = 0; k < 5; k++) {
+        out[k] = rect_of(x + k * (m + lpx(d, RATE_GAP)), cy - m / 2, m, m);
+    }
+}
+
+static void rate_marks_draw(desk* d, const sel_gui_rect r[5], int32_t rating) {
+    uint32_t accent = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]);
+    int32_t hot = -1, k;
+    for (k = 0; k < 5; k++) {
+        if (d->hover_box.w > 0 && rect_same(d->hover_box, r[k])) hot = k;
+    }
+    for (k = 0; k < 5; k++) {
+        /* A rating mark lights under the pointer (I357): a lit mark brightens like an accent fill, an empty one warms to muted. */
+        hover_reg(d, r[k]);
+        sel_gui_round_rect(d->canvas, r[k], r[k].w / 2,
+                           k <= hot ? hover_fill_of(d, r[hot], accent) : k < rating ? accent : ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]));
+    }
+}
+
+/* The mark (1..5) under x, y, or 0. */
+static uint32_t rate_marks_hit(const sel_gui_rect r[5], int32_t x, int32_t y) {
+    uint32_t k;
+    for (k = 0; k < 5u; k++) {
+        if (r[k].w > 0 && x >= r[k].x && y >= r[k].y && x < r[k].x + r[k].w && y < r[k].y + r[k].h) return k + 1u;
+    }
+    return 0u;
+}
+
+/* I1388L: draws a list row's marks from x at centre cy and registers them with the row's song key, so a click on a mark rates that song
+ * without selecting or playing the row (rate_row_pointer). slot, when not NULL, is the page's copy of the rating, set at once on a click. */
+static void rate_row_draw(desk* d, int32_t x, int32_t cy, const char* key, uint32_t stars, uint8_t* slot) {
+    sel_gui_rect r[5];
+    rate_marks_layout(d, x, cy, r);
+    rate_marks_draw(d, r, (int32_t)stars);
+    if (d->rate_n < sizeof d->rate_rows / sizeof d->rate_rows[0] && key != NULL) {
+        memcpy(d->rate_rows[d->rate_n].r, r, sizeof r);
+        d->rate_rows[d->rate_n].stars = stars;
+        d->rate_rows[d->rate_n].slot = slot;
+        snprintf(d->rate_rows[d->rate_n].key, sizeof d->rate_rows[d->rate_n].key, "%s", key);
+        d->rate_n++;
+    }
 }
 
 /* Drops the listed controls and their recorded labels inside a region before it is painted again. The labels are "as last
@@ -3402,10 +3454,21 @@ static int song_menu_link_base(const desk* d) { return (int)sel_uim_song_menu_n(
 
 static int song_menu_count(const desk* d) {
     /* I633: a playlist row adds Remove from Playlist (I1179: the count is shared with the MUI) */
-    return song_menu_link_base(d) + (song_menu_local(d) ? 2 : 0);
+    return song_menu_link_base(d) + (song_menu_local(d) ? 2 : 0) + 1; /* I1388L: Rate is the last item */
+}
+
+/* I1388L: the Rate item opens step 7, No Rating then 1..5 stars, and rates the menu's song without playing it. */
+static int song_menu_rate_k(const desk* d) { return song_menu_count(d) - 1; }
+
+static const char* rate_menu_label(int32_t k) {
+    static const char* const lab[6] = {"No Rating", "1 Star", "2 Stars", "3 Stars", "4 Stars", "5 Stars"};
+    return k >= 0 && k < 6 ? lab[k] : "";
 }
 
 static const char* song_menu_label(const desk* d, int32_t k) {
+    if (k == song_menu_rate_k(d)) {
+        return "Rate";
+    }
     if (song_menu_local(d) && k >= song_menu_link_base(d)) {
         return sel_uim_link_label((uint32_t)(k - song_menu_link_base(d)));
     }
@@ -3434,6 +3497,9 @@ static int32_t song_menu_n(const desk* d) {
     }
     if (d->sm_step == 2) {
         return 3;
+    }
+    if (d->sm_step == 7) { /* I1388L: No Rating, 1..5 stars */
+        return 6;
     }
     if (d->sm_step == 6) { /* I1440n2: All Tags plus the page's tags */
         return (int32_t)tag_menu_count(d) + 1;
@@ -3724,7 +3790,7 @@ static void song_menu_draw(desk* d) {
         for (k = 0; k < n; k++) {
             sel_gui_rect m = song_menu_item_rect(d, k);
             int lit = song_menu_key_valid(d) ? k == d->sm_key : hover_weight(d, m) > 0; /* I1150: the key highlight wins until the pointer moves */
-            const char* label = d->sm_step == 0 ? song_menu_label(d, k) : d->sm_step == 2 ? sel_uim_scope_label((uint32_t)k)
+            const char* label = d->sm_step == 0 ? song_menu_label(d, k) : d->sm_step == 7 ? rate_menu_label(k) : d->sm_step == 2 ? sel_uim_scope_label((uint32_t)k)
                               : d->sm_step == 3 ? sel_uim_plmenu_label(sel_uim_plmenu_action(d->sm_pl_folder, (uint32_t)k)) : "New Playlist...";
             hover_reg(d, m);
             if (d->sm_step == 6) { /* I1440n2: All Tags, then the page's tags; the active one is accented and checked */
@@ -4359,7 +4425,7 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
         return 0;
     }
     if (d->sm_open) {
-        int32_t k, n = d->sm_step == 0 ? song_menu_count(d) : d->sm_step == 2 ? 3 : d->sm_step == 3 || d->sm_step == 5 || d->sm_step == 6 || d->sm_step == 1 ? song_menu_n(d) : 8;
+        int32_t k, n = d->sm_step == 0 ? song_menu_count(d) : d->sm_step == 2 ? 3 : d->sm_step == 3 || d->sm_step == 5 || d->sm_step == 6 || d->sm_step == 7 || d->sm_step == 1 ? song_menu_n(d) : 8;
         int keep = 0;
         if (d->sm_step == 4) { /* I611: the library sort and view menu: sort rows pick a sort, the strip a view, headers and the separator stay */
             for (k = 0; k < 8; k++) {
@@ -4392,6 +4458,23 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
         for (k = 0; k < n; k++) {
             if (!in_rect(song_menu_item_rect(d, k), ev->x, ev->y)) {
                 continue;
+            }
+            if (d->sm_step == 0 && k == song_menu_rate_k(d)) { /* I1388L: Rate opens the stars step */
+                d->sm_step = 7;
+                keep = 1;
+                break;
+            }
+            if (d->sm_step == 7) { /* I1388L: rate the menu's song; nothing plays */
+                char verb[16];
+                snprintf(verb, sizeof verb, "RATE %d", (int)k);
+                desk_send_path(d, verb, d->sm_ref.path);
+                for (uint32_t ri = 0; ri < d->rate_n; ri++) { /* the row's own marks show it at once */
+                    if (d->rate_rows[ri].slot != NULL && strcmp(d->rate_rows[ri].key, d->sm_ref.path) == 0) *d->rate_rows[ri].slot = (uint8_t)k;
+                }
+                desk_toast(d, k == 0 ? "Rating removed" : "Rated");
+                d->sm_open = 0;
+                draw_home(d);
+                return 1;
             }
             if (d->sm_step == 6) { /* I1440n2: a tag pick (or All Tags) filters the page; the engine republishes the order */
                 const char* nm = k == 0 ? NULL : tag_menu_name(d, (uint32_t)k - 1u);
@@ -5748,6 +5831,8 @@ static void pls_free(desk* d) {
     d->col_av_w = 0;
     free(d->col_plays);
     d->col_plays = NULL;
+    free(d->col_stars);
+    d->col_stars = NULL;
     d->pls_cols_ok = 0u;
     free(d->pls_buf);
     free(d->pls_off);
@@ -5963,6 +6048,9 @@ static void pls_reload_run(desk* d) {
                 n++;
             }
             buf[len] = '\0';
+            if (pg->stars != NULL && ns > 0u && (d->col_stars = (uint8_t*)malloc(ns)) != NULL) { /* I1388L: the stars column */
+                memcpy(d->col_stars, pg->stars, ns);
+            }
             snprintf(d->pls_name, sizeof d->pls_name, "%s", pg->title);
             d->col_ready = 1;
             snprintf(d->col_sub, sizeof d->col_sub, "%s", pg->sub);
@@ -6928,7 +7016,7 @@ static int col_src_click(desk* d, sel_gui_rect mn, int32_t x, int32_t y) {
  * Played column. One spec table and the shared splitter sel_uim_cols_split (design 2026-11-05-I1079 section 3.2): the title takes 45
  * parts, the artist 28, the album 27 of the room left after the number and the Plays slot; a column no row of the list has content
  * for is absent (width 0, no gap) and gives its room to the others. The presence flags are cached until the list or its briefs change. */
-enum { PLS_C_LEAD, PLS_C_TITLE, PLS_C_ARTIST, PLS_C_ALBUM, PLS_C_TAIL, PLS_C_N };
+enum { PLS_C_LEAD, PLS_C_TITLE, PLS_C_ARTIST, PLS_C_ALBUM, PLS_C_TAIL, PLS_C_RATE, PLS_C_N }; /* I1388L: Rating last, so the trace's column indices stay */
 
 static void pls_cols_scan(desk* d) {
     uint32_t i;
@@ -6953,6 +7041,7 @@ static void pls_cols(desk* d, int32_t row_w, int32_t* x, int32_t* w) {
     c[PLS_C_ARTIST].weight = d->pls_has_artist ? 28 : 0;
     c[PLS_C_ALBUM].weight = d->pls_has_album ? 27 : 0;
     c[PLS_C_TAIL].fixed = d->pls_has_tail ? lpx(d, d->col_kind == (uint32_t)SEL_LIB_ITEM_RECENT ? 168 : 120) : 0;
+    c[PLS_C_RATE].fixed = d->col_stars != NULL ? lpx(d, RATE_COL_W) : 0;
     (void)sel_uim_cols_split(row_w, 0, c, PLS_C_N, x, w);
 }
 
@@ -7148,6 +7237,8 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
         if (e != NULL) {
             e->ref.ctx_pos = pos;
         }
+        int32_t cx[PLS_C_N], cw[PLS_C_N];
+        pls_cols(d, r.w, cx, cw);
         fill = list_row_fill(d, r, (int32_t)pos == d->col_focus); /* I678f2, I690b: focus, hover, or both */
         if (fill != 0u) {
             sel_gui_round_rect(d->canvas, r, rad, fill);
@@ -7183,12 +7274,15 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
                 n = strftime(pl, sizeof pl, "Played %Y-%m-%d", &tmv);
             }
             if (n > 0u) {
-                draw_text(d, rect_of(r.x + r.w - lpx(d, 168), r.y, lpx(d, 156), r.h), pl, 0, 13, muted); /* the tail column of pls_cols */
+                draw_text(d, rect_of(r.x + cx[PLS_C_TAIL], r.y, cw[PLS_C_TAIL] - lpx(d, 12), r.h), pl, 0, 13, muted); /* the tail column of pls_cols */
             }
         } else if (d->col_kind != 0u && d->col_kind != (uint32_t)SEL_LIB_ITEM_RECENT && d->col_plays != NULL && d->col_plays[i] > 0u) { /* the Plays column */
             char pl[24];
             snprintf(pl, sizeof pl, "%u plays", (unsigned)d->col_plays[i]);
-            draw_text(d, rect_of(r.x + r.w - lpx(d, 120), r.y, lpx(d, 108), r.h), pl, 0, 13, muted);
+            draw_text(d, rect_of(r.x + cx[PLS_C_TAIL], r.y, cw[PLS_C_TAIL] - lpx(d, 12), r.h), pl, 0, 13, muted);
+        }
+        if (d->col_stars != NULL && cw[PLS_C_RATE] > 0) { /* I1388L: the row's rating, clickable without playing the row */
+            rate_row_draw(d, r.x + cx[PLS_C_RATE] + lpx(d, 8), r.y + r.h / 2, pls_key(d, i), d->col_stars[i], &d->col_stars[i]);
         }
     }
     for (slot = 0; d->drl_n > 0u && d->pls_scroll + slot < drl_rows(d) && pls_row_visible(d, mn, slot); slot++) { /* I790: the drill level rows */
@@ -13526,6 +13620,7 @@ static void draw_home_content(desk* d) {
     const char** akeys = NULL;
     uint32_t akn = 0;
     d->sm_n = 0;
+    d->rate_n = 0u;
     d->row_more_hover = 0u;
     np_title_reg(d);
     hover_prune(d, region_rect(d, "main")); /* the main region lists its controls afresh: a page change leaves none behind */
@@ -14362,16 +14457,14 @@ static int desk_click(desk* d, int32_t x, int32_t y) {
         }
         return 1;
     }
-    for (i = 0; d->np_draws > 0u && i < 5u; i++) {
-        if (in_rect(d->np_rate[i], x, y)) {
-            if (d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, sel_engine_state(d->engine)->song.path)) {
-                acct_open(d, "Log in to send this rating to the DEViLBOX server."); /* I1469: the rating still lands locally */
-            }
-            char line[16];
-            /* The mark of the stored rating clicked again takes the rating back (I306). */
-            sel_uim_rate_line(d->np_rating > 0 ? (uint32_t)d->np_rating : 0u, i + 1u, line, sizeof line);
-            return desk_send(d, line);
+    if (d->np_draws > 0u && (i = rate_marks_hit(d->np_rate, x, y)) > 0u) {
+        if (d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, sel_engine_state(d->engine)->song.path)) {
+            acct_open(d, "Log in to send this rating to the DEViLBOX server."); /* I1469: the rating still lands locally */
         }
+        char line[16];
+        /* The mark of the stored rating clicked again takes the rating back (I306). */
+        sel_uim_rate_line(d->np_rating > 0 ? (uint32_t)d->np_rating : 0u, i, line, sizeof line);
+        return desk_send(d, line);
     }
     if (!d->home || d->songs || d->open_tile > 0 || x < mn.x || y < mn.y || x >= mn.x + mn.w || y >= mn.y + mn.h) {
         return 0;
@@ -15810,26 +15903,8 @@ static void draw_nowplaying(desk* d) {
     d->np_inset_r = pn.x + pn.w - (d->np_add.w > 0 ? d->np_add.x + d->np_add.w : d->np_title.x + d->np_title.w);
     d->np_liked = liked;
     sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_HEART, d->np_like, ic, row_ink(d, d->np_like, liked ? accent : muted));
-    for (k = 0; k < 5u; k++) {
-        int32_t m = lpx(d, 12);
-        d->np_rate[k] = rect_of(pn.x + sp + ic + lpx(d, 12) + (int32_t)k * (m + lpx(d, 6)), y + (ic - m) / 2, m, m);
-    }
-    {
-        /* I1388: hovering mark N previews the rating N, so marks 1..N light together; leaving restores the stored rating. */
-        int32_t hot = -1;
-        for (k = 0; k < 5u; k++) {
-            if (d->hover_box.w > 0 && rect_same(d->hover_box, d->np_rate[k])) hot = (int32_t)k;
-        }
-        for (k = 0; k < 5u; k++) {
-            int32_t m = d->np_rate[k].w;
-            /* A rating mark lights under the pointer (I357): a lit mark brightens like an accent fill, an empty one warms to muted. */
-            hover_reg(d, d->np_rate[k]);
-            sel_gui_round_rect(d->canvas, d->np_rate[k], m / 2,
-                               (int32_t)k <= hot ? hover_fill_of(d, d->np_rate[hot], accent)
-                               : (int32_t)k < rating ? accent
-                                                     : ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]));
-        }
-    }
+    rate_marks_layout(d, pn.x + sp + ic + lpx(d, 12), y + ic / 2, d->np_rate);
+    rate_marks_draw(d, d->np_rate, rating); /* I1388: hovering mark N previews the rating N */
     y += ic + sp;
     /* The visualizer strip (DUI-P4-11): the selected viz plugin's picture of the newest frame. */
     d->np_viz = rect_of(pn.x + sp, y, side, lpx(d, 72));
@@ -18116,6 +18191,32 @@ static void select_sync(desk* d) {
     }
 }
 
+/* I1388L: a click on a list row's rating mark rates that song (the same mark again takes the rating back, I306) and stops there: the row is
+ * neither selected nor played. */
+static int rate_row_pointer(desk* d, const sel_gui_input* ev) {
+    uint32_t i, k;
+    if (ev->kind != SEL_GUI_IN_CLICK || ev->button != 0u) {
+        return 0;
+    }
+    for (i = 0; i < d->rate_n; i++) {
+        if ((k = rate_marks_hit(d->rate_rows[i].r, ev->x, ev->y)) > 0u) {
+            char line[16];
+            if (d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, d->rate_rows[i].key)) {
+                acct_open(d, "Log in to send this rating to the DEViLBOX server."); /* I1469: the rating still lands locally */
+            }
+            sel_uim_rate_line(d->rate_rows[i].stars, k, line, sizeof line);
+            desk_send_path(d, line, d->rate_rows[i].key);
+            if (d->rate_rows[i].slot != NULL) {
+                *d->rate_rows[i].slot = (uint8_t)strtoul(line + 5, NULL, 10);
+            }
+            d->rate_clicks++;
+            draw_home(d);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int select_pointer(desk* d, const sel_gui_input* ev) {
     uint32_t i;
     if (ev->kind != SEL_GUI_IN_CLICK || ev->button != 0u || add_mode(d)) {
@@ -18276,6 +18377,9 @@ static int desk_pointer_view(desk* d, const sel_gui_input* ev) {
         return 1;
     }
     if (d->sm_open && ev->kind == SEL_GUI_IN_DRAG) { /* I1147: an open menu level (every sm_step, the Add to Playlist submenu included) is modal: a drag does not reach the rows behind it */
+        return 1;
+    }
+    if (rate_row_pointer(d, ev)) {
         return 1;
     }
     if (select_pointer(d, ev)) {
