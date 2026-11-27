@@ -424,8 +424,11 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
         return NULL;
     case SEL_COLL_ALBUMS: return kind == SEL_LIB_ITEM_ARTIST ? ALBUM_COLS " WHERE a.artist=?1 COLLATE NOCASE" NEWEST : NULL;
     case SEL_COLL_APPEARS:
+        /* I1417s: the artist's album names come from one songs_artist_nocase seek. The old per-album EXISTS probed songs_album by
+         * name for every album and filtered the artist NOCASE row by row (its index column is BINARY): 340 ms CPU, 0.6-2.4 s on the
+         * real 677k-song library, run on the worker before the songs shelf, so the page sat on its skeleton. albums.name is NOT NULL. */
         return kind == SEL_LIB_ITEM_ARTIST
-                   ? ALBUM_COLS " WHERE IFNULL(a.artist,'')<>?1 COLLATE NOCASE AND EXISTS (SELECT 1 FROM songs s WHERE s.album IS a.name AND s.artist=?1 COLLATE NOCASE)" NEWEST
+                   ? ALBUM_COLS " WHERE IFNULL(a.artist,'')<>?1 COLLATE NOCASE AND a.name IN (SELECT album FROM songs WHERE artist=?1 COLLATE NOCASE)" NEWEST
                    : NULL;
     case SEL_COLL_MORE:
         return kind == SEL_LIB_ITEM_ALBUM
