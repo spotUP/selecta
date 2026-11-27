@@ -1,4 +1,5 @@
 /* I1306b: collection page song titles from one posted song_briefs read: see include/selecta/uimodel/briefs.h. */
+#include <stdlib.h>
 #include <string.h>
 #include <selecta/uimodel/briefs.h>
 
@@ -72,4 +73,61 @@ const char* sel_uim_briefs_field(const sel_uim_briefs* b, const sel_collection_p
 
 const char* sel_uim_briefs_title(const sel_uim_briefs* b, const sel_collection_page* pg, uint32_t row) {
     return sel_uim_briefs_field(b, pg, row, (uint32_t)SEL_UIM_BRIEF_TITLE);
+}
+
+static const char* col_tile_name(const char* path) {
+    const char* n = path;
+    for (; *path != '\0'; path++) {
+        if (*path == '/' || *path == ':') {
+            n = path + 1;
+        }
+    }
+    return n;
+}
+
+size_t sel_uim_col_tile_rows(const sel_collection_page* pg, const sel_uim_briefs* b, uint32_t base, uint32_t cap, sel_view_row* out,
+                             char (*text)[128]) {
+    uint32_t shown, k;
+    if (pg == NULL || pg->rows == NULL || out == NULL || text == NULL) {
+        return 0u;
+    }
+    shown = pg->order != NULL ? pg->shown : pg->songs;
+    for (k = 0; k < cap && base + k < shown; k++) {
+        uint32_t stored = pg->order != NULL ? pg->order[base + k] : base + k, i;
+        const char* path = pg->rows;
+        const char* t;
+        sel_view_row* r = &out[k];
+        if (stored >= pg->songs) {
+            break;
+        }
+        for (i = 0; i < stored && *path != '\0'; i++) {
+            path += strlen(path) + 1u;
+            path += strlen(path) + 1u;
+        }
+        memset(r, 0, sizeof *r);
+        r->kind = (uint32_t)SEL_ROW_HOME;
+        r->id = base + k;
+        r->key = r->art_ref = path;
+        t = sel_uim_briefs_title(b, pg, stored);
+        strncpy(text[k], t != NULL ? t : col_tile_name(path), 127u);
+        text[k][127] = '\0';
+        r->text = text[k];
+        r->artist = sel_uim_briefs_field(b, pg, stored, (uint32_t)SEL_UIM_BRIEF_ARTIST);
+        t = sel_uim_briefs_field(b, pg, stored, (uint32_t)SEL_UIM_BRIEF_ALBUM_ID);
+        r->art_id = t != NULL ? (uint32_t)strtoul(t, NULL, 10) : 0u;
+    }
+    return k;
+}
+
+uint32_t sel_uim_col_tile_base(uint32_t cur, uint32_t shown, uint32_t cap) {
+    uint32_t base;
+    if (cap == 0u || shown <= cap) {
+        return 0u;
+    }
+    base = cur > cap / 2u ? cur - cap / 2u : 0u;
+    return base + cap > shown ? shown - cap : base;
+}
+
+uint32_t sel_uim_col_view_parse(const char* pref) {
+    return pref != NULL && pref[0] >= '0' && pref[0] <= '2' && pref[1] == '\0' ? (uint32_t)(pref[0] - '0') : 0u;
 }

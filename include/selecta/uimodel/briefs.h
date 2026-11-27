@@ -54,6 +54,19 @@ const char* sel_uim_briefs_title(const sel_uim_briefs* b, const sel_collection_p
 /* String `field` (SEL_UIM_BRIEF_*) of stored song row `row` of pg; NULL as for the title, or when the song has none. */
 const char* sel_uim_briefs_field(const sel_uim_briefs* b, const sel_collection_page* pg, uint32_t row, uint32_t field);
 
+/* I1388L-MUIGRID E1: the shared tile rows of a collection page for Grid and Cover Flow (Mac, text and MUI use one builder). Fills up to `cap`
+ * rows from shown index `base` through pg->order: kind SEL_ROW_HOME, id = shown index, key = art_ref = the song path, text = briefs title else
+ * the file name (copied into text[k], 128 bytes each), artist and art_id from the briefs. Returns the rows filled. Pure, no allocation;
+ * `b` may be NULL or not yet landed (file names, no art). */
+size_t sel_uim_col_tile_rows(const sel_collection_page* pg, const sel_uim_briefs* b, uint32_t base, uint32_t cap, sel_view_row* out,
+                             char (*text)[128]);
+/* The window start so shown index `cur` sits inside a `cap` window over `shown` rows (clamped at both ends). */
+uint32_t sel_uim_col_tile_base(uint32_t cur, uint32_t shown, uint32_t cap);
+
+/* I1388L-MUIGRID 6a answer 4: the collection style (0 List, 1 Grid, 2 Cover Flow) as the shared pref ui.collection_view ("0".."2"); out of
+ * range or malformed text gives 0. */
+uint32_t sel_uim_col_view_parse(const char* pref);
+
 #ifdef __cplusplus
 }
 #endif

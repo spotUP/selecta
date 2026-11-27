@@ -61,6 +61,36 @@ int main(void) {
     CHECK(sel_uim_briefs_title(NULL, &pg, 0) == NULL);
     /* the buffer bound per song is the desktop's */
     CHECK(sel_uim_briefs_cap(&pg) == 3u * 448u + 16u && sel_uim_briefs_cap(NULL) == 0u);
+    /* I1388L-MUIGRID E1: shown-order tile rows, title fallback to the file name, album id, windows */
+    {
+        static const char ans2[] = "T0\0A0\0\0" "5\0\0\0" "\0\0\0\0\0\0" "T2\0A2\0\0" "9\0\0\0";
+        uint32_t ord[3] = {2u, 0u, 1u};
+        sel_view_row rows[4];
+        char txt[4][128];
+        size_t n;
+        pg.rows = "dir/a.mod\0" "0\0b:b.mod\0" "0\0c.mod\0" "0\0";
+        pg.order = ord;
+        pg.shown = 3u;
+        b.buf = (char*)ans2;
+        b.cap = sizeof ans2;
+        n = sel_uim_col_tile_rows(&pg, &b, 0u, 4u, rows, txt);
+        CHECK(n == 3u && strcmp(rows[0].text, "T2") == 0 && rows[0].art_id == 9u && strcmp(rows[0].key, "c.mod") == 0);
+        CHECK(strcmp(rows[1].text, "T0") == 0 && rows[1].art_id == 5u && strcmp(rows[1].artist, "A0") == 0 && rows[1].id == 1u);
+        CHECK(strcmp(rows[2].text, "b.mod") == 0 && rows[2].artist == NULL && rows[2].art_id == 0u && rows[2].kind == (uint32_t)SEL_ROW_HOME);
+        pg.shown = 2u; /* a filter hides the last shown row */
+        CHECK(sel_uim_col_tile_rows(&pg, &b, 0u, 4u, rows, txt) == 2u);
+        CHECK(sel_uim_col_tile_rows(&pg, &b, 1u, 1u, rows, txt) == 1u && strcmp(rows[0].text, "T0") == 0 && rows[0].id == 1u);
+        CHECK(sel_uim_col_tile_rows(&pg, &b, 2u, 4u, rows, txt) == 0u);
+        pg.shown = 0u;
+        CHECK(sel_uim_col_tile_rows(&pg, &b, 0u, 4u, rows, txt) == 0u);
+        pg.order = NULL;
+        pg.songs = 0u;
+        CHECK(sel_uim_col_tile_rows(&pg, NULL, 0u, 4u, rows, txt) == 0u);
+        CHECK(sel_uim_col_tile_base(0u, 200u, 64u) == 0u && sel_uim_col_tile_base(100u, 200u, 64u) == 68u);
+        CHECK(sel_uim_col_tile_base(199u, 200u, 64u) == 136u && sel_uim_col_tile_base(5u, 10u, 64u) == 0u);
+        CHECK(sel_uim_col_view_parse("2") == 2u && sel_uim_col_view_parse("3") == 0u && sel_uim_col_view_parse("12") == 0u &&
+              sel_uim_col_view_parse(NULL) == 0u);
+    }
     if (g_fail == 0) {
         printf("uim_briefs_ok\n");
     }
