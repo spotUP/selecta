@@ -1186,6 +1186,10 @@ sel_file_stream* sel_file_stream_open(const sel_host* host, const char* path, ui
     want = sel_stream_head_want(first, got, s->size, SEL_FILE_HEAD_MAX);
     *head = (uint8_t*)host->mem_alloc(host, want + 1u, SEL_MEM_FAST);
     if (*head == NULL || fseek(s->f, 0, SEEK_SET) != 0) {
+        if (*head != NULL) {
+            host->mem_free(host, *head);
+            *head = NULL;
+        }
         sel_file_stream_close(s);
         return NULL;
     }

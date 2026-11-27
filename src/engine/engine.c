@@ -3369,6 +3369,10 @@ static uint8_t* pi_decode_song(sel_engine* e, uint32_t idx, const char* path, co
         return NULL;
     }
     *fs = sel_file_stream_open(e->host, tmp, &head, headn);
+    if (*fs != NULL && head == NULL) { /* the caller only keeps fs with the head it probes */
+        sel_file_stream_close(*fs);
+        *fs = NULL;
+    }
     return *fs != NULL ? head : NULL;
 }
 

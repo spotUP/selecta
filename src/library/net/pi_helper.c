@@ -318,7 +318,7 @@ int sel_pi_tls_url(char* out, size_t n, const char* url, int pi_tls_on, const ch
  * sees either the old route, the new one or the direct path, never half an address. */
 static struct {
     volatile int usable;
-    char addr[16];
+    char addr[sizeof g_cache[0].addr]; /* every address sel_pi_available takes, raspberrypi.local included */
     unsigned port;
     char key[128];
 } g_tls;
@@ -344,6 +344,8 @@ int sel_pi_tls_usable(void) {
     return g_tls.usable;
 }
 
-int sel_pi_tls_route(char* out, size_t n, const char* url) {
-    return tls_rewrite(out, n, url, g_tls.usable, g_tls.addr, g_tls.port, g_tls.key);
+int sel_pi_tls_route(char* out, size_t n, const char* method, const char* url) {
+    /* /fetch answers GET only (tools/pi/pi_routes.py has no HEAD), so every other method stays direct */
+    return tls_rewrite(out, n, url, g_tls.usable && method != NULL && strcmp(method, "GET") == 0, g_tls.addr, g_tls.port,
+                       g_tls.key);
 }
