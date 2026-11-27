@@ -296,6 +296,8 @@ typedef struct desk {
     char empty_text[64];     /* the one-line empty state the last page frame drew; empty when it drew none */
     uint32_t pl_draws, pl_rows, pl_cmds, folder_opens; /* frames drawn (sentinel), rows in the last one, verbs sent, folders source opens */
     uint32_t pl_sel_kind, pl_sel_id; /* the selected row: SEL_ROW_FOLDER or SEL_ROW_PLAYLIST and its database id (0 = none) */
+    uint32_t col_view;       /* I1388L-VIEW: how a collection's songs draw: 0 List, 1 Grid, 2 Cover Flow (the chooser's segment + 1, List last) */
+    uint32_t col_cur;        /* I1388L-VIEW: the selected tile in the Grid and Cover Flow views of a collection */
     uint32_t col_kind;       /* I678f: 0 = a playlist, else SEL_LIB_ITEM_ALBUM / ARTIST / COMPOSER / RECENT / LOCAL / SOURCE, or COL_LIKED for Liked Songs (whose engine kind is 0): the kind the collection page shows (pls_id is COL_KIND_ID then) */
     char col_sub[96];        /* the album's artist (the side item's sub) */
     uint32_t col_year;       /* the album's year (0 unknown) */
@@ -505,6 +507,7 @@ typedef struct desk {
     sel_gui_rect browse_rect[48];                  /* I615c: the tile rects of the last frame (hit test and the "browse" input verb) */
     uint32_t search_grid_draws, search_flow_draws; /* I615b: search frames drawn as the tile grid / the cover flow */
     uint32_t home_chip;      /* the Home format chip in force: 0 All, 1 Music, 2 Modules, 3 Chiptunes (I678j) */
+    uint32_t search_rsort;   /* I1388L-VIEW: 1 when the Search results are sorted by rating within each group */
     uint32_t search_chan;    /* I774n R9: the Channels chip state: 0 Any, 1 four, 2 more than four, 3 fewer than four */
     uint32_t search_facet;   /* I1456: the facet chips in force, a bit set: 0 All, 1 Songs, 2 Albums, 4 Artists; several may be on (union) */
     uint32_t badge_drawn;    /* I1020: the source badges the last Search frame painted (one per result row); badge_text keeps the first 16 names for the dump */
@@ -5299,11 +5302,6 @@ static int lib_style_below(desk* d) {
     return lib_style_right(d, mn) - w < lib_tabs_end(d, mn) + lpx(d, LIB_STYLE_TAB_GAP);
 }
 
-/* The label box width of segment i as laid out: 0 in the compact chooser. */
-static int32_t lib_style_text_w(desk* d, sel_gui_rect mn, uint32_t i) {
-    return lib_style_compact(d, mn) ? 0 : lib_style_label_w(d, i);
-}
-
 static sel_gui_rect lib_style_rect(desk* d, sel_gui_rect mn, uint32_t i) {
     int32_t gap = lpx(d, LIB_STYLE_GAP), lead = lpx(d, LIB_STYLE_PAD) + lpx(d, LIB_STYLE_ICON), x = lib_style_right(d, mn), w = 0;
     int compact = lib_style_compact(d, mn);
@@ -5313,6 +5311,23 @@ static sel_gui_rect lib_style_rect(desk* d, sel_gui_rect mn, uint32_t i) {
         x -= w + (k + 1u < (uint32_t)LIB_STYLES ? gap : 0);
     }
     return rect_of(x, mn.y + lib_tab_y(d) + lib_style_row_h(d), w, lpx(d, LIB_TAB_H));
+}
+
+/* I1388L-VIEW: the same chooser at the right end of another page's tool row (the Search chips, a collection's action row), ending at
+ * `right`: labelled when that fits right of `left`, else icons alone. */
+static sel_gui_rect page_style_rect(desk* d, int32_t left, int32_t right, int32_t y, int32_t h, uint32_t i) {
+    int32_t gap = lpx(d, LIB_STYLE_GAP), lead = lpx(d, LIB_STYLE_PAD) + lpx(d, LIB_STYLE_ICON), x = right, w = 0, full = 0;
+    uint32_t k;
+    int compact;
+    for (k = 0; k < (uint32_t)LIB_STYLES; k++) {
+        full += lead + lib_style_label_w(d, k) + (k > 0u ? gap : 0);
+    }
+    compact = right - full < left;
+    for (k = LIB_STYLES; k-- > i;) {
+        w = lead + (compact ? lpx(d, LIB_STYLE_PAD) : lib_style_label_w(d, k));
+        x -= w + (k + 1u < (uint32_t)LIB_STYLES ? gap : 0);
+    }
+    return rect_of(x, y, w, h);
 }
 
 /* I315: while a scan runs the Add Folder button gives way to the file being added and a progress bar. Same row and
@@ -6230,6 +6245,7 @@ static void pls_open(desk* d, uint32_t id, const char* name) {
     d->pl_sel_id = id;
     d->pl_edit = 0;
     d->col_sort = 0u; /* I678e: a collection opens in its own order, unfiltered */
+    d->col_cur = 0u;  /* I1388L-VIEW: the view style is kept, the selected tile starts at the first song */
     d->col_tag[0] = '\0';
     d->col_qlen = 0u;
     d->col_q[0] = '\0';
@@ -6340,6 +6356,25 @@ static sel_gui_rect col_tag_rect(desk* d, sel_gui_rect mn) {
 static int col_tag_shown(const desk* d) {
     const sel_collection_page* pg = sel_engine_state(d->engine)->collection;
     return d->col_tag[0] != '\0' || (pg != NULL && pg->tags[0] != '\0');
+}
+
+/* I1388L-VIEW: the List / Grid / Cover Flow chooser on a song collection's action row (a source page lists folders, a drill level
+ * groups, so neither has one). The chooser is the Library's; the style is the page's own, kept while other collections open. */
+static int col_view_shown(const desk* d) {
+    return col_tools_shown(d) && d->col_kind != (uint32_t)SEL_LIB_ITEM_SOURCE && d->drl_n == 0u;
+}
+
+static int col_tiles_on(const desk* d) {
+    return col_view_shown(d) && d->col_view != 0u;
+}
+
+static uint32_t col_view_selected(const desk* d) {
+    return d->col_view == 0u ? 2u : d->col_view - 1u;
+}
+
+static sel_gui_rect col_style_rect(desk* d, sel_gui_rect mn, uint32_t i) {
+    sel_gui_rect s = col_tag_shown(d) ? col_tag_rect(d, mn) : col_sort_rect(d, mn);
+    return page_style_rect(d, s.x + s.w + lpx(d, LIB_STYLE_TAB_GAP), mn.x + mn.w - lpx(d, HOME_MARGIN), s.y, s.h, i);
 }
 
 static sel_gui_rect col_find_rect(desk* d, sel_gui_rect mn) {
@@ -7083,6 +7118,57 @@ static void pls_link_rects(desk* d, sel_gui_rect r, uint32_t i, sel_gui_rect* ar
     }
 }
 
+static void draw_style_segs(desk* d, const sel_gui_rect* r, uint32_t sel);
+static void draw_grid_rows(desk* d, sel_gui_rect mn, const sel_view_state* v, int32_t y0, int lib_reg);
+static void draw_flow_rows(desk* d, sel_gui_rect mn, const sel_view_state* v, int32_t body_y, int lib_reg);
+
+/* I1388L-VIEW: the collection's songs, in the shown order, as Grid or Cover Flow tiles through the Library renderers. */
+static void draw_col_tiles(desk* d, sel_gui_rect mn, int32_t y0) {
+    static sel_view_row tiles[SEL_VIEW_WINDOW_MAX]; /* off the stack; the draw runs on the UI thread only */
+    sel_view_state fv;
+    uint32_t n = col_song_rows(d), k;
+    if (n > (uint32_t)SEL_VIEW_WINDOW_MAX) {
+        n = (uint32_t)SEL_VIEW_WINDOW_MAX;
+    }
+    for (k = 0; k < n; k++) {
+        uint32_t i = d->pls_ord[k];
+        memset(&tiles[k], 0, sizeof tiles[k]);
+        tiles[k].kind = (uint32_t)SEL_ROW_HOME;
+        tiles[k].id = k;
+        tiles[k].key = tiles[k].art_ref = pls_key(d, i);
+        tiles[k].text = d->pls_title[i];
+        if (d->pls_meta != NULL) {
+            tiles[k].artist = d->pls_meta[i].artist[0] != '\0' ? d->pls_meta[i].artist : NULL;
+            tiles[k].art_id = d->pls_meta[i].album_id;
+        }
+    }
+    if (d->col_cur >= n) {
+        d->col_cur = n > 0u ? n - 1u : 0u;
+    }
+    memset(&fv, 0, sizeof fv);
+    fv.rows = tiles;
+    fv.row_n = fv.row_count = n;
+    fv.cursor = d->col_cur;
+    if (d->col_view == 1u) {
+        fv.style = (uint32_t)SEL_VIEW_STYLE_GRID;
+        draw_grid_rows(d, mn, &fv, y0, 0);
+    } else {
+        fv.style = (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
+        draw_flow_rows(d, mn, &fv, y0, 0);
+    }
+}
+
+/* Move the collection's selected tile to g; the Cover Flow glides there like the Library's (I1473g8b5). */
+static void col_tile_go(desk* d, uint32_t g) {
+    if (d->col_view == 2u) {
+        d->flow_from = sel_uim_flow_centre_q16(d->flow_from, d->col_cur, sel_gui_tween_value(&d->tl, ANIM_KEY_FLOW, 65536));
+        desk_tween(d, ANIM_KEY_FLOW, SEL_GUI_ANIM_NORMAL_MS, SEL_GUI_EASE_OUT);
+    }
+    d->col_cur = g;
+    d->repaint = 1;
+    d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+}
+
 static void draw_playlist_page(desk* d, sel_gui_rect mn) {
     uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
     uint32_t surf = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]), accent = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]);
@@ -7200,6 +7286,14 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
             sel_uim_tagchip_label(d->col_tag, tl, sizeof tl);
             draw_button(d, col_tag_rect(d, mn), on ? accent : surf, tl, 13, on ? ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]) : text);
         }
+        if (col_view_shown(d)) { /* I1388L-VIEW */
+            sel_gui_rect vr[LIB_STYLES];
+            uint32_t vi;
+            for (vi = 0; vi < (uint32_t)LIB_STYLES; vi++) {
+                vr[vi] = col_style_rect(d, mn, vi);
+            }
+            draw_style_segs(d, vr, col_view_selected(d));
+        }
         if (col_field_shown(d)) {
             sel_gui_round_rect(d->canvas, fr, rad, surf);
             draw_text(d, rect_of(fr.x + lpx(d, 12), fr.y, fr.w - lpx(d, 24), fr.h), d->col_qlen > 0u ? d->col_q : "Search in this collection", 0, 13, d->col_qlen > 0u ? text : muted);
@@ -7227,7 +7321,11 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
             d->skel_rows++;
         }
     }
-    for (slot = 0; d->skel_rows == 0u && d->pls_scroll + slot < col_song_rows(d) && pls_row_visible(d, mn, slot); slot++, shown++) {
+    if (d->skel_rows == 0u && col_tiles_on(d)) {
+        draw_col_tiles(d, mn, pls_row_rect(d, mn, 0).y);
+        shown = col_song_rows(d);
+    }
+    for (slot = 0; d->skel_rows == 0u && !col_tiles_on(d) && d->pls_scroll + slot < col_song_rows(d) && pls_row_visible(d, mn, slot); slot++, shown++) {
         uint32_t pos = d->pls_scroll + slot, i = d->pls_ord[pos];
         sel_gui_rect r = pls_row_rect(d, mn, slot);
         int playing = song_playing(d, pls_key(d, i)); /* I690 */
@@ -7319,7 +7417,7 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
         draw_text(d, rect_of(r.x + lpx(d, 12), r.y, r.w - lpx(d, 200), r.h), lab, 0, 14, row_ink(d, r, text));
         draw_text(d, rect_of(r.x + r.w - lpx(d, 168), r.y, lpx(d, 156), r.h), cnt, 0, 13, muted);
     }
-    if (d->col_kind != 0u) {
+    if (d->col_kind != 0u && !col_tiles_on(d)) {
         col_draw_shelves(d, mn, text, muted);
     }
     if (d->pls_n == 0u && d->col_kind == 0u) {
@@ -7493,6 +7591,24 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
             d->uim.dirty |= SEL_UIM_DIRTY_ALL;
             if (on) {
                 d->pl_edit = 0;
+                return 1;
+            }
+        }
+    }
+    if (col_view_shown(d)) { /* I1388L-VIEW: the view chooser; in Cover Flow a side cover moves the flow to it */
+        uint32_t vi;
+        for (vi = 0; vi < (uint32_t)LIB_STYLES; vi++) {
+            if (in_rect(col_style_rect(d, mn, vi), ev->x, ev->y)) {
+                d->col_view = vi == 2u ? 0u : vi + 1u;
+                d->repaint = 1;
+                d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+                return 1;
+            }
+        }
+        if (d->col_view == 2u) {
+            int32_t g = sel_uim_flow_hit(d->flow_cv, d->flow_rec_n, ev->x, ev->y, 0);
+            if (g >= 0 && (uint32_t)g != d->col_cur) {
+                col_tile_go(d, (uint32_t)g);
                 return 1;
             }
         }
@@ -11536,27 +11652,37 @@ static uint32_t lib_style_selected(const sel_state* st) {
     return st->view != NULL && st->view->style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW ? 1u : 2u;
 }
 
-static void draw_lib_styles(desk* d, sel_gui_rect mn, const sel_state* st) {
-    uint32_t i, sel = lib_style_selected(st);
-    uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+/* The style chooser segments at r[0..2] with segment sel filled (I390). A segment wider than its icon and pad carries its label,
+ * so the Library, Search and collection choosers draw alike (I1388L-VIEW). */
+static void draw_style_segs(desk* d, const sel_gui_rect* r, uint32_t sel) {
+    uint32_t i, text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    int32_t lead = lpx(d, LIB_STYLE_PAD) + lpx(d, LIB_STYLE_ICON);
     for (i = 0; i < (uint32_t)LIB_STYLES; i++) {
-        sel_gui_rect r = lib_style_rect(d, mn, i);
         uint32_t ink;
+        int32_t tw = r[i].w - lead;
         if (i == sel) { /* the selected look is the filled surface of the selected sidebar door */
-            hover_reg(d, r);
-            sel_gui_round_rect(d->canvas, r, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]), d->theme.token[SEL_GUI_TOKEN_SURFACE]);
+            hover_reg(d, r[i]);
+            sel_gui_round_rect(d->canvas, r[i], lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]), d->theme.token[SEL_GUI_TOKEN_SURFACE]);
             ink = text;
         } else {
-            ink = hover_ink_of(d, r, muted, text);
+            ink = hover_ink_of(d, r[i], muted, text);
         }
-        sel_gui_icon_draw(d->canvas, &d->icons, (uint32_t)lib_style_icon[i], rect_of(r.x + lpx(d, LIB_STYLE_PAD), r.y, lpx(d, LIB_STYLE_ICON), r.h),
+        sel_gui_icon_draw(d->canvas, &d->icons, (uint32_t)lib_style_icon[i], rect_of(r[i].x + lpx(d, LIB_STYLE_PAD), r[i].y, lpx(d, LIB_STYLE_ICON), r[i].h),
                           lpx(d, LIB_STYLE_ICON), ink);
-        if (lib_style_text_w(d, mn, i) > 0) {
-            draw_text_centered(d, rect_of(r.x + r.w - lib_style_text_w(d, mn, i), r.y, lib_style_text_w(d, mn, i), r.h), lib_style_name[i], 1,
-                               LIB_STYLE_LABEL_PX, ink);
+        if (tw > lpx(d, LIB_STYLE_PAD)) {
+            draw_text_centered(d, rect_of(r[i].x + r[i].w - tw, r[i].y, tw, r[i].h), lib_style_name[i], 1, LIB_STYLE_LABEL_PX, ink);
         }
-        sel_gui_dirty_add(d->canvas, r);
+        sel_gui_dirty_add(d->canvas, r[i]);
     }
+}
+
+static void draw_lib_styles(desk* d, sel_gui_rect mn, const sel_state* st) {
+    sel_gui_rect r[LIB_STYLES];
+    uint32_t i;
+    for (i = 0; i < (uint32_t)LIB_STYLES; i++) {
+        r[i] = lib_style_rect(d, mn, i);
+    }
+    draw_style_segs(d, r, lib_style_selected(st));
 }
 
 static int lib_grid_on(const sel_state* st) {
@@ -12822,6 +12948,56 @@ static sel_gui_rect search_facet_rect(desk* d, sel_gui_rect mn, uint32_t k) {
                    lpx(d, HOME_CHIP_H));
 }
 
+/* I1388L-VIEW: the Sort chip right of the last search chip; Relevance keeps the engine order, Rating puts the rated songs first. */
+static const char* search_rsort_label(const desk* d) {
+    return d->search_rsort ? "Sort: Rating" : "Sort: Relevance";
+}
+
+static sel_gui_rect search_rsort_rect(desk* d, sel_gui_rect mn) {
+    const sel_gui_atlas* chip = desk_font(d, 1, 13);
+    sel_gui_rect last = search_facet_rect(d, mn, SEARCH_CHIPS - 1u);
+    const char* t = search_rsort_label(d);
+    return rect_of(last.x + last.w + lpx(d, 8), last.y, (chip != NULL ? sel_gui_text_width(chip, t, strlen(t)) : 96) + 2 * lpx(d, 14), last.h);
+}
+
+/* The view style chooser at the right end of the chip row, so Search switches List, Grid and Cover Flow like the Library. */
+static sel_gui_rect search_style_rect(desk* d, sel_gui_rect mn, uint32_t i) {
+    sel_gui_rect s = search_rsort_rect(d, mn);
+    return page_style_rect(d, s.x + s.w + lpx(d, LIB_STYLE_TAB_GAP), mn.x + mn.w - lpx(d, HOME_MARGIN), s.y, s.h, i);
+}
+
+/* The window rows re-ordered by rating, highest first, inside each run between headings (a stable sort, so equal ratings keep the
+ * engine order). search_ord[k] is the window index row k came from: the cursor and the song list context map back through it. */
+static sel_view_row search_sorted_rows[SEARCH_WINDOW_ROWS];
+static uint32_t search_ord[SEARCH_WINDOW_ROWS];
+static int search_ord_on;
+
+static uint32_t search_src_index(uint32_t k) {
+    return search_ord_on ? search_ord[k] : k;
+}
+
+static const sel_view_state* search_rating_view(const sel_view_state* v, sel_view_state* out) {
+    uint32_t k, n = v->row_n < (uint32_t)SEARCH_WINDOW_ROWS ? v->row_n : (uint32_t)SEARCH_WINDOW_ROWS;
+    for (k = 0; k < n; k++) {
+        uint32_t j = k;
+        search_sorted_rows[k] = v->rows[k];
+        search_ord[k] = k;
+        while (j > 0u && v->rows[k].kind != SEL_ROW_HEADING && search_sorted_rows[j - 1u].kind != SEL_ROW_HEADING &&
+               search_sorted_rows[j - 1u].stars < v->rows[k].stars) {
+            search_sorted_rows[j] = search_sorted_rows[j - 1u];
+            search_ord[j] = search_ord[j - 1u];
+            j--;
+        }
+        search_sorted_rows[j] = v->rows[k];
+        search_ord[j] = k;
+    }
+    *out = *v;
+    out->rows = search_sorted_rows;
+    out->row_n = n;
+    search_ord_on = 1;
+    return out;
+}
+
 /* The Browse tile colours are design tokens, one per tile in turn. */
 static const int browse_palette[BROWSE_PALETTE] = {SEL_GUI_TOKEN_ACCENT, SEL_GUI_TOKEN_HEADER_TINT, SEL_GUI_TOKEN_SUCCESS, SEL_GUI_TOKEN_ERROR, SEL_GUI_TOKEN_WARNING};
 static const char* const browse_head[4] = {"Formats", "Composers", "Sources", "Folders"};
@@ -13073,6 +13249,14 @@ static void draw_search(desk* d) {
         draw_chip(d, cr, search_chip_label(d, k), k < SEARCH_FACETS ? (k == 0u ? d->search_facet == 0u : (d->search_facet >> (k - 1u) & 1u) != 0u) : k == 5u && d->search_chan != 0u, SEL_GUI_TOKEN_SURFACE);
     }
     online_draw_chips(d, mn);
+    if (!desk_scope_online(d)) { /* I1388L-VIEW: rating sort and the List / Grid / Cover Flow chooser, library results only */
+        sel_gui_rect sr[LIB_STYLES];
+        for (k = 0; k < (uint32_t)LIB_STYLES; k++) {
+            sr[k] = search_style_rect(d, mn, k);
+        }
+        draw_chip(d, search_rsort_rect(d, mn), search_rsort_label(d), d->search_rsort != 0u, SEL_GUI_TOKEN_SURFACE);
+        draw_style_segs(d, sr, lib_style_selected(st));
+    }
     y = search_body_y(d, mn);
     {
         int32_t max_q16 = search_max_q16(d);
@@ -13093,6 +13277,11 @@ static void draw_search(desk* d) {
     d->search_sync_n = 0;
     d->search_art_n = 0;
     d->spinner_on = 0;
+    search_ord_on = 0;
+    if (v != NULL && d->search_rsort && !desk_scope_online(d)) {
+        static sel_view_state sorted; /* the draw runs on the UI thread only */
+        v = search_rating_view(v, &sorted);
+    }
     if (d->search_wait && !desk_scope_online(d)) { /* I1231: the fired query's library read has landed: its view replaces the empty list */
         sel_engine_stats es;
         sel_engine_stats_get(d->engine, &es);
@@ -13156,7 +13345,7 @@ static void draw_search(desk* d) {
                 if ((group != 1u && group != 4u) || r->album) {
                     tiles[n].key = NULL;
                 }
-                if (v->window_start + k == v->cursor) {
+                if (v->window_start + search_src_index(k) == v->cursor) {
                     fv.cursor = n;
                 }
                 shown += group == 1u;
@@ -13255,7 +13444,7 @@ static void draw_search(desk* d) {
                     if (group != 1u && group != 4u && d->search_plain_row.w == 0) {
                         d->search_plain_row = rr;
                     }
-                    rf = list_row_fill(d, rr, d->kb_list && v->window_start + k == v->cursor);
+                    rf = list_row_fill(d, rr, d->kb_list && v->window_start + search_src_index(k) == v->cursor);
                     if (rf != 0u) {
                         sel_gui_fill_rect(d->canvas, rr, rf);
                     }
@@ -13308,7 +13497,7 @@ static void draw_search(desk* d) {
                     if (row != NULL && d->badge_drawn > 0u && d->badge_drawn <= 16u) {
                         d->badge_more[d->badge_drawn - 1u] = row->more;
                     }
-                    song_row_set_list(d, row, SEL_UIM_LIST_VIEW, (uint32_t)d->page, v->version, v->window_start + k);
+                    song_row_set_list(d, row, SEL_UIM_LIST_VIEW, (uint32_t)d->page, v->version, v->window_start + search_src_index(k));
                 }
                 if (group == 2u && r->album && r->key != NULL) { /* I1408: an Albums row opens the album (the engine's VIEW_ACTIVATE album route) */
                     search_artist_reg_at(d, sel_gui_rect_intersect(rect_of(mn.x + mg, y, mn.w - 2 * mg, rh), rect_of(mn.x, top, mn.w, bottom - top)), t, r);
@@ -14405,6 +14594,23 @@ static int desk_click(desk* d, int32_t x, int32_t y) {
     }
     if (d->page == SEL_UIM_PG_SEARCH && in_rect(mn, x, y) && online_click(d, panel_rect(d, "main"), x, y)) { /* a scope chip or an online hit (I406a) */
         return 1;
+    }
+    if (d->page == SEL_UIM_PG_SEARCH && in_rect(mn, x, y) && !desk_scope_online(d)) { /* I1388L-VIEW: the Sort chip and the view chooser */
+        sel_gui_rect pm = panel_rect(d, "main");
+        if (in_rect(search_rsort_rect(d, pm), x, y)) {
+            d->search_rsort ^= 1u;
+            d->repaint = 1;
+            d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+            return 1;
+        }
+        for (i = 0; i < LIB_STYLES; i++) {
+            if (in_rect(search_style_rect(d, pm, (uint32_t)i), x, y)) {
+                desk_send(d, lib_style_cmd[i]);
+                d->repaint = 1;
+                d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+                return 1;
+            }
+        }
     }
     if (d->page == SEL_UIM_PG_SEARCH && in_rect(mn, x, y)) { /* a facet chip filters the drawn groups; without results it is kept for the next ones */
         for (i = 4; i < SEARCH_CHIPS; i++) { /* I774n R9: Format and Publisher start their term in the field; Channels cycles its term */
@@ -18759,6 +18965,15 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
             d->side_y_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : (int32_t)v);
             d->repaint = 1;
             d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+            return 1;
+        }
+        if (d->pl_page && d->pls_id != 0u && ev->dy != 0 && col_tiles_on(d)) { /* I1388L-VIEW: Grid moves a tile row a notch, Cover Flow a cover */
+            uint32_t step = d->col_view == 1u ? (d->grid_cols > 0u ? d->grid_cols : 1u) : 1u, n = col_song_rows(d);
+            if (ev->dy < 0 && d->col_cur + step < n) {
+                col_tile_go(d, d->col_cur + step);
+            } else if (ev->dy > 0 && d->col_cur > 0u) {
+                col_tile_go(d, d->col_cur > step ? d->col_cur - step : 0u);
+            }
             return 1;
         }
         if (d->pl_page && d->pls_id != 0u && ev->dy != 0) { /* I633: the playlist's songs scroll a row a notch */
