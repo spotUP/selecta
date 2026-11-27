@@ -1157,10 +1157,11 @@ int sel_library_history_add(sel_library* lib, const char* key, int64_t at, int s
 }
 
 int sel_library_song_meta_fill(sel_library* lib, const char* key, const char* title, const char* author, const char* album, int32_t year,
-                               int32_t duration_ms) {
+                               int32_t duration_ms, int create) {
     sel_user_op op;
     memset(&op, 0, sizeof op);
     op.op = SEL_USER_META_FILL;
+    op.to = create;
     op.key = key;
     op.name = title;
     op.value = author;

@@ -1190,7 +1190,25 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
         int fill_length = 0;
         int fill_album = 0;
         int fill_year = 0;
-        rc = sqlite3_prepare_v2(lib->db,
+        rc = SQLITE_OK;
+        /* YTTITLE-D4F7: an online site song played without a pin (pasted link, playlist entry, history replay) had no songs row, so
+         * the fill found nothing and every list showed the id of its key. op->to creates the row first, unless a saved local file
+         * owns that online key (sticker origin, the scan.c re-pin guard). */
+        if (op->to) {
+            rc = sqlite3_prepare_v2(lib->db,
+                                    "INSERT OR IGNORE INTO songs(key, source, path, added) SELECT ?1, substr(?1, 1, instr(?1, ':') - 1),"
+                                    " substr(?1, instr(?1, ':') + 1), CAST(strftime('%s', 'now') AS INTEGER) WHERE instr(?1, ':') > 1 AND"
+                                    " NOT EXISTS (SELECT 1 FROM stickers WHERE name = 'origin' AND value = ?1 AND key <> ?1)",
+                                    -1, &st, NULL);
+            if (rc == SQLITE_OK) {
+                sqlite3_bind_text(st, 1, op->key, -1, SQLITE_STATIC);
+                rc = sqlite3_step(st) == SQLITE_DONE ? SQLITE_OK : SQLITE_ERROR;
+                sqlite3_finalize(st);
+                st = NULL;
+            }
+        }
+        if (rc == SQLITE_OK)
+            rc = sqlite3_prepare_v2(lib->db,
                                 "SELECT " META_FILL_NAME ", " META_FILL_ARTIST ", " META_FILL_LENGTH ", " META_FILL_ALBUM ", " META_FILL_YEAR
                                 " FROM songs WHERE key = ?1",
                                 -1, &st, NULL);
@@ -1222,8 +1240,8 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
             if (rc == SQLITE_OK) {
                 rc = sqlite3_prepare_v2(lib->db,
                                         "UPDATE songs SET name = CASE WHEN ?5 THEN ?2 ELSE name END, artist = CASE WHEN ?6 THEN ?3 ELSE artist END,"
-                                        " duration_ms = CASE WHEN ?7 THEN ?4 ELSE duration_ms END, album = CASE WHEN ?8 THEN ?5 ELSE album END,"
-                                        " year = CASE WHEN ?9 THEN ?6 ELSE year END WHERE key = ?1",
+                                        " duration_ms = CASE WHEN ?7 THEN ?4 ELSE duration_ms END, album = CASE WHEN ?8 THEN ?10 ELSE album END,"
+                                        " year = CASE WHEN ?9 THEN ?11 ELSE year END WHERE key = ?1",
                                         -1, &st, NULL);
             }
             if (rc == SQLITE_OK) {
@@ -1234,8 +1252,9 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
                 sqlite3_bind_int(st, 5, fill_name);
                 sqlite3_bind_int(st, 6, fill_artist);
                 sqlite3_bind_int(st, 7, fill_length);
-                if (fill_album) sqlite3_bind_text(st, 5, op->album, -1, SQLITE_STATIC);
-                if (fill_year) sqlite3_bind_int(st, 6, op->year);
+                /* ?10/?11: album and year shared ?5/?6 with the title and artist flags, so a filled album dropped the title */
+                if (fill_album) sqlite3_bind_text(st, 10, op->album, -1, SQLITE_STATIC);
+                if (fill_year) sqlite3_bind_int(st, 11, op->year);
                 sqlite3_bind_int(st, 8, fill_album);
                 sqlite3_bind_int(st, 9, fill_year);
                 rc = sqlite3_step(st) == SQLITE_DONE ? SQLITE_OK : SQLITE_ERROR;
