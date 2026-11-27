@@ -10,7 +10,8 @@ Install on Raspberry Pi OS / Debian 12:
 Features: decode, catalogue, covers, sources, record, scrobble. The script installs python3, ffmpeg and
 yt-dlp, copies the daemon to /opt/selecta-pi, writes /etc/selecta-pi.conf (name, key, features) and enables
 the `selecta-pi` systemd unit. Rerun to update; an existing config and key are kept unless `--features` is given.
-The key is printed at the end; enter it in Selecta settings.
+The key is not printed; read it with `sudo sed -n 's/^key=//p' /etc/selecta-pi.conf` and enter it in Selecta settings.
+With the `tv` feature the `selecta-tv` unit streams the camserver feed as HLS on /tv/ (`amiga_tv.py start/stop`).
 
 Ports: HTTP 8731 (`--port`), UDP discovery 8732. `GET /health` is open; all other routes need `?key=<key>`
 (or header `X-Selecta-Key`). LAN only. Feature routes are not implemented yet (plan 2026-11-25-pi-offload).

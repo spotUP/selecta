@@ -1,0 +1,16 @@
+[Unit]
+Description=Selecta Amiga to TV stream (camserver feed to HLS, optional AirPlay)
+After=selecta-pi.service
+Requires=selecta-pi.service
+
+[Service]
+# amiga_tv.py start forks ffmpeg and exits; ffmpeg stays in this unit's cgroup until stop.
+Type=oneshot
+RemainAfterExit=yes
+User=selecta-pi
+SupplementaryGroups=audio video
+ExecStart=/usr/bin/python3 /opt/selecta-pi/amiga_tv.py start
+ExecStop=/usr/bin/python3 /opt/selecta-pi/amiga_tv.py stop
+
+[Install]
+WantedBy=multi-user.target
