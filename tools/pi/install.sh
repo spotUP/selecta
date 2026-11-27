@@ -24,6 +24,8 @@ curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /
 chmod 755 /usr/local/bin/yt-dlp
 
 id selecta-pi >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin selecta-pi
+# The unit adds these via SupplementaryGroups; the amiga_tv.py CLI (sudo -u selecta-pi) needs them too.
+usermod -aG audio,video selecta-pi
 mkdir -p /opt/selecta-pi
 cp "$HERE/selecta_pi.py" "$HERE/pi_routes.py" "$HERE/amiga_tv.py" /opt/selecta-pi/
 cp "$HERE/selecta-pi.service" /etc/systemd/system/
