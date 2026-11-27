@@ -99,7 +99,7 @@ int main(void) {
     snprintf(sql, sizeof sql,
              "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d)"
              " INSERT INTO songs(key, source, path, name, artist, album, format, added)"
-             " SELECT 'modland:' || i, 'modland', '/m/' || i || '.mod', 'Song ' || i, 'Artist ' || (i %% 5000), '',"
+             " SELECT 'modland:' || i, 'modland', '/m/' || i || CASE i %% 3 WHEN 0 THEN '.mod' WHEN 1 THEN '.xm' ELSE '.it' END, 'Song ' || i, 'Artist ' || (i %% 5000), '',"
              " CASE i %% 3 WHEN 0 THEN 'Protracker' WHEN 1 THEN 'Fasttracker 2' ELSE 'Impulsetracker' END, 1 FROM n;",
              ROWS);
     CHECK(sqlite3_exec(lib->db, sql, NULL, NULL, NULL) == SQLITE_OK);
@@ -118,6 +118,13 @@ int main(void) {
     sel_engine_stats_get(e, &st);
     CHECK(st.drill_rows > 0u); /* sentinel: the library drill ran for this page */
     CHECK(pg->songs < ROWS && pg->drill_rows <= 3u * SEL_DRILL_WINDOW);
+
+    { /* HVSCFILTER-D4F7: a source of one platform (noart: Protracker only, like HVSC's C64) has no Platforms row; modland has two */
+        uint32_t r;
+        pg = open_page(e, "noart");
+        CHECK(pg != NULL && pg->drill == SEL_DRILL_PAGE_ROOT && pg->songs >= 1u && strcmp(group_name(pg, 0), "formats") == 0);
+        for (r = 0; pg != NULL && r < pg->songs; r++) CHECK(strcmp(group_name(pg, r), "platforms") != 0);
+    }
 
     /* Deeper levels stay inside the window; each reads through the drill (sentinel moves). */
     snprintf(key, sizeof key, "modland\x1f" "format\x1f" "Protracker");

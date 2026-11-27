@@ -136,7 +136,8 @@ int sel_uim_drill_filterable(uint32_t page, const char* path, uint32_t n, uint32
     if (sel_uim_drill_engine_find(path)) { /* the engine filters the whole list, so any window state takes the field; it stays while a filtered page loads */
         return (page == (uint32_t)SEL_DRILL_PAGE_GROUPS && n > 0u) || find[0] != '\0';
     }
-    return page == (uint32_t)SEL_DRILL_PAGE_GROUPS && n > 0u && skip == 0u && n < (uint32_t)SEL_DRILL_WINDOW;
+    /* HVSCFILTER-D4F7: the root (category) rows filter locally too; the field showed there and typing did nothing */
+    return (page == (uint32_t)SEL_DRILL_PAGE_GROUPS || page == (uint32_t)SEL_DRILL_PAGE_ROOT) && n > 0u && skip == 0u && n < (uint32_t)SEL_DRILL_WINDOW;
 }
 
 /* I1440m: the C64 SID drill kinds: the list kinds and the one-item kinds a click opens. */
