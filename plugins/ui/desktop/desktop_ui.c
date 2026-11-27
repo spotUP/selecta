@@ -528,7 +528,7 @@ typedef struct desk {
     uint32_t on_state;       /* online search: 0 none, 1 waiting for the answer, 2 answered */
     uint32_t on_n, on_count, on_searches, on_drawn, on_plays, on_saves; /* rows kept, the engine's hit count, SOURCE_SEARCH lines sent, rows drawn, hits played */
     uint32_t on_sel; /* I1549: 1 + the hit a single click selected, 0 none */
-    struct { char key[128], title[72], artist[40], format[12]; sel_gui_rect rect; int drawn; } on_row[120]; /* the SOURCE_SEARCH hits (the engine caps at 120) */
+    struct { char key[128], title[72], artist[40], format[12], src[SEL_SOURCE_ID_MAX]; sel_gui_rect rect; int drawn; } on_row[120]; /* the SOURCE_SEARCH hits (the engine caps at 120) */
     struct { char id[64]; sel_gui_rect rect; } search_sync[16]; uint32_t search_sync_n, search_sync_clicks; /* I1053b: the Sync buttons of the Not synced sections the last frame drew */
     uint32_t search_hidden; /* I1206: the zero-hit categories the last list frame left out (the dump's sentinel that the shared predicate ran) */
     struct { char head[72]; sel_gui_rect rect; } search_fold[16]; uint32_t search_fold_n, search_fold_clicks; /* I1406: the Show all / Show less links the last list frame drew */
@@ -12779,12 +12779,40 @@ static void online_fire(desk* d) {
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;
 }
 
+/* The first row of source `src`'s section in on_row (on_n when none) and its row count in *count; a section's rows are contiguous. */
+static uint32_t online_section(const desk* d, const char* src, uint32_t* count) {
+    uint32_t p = 0u, c = 0u;
+    while (p < d->on_n && strcmp(d->on_row[p].src, src) != 0) p++;
+    while (p + c < d->on_n && strcmp(d->on_row[p + c].src, src) == 0) c++;
+    *count = c;
+    return p;
+}
+
+/* Removes n rows of on_row from row p. */
+static void online_drop(desk* d, uint32_t p, uint32_t n) {
+    memmove(&d->on_row[p], &d->on_row[p + n], (d->on_n - p - n) * sizeof d->on_row[0]);
+    d->on_n -= n;
+    if (d->on_sel > d->on_n) d->on_sel = 0u;
+}
+
 /* One SOURCE_SEARCH answer row; returns 1 when the event was one (it is not a SOURCES row). */
 static int online_event(desk* d, const sel_tag* t) {
     const char* kind = (const char*)sel_tag_find(t, SEL_SRC_KIND, (uintptr_t)"");
     if (strcmp(kind, "search") == 0) {
-        if (d->on_n < sizeof d->on_row / sizeof d->on_row[0]) {
-            uint32_t n = d->on_n++;
+        const char* src = (const char*)sel_tag_find(t, SEL_SRC_KEY, (uintptr_t)"");
+        uint32_t c, p = online_section(d, src, &c), n = UINT32_MAX;
+        /* YT-IDS-D4F7: hit 0 starts a source's landing (cached, held or fresh) and replaces that section in place; hit k > 0 goes after
+         * the section's rows. The rows then match the engine's hit list (search_hit_at, landing order) that PLAY_CONTEXT indexes. */
+        if (sel_tag_find(t, SEL_SRC_HIT_INDEX, 0) == 0u && c > 0u) {
+            online_drop(d, p + 1u, c - 1u);
+            n = p;
+        } else if (d->on_n < sizeof d->on_row / sizeof d->on_row[0]) {
+            n = c > 0u ? p + c : d->on_n;
+            memmove(&d->on_row[n + 1u], &d->on_row[n], (d->on_n - n) * sizeof d->on_row[0]);
+            d->on_n++;
+        }
+        if (n != UINT32_MAX) {
+            snprintf(d->on_row[n].src, sizeof d->on_row[n].src, "%s", src);
             snprintf(d->on_row[n].key, sizeof d->on_row[n].key, "%s", (const char*)sel_tag_find(t, SEL_SRC_PATH, (uintptr_t)""));
             sel_uim_tidy_title((const char*)sel_tag_find(t, SEL_SRC_NAME, (uintptr_t)""), d->on_row[n].title, sizeof d->on_row[n].title); /* I1387b */
             sel_uim_tidy_title((const char*)sel_tag_find(t, SEL_SRC_ARTIST, (uintptr_t)""), d->on_row[n].artist, sizeof d->on_row[n].artist);
@@ -12795,6 +12823,9 @@ static int online_event(desk* d, const sel_tag* t) {
         return 1;
     }
     if (strcmp(kind, "search_done") == 0) {
+        uint32_t c, p = online_section(d, (const char*)sel_tag_find(t, SEL_SRC_KEY, (uintptr_t)""), &c);
+        uint32_t keep = (uint32_t)sel_tag_find(t, SEL_SRC_COUNT, 0);
+        if (c > keep) online_drop(d, p + keep, c - keep); /* a landing with fewer (or no) hits than the held section it replaces */
         d->on_state = 2u;
         d->on_count = (uint32_t)sel_tag_find(t, SEL_SRC_COUNT, 0);
         d->repaint = 1;

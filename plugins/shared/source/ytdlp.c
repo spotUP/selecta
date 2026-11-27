@@ -550,8 +550,10 @@ int ytdlp_read_entries(FILE* f, sel_search_sink* out, const ytdlp_site* site) {
                 }
                 rows++;
                 ytdlp_clean(e.album);
-                if (!(site->ext && out->row_ext != NULL
-                          ? out->row_ext(out->ctx, path, e.title, e.uploader, site->format, e.album, e.duration)
+                /* YT-SEEK-D4F7: every site hands its duration on; without it a YouTube hit played at length 0 and the seek bar was dead.
+                 * Only ext sites trust the album field. */
+                if (!(out->row_ext != NULL
+                          ? out->row_ext(out->ctx, path, e.title, e.uploader, site->format, site->ext ? e.album : "", e.duration)
                           : out->row(out->ctx, path, e.title, e.uploader, site->format))) {
                     return rows;
                 }
