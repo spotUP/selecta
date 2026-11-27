@@ -731,10 +731,25 @@ static int tui_page_shelf(const tui* u, const sel_view_state* v, sel_uim_shelf* 
     return 1;
 }
 
+/* HVSCFILTER-D4F7: the shared rule of the group row label vs the local find (the Mac and MUI rule; engine-find levels arrive narrowed). */
+static int tui_drill_row_shown(const sel_collection_page* pg, const char* r, const char* find) {
+    char lab[200];
+    if (find[0] == '\0' || strcmp(pg->key, "deepsid") == 0 || sel_uim_drill_engine_find(pg->drill_path)) {
+        return 1;
+    }
+    sel_uim_drill_label(pg->drill, pg->drill_path, r, lab, sizeof lab);
+    return sel_uim_lfilter_match(lab, find) != 0;
+}
+
+/* The find text that narrows the rows of the open group page locally; "" elsewhere. */
+static const char* tui_drill_find_of(const tui* u, const sel_collection_page* pg) {
+    return pg != NULL && (pg->drill == (uint32_t)SEL_DRILL_PAGE_ROOT || pg->drill == (uint32_t)SEL_DRILL_PAGE_GROUPS) ? u->pg_find : "";
+}
+
 /* Line `i` of a Collection page (the shelf rows in shelf order, then the songs); 0 past the end. `tile` is set when Enter on the line
  * opens another page, `song` points at the song key when it is a song line. */
 static int tui_coll_line(const sel_collection_page* pg, const sel_uim_briefs* briefs, uint32_t i, char* buf, size_t cap,
-                         sel_uim_tile* tile, const char** song) {
+                         sel_uim_tile* tile, const char** song, const char* find) {
     uint32_t s, k;
     const char* r;
     *song = NULL;
@@ -742,9 +757,15 @@ static int tui_coll_line(const sel_collection_page* pg, const sel_uim_briefs* br
     if (pg->drill == (uint32_t)SEL_DRILL_PAGE_ROOT || pg->drill == (uint32_t)SEL_DRILL_PAGE_GROUPS) { /* I790: rows name, count, size; the C64 SID lists (I1440p) open a deeper level */
         char first[24], child[160];
         size_t fl = strcspn(pg->drill_path, "\x1f");
+        uint32_t vis = 0u;
         for (r = pg->rows, k = 0; k < pg->songs && *r != '\0'; k++) {
             const char* cnt = r + strlen(r) + 1u;
-            if (k == i) {
+            if (!tui_drill_row_shown(pg, r, find)) { /* HVSCFILTER-D4F7: the local find hides the rows it does not match */
+                r = cnt + strlen(cnt) + 1u;
+                r += strlen(r) + 1u;
+                continue;
+            }
+            if (vis++ == i) {
                 snprintf(first, sizeof first, "%.*s", (int)(fl < sizeof first - 1u ? fl : sizeof first - 1u), pg->drill_path);
                 snprintf(buf, cap, "%s  %s", sel_uim_ds_label(first, r), cnt);
                 if (strcmp(pg->key, "deepsid") == 0 && sel_uim_ds_child(first, r, child, sizeof child)) {
@@ -842,6 +863,16 @@ static uint32_t tui_page_count(const tui* u, const sel_state* s) {
             n += s->collection->shelf_n[i];
         }
         n += s->collection->order != NULL && s->collection->shown < s->collection->songs ? s->collection->shown : s->collection->songs; /* D4F7d: the filtered count */
+        if (tui_drill_find_of(u, s->collection)[0] != '\0') { /* HVSCFILTER-D4F7: count the group rows the local find keeps */
+            const char* r = s->collection->rows;
+            uint32_t k;
+            for (n = 0u, k = 0u; r != NULL && k < s->collection->songs && *r != '\0'; k++) {
+                const char* cnt = r + strlen(r) + 1u;
+                n += (uint32_t)tui_drill_row_shown(s->collection, r, u->pg_find);
+                r = cnt + strlen(cnt) + 1u;
+                r += strlen(r) + 1u;
+            }
+        }
     }
     return n;
 }
@@ -869,7 +900,7 @@ static void tui_page_activate(tui* u) {
             tui_send(u, buf);
             tui_send(u, "VIEW_ACTIVATE");
         }
-    } else if (s->collection != NULL && tui_coll_line(s->collection, &u->brf, u->pg_cur, buf, sizeof buf, &tile, &song)) {
+    } else if (s->collection != NULL && tui_coll_line(s->collection, &u->brf, u->pg_cur, buf, sizeof buf, &tile, &song, tui_drill_find_of(u, s->collection))) {
         if (song != NULL) {
             snprintf(buf, sizeof buf, "QUEUE_ADD %s", song);
             tui_send(u, buf);
@@ -883,19 +914,28 @@ static void tui_page_activate(tui* u) {
 
 /* I1442b: a source drill level the find text narrows: the group levels and the artist's songs of a non-deepsid source (the engine filters
  * formats and artists before windowing, a04fe076). */
-static int tui_drill_filterable(const sel_collection_page* pg) {
-    return pg != NULL && pg->kind == (uint32_t)SEL_LIB_ITEM_SOURCE && pg->drill != (uint32_t)SEL_DRILL_PAGE_NONE && strcmp(pg->key, "deepsid") != 0 &&
-           sel_uim_drill_engine_find(pg->drill_path); /* I1442b MUI: the shared rule; the engine ignores find text on other levels */
+static int tui_drill_filterable(const tui* u, const sel_collection_page* pg) {
+    char src[64], path[160], find[64];
+    uint32_t skip = 0u;
+    if (pg == NULL || pg->kind != (uint32_t)SEL_LIB_ITEM_SOURCE || pg->drill == (uint32_t)SEL_DRILL_PAGE_NONE || strcmp(pg->key, "deepsid") == 0) {
+        return 0;
+    }
+    sel_uim_drill_key_parse(pg->key, src, sizeof src, path, sizeof path, &skip, find, sizeof find);
+    return sel_uim_drill_filterable(pg->drill, pg->drill_path, pg->songs, skip, u->pg_find); /* HVSCFILTER-D4F7: the shared rule, root and group levels too */
 }
 
 /* I1442b: reopens the open drill level with `find` in the key (no history entry; Back still leaves the page). */
 static void tui_drill_find(tui* u, const char* find) {
     const sel_collection_page* pg = sel_engine_state(u->engine)->collection;
     char key[192];
-    if (!tui_drill_filterable(pg)) {
+    if (!tui_drill_filterable(u, pg)) {
         return;
     }
     snprintf(u->pg_find, sizeof u->pg_find, "%s", find);
+    if (!sel_uim_drill_engine_find(pg->drill_path)) { /* a local level: the rows are on the page, no reopen */
+        u->pg_cur = 0u;
+        return;
+    }
     sel_uim_drill_key(pg->key, pg->drill_path, 0u, u->pg_find, key, sizeof key);
     u->pg_cur = 0u;
     tui_collection_open(u, pg->kind, key, 1);
@@ -981,7 +1021,7 @@ static int tui_page_key(tui* u, const txt_key* k) {
     } else if (k->code == TXT_KEY_DOWN || k->code == 'j') {
         u->pg_cur += u->pg_cur + 1u < n;
     } else if (k->code == '/' && u->pg == TUI_PAGE_COLLECTION && sel_engine_state(u->engine)->collection != NULL &&
-               (tui_drill_filterable(sel_engine_state(u->engine)->collection) || sel_engine_state(u->engine)->collection->order != NULL)) { /* I1442b: filter this source level; D4F7d: every song list */
+               (tui_drill_filterable(u, sel_engine_state(u->engine)->collection) || sel_engine_state(u->engine)->collection->order != NULL)) { /* I1442b: filter this source level; D4F7d: every song list */
         txt_cmdline_open(&u->cmd);
         u->cmd_mode = 6;
     } else if (k->code == 'R' && u->pg == TUI_PAGE_COLLECTION && sel_engine_state(u->engine)->collection != NULL &&
@@ -1304,7 +1344,7 @@ static void tui_page_draw(tui* u, const sel_state* s, uint32_t width) {
         n = ready ? tui_page_count(u, s) : 0u;
         for (i = 0; i < n && i < rows; i++) {
             txt_style st = tui_style(u, i == u->pg_cur ? TXT_ROLE_CURSOR : TXT_ROLE_FILE);
-            if (!tui_coll_line(pg, &u->brf, i, buf + 1, sizeof buf - 1u, &tile, &song)) {
+            if (!tui_coll_line(pg, &u->brf, i, buf + 1, sizeof buf - 1u, &tile, &song, tui_drill_find_of(u, pg))) {
                 break;
             }
             buf[0] = ' ';
@@ -1895,7 +1935,7 @@ static void tui_cmd_key(tui* u, const txt_key* k) {
             const sel_view_state* lv = tui_lf_view(u);
             if (lv != NULL) {
                 tui_lf_set(u, lv, txt_cmdline_text(&u->cmd));
-            } else if (tui_drill_filterable(sel_engine_state(u->engine)->collection)) {
+            } else if (tui_drill_filterable(u, sel_engine_state(u->engine)->collection)) {
                 tui_drill_find(u, txt_cmdline_text(&u->cmd));
             } else {
                 tui_view_find(u, txt_cmdline_text(&u->cmd));
