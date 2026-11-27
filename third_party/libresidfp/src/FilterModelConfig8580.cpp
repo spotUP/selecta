@@ -122,11 +122,18 @@ constexpr Spline::Point opamp_voltage[OPAMP_SIZE] =
 
 std::unique_ptr<FilterModelConfig8580> FilterModelConfig8580::instance(nullptr);
 
+#ifndef SEL_NO_THREADS /* Amiga (I1503A): single task, m68k-amigaos-gcc has no std::once_flag */
 std::once_flag flag8580;
+#endif
 
 FilterModelConfig8580* FilterModelConfig8580::getInstance()
 {
+#ifdef SEL_NO_THREADS
+    if (!instance)
+        instance.reset(new FilterModelConfig8580());
+#else
     std::call_once(flag8580, [](){ instance.reset(new FilterModelConfig8580()); });
+#endif
 
     return instance.get();
 }

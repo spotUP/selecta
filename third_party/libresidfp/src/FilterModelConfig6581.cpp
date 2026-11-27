@@ -95,11 +95,18 @@ constexpr double CAPS_GALWAY =  330e-12; // Non-standard 330pF caps
 
 std::unique_ptr<FilterModelConfig6581> FilterModelConfig6581::instance(nullptr);
 
+#ifndef SEL_NO_THREADS /* Amiga (I1503A): single task, m68k-amigaos-gcc has no std::once_flag */
 std::once_flag flag6581;
+#endif
 
 FilterModelConfig6581* FilterModelConfig6581::getInstance()
 {
+#ifdef SEL_NO_THREADS
+    if (!instance)
+        instance.reset(new FilterModelConfig6581());
+#else
     std::call_once(flag6581, [](){ instance.reset(new FilterModelConfig6581()); });
+#endif
 
     return instance.get();
 }
