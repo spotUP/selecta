@@ -10277,6 +10277,7 @@ static void tv_tick(desk* d) {
             d->tv_cv_mode = mode;
         }
         d->canvas = main_cv;
+        desk_relayout(d); /* I1548: desk_make_canvas laid the main UI out for the TV canvas size; lay it out for the window again */
         d->tv_last_ms = 0u;
         d->tv_asked = 0;
         d->tv_tried = 0;
@@ -10301,6 +10302,7 @@ static void tv_tick(desk* d) {
             }
         }
         d->canvas = main_cv;
+        desk_relayout(d); /* I1548: desk_make_canvas laid the main UI out for the TV canvas size; lay it out for the window again */
         d->tv_last_ms = 0u;
         d->tv_asked = 0;
     }
