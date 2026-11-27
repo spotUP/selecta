@@ -7154,6 +7154,22 @@ static void col_tile_go(desk* d, uint32_t g) {
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;
 }
 
+/* I1550: a collection's Grid / Cover Flow steps by key like its wheel: Left/Right one tile, Up/Down a Grid row */
+static void col_tile_key(desk* d, uint32_t code) {
+    uint32_t n = col_song_rows(d), step = 1u;
+    int back = code == TXT_KEY_LEFT || code == TXT_KEY_UP;
+    if (code == TXT_KEY_UP || code == TXT_KEY_DOWN) {
+        step = d->grid_cols > 0u ? d->grid_cols : 1u;
+    }
+    if (!back && d->col_cur + step < n) {
+        col_tile_go(d, d->col_cur + step);
+    } else if (back && d->col_cur > 0u) {
+        col_tile_go(d, d->col_cur > step ? d->col_cur - step : 0u);
+    }
+    d->kb_list = 1;
+    d->arrows++;
+}
+
 static void draw_playlist_page(desk* d, sel_gui_rect mn) {
     uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
     uint32_t surf = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]), accent = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]);
@@ -7588,17 +7604,23 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
                 d->col_view = vi == 2u ? 0u : vi + 1u;
                 snprintf(pl, sizeof pl, "PREF_SET ui.collection_view %u", (unsigned)d->col_view); /* I1388L-MUIGRID: one saved style for every UI */
                 desk_send(d, pl);
+                d->col_search = 0; /* I1550-KEYS: these clicks return before the col_tools block, which drops the find field's keyboard */
+                d->pl_edit = 0;
                 d->repaint = 1;
                 d->uim.dirty |= SEL_UIM_DIRTY_ALL;
                 return 1;
             }
         }
         if (d->col_view == 2u && flow_nav_click(d, ev->x, ev->y)) {
+            d->col_search = 0;
+            d->pl_edit = 0;
             return 1;
         }
         if (d->col_view == 2u) {
             int32_t g = sel_uim_flow_hit(d->flow_cv, d->flow_rec_n, ev->x, ev->y, 0);
             if (g >= 0 && (uint32_t)g != d->col_cur) {
+                d->col_search = 0;
+                d->pl_edit = 0;
                 col_tile_go(d, (uint32_t)g);
                 return 1;
             }
@@ -18082,6 +18104,13 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
     if (d->lf_edit) { /* I611: the Your Library filter field has the keyboard */
         return lf_key(d, ev);
     }
+    if (ev->mods == 0u && (ev->code == TXT_KEY_LEFT || ev->code == TXT_KEY_RIGHT) && d->pl_page && d->pls_id != 0u && col_tiles_on(d) &&
+        !d->pl_edit && !(d->col_search && d->col_qlen > 0u) && !(d->focus == (int32_t)d->layout.count && d->qlen > 0u)) {
+        /* I1550-KEYS: Left/Right step the Grid / Cover Flow from every focus with no caret to move: an empty find field,
+         * an empty search field, the sidebar (Johan 2026-11-27: "arrow keys dont work" after a keyboard or find-field open) */
+        col_tile_key(d, ev->code);
+        return 1;
+    }
     if (d->pl_page && d->col_search) { /* I678e: the collection's search field has the keyboard */
         return col_key(d, ev);
     }
@@ -18206,22 +18235,10 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
     }
     if (ev->mods == 0u && d->pl_page && d->pls_id != 0u && col_tiles_on(d) &&
         (ev->code == TXT_KEY_LEFT || ev->code == TXT_KEY_RIGHT || ev->code == TXT_KEY_UP || ev->code == TXT_KEY_DOWN)) {
-        /* I1550: a collection's Grid / Cover Flow steps by key like its wheel: Left/Right one tile, Up/Down a Grid row (the flow ignores them) */
-        uint32_t n = col_song_rows(d), step = 1u;
-        int back = ev->code == TXT_KEY_LEFT || ev->code == TXT_KEY_UP;
-        if (ev->code == TXT_KEY_UP || ev->code == TXT_KEY_DOWN) {
-            if (d->col_view == 2u) {
-                return 0;
-            }
-            step = d->grid_cols > 0u ? d->grid_cols : 1u;
+        if ((ev->code == TXT_KEY_UP || ev->code == TXT_KEY_DOWN) && d->col_view == 2u) {
+            return 0; /* the flow ignores Up/Down */
         }
-        if (!back && d->col_cur + step < n) {
-            col_tile_go(d, d->col_cur + step);
-        } else if (back && d->col_cur > 0u) {
-            col_tile_go(d, d->col_cur > step ? d->col_cur - step : 0u);
-        }
-        d->kb_list = 1;
-        d->arrows++;
+        col_tile_key(d, ev->code);
         return 1;
     }
     if (d->songs && songs_list_key(d, ev)) {
@@ -20702,7 +20719,7 @@ static int desk_set_scale(desk* d, int32_t scale_q16) {
  * repaint is already presented, so the caller has nothing left to flush. */
 static int desk_resize(desk* d, int32_t w, int32_t h) {
     void* pixels;
-    if (w < 64 || h < 64 || w > 4096 || h > 4096 || d->canvas->format != SEL_GUI_RGBA32) {
+    if (w < 64 || h < 64 || w > 8192 || h > 8192 || d->canvas->format != SEL_GUI_RGBA32) { /* COVER-SQUISH-D4F7: a 5K/6K full screen is over 4096 px */
         return 0;
     }
     pixels = d->host->mem_alloc(d->host, sel_gui_pixel_bytes(SEL_GUI_RGBA32, w, h), SEL_MEM_FAST);
