@@ -213,6 +213,8 @@ typedef struct mui_state {
     Object* col_artist;             /* the Artist link of an album page (META_ARTIST) */
     Object* col_tag;                /* I1440n3: the Tag button, "Tag" or "Tag: <name>", shown when the page has DeepSID tags */
     char col_tag_buf[96];           /* the caption col_tag shows now */
+    Object* col_sort;               /* I1388L-mui: the Sort button, cycles Custom Order, Title, Rating (desktop col_sort) */
+    char col_sort_buf[32];          /* the caption col_sort shows now */
     Object* col_src_row;            /* I1482: a source page status row, the desktop draw_col_src: status text plus Sync */
     Object* col_src_text;
     Object* col_src_sync;
@@ -530,6 +532,38 @@ static void mui_song_menu_items(Object* parent, uint32_t which) {
  * is built once; mui_ctx_sync enables what the cursor row offers (sel_uim_ctx_mask) and swaps item 4's title. Remove from Playlist
  * (SEL_UIM_CTX_PLREMOVE) has no row to act on: the MUI lists no playlist's songs (a playlist row plays on activate), so the item is
  * exempt until a playlist page exists; its line and label are the shared sel_uim_plremove_* the desktop uses. */
+#define CTL_RATE_BASE 0x2D00L /* I1388L-mui: Rate > No Rating .. 5 Stars, CTL_RATE_BASE + stars */
+/* I1388L-mui: the Rate item (desktop song menu step 7): No Rating, then 1 to 5 stars; rates the menu's song without playing it. */
+static void mui_rate_menu(Object* parent) {
+    static const char* const lab[6] = {"No Rating", "1 Star", "2 Stars", "3 Stars", "4 Stars", "5 Stars"};
+    Object* rate = MUI_NewObject((char*)MUIC_Menuitem, MUIA_Menuitem_Title, (ULONG) "Rate", TAG_DONE);
+    uint32_t k;
+    if (rate == NULL) {
+        return;
+    }
+    DoMethod(parent, OM_ADDMEMBER, rate);
+    for (k = 0; k < 6u; k++) {
+        Object* it = MUI_NewObject((char*)MUIC_Menuitem, MUIA_Menuitem_Title, (ULONG)lab[k], TAG_DONE);
+        if (it != NULL) {
+            DoMethod(rate, OM_ADDMEMBER, it);
+            DoMethod(it, MUIM_Notify, MUIA_Menuitem_Trigger, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID,
+                     (ULONG)(CTL_RATE_BASE + (LONG)k));
+        }
+    }
+}
+
+/* I1388L-mui: the collection list's context strip: Rate on the selected row (the song items act on the view cursor, not this list). */
+static Object* mui_col_context_menu(void) {
+    Object* strip = MUI_NewObject((char*)MUIC_Menustrip, TAG_DONE);
+    Object* menu = MUI_NewObject((char*)MUIC_Menu, MUIA_Menu_Title, (ULONG) "Song", TAG_DONE);
+    if (strip == NULL || menu == NULL) {
+        return NULL;
+    }
+    DoMethod(strip, OM_ADDMEMBER, menu);
+    mui_rate_menu(menu);
+    return strip;
+}
+
 #define CTL_P4_BASE_CTX 0x2300L /* same value as CTL_P4_BASE below */
 static Object* g_ctx_pl[2];
 static Object* mui_song_context_menu(void) {
@@ -561,6 +595,7 @@ static Object* mui_song_context_menu(void) {
                      (ULONG)(CTL_P4_BASE_CTX + (LONG)(act == SEL_UIM_PLACT_RENAME ? P4_PRENAME : P4_PDELETE)));
         }
     }
+    mui_rate_menu(menu); /* I1388L-mui: last, as the desktop song menu */
     return strip;
 }
 
@@ -778,6 +813,7 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
 #define CTL_ACCT_TOGGLE 0x2818L /* Create Account Instead / Log In Instead */
 #define CTL_ACCT_SUBMIT 0x2819L /* Log In / Create Account / Log Out */
 #define CTL_ACCT_CANCEL 0x281AL /* Cancel / Close */
+#define CTL_COL_SORT 0x281DL  /* I1388L-mui: the Sort button of a collection page */
 #define CTL_COL_TAG 0x2814L   /* I1440n3: the Tag button of a collection page cycles the DeepSID tag filter (All Tags first) */
 #define CTL_NP_TOGGLE 0x2805L  /* I798 (T2, R3): Hide / Show Now Playing at the right end of the top bar */
 #define CTL_PAL_BTN 0x2806L    /* I798 (O1): the Commands button opening the palette window */
@@ -2000,7 +2036,7 @@ static const char* mui_col_row(void* ctx, long row) {
     const char* r;
     const char* base;
     static char tidy[256]; /* I1387: the row text is read at once by the list callback, one row at a time */
-    long i;
+    uint32_t stored;
     if (s->col_wait) { /* I1396: the page is still loading */
         return row == 0 ? "Loading..." : "";
     }
@@ -2011,23 +2047,31 @@ static const char* mui_col_row(void* ctx, long row) {
         mui_drill_text(pg, s->drl_skip, s->drl_ord, s->drl_vn, row, tidy, sizeof tidy);
         return tidy;
     }
-    if (pg == NULL || pg->rows == NULL || row < 0 || (uint32_t)row >= pg->songs) {
+    if (pg == NULL || pg->rows == NULL || row < 0) {
         return "";
     }
-    r = sel_uim_briefs_title(&s->col_brf, pg, (uint32_t)row);
+    stored = mui_col_stored(pg, (uint32_t)row); /* I1388L-mui: the list shows the engine's sorted, filtered order */
+    if (stored == UINT32_MAX) {
+        return "";
+    }
+    r = sel_uim_briefs_title(&s->col_brf, pg, stored);
     if (r != NULL) {
         sel_uim_tidy_title(r, tidy, sizeof tidy);
-        return tidy;
+    } else if ((r = mui_col_path(pg, stored)) != NULL) {
+        base = strrchr(r, '/');
+        if (base == NULL) {
+            base = strrchr(r, ':');
+        }
+        sel_uim_tidy_title(base != NULL ? base + 1 : r, tidy, sizeof tidy);
+    } else {
+        tidy[0] = '\0';
     }
-    for (r = pg->rows, i = 0; i < row && *r != '\0'; i++) {
-        r += strlen(r) + 1u;
-        r += strlen(r) + 1u;
+    if (pg->stars != NULL) { /* I1388L-mui: the stars column (desktop rate_row_draw), right of the title */
+        char st[8];
+        size_t n = strlen(tidy);
+        mui_col_stars_text(pg->stars[stored], st, sizeof st);
+        snprintf(tidy + n, sizeof tidy - n, "   %s", st);
     }
-    base = strrchr(r, '/');
-    if (base == NULL) {
-        base = strrchr(r, ':');
-    }
-    sel_uim_tidy_title(base != NULL ? base + 1 : r, tidy, sizeof tidy);
     return tidy;
 }
 
@@ -2093,6 +2137,8 @@ static Object* mui_col_page_group(mui_state* s) {
     s->col_artist = mui_make_button_w("Artist", "Artist", CTL_COL_ARTIST, 0);
     s->col_tag = mui_make_button_w("Tag", "Tag", CTL_COL_TAG, 0);
     snprintf(s->col_tag_buf, sizeof s->col_tag_buf, "Tag");
+    snprintf(s->col_sort_buf, sizeof s->col_sort_buf, "%s", mui_col_sort_label((uint32_t)SEL_COLL_SORT_CUSTOM));
+    s->col_sort = mui_make_button_w(s->col_sort_buf, "Sort: Custom Order", CTL_COL_SORT, 0); /* I1388L-mui; widest caption sizes it */
     memset(&sp, 0, sizeof sp);
     sp.active = -1;
     sp.row = mui_col_row;
@@ -2100,10 +2146,11 @@ static Object* mui_col_page_group(mui_state* s) {
     sp.max_rows = 12;
     sp.double_pick = 1;
     lg = mui_aalist_new(&sp, &s->col_list);
-    if (g == NULL || head == NULL || s->col_title == NULL || s->col_meta == NULL || s->col_artist == NULL || s->col_tag == NULL || lg == NULL || s->col_list == NULL) {
+    if (g == NULL || head == NULL || s->col_title == NULL || s->col_meta == NULL || s->col_artist == NULL || s->col_tag == NULL || s->col_sort == NULL || lg == NULL || s->col_list == NULL) {
         return NULL;
     }
     DoMethod(s->col_list, MUIM_Notify, UPA_List_Picked, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_COL_LIST);
+    set(s->col_list, MUIA_ContextMenu, (ULONG)mui_col_context_menu()); /* I1388L-mui: right mouse: Rate the selected song */
     { /* I1440q5/q4: the composer photo (design 3.1), a canvas in a square panel on RTG and AGA; hidden until a photo decodes */
         s->col_photo_box = mui_aapanel_wh(MUI_AA_PANEL_RAISED, MUI_COL_PHOTO_PX, MUI_COL_PHOTO_PX);
         s->col_photo = mui_canvas_cover_new(g_screen_rtg);
@@ -2119,6 +2166,8 @@ static Object* mui_col_page_group(mui_state* s) {
     DoMethod(head, OM_ADDMEMBER, s->col_artist);
     DoMethod(head, OM_ADDMEMBER, s->col_tag);
     set(s->col_tag, MUIA_ShowMe, FALSE);
+    DoMethod(head, OM_ADDMEMBER, s->col_sort);
+    set(s->col_sort, MUIA_ShowMe, FALSE);
     DoMethod(g, OM_ADDMEMBER, head);
     s->col_crumb_grp = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE); /* I1442b */
     s->col_find = mui_make_string(CTL_COL_FIND, 0, "Filter");
@@ -3412,7 +3461,7 @@ static void mui_col_about_sync(mui_state* s, const sel_collection_page* pg) {
 
 static void mui_col_briefs(mui_state* s, const sel_collection_page* pg, int col) {
     if (sel_uim_briefs_take(&s->col_brf, s->engine) && col && pg != NULL && pg->serial == s->col_brf.serial) {
-        SetAttrs(s->col_list, UPA_List_Count, (ULONG)pg->songs, TAG_DONE);
+        SetAttrs(s->col_list, UPA_List_Count, (ULONG)mui_col_shown(pg), TAG_DONE);
     }
     if (!col || mui_col_groups(pg) || !sel_uim_briefs_due(&s->col_brf, s->engine, pg)) { /* I1440s: group rows are not songs */
         return;
@@ -3548,7 +3597,7 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             int fshow = mui_col_groups(pg) && sel_uim_drill_filterable(pg->drill, pg->drill_path, pg->songs, s->drl_skip, s->drl_find);
             set(s->col_find, MUIA_ShowMe, fshow ? TRUE : FALSE);
         }
-        SetAttrs(s->col_list, UPA_List_Count, (ULONG)(mui_col_groups(pg) ? mui_drill_rows(pg, s->drl_skip, s->drl_vn) : pg->songs), UPA_List_Active, (ULONG)-1L, TAG_DONE);
+        SetAttrs(s->col_list, UPA_List_Count, (ULONG)(mui_col_groups(pg) ? mui_drill_rows(pg, s->drl_skip, s->drl_vn) : mui_col_shown(pg)), UPA_List_Active, (ULONG)-1L, TAG_DONE);
         {
             int32_t first;
             if (mui_route_take_scroll(&s->route, &first)) { /* I1329i: Back or Forward: the list is where it was left */
@@ -3568,6 +3617,11 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             mui_caption_set(s->col_tag, s->col_tag_buf);
         }
         set(s->col_tag, MUIA_ShowMe, show ? TRUE : FALSE);
+        if (strcmp(mui_col_sort_label(pg->sort), s->col_sort_buf) != 0) { /* I1388L-mui: the Sort caption follows the engine's sort */
+            snprintf(s->col_sort_buf, sizeof s->col_sort_buf, "%s", mui_col_sort_label(pg->sort));
+            mui_caption_set(s->col_sort, s->col_sort_buf);
+        }
+        set(s->col_sort, MUIA_ShowMe, !mui_col_groups(pg) && pg->songs > 1u ? TRUE : FALSE);
     }
     if (chg != 0) {
         DoMethod((Object*)chg, MUIM_Group_ExitChange);
@@ -5379,6 +5433,26 @@ static void mui_control_fire(mui_state* s, LONG id) {
             sel_uim_tag_line(tag, tag_line, sizeof tag_line);
             (void)mui_engine_line(s, tag_line);
         }
+    } else if (id == CTL_COL_SORT) { /* I1388L-mui: Custom Order, Title, Rating; the engine sorts, the list refills on the new serial */
+        const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
+        char vl[128];
+        if (pg != NULL && mui_col_view_line(pg->filter, mui_col_sort_next(pg->sort), vl, sizeof vl) != 0u) {
+            (void)mui_engine_line(s, vl);
+        }
+    } else if (id >= CTL_RATE_BASE && id <= CTL_RATE_BASE + 5L) { /* I1388L-mui: rate the selected song; nothing plays */
+        const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
+        const char* key = NULL;
+        char rl[640];
+        long act = -1;
+        if (mui_route_on_collection(&s->route) && !s->list_base) {
+            GetAttr(UPA_List_Active, s->col_list, (ULONG*)&act);
+            key = act >= 0 && !mui_col_groups(pg) ? mui_col_path(pg, mui_col_stored(pg, (uint32_t)act)) : NULL;
+        } else {
+            key = sel_engine_view_cursor_key(s->engine);
+        }
+        if (key != NULL && key[0] != '\0' && mui_rate_key_line((uint32_t)(id - CTL_RATE_BASE), key, rl, sizeof rl) != 0u && mui_engine_line(s, rl)) {
+            mui_acct_toast(s, id == CTL_RATE_BASE ? "Rating removed" : "Rated");
+        }
     } else if (id == CTL_COL_ARTIST) {
         const sel_collection_page* pg = sel_engine_state(s->engine)->collection; /* META_ARTIST: the album page's artist link */
         if (pg != NULL && pg->sub[0] != '\0') {
@@ -5426,7 +5500,7 @@ static void mui_control_fire(mui_state* s, LONG id) {
             return;
         }
         /* I1329h: PLAY_CONTEXT plays the row and queues the rest of the page behind it, named for the "Playing from" line (desk_play_context). */
-        if (pg != NULL && picked >= 0 && mui_col_play_line(pg, (uint32_t)picked, pl, sizeof pl) != 0u && mui_engine_line(s, pl)) {
+        if (pg != NULL && picked >= 0 && mui_col_play_line(pg, mui_col_stored(pg, (uint32_t)picked), pl, sizeof pl) != 0u && mui_engine_line(s, pl)) {
             s->row_plays++;
         }
     } else if (id > CTL_PANE_BASE + (LONG)MUI_PANE_LIST && id < CTL_PANE_BASE + (LONG)MUI_PANE_COUNT) {
