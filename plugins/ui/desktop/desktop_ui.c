@@ -14251,7 +14251,7 @@ static int desk_route_door(desk* d, desk_page pg) {
 }
 
 /* A click at (x, y): opens the tile under it. Returns 1 when a tile opened. */
-static int desk_click(desk* d, int32_t x, int32_t y) {
+static int desk_click(desk* d, int32_t x, int32_t y, uint32_t clicks) {
     const sel_state* st = sel_engine_state(d->engine);
     sel_gui_rect mn = region_rect(d, "main");
     sel_gui_rect pa, pbx, pall;
@@ -18411,7 +18411,7 @@ static int desk_pointer_view(desk* d, const sel_gui_input* ev) {
     if (!d->songs) {
         if (ev->kind == SEL_GUI_IN_CLICK && ev->button == 0u) {
             d->clicks++;
-            return desk_click(d, ev->x, ev->y);
+            return desk_click(d, ev->x, ev->y, ev->clicks);
         }
         return 0;
     }
@@ -19293,10 +19293,10 @@ static int desk_replay_lines(desk* d, char* line) {
                 }
                 t = s < cnt ? shelf_tile_rect(d, s, left) : rect_of(-1, -1, 0, 0);
             }
-            opened |= desk_event_frame(d, desk_click(d, t.x + t.w / 2, t.y + t.h / 2));
+            opened |= desk_event_frame(d, desk_click(d, t.x + t.w / 2, t.y + t.h / 2, 2u) /* script tile = activate, as before I1540 */);
         } else if (sscanf(line, "quicktile %u", &n) == 1) { /* I478: a click on the centre of quick-pick tile n */
             sel_gui_rect t = quick_tile_rect(d, n);
-            opened |= desk_event_frame(d, desk_click(d, t.x + t.w / 2, t.y + t.h / 2));
+            opened |= desk_event_frame(d, desk_click(d, t.x + t.w / 2, t.y + t.h / 2, 2u));
         } else if (sscanf(line, "quickhover %u", &n) == 1) { /* I490: the pointer moves to the centre of quick-pick tile n */
             sel_gui_rect t = quick_tile_rect(d, n);
             sel_gui_input mv;
