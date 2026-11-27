@@ -5651,7 +5651,7 @@ static void queue_filter_sync(desk* d) {
     }
     if (d->qf_key != key) {
         for (i = 0; i < n; i++) {
-            queue_title_show(st, i, buf, sizeof buf);
+            queue_title_show(d, st, i, buf, sizeof buf);
             d->qf_slot[i] = (st->queue[i].flags & SEL_QUEUE_FLAG_DIVIDER) == 0u && sel_uim_lfilter_match(buf, d->q_q) ? slot++ : QF_HIDDEN;
         }
         d->qf_shown = slot;
