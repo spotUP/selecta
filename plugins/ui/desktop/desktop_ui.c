@@ -6501,10 +6501,12 @@ static int col_tag_shown(const desk* d) {
     return d->col_tag[0] != '\0' || (pg != NULL && pg->tags[0] != '\0');
 }
 
-/* I1388L-VIEW: the List / Grid / Cover Flow chooser on a song collection's action row (a source page lists folders, a drill level
- * groups, so neither has one). The chooser is the Library's; the style is the page's own, kept while other collections open. */
+/* I1388L-VIEW: the List / Grid / Cover Flow chooser on a song collection's action row. VIEWSW-D4F7: a source page has it only on a
+ * drill level that lists songs (SEL_DRILL_PAGE_SONGS); its root and group levels list categories, so they keep the plain list.
+ * The chooser is the Library's; the style is the page's own, kept while other collections open. */
 static int col_view_shown(const desk* d) {
-    return col_tools_shown(d) && d->col_kind != (uint32_t)SEL_LIB_ITEM_SOURCE && d->drl_n == 0u;
+    return col_tools_shown(d) && d->drl_n == 0u &&
+           (d->col_kind != (uint32_t)SEL_LIB_ITEM_SOURCE || d->drl_page == (uint32_t)SEL_DRILL_PAGE_SONGS);
 }
 
 static int col_tiles_on(const desk* d) {
