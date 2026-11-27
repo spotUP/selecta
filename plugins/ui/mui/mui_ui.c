@@ -260,6 +260,7 @@ typedef struct mui_state {
     char drl_cpath[4][160];         /* the path each crumb reopens */
     uint32_t drl_cn;
     Object* col_find;               /* I1442b: the drill filter field; ShowMe per sel_uim_drill_filterable */
+    char col_find_key[128];         /* LIST-FILTERS-D4F7c: the page key the list filter text belongs to; a new key clears the field */
     uint32_t drl_find_due;          /* mui_now_ms() when the typed filter is applied, 0 = none pending (debounce) */
     int drl_find_shown;
     sel_uim_briefs col_brf;         /* I1306b: the catalogued song titles of the page, one posted song_briefs read per page (shared model) */
@@ -1956,6 +1957,19 @@ static int mui_col_groups(const sel_collection_page* pg) {
     return pg != NULL && (pg->drill == (uint32_t)SEL_DRILL_PAGE_ROOT || pg->drill == (uint32_t)SEL_DRILL_PAGE_GROUPS);
 }
 
+/* LIST-FILTERS-D4F7c: the COLLECTION_VIEW line of the Mac col_changed; a quote cannot be typed on the Mac field, so it is dropped here. */
+static void mui_col_view_line(const char* text, uint32_t sort, uint32_t desc, char* out, size_t cap) {
+    char q[64];
+    size_t n = 0;
+    for (; text != NULL && *text != '\0' && n + 1u < sizeof q; text++) {
+        if (*text != '"') {
+            q[n++] = *text;
+        }
+    }
+    q[n] = '\0';
+    snprintf(out, cap, "COLLECTION_VIEW \"%s\" %u %u", q, (unsigned)sort, (unsigned)desc);
+}
+
 static const char* mui_col_row(void* ctx, long row) {
     mui_state* s = (mui_state*)ctx;
     const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
@@ -2064,7 +2078,7 @@ static Object* mui_col_page_group(mui_state* s) {
     set(s->col_tag, MUIA_ShowMe, FALSE);
     DoMethod(g, OM_ADDMEMBER, head);
     s->col_crumb_grp = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE); /* I1442b */
-    s->col_find = mui_make_string(CTL_COL_FIND, 0, "Filter");
+    s->col_find = mui_make_string(CTL_COL_FIND, 0, "Filter this list");
     if (s->col_crumb_grp == NULL || s->col_find == NULL) {
         return NULL;
     }
@@ -3460,10 +3474,26 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             s->drl_skip = 0u;
             s->drl_vn = 0u;
             s->drl_cn = 0u;
-            set(s->col_crumb_grp, MUIA_ShowMe, FALSE);
+            {
+                uint32_t k;
+                for (k = 0; k < 4u; k++) {
+                    set(s->col_crumb[k], MUIA_ShowMe, FALSE);
+                }
+            }
+            if (strcmp(pg->key, s->col_find_key) != 0) { /* LIST-FILTERS-D4F7c: a new page starts unfiltered (the engine resets its view on open) */
+                snprintf(s->col_find_key, sizeof s->col_find_key, "%s", pg->key);
+                s->drl_find_due = 0u;
+                SetAttrs(s->col_find, MUIA_String_Contents, (ULONG) "", TAG_DONE);
+            }
         }
         {
-            int fshow = mui_col_groups(pg) && sel_uim_drill_filterable(pg->drill, pg->drill_path, pg->songs, s->drl_skip, s->drl_find);
+            int fshow;
+            if (mui_col_groups(pg)) {
+                fshow = sel_uim_drill_filterable(pg->drill, pg->drill_path, pg->songs, s->drl_skip, s->drl_find);
+            } else { /* LIST-FILTERS-D4F7c: every page with rows and every source page; stays while an applied filter shows no rows (Mac col_tools_shown) */
+                fshow = pg->songs > 0u || pg->kind == (uint32_t)SEL_LIB_ITEM_SOURCE || pg->filter[0] != '\0';
+                set(s->col_crumb_grp, MUIA_ShowMe, fshow ? TRUE : FALSE); /* the field lives in the crumb row; its crumb buttons are hidden here */
+            }
             set(s->col_find, MUIA_ShowMe, fshow ? TRUE : FALSE);
         }
         SetAttrs(s->col_list, UPA_List_Count, (ULONG)(mui_col_groups(pg) ? mui_drill_rows(pg, s->drl_skip, s->drl_vn) : pg->songs), UPA_List_Active, (ULONG)-1L, TAG_DONE);
@@ -3503,6 +3533,13 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             s->drl_vn = mui_drill_filter(pg, text, s->drl_ord, (uint32_t)SEL_DRILL_WINDOW);
             SetAttrs(s->col_list, UPA_List_Count, (ULONG)mui_drill_rows(pg, s->drl_skip, s->drl_vn), UPA_List_Active, (ULONG)-1L, TAG_DONE);
         }
+    }
+    if (col && s->drl_find_due != 0u && (int32_t)(mui_now_ms() - s->drl_find_due) >= 0 && !mui_col_groups(pg)) { /* LIST-FILTERS-D4F7c: the engine filters the rows, keeping the sort */
+        char text[160], line[128];
+        s->drl_find_due = 0u;
+        mui_str_utf8(s->col_find, text, sizeof text);
+        mui_col_view_line(text, pg->sort, pg->descending, line, sizeof line);
+        (void)mui_engine_line(s, line);
     }
     mui_col_briefs(s, pg, col);
     mui_pages_sync(s, st, cur, col);
