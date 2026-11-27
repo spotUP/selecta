@@ -2994,7 +2994,8 @@ static void leveler_writeback(sel_engine* e, sel_slot* sl) {
 }
 
 static void wq_meta_fill_run(sel_library* lib, sel_wq_op* op) {
-    op->rc = sel_library_song_meta_fill(lib, op->s[0], op->s[1], op->s[2], op->s[3], (int32_t)op->u1, (int32_t)op->n1);
+    op->rc = sel_library_song_meta_fill(lib, op->s[0], op->s[1], op->s[2], op->s[3], (int32_t)op->u1, (int32_t)op->n1,
+                                         (int)op->u2);
 }
 
 static void wq_meta_fill_done(sel_engine* e, sel_wq_op* op) {
@@ -14054,6 +14055,7 @@ static void chapters_poll(sel_engine* e) {
         song_key(e->chap_for, key, sizeof key);
         if (key[0] != '\0' && (op = wq_new4(e, wq_meta_fill_run, wq_meta_fill_done, key, e->chap_ex.title, e->chap_ex.artist, "")) != NULL) {
             op->n1 = (int32_t)e->chap_ex.duration_ms;
+            op->u2 = (uint32_t)origin_site_key(key); /* D4F7: a played YouTube link with no library row gets one, so every list shows its title */
             wq_submit(e);
         }
     }

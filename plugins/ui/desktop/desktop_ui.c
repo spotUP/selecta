@@ -10264,6 +10264,11 @@ static void tv_overlay(desk* d, const sel_tv_layout* L, int scene) {
     for (s = st->song.path != NULL ? st->song.path : ""; *s != '\0'; s++) {
         key = (key ^ (uint8_t)*s) * 16777619u;
     }
+    /* D4F7: a YouTube pipe drops song.path for a frame while it reopens; that is the same song, not a new one, so the
+     * key holds and the toast shows once per song start instead of restarting its fade on every flip. */
+    if (st->song.path == NULL || st->song.path[0] == '\0') {
+        key = d->tv_toast_key;
+    }
     if (key != d->tv_toast_key) {
         d->tv_wake_ms = now; /* LOOK7: a new song shows the Visualizer lower third again */
     }

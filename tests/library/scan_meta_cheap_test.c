@@ -244,7 +244,7 @@ int main(void) {
 
         read_field(lib, "key", "sure.chp", key, sizeof key);
         wg0 = sel_library_write_gen(lib);
-        rc = sel_library_song_meta_fill(lib, key, "Played Title", "Player Author", NULL, 0, 123000);
+        rc = sel_library_song_meta_fill(lib, key, "Played Title", "Player Author", NULL, 0, 123000, 0);
         printf("full row fill rc=%d write_gen %u -> %u\n", rc, (unsigned)wg0, (unsigned)sel_library_write_gen(lib));
         CHECK(rc != 2);
         CHECK(sel_library_write_gen(lib) == wg0);
@@ -259,17 +259,32 @@ int main(void) {
         db_enter(lib);
         CHECK(sqlite3_exec(lib->db, "UPDATE songs SET name = 'nul' WHERE path LIKE '%/null.chp'", NULL, NULL, NULL) == SQLITE_OK);
         db_leave(lib);
-        sel_library_song_meta_fill(lib, key, "Stem Title", NULL, NULL, 0, 0);
+        sel_library_song_meta_fill(lib, key, "Stem Title", NULL, NULL, 0, 0, 0);
         check_field(lib, "name", "null.chp", "nul");
         db_enter(lib);
         CHECK(sqlite3_exec(lib->db, "UPDATE songs SET name = 'null' WHERE path LIKE '%/null.chp'", NULL, NULL, NULL) == SQLITE_OK);
         db_leave(lib);
-        sel_library_song_meta_fill(lib, key, "Stem Title", NULL, NULL, 0, 0);
+        sel_library_song_meta_fill(lib, key, "Stem Title", NULL, NULL, 0, 0, 0);
         check_field(lib, "name", "null.chp", "Stem Title");
         snprintf(sql, sizeof sql, "UPDATE songs SET name = '%s' WHERE path LIKE '%%/null.chp'", orig); /* restore for the rescan checks */
         db_enter(lib);
         CHECK(sqlite3_exec(lib->db, sql, NULL, NULL, NULL) == SQLITE_OK);
         db_leave(lib);
+    }
+    /* D4F7: a played YouTube link that never became a library row (queue or history play, no pin) gets one from the
+     * yt-dlp extras when create is set, so every list shows the title instead of the video id. Without create, a
+     * missing row stays missing. An album fill no longer clobbers the title (the UPDATE reused ?5/?6 for album/year). */
+    {
+        char title[256];
+
+        CHECK(sel_library_song_meta_fill(lib, "youtube:d4f7nocreate", "No Row", NULL, NULL, 0, 0, 0) != 2);
+        CHECK(sel_library_song_title(lib, "youtube:d4f7nocreate", title, sizeof title) == 0);
+        CHECK(sel_library_song_meta_fill(lib, "youtube:d4f7abcdefg", "Roffe Ruff - Du har ingen aning", "Roffe Ruff", "Single",
+                                         2010, 215000, 1) == 2);
+        title[0] = '\0';
+        sel_library_song_title(lib, "youtube:d4f7abcdefg", title, sizeof title);
+        printf("youtube create fill title='%s'\n", title);
+        CHECK(strcmp(title, "Roffe Ruff - Du har ingen aning") == 0);
     }
     /* I1314a2 (3): a title the user set by a tag edit (sticker tag.name) that equals the file name is a real title, not the
      * scan's placeholder; the player does not retitle it. (1): the artist the play fills gets its composer row, as a scan's
