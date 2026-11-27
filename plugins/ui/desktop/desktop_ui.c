@@ -657,6 +657,7 @@ typedef struct desk {
     uint32_t side_n, side_stale, side_draws, side_rows, side_opens, side_empty_draws, side_create_clicks; /* items held, reload wanted, frames drawn, rows drawn in the last one, rows opened */
     uint32_t side_touch_seen;   /* I678c: lib_touch_calls last seen; a change reloads the list */
     uint32_t side_item_calls; /* I678b: mixed-list reads */
+    char side_post_text[64]; /* I1551: the name filter the posted read used (the typed lf_text) */
     uint32_t side_loaded, side_inflight, side_post_mask, side_posts, side_takes, side_flight_frames, side_flight_frames_seen; /* I787: async list read: in flight, its mask, posts, takes, frames drawn while in flight (sentinels) */
     uint32_t side_open_n, side_open_tries; /* I646: the sidebar count a just created playlist brings the list to (0 = none pending), frames waited */
     uint32_t shelf_open;                                   /* I617: the 1-based shelf the Shelf page shows in full, 0 when none */
@@ -15331,7 +15332,7 @@ static int side_lib_take(desk* d) {
     if (!d->side_inflight) {
         return 0;
     }
-    fresh = d->side_post_mask == side_lib_want(d);
+    fresh = d->side_post_mask == side_lib_want(d) && strcmp(d->side_post_text, d->lf_text) == 0; /* I1551: typed filter too */
     if (!sel_engine_library_items_take(d->engine, &m, fresh ? d->side_items : NULL, SIDE_LIB_MAX, &got, NULL)) {
         return 0;
     }
@@ -15354,7 +15355,10 @@ static void side_lib_reload(desk* d) {
         return; /* side_stale stays set: the follow turn reads again once the shared items slot is free (I906e) */
     }
     d->side_post_mask = side_lib_want(d);
-    if (!sel_engine_library_items_post(d->engine, d->side_post_mask, SIDE_LIB_MAX)) {
+    snprintf(d->side_post_text, sizeof d->side_post_text, "%s", d->lf_text);
+    /* I1551: the typed filter goes into the query; the first SIDE_LIB_MAX rows of 36k artists rarely held the typed name, so a filter
+     * on them alone showed "Nothing here yet." The local lfilter pass in side_lib_apply stays and keeps the same rows. */
+    if (!sel_engine_library_items_post_match(d->engine, d->side_post_mask, SIDE_LIB_MAX, d->side_post_text)) {
         d->side_n = 0u; /* no library */
         d->side_loaded = 1u;
         d->side_stale = 0u;

@@ -822,6 +822,7 @@ struct sel_engine {
      * thread publishes the rows before it stores 2). */
     int li_state;
     uint32_t li_mask, li_max, li_n, li_total;
+    char li_match[64]; /* I1551: the name filter of the posted read ("" = every row) */
     sel_engine_library_item* li_rows;
 #if defined(SEL_LI_THREAD)
     pthread_t li_thread;
@@ -12238,8 +12239,16 @@ static void source_name_row(void* ctx, const char* id, const char* name, const c
     if (strcmp(id, c->id) == 0) snprintf(c->out, c->cap, "%s", name);
 }
 
+static uint32_t library_items_match(sel_engine* e, uint32_t kind_mask, uint32_t offset, sel_engine_library_item* out, uint32_t max,
+                                    uint32_t* total, const char* match);
+
 uint32_t sel_engine_library_items(sel_engine* e, uint32_t kind_mask, uint32_t offset, sel_engine_library_item* out, uint32_t max,
                                   uint32_t* total) {
+    return library_items_match(e, kind_mask, offset, out, max, total, NULL);
+}
+
+static uint32_t library_items_match(sel_engine* e, uint32_t kind_mask, uint32_t offset, sel_engine_library_item* out, uint32_t max,
+                                    uint32_t* total, const char* match) {
     sel_library_item* rows;
     uint32_t i, n;
     int got;
@@ -12247,7 +12256,7 @@ uint32_t sel_engine_library_items(sel_engine* e, uint32_t kind_mask, uint32_t of
     if (e->lib == NULL || max == 0u) return 0u;
     rows = (sel_library_item*)malloc((size_t)max * sizeof *rows);
     if (rows == NULL) return 0u;
-    got = sel_library_items(e->lib, kind_mask, offset, rows, max, total);
+    got = sel_library_items_match(e->lib, kind_mask, offset, rows, max, total, match);
     SEL_COUNT_ADD(&e->library_items_calls, 1u);
     n = got > 0 ? (uint32_t)got : 0u;
     for (i = 0; i < n; i++) {
@@ -12285,18 +12294,23 @@ uint32_t sel_engine_library_items(sel_engine* e, uint32_t kind_mask, uint32_t of
 static void* library_items_job(void* arg) {
     sel_engine* e = (sel_engine*)arg;
 
-    e->li_n = sel_engine_library_items(e, e->li_mask, 0u, e->li_rows, e->li_max, &e->li_total);
+    e->li_n = library_items_match(e, e->li_mask, 0u, e->li_rows, e->li_max, &e->li_total, e->li_match);
     __atomic_store_n(&e->li_state, 2, __ATOMIC_RELEASE);
     return NULL;
 }
 #endif
 
 int sel_engine_library_items_post(sel_engine* e, uint32_t kind_mask, uint32_t max) {
+    return sel_engine_library_items_post_match(e, kind_mask, max, NULL);
+}
+
+int sel_engine_library_items_post_match(sel_engine* e, uint32_t kind_mask, uint32_t max, const char* match) {
     if (e->lib == NULL || max == 0u || __atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) != 0) return 0;
     e->li_rows = (sel_engine_library_item*)malloc((size_t)max * sizeof *e->li_rows);
     if (e->li_rows == NULL) return 0;
     e->li_mask = kind_mask;
     e->li_max = max;
+    snprintf(e->li_match, sizeof e->li_match, "%s", match != NULL ? match : "");
     e->li_n = 0u;
     e->li_total = 0u;
 #if defined(SEL_LI_THREAD)
@@ -12304,7 +12318,7 @@ int sel_engine_library_items_post(sel_engine* e, uint32_t kind_mask, uint32_t ma
     if (pthread_create(&e->li_thread, NULL, library_items_job, e) == 0) return 1;
 #endif
     /* No thread (Amiga, or creation failed): answer in this call, the caller takes it at once. */
-    e->li_n = sel_engine_library_items(e, kind_mask, 0u, e->li_rows, max, &e->li_total);
+    e->li_n = library_items_match(e, kind_mask, 0u, e->li_rows, max, &e->li_total, e->li_match);
     __atomic_store_n(&e->li_state, 2, __ATOMIC_RELEASE);
     return 1;
 }

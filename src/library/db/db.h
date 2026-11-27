@@ -815,6 +815,10 @@ int sel_library_composer_list(sel_library* lib, sel_composer_list_fn fn, void* c
  * (SEL_LIB_ITEM_BIT), ordered pinned first, then by kind and name. Fills out[0..max) from row `offset` and returns the rows
  * written (-1: failed); *total (when not NULL) is the row count of the whole list, so a caller pages with a window. */
 int sel_library_items(sel_library* lib, uint32_t kind_mask, uint32_t offset, sel_library_item* out, uint32_t max, uint32_t* total);
+/* I1551: the same list kept to the rows whose name holds `match` (ASCII case-insensitive; NULL or "" keeps every row) before the
+ * offset and the limit, so a filter finds a row past the first `max` of a big kind (36k artists); *total counts the matches. */
+int sel_library_items_match(sel_library* lib, uint32_t kind_mask, uint32_t offset, sel_library_item* out, uint32_t max, uint32_t* total,
+                            const char* match);
 
 /* I678f: one list of the collection page of item (kind, key) (SEL_COLL_*): calls `fn(ctx, f)` with the five column texts per row, valid
  * only during the call. Returns the rows, -1 on a library error. */
