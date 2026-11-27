@@ -375,11 +375,12 @@ static int cc_sync(const sel_host* host, const char* arg, int64_t now, sel_tag* 
     if (limit[0] == '\0' || atoi(limit) > LIMIT_MAX || atoi(limit) < 1) {
         snprintf(limit, sizeof limit, "25");
     }
-    snprintf(url, sizeof url, "%s/api/query?f=json&sort=rank&limit=%s&offset=%s&tags=%s%s%s", base, limit,
-             offset[0] != '\0' ? offset : "0", tags[0] != '\0' ? tags : "mp3", search[0] != '\0' ? "&search=" : "",
-             search);
     snprintf(path, sizeof path, "%s/query.json", dir);
-    if (fetch(host, net, url, path, &rq, &got) == 200 && (f = fopen(path, "rb")) != NULL) {
+    /* A cut URL would fetch the wrong thing: fail the request instead. */
+    if (snprintf(url, sizeof url, "%s/api/query?f=json&sort=rank&limit=%s&offset=%s&tags=%s%s%s", base, limit,
+                 offset[0] != '\0' ? offset : "0", tags[0] != '\0' ? tags : "mp3", search[0] != '\0' ? "&search=" : "",
+                 search) < (int)sizeof url &&
+        fetch(host, net, url, path, &rq, &got) == 200 && (f = fopen(path, "rb")) != NULL) {
         read_uploads(f, take_upload, &r);
         fclose(f);
         ok = 1;
@@ -419,7 +420,10 @@ static int cc_search(const sel_host* host, const char* query, sel_search_sink* o
         !cat->cache_dir(host, "ccmixter", dir, sizeof dir) || !sel_url_query_encode(query, enc, sizeof enc)) {
         return -1;
     }
-    snprintf(url, sizeof url, "%s/api/query?f=json&sort=rank&limit=%u&tags=mp3&search=%s", api_base(), SEARCH_ROWS, enc);
+    if (snprintf(url, sizeof url, "%s/api/query?f=json&sort=rank&limit=%u&tags=mp3&search=%s", api_base(), SEARCH_ROWS, enc) >=
+        (int)sizeof url) {
+        return -1; /* a cut URL would fetch the wrong thing */
+    }
     /* A search may run while a sync of this source is fetching: each keeps its own file. */
     snprintf(path, sizeof path, "%s/search-query.json", dir);
     if (fetch(host, net, url, path, &rq, &got) == 200 && (f = fopen(path, "rb")) != NULL) {
@@ -464,7 +468,9 @@ static int cc_play_url(const sel_host* host, const char* path, char* out, size_t
     if (!id_ok(id) || !cat->cache_dir(host, "ccmixter", dir, sizeof dir)) {
         return 0;
     }
-    snprintf(url, sizeof url, "%s/api/query?f=json&ids=%s", api_base(), id);
+    if (snprintf(url, sizeof url, "%s/api/query?f=json&ids=%s", api_base(), id) >= (int)sizeof url) {
+        return 0;
+    }
     snprintf(file, sizeof file, "%s/play.json", dir);
     if (fetch(host, net, url, file, &rq, &got) != 200 || (f = fopen(file, "rb")) == NULL) {
         remove(file);

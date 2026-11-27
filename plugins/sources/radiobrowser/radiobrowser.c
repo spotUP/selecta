@@ -239,8 +239,10 @@ static int rb_search(const sel_host* host, const char* query, sel_search_sink* o
         !sel_url_query_encode(query, enc, sizeof enc)) {
         return -1;
     }
-    snprintf(url, sizeof url, "%s/json/stations/search?name=%s&hidebroken=true&order=clickcount&reverse=true&limit=%u",
-             api_base(), enc, SEARCH_ROWS);
+    if (snprintf(url, sizeof url, "%s/json/stations/search?name=%s&hidebroken=true&order=clickcount&reverse=true&limit=%u",
+                 api_base(), enc, SEARCH_ROWS) >= (int)sizeof url) {
+        return -1; /* a cut URL would fetch the wrong thing */
+    }
     /* A search may run while a sync of this source is fetching: each keeps its own file. */
     snprintf(path, sizeof path, "%s/search-query.json", dir);
     if (net->get_file(host, url, path, &rq, &got) == 200 && (f = fopen(path, "rb")) != NULL) {
@@ -290,9 +292,12 @@ static int rb_sync(const sel_host* host, const char* arg, int64_t now, sel_tag* 
         FILE* f;
 
         snprintf(path, sizeof path, "%s/search%u.json", dir, k);
-        snprintf(url, sizeof url, "%s/json/stations/search?%s%shidebroken=true&order=clickcount&reverse=true%s%s%s", base, q,
-                 q[0] != '\0' ? "&" : "", has_param(q, "limit") ? "" : "&limit=100", pages == 2u ? "&codec=" : "",
-                 pages == 2u ? codecs[k] : "");
+        if (snprintf(url, sizeof url, "%s/json/stations/search?%s%shidebroken=true&order=clickcount&reverse=true%s%s%s", base,
+                     q, q[0] != '\0' ? "&" : "", has_param(q, "limit") ? "" : "&limit=100", pages == 2u ? "&codec=" : "",
+                     pages == 2u ? codecs[k] : "") >= (int)sizeof url) {
+            ok = 0; /* a cut URL would fetch the wrong thing */
+            break;
+        }
         if (k > 0) {
             net->pause(host, PAUSE_MS);
         }
@@ -341,7 +346,9 @@ static int rb_play_url(const sel_host* host, const char* path, char* out, size_t
     if (net == NULL || cat == NULL || ul == 0 || ul >= UUID_MAX || !cat->cache_dir(host, "radiobrowser", dir, sizeof dir)) {
         return 0;
     }
-    snprintf(url, sizeof url, "%s/json/url/%.*s", api_base(), (int)ul, path);
+    if (snprintf(url, sizeof url, "%s/json/url/%.*s", api_base(), (int)ul, path) >= (int)sizeof url) {
+        return 0;
+    }
     snprintf(file, sizeof file, "%s/click.json", dir);
     if (net->get_file(host, url, file, &rq, &got) != 200 || (f = fopen(file, "rb")) == NULL) {
         return 0;

@@ -388,7 +388,10 @@ static void take_hit(void* ctx, rec* hit) {
     }
     clean_part(hit->title);
     r->net->pause(r->host, PAUSE_MS);
-    snprintf(url, sizeof url, "%s/metadata/%s", r->base, hit->id);
+    if (snprintf(url, sizeof url, "%s/metadata/%s", r->base, hit->id) >= (int)sizeof url) {
+        r->skipped++; /* a cut URL would fetch the wrong thing */
+        return;
+    }
     /* A search may run while a sync of this source is fetching: each keeps its own metadata file. */
     snprintf(path, sizeof path, "%s/%s", r->dir, r->sink != NULL ? "search-meta.json" : "meta.json");
     r->items++;
@@ -475,11 +478,13 @@ static int ao_search(const sel_host* host, const char* query, sel_search_sink* o
         return -1;
     }
     snprintf(r.base, sizeof r.base, "%s", api_base());
-    snprintf(url, sizeof url,
+    if (snprintf(url, sizeof url,
              "%s/advancedsearch.php?q=mediatype%%3Aaudio%%20AND%%20%%28title%%3A%%22%s%%22%%20OR%%20creator%%3A%%22%s%%22%%29"
              "%%20AND%%20%%28licenseurl%%3A%%2Acreativecommons.org%%2A%%20OR%%20licenseurl%%3A%%2Apublicdomain%%2A%%29"
              "&fl%%5B%%5D=identifier&fl%%5B%%5D=title&fl%%5B%%5D=creator&fl%%5B%%5D=licenseurl&rows=%u&output=json",
-             r.base, enc, enc, SEARCH_ROWS);
+             r.base, enc, enc, SEARCH_ROWS) >= (int)sizeof url) {
+        return -1; /* a cut URL would fetch the wrong thing */
+    }
     snprintf(path, sizeof path, "%s/query.json", r.dir);
     if (fetch(host, r.net, url, path, SEARCH_CAP, &rq, &got) == 200 && (f = fopen(path, "rb")) != NULL) {
         read_array(f, "response", "docs", take_hit, &r);
@@ -524,14 +529,14 @@ static int ao_sync(const sel_host* host, const char* arg, int64_t now, sel_tag* 
     param_of(q, "page", page, sizeof page);
     param_of(q, "collection", coll, sizeof coll);
     /* mediatype:audio, a licence that names Creative Commons or the public domain, optionally one collection. */
-    snprintf(url, sizeof url,
+    snprintf(path, sizeof path, "%s/search.json", r.dir);
+    if (snprintf(url, sizeof url,
              "%s/advancedsearch.php?q=mediatype%%3Aaudio%%20AND%%20%%28licenseurl%%3A%%2Acreativecommons.org%%2A"
              "%%20OR%%20licenseurl%%3A%%2Apublicdomain%%2A%%29%s%s&fl%%5B%%5D=identifier&fl%%5B%%5D=title"
              "&fl%%5B%%5D=creator&fl%%5B%%5D=licenseurl&sort%%5B%%5D=downloads%%20desc&rows=%s&page=%s&output=json",
              r.base, coll[0] != '\0' ? "%20AND%20collection%3A" : "", coll, limit[0] != '\0' ? limit : "25",
-             page[0] != '\0' ? page : "1");
-    snprintf(path, sizeof path, "%s/search.json", r.dir);
-    if (fetch(host, r.net, url, path, SEARCH_CAP, &rq, &got) == 200 && (f = fopen(path, "rb")) != NULL) {
+             page[0] != '\0' ? page : "1") < (int)sizeof url &&
+        fetch(host, r.net, url, path, SEARCH_CAP, &rq, &got) == 200 && (f = fopen(path, "rb")) != NULL) {
         r.requests = rq;
         r.bytes = got;
         read_array(f, "response", "docs", take_hit, &r);
@@ -574,7 +579,9 @@ static int ao_play_url(const sel_host* host, const char* path, char* out, size_t
     if (!id_ok(id) || !cat->cache_dir(host, "archiveorg", dir, sizeof dir)) {
         return 0;
     }
-    snprintf(url, sizeof url, "%s/metadata/%s", api_base(), id);
+    if (snprintf(url, sizeof url, "%s/metadata/%s", api_base(), id) >= (int)sizeof url) {
+        return 0;
+    }
     snprintf(file, sizeof file, "%s/play.json", dir);
     if (fetch(host, net, url, file, META_CAP, &rq, &got) != 200) {
         remove(file);
