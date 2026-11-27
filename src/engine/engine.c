@@ -9504,7 +9504,7 @@ static void drill_build(sel_engine* e, const char* key, coll_build* b) {
         for (f = 0; f < (uint32_t)SEL_PLATFORM_FAMILY_COUNT; f++) platforms += per[f] > 0ul;
         drill_query(e, source, SEL_DRILL_NEW, "", "", 0u, drill_count_row, &days);
         drill_put_group(b, "formats", formats);
-        drill_put_group(b, "platforms", platforms);
+        if (platforms > 1ul) drill_put_group(b, "platforms", platforms); /* HVSCFILTER-D4F7: one platform (HVSC: C64) is no choice; the row only repeated Formats */
         drill_query(e, source, SEL_DRILL_ARTIST_COUNT, "", "", 0u, drill_num_row, &artists);
         drill_put_group(b, "artists", artists);
         drill_put_group(b, "new", days);

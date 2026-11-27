@@ -32,6 +32,9 @@ int main(void) {
     CHECK(is(SEL_LIB_ITEM_RECENT, "", 1, "Playlist \xe2\x80\xa2 1 song"));
     CHECK(is(SEL_LIB_ITEM_LOCAL, "", 0, "Playlist \xe2\x80\xa2 0 songs"));
     CHECK(is(SEL_LIB_ITEM_PLAYLIST, "You", 9, "You"));
+    /* RADIOLIST-D4F7: a radio list row (items.c PART_RADIO) counts stations instead of naming the owner */
+    CHECK(is(SEL_LIB_ITEM_PLAYLIST, "Radio", 1, "Radio \xe2\x80\xa2 1 station"));
+    CHECK(is(SEL_LIB_ITEM_PLAYLIST, "Radio", 3, "Radio \xe2\x80\xa2 3 stations"));
     CHECK(is(SEL_LIB_ITEM_ALBUM, "Ann", 9, "Album \xe2\x80\xa2 Ann"));
     CHECK(is(SEL_LIB_ITEM_ALBUM, "", 9, "Album"));
     CHECK(is(SEL_LIB_ITEM_ARTIST, "", 9, "Artist"));

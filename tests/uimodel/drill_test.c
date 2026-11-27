@@ -81,7 +81,9 @@ int main(void) {
     CHECK(sel_uim_drill_filterable(SEL_DRILL_PAGE_GROUPS, "platforms", 20u, 0u, ""), "local level one window");
     CHECK(!sel_uim_drill_filterable(SEL_DRILL_PAGE_GROUPS, "platforms", 200u, 0u, ""), "local level full window hidden");
     CHECK(!sel_uim_drill_filterable(SEL_DRILL_PAGE_GROUPS, "platforms", 20u, 200u, ""), "local level skipped hidden");
-    CHECK(!sel_uim_drill_filterable(SEL_DRILL_PAGE_ROOT, "", 4u, 0u, ""), "root has no field");
+    /* HVSCFILTER-D4F7: the category page filters its loaded rows like a one-window group list (Johan: typing there did nothing) */
+    CHECK(sel_uim_drill_filterable(SEL_DRILL_PAGE_ROOT, "", 4u, 0u, ""), "root filters its rows");
+    CHECK(!sel_uim_drill_filterable(SEL_DRILL_PAGE_ROOT, "", 0u, 0u, ""), "empty root has no field");
     sel_uim_drill_count(SEL_DRILL_PAGE_ROOT, "4", out, sizeof out);
     CHECK(strcmp(out, "4") == 0, "root count [%s]", out);
     sel_uim_drill_count(SEL_DRILL_PAGE_GROUPS, "1333", out, sizeof out);

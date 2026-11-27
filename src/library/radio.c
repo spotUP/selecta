@@ -13,6 +13,7 @@
 #include "db.h"
 #include "db_internal.h"
 #include "source.h"
+#include "stream_open.h"
 
 #define SEL_RADIO_MIN_RATING 4
 
@@ -118,6 +119,23 @@ static const sel_radio_station radio_stations[] = {
 const sel_radio_station* sel_radio_stations(uint32_t* count) {
     if (count != NULL) *count = (uint32_t)(sizeof radio_stations / sizeof radio_stations[0]);
     return radio_stations;
+}
+
+/* RADIOLIST-D4F7: the row title of a stream URL that has no songs row (song_briefs): the station name of the table, else the
+ * URL's host. Without it every UI fell back to the URL's file name, so Radios and Streams both read "listen.pls". */
+int sel_radio_stream_title(const char* url, char* out, size_t cap) {
+    const char *h, *e;
+    uint32_t i;
+
+    if (url == NULL || out == NULL || cap == 0u) return 0;
+    for (i = 0; i < sizeof radio_stations / sizeof radio_stations[0]; i++) {
+        if (strcmp(url, radio_stations[i].url) == 0) return snprintf(out, cap, "%s", radio_stations[i].name) > 0;
+    }
+    if (!sel_stream_is_url(url) || (h = strstr(url, "://")) == NULL) return 0;
+    h += 3;
+    for (e = h; *e != '\0' && *e != ':' && *e != '/' && *e != '?'; e++) {}
+    if (e == h) return 0;
+    return snprintf(out, cap, "%.*s", (int)(e - h), h) > 0;
 }
 
 /* The Radios list is an ordinary saved playlist, so Your Library on the desktop, text and MUI UIs lists it and plays its
