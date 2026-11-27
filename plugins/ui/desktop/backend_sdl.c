@@ -69,7 +69,7 @@ static int make_texture(desk_sdl* b, int32_t w, int32_t h) {
     b->texture = t;
     b->w = w;
     b->h = h;
-    SDL_SetRenderLogicalPresentation(b->renderer, w, h, SDL_LOGICAL_PRESENTATION_STRETCH);
+    SDL_SetRenderLogicalPresentation(b->renderer, w, h, SDL_LOGICAL_PRESENTATION_LETTERBOX); /* COVER-SQUISH-D4F7: a frame whose size lags the window keeps its aspect */
     return 1;
 }
 
@@ -865,8 +865,11 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
             result = DESK_SDL_ACTIVITY;
         }
     }
-#ifdef __EMSCRIPTEN__ /* I694a: the canvas may be sized after the window opens without any resize event; re-read the pixel size so the first layout uses it */
-    if (result != DESK_SDL_RESIZE) {
+    /* I694a: on the web the canvas may be sized after the window opens without any resize event. COVER-SQUISH-D4F7: on macOS a
+     * full screen exit (TV mode off) can end at a pixel size no resize event reports, or after desk_sdl_resize pushed the window
+     * back to a stale event size; the texture then no longer matches the window and every cover is drawn squashed. Re-read the
+     * live pixel size each poll so the canvas always follows the window. */
+    if (result != DESK_SDL_RESIZE && !desk_sdl_headless(b)) {
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(b->window, &pw, &ph);
         if (pw > 0 && ph > 0 && (pw != b->w || ph != b->h)) {
@@ -875,7 +878,6 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
             result = DESK_SDL_RESIZE;
         }
     }
-#endif
     return result;
 }
 
