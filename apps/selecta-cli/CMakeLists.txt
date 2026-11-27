@@ -1,7 +1,7 @@
 add_executable(selecta-cli main.c abi.c plugins.c play_null.c machine.c render.c session.c play.c library.c analyse.c folders.c library_bench.c fetch.c support.c record.c ytrelay.c devilbox.c lastfm.c mirror_fetch.c dryrun.c spsc.c
   ../common/integration_host.c ../common/catalogue.c)
 target_include_directories(selecta-cli PRIVATE ../common)
-target_link_libraries(selecta-cli PRIVATE selecta_registry_cli)
+target_link_libraries(selecta-cli PRIVATE selecta_registry_cli selecta_shared_source)
 sel_amiga_players_beside(selecta-cli) # I1305i: PROGDIR:Players/ in the build tree
 
 # I1242b: the CLI carries its modules in <exe dir>/plugins, the folder sel_app_plugin_dir (src/core/config_dir.c) gives the loader for a

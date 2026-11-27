@@ -18,6 +18,7 @@
 #include "local.h"
 #include "db.h"
 #include "query.h"
+#include "source/latin1.h"
 #include "source.h"
 #include "sources/local_source.h"
 #include "watch.h"
@@ -1169,9 +1170,21 @@ static int library_export_index(int argc, char** argv) {
 #ifndef __amigaos__
 /* One TSV field: tab and line breaks become spaces so a tag can never split a row. */
 static void catalogue_field(FILE* f, const unsigned char* s) {
+    char* conv = NULL;
+
+    /* Tags can hold Latin-1 bytes: the TSV is UTF-8, so an invalid field is re-read as Latin-1 (sel_text_to_utf8). */
+    if (s != NULL && !sel_utf8_valid((const char*)s)) {
+        size_t cap = strlen((const char*)s) * 2u + 1u;
+        conv = (char*)malloc(cap);
+        if (conv != NULL) {
+            sel_text_to_utf8(conv, cap, (const char*)s);
+            s = (const unsigned char*)conv;
+        }
+    }
     for (; s != NULL && *s; s++) {
         fputc(*s == '\t' || *s == '\n' || *s == '\r' ? ' ' : *s, f);
     }
+    free(conv);
 }
 
 /* `library export-catalogue --db <path> --out <file> [<source>]` (I1545, Pi offload plan C2): every song (or the

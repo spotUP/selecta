@@ -2301,7 +2301,7 @@ if(NOT SEL_AMIGA)
     COMMAND sh m3/export_catalogue.sh $<TARGET_FILE:selecta-cli>
             ${CMAKE_CURRENT_SOURCE_DIR}/m3/catalogue.tsv ${CMAKE_CURRENT_BINARY_DIR}/m3-export-catalogue
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-  set_tests_properties(library-export-catalogue PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "export_catalogue_checks=7")
+  set_tests_properties(library-export-catalogue PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "export_catalogue_checks=9")
 
   add_test(NAME play-query
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/play_query.sh $<TARGET_FILE:selecta-cli>
