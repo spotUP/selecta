@@ -52,6 +52,10 @@ set(sources "")
 foreach(k RANGE 1 5)
   string(APPEND sources "click ${rx} ${ry}\nwait 100\n")
 endforeach()
+# CTFIX-D4F7: the Sources chip lists 28 rows since the 2026-11-24 sources (SoundCloud, Vimeo, Bandcamp, Mixcloud, Cat Rave, YouTube)
+# and only 19 fit, so the Modules.pl row lay under the sidebar bottom and its click hit the player (nav page=nowplaying). The wheel
+# scrolls the list to its end (clamped) before the row rect is read; pass 2 replays the same prefix, so the rect still holds.
+string(APPEND sources "move 110 700\nwheel 0 -50\nwait 200\n")
 
 # Pass 1: the Sources chip lists the registered sources; find the modulespl row.
 ts_run(c1 home "wait 300\n${sources}wait 300\n")
@@ -60,6 +64,13 @@ if(NOT "${c1}" MATCHES "sidelib_row [0-9]+ (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]
 endif()
 math(EXPR mx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR my "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+if(NOT "${c1}" MATCHES "hover_regions sidebar ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
+  message(FATAL_ERROR "no hover_regions sidebar line in:\n${c1}")
+endif()
+math(EXPR side_bottom "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4}")
+if(my LESS 0 OR my GREATER_EQUAL side_bottom)
+  message(FATAL_ERROR "the Modules.pl row (centre y ${my}) is outside the sidebar (0..${side_bottom}) after the wheel; a click there misses it:\n${c1}")
+endif()
 set(open "${sources}wait 300\nmove ${mx} ${my}\nclick ${mx} ${my}\nwait 300\n")
 
 # Pass 2: the source page is open; read the top bar field rect there.
