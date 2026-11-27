@@ -17318,16 +17318,6 @@ static sel_gui_rect sync_cancel_rect(desk* d) {
     return rect_of(c.x + c.w - lpx(d, 88), c.y + lpx(d, 12), lpx(d, 76), c.h - lpx(d, 24));
 }
 
-static void sync_card_text(const sel_sync_progress* sp, char* out, size_t cap) {
-    if (sp->rows == 0u) {
-        snprintf(out, cap, "Fetching %s", sp->source);
-    } else if (sp->queued > 0u) {
-        snprintf(out, cap, "Importing %s: %u songs, %u more waiting", sp->source, (unsigned)sp->rows, (unsigned)sp->queued);
-    } else {
-        snprintf(out, cap, "Importing %s: %u songs", sp->source, (unsigned)sp->rows);
-    }
-}
-
 enum { SYNC_SWEEP_STEP_MS = 60, SYNC_SWEEP_STEPS = 20 }; /* I1026: the indeterminate segment crosses the track in 20 steps of 60 ms */
 
 /* I1026: the bar under the card's text line, the track the text spans. A source that reported a total fills it by done/total;
@@ -17374,7 +17364,7 @@ static void sync_card_draw(desk* d) {
     if (!d->sync_ui.active) {
         return;
     }
-    sync_card_text(&d->sync_ui, line, sizeof line);
+    sel_sync_progress_text(&d->sync_ui, line, sizeof line);
     sel_gui_round_rect(d->canvas, b, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]), ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]));
     draw_text(d, rect_of(b.x + lpx(d, 16), b.y, b.w - lpx(d, 112), b.h - lpx(d, 14)), line, 0, 13, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]));
     sync_bar_draw(d);
