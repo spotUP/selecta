@@ -218,6 +218,11 @@ typedef struct mui_state {
     Object* col_style_btn[3];       /* I1388L-MUIGRID: Grid / Cover Flow / List in the collection head, shown per mui_col_view_shown */
     uint32_t col_view;              /* 0 List, 1 Grid, 2 Cover Flow; the shared config ui.collection_view (desktop col_view) */
     uint32_t col_style_sig;         /* what the three buttons show now (shown bits, selected bits), writes only on a change */
+    Object* col_lg;                 /* I1388L-MUIGRID: the song list group, hidden while the tiles show */
+    int col_tiles_on;               /* the collection page shows Grid or Cover Flow tiles on the shared canvas */
+    uint32_t col_cur, col_base, col_n; /* the cursor tile (shown index), the shown index of tile 0, tiles pushed */
+    char col_page_key[128];         /* the page the cursor belongs to; a different key resets col_cur */
+    mui_flag lg_show;
     int col_view_loaded;            /* the config value is read once, on the first collection page */
     Object* col_src_row;            /* I1482: a source page status row, the desktop draw_col_src: status text plus Sync */
     Object* col_src_text;
@@ -2171,6 +2176,7 @@ static Object* mui_col_page_group(mui_state* s) {
     sp.max_rows = 12;
     sp.double_pick = 1;
     lg = mui_aalist_new(&sp, &s->col_list);
+    s->col_lg = lg;
     if (g == NULL || head == NULL || s->col_title == NULL || s->col_meta == NULL || s->col_artist == NULL || s->col_tag == NULL || s->col_sort == NULL || lg == NULL || s->col_list == NULL) {
         return NULL;
     }
@@ -3401,6 +3407,8 @@ static void mui_browse_fill(mui_state* s, const sel_state* st) {
 /* The page that shows in the main panel: the collection page (P3), the Home page and Show all page (P1), the Browse tile page (P4), else
  * the main list; and the Search facet chips (P5) above the list while its source is Search. */
 static void mui_list_pane_set(mui_state* s);
+static void mui_list_pane_sync(mui_state* s);
+static void mui_col_tiles_sync(mui_state* s, const sel_collection_page* pg);
 static void mui_pages_sync(mui_state* s, const sel_state* st, const sel_route_entry* cur, int col) {
     const sel_view_state* v = st->view;
     char key[128];
@@ -3457,6 +3465,9 @@ static void mui_pages_sync(mui_state* s, const sel_state* st, const sel_route_en
         set(s->mode_row, MUIA_ShowMe, modes ? TRUE : FALSE);
         set(s->scope_row, MUIA_ShowMe, scope ? TRUE : FALSE);
         s->list_base = col || home || browse || srcp ? 0u : 1u; /* I1473g6: the list or the canvas, mui_list_pane_set */
+        if (!col) {
+            s->col_tiles_on = 0; /* I1388L-MUIGRID: the tiles belong to the collection page */
+        }
         mui_list_pane_set(s);
         for (k = 0; k < SEL_UIM_SEARCH_FACETS; k++) {
             mui_btn_on(s->facet_btn[k], mui_facet_on(s->search_facet, k));
@@ -3492,7 +3503,7 @@ static void mui_col_about_sync(mui_state* s, const sel_collection_page* pg) {
         set(s->col_about_open[i], MUIA_ShowMe, s->col_about_url[i][0] != '\0' ? TRUE : FALSE);
         set(s->col_about_row[i], MUIA_ShowMe, on ? TRUE : FALSE);
     }
-    set(s->col_about_grp, MUIA_ShowMe, *about != '\0' ? TRUE : FALSE);
+    set(s->col_about_grp, MUIA_ShowMe, *about != '\0' && !s->col_tiles_on ? TRUE : FALSE); /* the Mac hides the about block in tile mode */
     DoMethod(s->col_about_grp, MUIM_Group_ExitChange);
     if (parent != 0) {
         DoMethod((Object*)parent, MUIM_Group_ExitChange);
@@ -3668,6 +3679,7 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             s->col_view = sel_uim_col_view_parse(host != NULL && host->config_get != NULL ? host->config_get(host, "ui.collection_view", "0") : "0");
         }
         mui_col_style_sync(s, pg);
+        mui_col_tiles_sync(s, pg);
     }
     if (chg != 0) {
         DoMethod((Object*)chg, MUIM_Group_ExitChange);
@@ -3867,15 +3879,19 @@ static void mui_list_pane_set(mui_state* s) {
     if (mui_flag_commit(&s->list_show, s->list_base && !s->grid_on)) {
         set(s->listview, MUIA_ShowMe, s->list_base && !s->grid_on ? TRUE : FALSE);
     }
-    if (s->canvas != NULL && mui_flag_commit(&s->canvas_show, s->list_base && s->grid_on)) {
-        set(s->canvas, MUIA_ShowMe, s->list_base && s->grid_on ? TRUE : FALSE);
+    if (s->canvas != NULL && mui_flag_commit(&s->canvas_show, (s->list_base && s->grid_on) || s->col_tiles_on)) {
+        set(s->canvas, MUIA_ShowMe, (s->list_base && s->grid_on) || s->col_tiles_on ? TRUE : FALSE);
+    }
+    if (s->col_lg != NULL && mui_flag_commit(&s->lg_show, !s->col_tiles_on)) { /* I1388L-MUIGRID: tiles replace the song list */
+        set(s->col_lg, MUIA_ShowMe, s->col_tiles_on ? FALSE : TRUE);
     }
 }
 
 static void mui_list_pane_sync(mui_state* s) {
     ULONG parent = 0;
-    uint32_t list_on = s->list_base && !s->grid_on, canvas_on = s->list_base && s->grid_on;
-    if (s->canvas == NULL || (s->list_show.known && s->list_show.value == list_on && s->canvas_show.known && s->canvas_show.value == canvas_on)) {
+    uint32_t list_on = s->list_base && !s->grid_on, canvas_on = (s->list_base && s->grid_on) || s->col_tiles_on, lg_on = !s->col_tiles_on;
+    if (s->canvas == NULL || (s->list_show.known && s->list_show.value == list_on && s->canvas_show.known && s->canvas_show.value == canvas_on &&
+                              s->lg_show.known && s->lg_show.value == lg_on)) {
         return;
     }
     GetAttr(MUIA_Parent, s->canvas, &parent);
@@ -3912,10 +3928,9 @@ static void mui_style_chooser_sync(mui_state* s, const sel_view_state* v, int li
 /* I1473g6: one Grid frame. The engine window is columns x (visible rows + 1) so the row below the fold is on hand; the tiles come from
  * the window (headings skipped, so the cursor counts the non-heading rows before it); a cover that arrived redraws through
  * mui_canvas_invalidate (the tiles, hence the signature, did not change). */
-static void mui_grid_refresh(mui_state* s, const sel_view_state* v) {
-    uint32_t cols = 0, rows = 0, want, n, cur = 0, k, in_win;
-    int flow;
-    flow = v->style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
+/* The canvas setup both pages share: the art loader at the style's edge, the flow mode, the fit. Returns the tiles the window wants. */
+static uint32_t mui_grid_prep(mui_state* s, int flow) {
+    uint32_t cols = 0, rows = 0, want;
     if (s->grid_art != NULL && flow != s->flow_on) { /* I1473g8b6 D-F1: the one loader reopens at the style's edge (flow 144 / 12 slots) */
         mui_grid_art_close(s->grid_art);
         s->grid_art = NULL;
@@ -3930,21 +3945,16 @@ static void mui_grid_refresh(mui_state* s, const sel_view_state* v) {
         s->flow_on = flow;
     }
     want = flow ? MUI_ROWS_MAX : cols * (rows + 1u); /* the flow shows a strip around the cursor: the Mac's 64-row window */
-    if (want > MUI_ROWS_MAX) {
-        want = MUI_ROWS_MAX;
+    return want > MUI_ROWS_MAX ? MUI_ROWS_MAX : want;
+}
+
+/* Tiles from a row array, art tick, one canvas frame. `sel` is the row index of the cursor, or >= row_n for none. */
+static void mui_grid_push(mui_state* s, const sel_view_row* rows, uint32_t row_n, uint32_t sel, int sel_valid) {
+    uint32_t n = mui_grid_tiles_rows(rows, row_n, s->grid_tiles, MUI_ROWS_MAX), cur = 0, k;
+    for (k = 0; sel_valid && k < sel && k < row_n; k++) {
+        cur += rows[k].kind != (uint32_t)SEL_ROW_HEADING;
     }
-    if ((cols != 0u || flow) && want != s->grid_win) {
-        char line[32];
-        snprintf(line, sizeof line, "VIEW_WINDOW %u", (unsigned)want);
-        mui_engine_line(s, line);
-        s->grid_win = want;
-    }
-    n = mui_grid_tiles(v, s->grid_tiles, MUI_ROWS_MAX);
-    in_win = v->cursor >= v->window_start && v->cursor - v->window_start < v->row_n;
-    for (k = 0; in_win && k < v->cursor - v->window_start; k++) {
-        cur += v->rows[k].kind != (uint32_t)SEL_ROW_HEADING;
-    }
-    if (!in_win || cur >= n) {
+    if (!sel_valid || cur >= n) {
         cur = n; /* no tile selected */
     }
     if (s->grid_art != NULL && mui_grid_art_tick(s->grid_art, s->grid_tiles, n) != 0) {
@@ -3952,6 +3962,81 @@ static void mui_grid_refresh(mui_state* s, const sel_view_state* v) {
     }
     mui_canvas_set_grid(s->canvas, s->grid_tiles, n, cur, s->grid_art != NULL ? mui_grid_art_get : NULL, s->grid_art);
     s->grid_n = n;
+}
+
+static void mui_grid_refresh(mui_state* s, const sel_view_state* v) {
+    int flow = v->style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
+    uint32_t want = mui_grid_prep(s, flow);
+    if ((s->grid_cols != 0u || flow) && want != s->grid_win) {
+        char line[32];
+        snprintf(line, sizeof line, "VIEW_WINDOW %u", (unsigned)want);
+        mui_engine_line(s, line);
+        s->grid_win = want;
+    }
+    mui_grid_push(s, v->rows, v->row_n, v->cursor - v->window_start, v->cursor >= v->window_start && v->cursor - v->window_start < v->row_n);
+}
+
+/* I1388L-MUIGRID rows 3-5 (design 2026-11-27-mui-collection-grid.md): the collection page's tiles. The window is a slice of the shown order
+ * around col_cur, built by the shared sel_uim_col_tile_rows; col_base is the shown index of tile 0. */
+static void mui_col_grid_refresh(mui_state* s, const sel_collection_page* pg) {
+    static sel_view_row rows[MUI_ROWS_MAX];
+    static char text[MUI_ROWS_MAX][128];
+    uint32_t want = mui_grid_prep(s, s->col_view == 2u), shown = mui_col_shown(pg);
+    if (s->col_cur >= shown) {
+        s->col_cur = shown > 0u ? shown - 1u : 0u;
+    }
+    s->col_base = sel_uim_col_tile_base(s->col_cur, shown, want);
+    s->col_n = (uint32_t)sel_uim_col_tile_rows(pg, &s->col_brf, s->col_base, want, rows, text);
+    mui_grid_push(s, rows, s->col_n, s->col_cur - s->col_base, 1);
+}
+
+/* The collection page shows tiles while the chosen style is not List and the chooser is shown (the desktop col_tiles_on). Called every update
+ * of a collection page; a change swaps the song list for the canvas and back (the list then lands on the tile cursor). */
+static void mui_col_tiles_sync(mui_state* s, const sel_collection_page* pg) {
+    int on = pg != NULL && s->canvas != NULL && s->col_view != 0u && mui_col_view_shown(pg, pg->drill != (uint32_t)SEL_DRILL_PAGE_NONE ? 1u : 0u);
+    if (pg != NULL && strcmp(pg->key, s->col_page_key) != 0) {
+        snprintf(s->col_page_key, sizeof s->col_page_key, "%s", pg->key);
+        s->col_cur = 0u;
+    }
+    if (on != s->col_tiles_on) {
+        s->col_tiles_on = on;
+        if (!on && pg != NULL && s->col_list != NULL) {
+            SetAttrs(s->col_list, UPA_List_Active, (ULONG)s->col_cur, TAG_DONE);
+        }
+        mui_list_pane_sync(s);
+        if (pg != NULL) {
+            mui_col_about_sync(s, pg);
+        }
+    }
+    if (on) {
+        mui_col_grid_refresh(s, pg);
+    }
+}
+
+/* Canvas input on a collection page: MOVE and PICK move col_cur, OPEN and ACTIVATE play from that tile as a List double-click does. */
+static void mui_col_grid_input(mui_state* s, const mui_grid_input* in) {
+    const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
+    uint32_t shown = mui_col_shown(pg);
+    char pl[640];
+    if (shown == 0u) {
+        return;
+    }
+    if (in->kind == MUI_GIN_MOVE) {
+        int32_t c = (int32_t)s->col_cur + in->arg;
+        s->col_cur = c < 0 ? 0u : (uint32_t)c >= shown ? shown - 1u : (uint32_t)c;
+    } else if (in->kind == MUI_GIN_PICK || in->kind == MUI_GIN_OPEN) {
+        if (in->arg < 0 || (uint32_t)in->arg >= s->col_n) {
+            return;
+        }
+        s->col_cur = s->col_base + (uint32_t)in->arg;
+    }
+    if (in->kind == MUI_GIN_MOVE || in->kind == MUI_GIN_PICK) {
+        mui_col_grid_refresh(s, pg);
+        return;
+    }
+    if (mui_col_play_line(pg, mui_col_stored(pg, s->col_cur), pl, sizeof pl) != 0u) {
+        (void)mui_engine_line(s, pl);
+    }
 }
 
 static void mui_refresh(mui_state* s) {
@@ -4068,7 +4153,9 @@ static void mui_refresh(mui_state* s) {
         s->grid_on = mui_style_canvas(v->style) && s->canvas != NULL;
         mui_list_pane_sync(s);
         mui_style_chooser_sync(s, v, s->list_base);
-        if (s->grid_on) {
+        if (s->col_tiles_on) {
+            /* the collection tiles own the canvas (mui_col_tiles_sync) */
+        } else if (s->grid_on) {
             mui_grid_refresh(s, v);
         } else if (s->grid_win != 0u) { /* left Grid: back to the default window */
             char line[32];
@@ -4855,6 +4942,10 @@ static void mui_grid_input_fire(mui_state* s, const mui_grid_input* in) {
     const sel_view_state* v = sel_engine_state(s->engine)->view;
     char line[32];
     int32_t row;
+    if (s->col_tiles_on) { /* I1388L-MUIGRID: the canvas shows the collection page, never the Library view */
+        mui_col_grid_input(s, in);
+        return;
+    }
     if (v == NULL) {
         return;
     }
@@ -5491,7 +5582,11 @@ static void mui_control_fire(mui_state* s, LONG id) {
         char rl[640];
         long act = -1;
         if (mui_route_on_collection(&s->route) && !s->list_base) {
-            GetAttr(UPA_List_Active, s->col_list, (ULONG*)&act);
+            if (s->col_tiles_on) { /* the tile cursor is the selected song */
+                act = (long)s->col_cur;
+            } else {
+                GetAttr(UPA_List_Active, s->col_list, (ULONG*)&act);
+            }
             key = act >= 0 && !mui_col_groups(pg) ? mui_col_path(pg, mui_col_stored(pg, (uint32_t)act)) : NULL;
         } else {
             key = sel_engine_view_cursor_key(s->engine);
