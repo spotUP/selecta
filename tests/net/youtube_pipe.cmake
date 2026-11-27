@@ -188,5 +188,20 @@ if(none EQUAL 0)
   message(FATAL_ERROR "YOUTUBE SLOW START: resolver outlived the app: ${left}")
 endif()
 
+# YT-SEEK-D4F7: a yt-dlp search hit carries its duration, so the song it plays has a length and the seek bar works
+file(MAKE_DIRECTORY "${dir}/bin7")
+file(WRITE "${dir}/bin7/yt-dlp" "#!/bin/sh
+case \"$*\" in *dump-single-json*) printf '{\"entries\":[{\"id\":\"ddddddddd01\",\"title\":\"Song One\",\"uploader\":\"A\",\"duration\":300},{\"id\":\"ddddddddd02\",\"title\":\"Song Two\",\"uploader\":\"B\",\"duration\":240}]}\\n'; exit 0;; esac
+cat '${SONG}'
+")
+file(CHMOD "${dir}/bin7/yt-dlp" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+set(ENV{PATH} "${dir}/bin7:${realpath}")
+set(ENV{SELECTA_YTMUSIC} "0")
+file(WRITE "${dir}/d.sel" "PREF_SET sources.youtube_video off\nSOURCE_SEARCH youtube q\n@search_wait\n")
+execute_process(COMMAND "${CLI}" script "${dir}/d.sel" --db "${dir}/d.db" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 60)
+need("search hit duration" "${o}" "SRC_DURATION=300")
+need("second hit duration" "${o}" "SRC_DURATION=240")
+unset(ENV{SELECTA_YTMUSIC})
+
 file(REMOVE_RECURSE "${dir}")
 message(STATUS "youtube_pipe_ok")
