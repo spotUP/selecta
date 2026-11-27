@@ -113,13 +113,13 @@ sel_gui_rect mui_canvas_window_clip(const mui_canvas* m) {
     return m->obj;
 }
 
-uint32_t mui_grid_tiles(const sel_view_state* v, mui_tile* out, uint32_t cap) {
+uint32_t mui_grid_tiles_rows(const sel_view_row* rows, uint32_t row_n, mui_tile* out, uint32_t cap) {
     uint32_t k, n = 0;
-    if (v == NULL || v->rows == NULL) {
+    if (rows == NULL) {
         return 0u;
     }
-    for (k = 0; k < v->row_n && n < cap; k++) {
-        const sel_view_row* r = &v->rows[k];
+    for (k = 0; k < row_n && n < cap; k++) {
+        const sel_view_row* r = &rows[k];
         if (r->kind == (uint32_t)SEL_ROW_HEADING) {
             continue;
         }
@@ -131,6 +131,10 @@ uint32_t mui_grid_tiles(const sel_view_state* v, mui_tile* out, uint32_t cap) {
         n++;
     }
     return n;
+}
+
+uint32_t mui_grid_tiles(const sel_view_state* v, mui_tile* out, uint32_t cap) {
+    return v == NULL ? 0u : mui_grid_tiles_rows(v->rows, v->row_n, out, cap);
 }
 
 mui_grid_style mui_grid_style_for(int32_t screen_w, uint32_t background, uint32_t tile, uint32_t selected) {

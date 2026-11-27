@@ -51,6 +51,8 @@ typedef struct mui_grid_style {
  * non-heading row, in window order, title/artist/format pointing into the view (valid until the next pump), art_id and kind as the
  * desktop row_kind. Returns the tiles written; NULL view or rows give 0. */
 uint32_t mui_grid_tiles(const sel_view_state* v, mui_tile* out, uint32_t cap);
+/* I1388L-MUIGRID: the same mapping over a bare row array (the collection page's tile rows, uimodel sel_uim_col_tile_rows). */
+uint32_t mui_grid_tiles_rows(const sel_view_row* rows, uint32_t row_n, mui_tile* out, uint32_t cap);
 /* I1473g2: grid style for a screen `screen_w` pixels wide with the theme pens: cover edge 96 below 1024, 128 from 1024 (D5). */
 mui_grid_style mui_grid_style_for(int32_t screen_w, uint32_t background, uint32_t tile, uint32_t selected);
 

@@ -321,6 +321,8 @@ typedef struct {
     uint32_t selected;
 } mui_style_choice;
 uint32_t mui_style_chooser(uint32_t source, uint32_t style, uint32_t mask, mui_style_choice out[3]);
+/* I1388L-MUIGRID: slot 0 Grid, 1 Cover Flow, 2 List of the same table, for the collection chooser (no source gate); 0 for a bad slot. */
+int mui_style_choice_at(uint32_t slot, mui_style_choice* out);
 uint32_t mui_style_packed(uint32_t style);
 uint32_t mui_style_cell_chars(uint32_t step);
 uint32_t mui_style_grid_cols(uint32_t list_chars, uint32_t step);
