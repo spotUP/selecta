@@ -63,15 +63,6 @@ static int make_texture(desk_sdl* b, int32_t w, int32_t h) {
     }
     SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
     SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
-    sel_video_free(b->video);
-#ifdef __APPLE__
-    if (b->route_picker != NULL) {
-        sel_route_picker_free(b->route_picker);
-    }
-    if (b->video_picker != NULL) {
-        sel_route_picker_free(b->video_picker);
-    }
-#endif
     if (b->texture != NULL) {
         SDL_DestroyTexture(b->texture);
     }
@@ -267,7 +258,18 @@ desk_sdl* desk_sdl_open(int32_t w, int32_t h) {
     return b;
 }
 
-static void sdl_destroy(desk_sdl* b) { /* the window, renderer and texture only: SDL itself stays up */
+static void sdl_destroy(desk_sdl* b) { /* the window, its renderer, texture, song video and pickers: SDL itself stays up */
+    /* I1548: these frees sat in make_texture, so every resize freed the video and both pickers and kept the pointers;
+     * the next AirPlay stream tick, picker place or video frame then used freed objects (the TV mode resize crash). */
+    sel_video_free(b->video);
+#ifdef __APPLE__
+    if (b->route_picker != NULL) {
+        sel_route_picker_free(b->route_picker);
+    }
+    if (b->video_picker != NULL) {
+        sel_route_picker_free(b->video_picker);
+    }
+#endif
     if (b->texture != NULL) {
         SDL_DestroyTexture(b->texture);
     }
