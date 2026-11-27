@@ -2294,6 +2294,13 @@ if(NOT SEL_AMIGA)
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
   set_tests_properties(library-index-attach PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "index_checks=13")
 
+  # I1545: export-catalogue writes the Pi /search catalogue TSV (Pi offload plan C2).
+  add_test(NAME library-export-catalogue
+    COMMAND sh m3/export_catalogue.sh $<TARGET_FILE:selecta-cli>
+            ${CMAKE_CURRENT_SOURCE_DIR}/m3/catalogue.tsv ${CMAKE_CURRENT_BINARY_DIR}/m3-export-catalogue
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(library-export-catalogue PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "export_catalogue_checks=7")
+
   add_test(NAME play-query
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/play_query.sh $<TARGET_FILE:selecta-cli>
             ${CMAKE_CURRENT_SOURCE_DIR}/m3/catalogue.tsv ${CMAKE_CURRENT_SOURCE_DIR}/m3/play_query.sel

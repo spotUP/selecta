@@ -68,6 +68,19 @@ case ",$(sed -n 's/^features=//p' "$CONF")," in *,sources,*)
     fi ;;
 esac
 
+# catalogue (plan C2): /search reads /var/lib/selecta-pi/catalogue.db, built from a catalogue.tsv placed next to
+# this script (on the Mac: selecta-cli library export-catalogue --db library.db --out catalogue.tsv).
+case ",$(sed -n 's/^features=//p' "$CONF")," in *,catalogue,*)
+    if [ -f "$HERE/catalogue.tsv" ]; then
+        install -d -o selecta-pi -m 755 /var/lib/selecta-pi
+        python3 /opt/selecta-pi/pi_routes.py build-catalogue "$HERE/catalogue.tsv" /var/lib/selecta-pi/catalogue.db
+        chown selecta-pi /var/lib/selecta-pi/catalogue.db
+        chmod 644 /var/lib/selecta-pi/catalogue.db
+    else
+        echo "catalogue: copy a catalogue.tsv (selecta-cli library export-catalogue) next to install.sh, then rerun" >&2
+    fi ;;
+esac
+
 systemctl daemon-reload
 systemctl enable selecta-pi
 systemctl restart selecta-pi

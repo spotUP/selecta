@@ -185,6 +185,18 @@ def build_catalogue(db_path, tsv_lines):
     return n
 
 
+def build_catalogue_file(tsv_path, db_path):
+    """Builds db_path from a `selecta-cli library export-catalogue` TSV; a running /search keeps the old db until
+    the new one is complete (atomic rename)."""
+    tmp = db_path + ".new"
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    with open(tsv_path, encoding="utf-8", errors="replace") as f:
+        n = build_catalogue(tmp, f)
+    os.replace(tmp, db_path)
+    return n
+
+
 def fts_query(text):
     """Every word as a quoted prefix term, so user text never reaches FTS5 syntax."""
     words = [w.replace('"', "") for w in text.split()]
@@ -426,3 +438,10 @@ def register(cfg, routes, open_prefixes):
         routes["/scrobble"] = guarded("/scrobble", make_scrobble(cfg))
     if "tv" in feats:
         open_prefixes["/tv/"] = guarded("/tv/", make_tv(cfg))
+
+
+if __name__ == "__main__":
+    # install.sh step: python3 pi_routes.py build-catalogue <tsv> <db>
+    if len(sys.argv) != 4 or sys.argv[1] != "build-catalogue":
+        sys.exit("usage: pi_routes.py build-catalogue <catalogue.tsv> <catalogue.db>")
+    print("catalogue_rows=%d" % build_catalogue_file(sys.argv[2], sys.argv[3]))

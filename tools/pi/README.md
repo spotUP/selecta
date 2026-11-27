@@ -15,4 +15,8 @@ The key is printed at the end; enter it in Selecta settings.
 Ports: HTTP 8731 (`--port`), UDP discovery 8732. `GET /health` is open; all other routes need `?key=<key>`
 (or header `X-Selecta-Key`). LAN only. Feature routes are not implemented yet (plan 2026-11-25-pi-offload).
 
+Catalogue (`/search`): on the Mac run `selecta-cli library export-catalogue --db library.db --out catalogue.tsv`,
+copy catalogue.tsv next to install.sh on the Pi and rerun install.sh; it builds /var/lib/selecta-pi/catalogue.db
+(`python3 pi_routes.py build-catalogue <tsv> <db>`). Without it `/search` answers 503.
+
 Test: `cd tools/pi && nice -n 19 python3 -m unittest test_selecta_pi.py`
