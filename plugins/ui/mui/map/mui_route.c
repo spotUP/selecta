@@ -92,6 +92,14 @@ const char* mui_col_sort_label(uint32_t sort) {
     return sort == (uint32_t)SEL_COLL_SORT_TITLE ? "Sort: Title" : sort == (uint32_t)SEL_COLL_SORT_RATING ? "Sort: Rating" : "Sort: Custom Order";
 }
 
+int mui_col_view_shown(const sel_collection_page* pg, uint32_t drill_n) {
+    return pg != NULL && pg->songs > 0u && pg->kind != (uint32_t)SEL_LIB_ITEM_SOURCE && drill_n == 0u;
+}
+
+uint32_t mui_col_view_from_slot(uint32_t slot) {
+    return slot == 2u ? 0u : slot + 1u;
+}
+
 uint32_t mui_col_view_line(const char* filter, uint32_t sort, char* out, size_t cap) {
     int n = snprintf(out, cap, "COLLECTION_VIEW \"%s\" %u%s", filter != NULL ? filter : "", (unsigned)sort,
                      sort == (uint32_t)SEL_COLL_SORT_RATING ? " 1" : "");

@@ -215,6 +215,10 @@ typedef struct mui_state {
     char col_tag_buf[96];           /* the caption col_tag shows now */
     Object* col_sort;               /* I1388L-mui: the Sort button, cycles Custom Order, Title, Rating (desktop col_sort) */
     char col_sort_buf[32];          /* the caption col_sort shows now */
+    Object* col_style_btn[3];       /* I1388L-MUIGRID: Grid / Cover Flow / List in the collection head, shown per mui_col_view_shown */
+    uint32_t col_view;              /* 0 List, 1 Grid, 2 Cover Flow; the shared config ui.collection_view (desktop col_view) */
+    uint32_t col_style_sig;         /* what the three buttons show now (shown bits, selected bits), writes only on a change */
+    int col_view_loaded;            /* the config value is read once, on the first collection page */
     Object* col_src_row;            /* I1482: a source page status row, the desktop draw_col_src: status text plus Sync */
     Object* col_src_text;
     Object* col_src_sync;
@@ -802,6 +806,7 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
 #define CTL_COL_LIST 0x2803L   /* I794: a song of the collection page was picked */
 #define CTL_COL_ARTIST 0x2804L /* I794: the Artist link of an album page */
 #define CTL_COL_CRUMB_BASE 0x2AE0L /* I1442b: the drill page crumb buttons, CTL_COL_CRUMB_BASE + i (up to 4) */
+#define CTL_COL_STYLE_BASE 0x2AE9L /* I1388L-MUIGRID: the collection page Grid / Cover Flow / List chooser, + slot (0..2) */
 #define CTL_STYLE_BASE 0x2AECL     /* I1473g8: the Grid / Cover Flow / List chooser, CTL_STYLE_BASE + slot (0..2) */
 #define CTL_COL_SRC_SYNC 0x2AE4L   /* I1482: the source page Sync button */
 #define CTL_COL_SRC_SWITCH 0x2AE5L /* I1484: the source page on/off check */
@@ -2122,6 +2127,26 @@ static Object* mui_page_filler(void) {
     return MUI_NewObject((char*)MUIC_Rectangle, MUIA_Weight, 1, TAG_DONE); /* I1307: unbounded page height */
 }
 
+/* I1388L-MUIGRID: show the collection style chooser where the desktop does (mui_col_view_shown), mark the current style. Writes only on a change. */
+static void mui_col_style_sync(mui_state* s, const sel_collection_page* pg) {
+    uint32_t k, sig = 0;
+    if (mui_col_view_shown(pg, pg != NULL && pg->drill != (uint32_t)SEL_DRILL_PAGE_NONE ? 1u : 0u)) {
+        for (k = 0; k < 3u; k++) {
+            sig |= (1u << k) | (mui_col_view_from_slot(k) == s->col_view ? 16u << k : 0u);
+        }
+    }
+    if (sig == s->col_style_sig) {
+        return;
+    }
+    s->col_style_sig = sig;
+    for (k = 0; k < 3u; k++) {
+        if (s->col_style_btn[k] != NULL) {
+            set(s->col_style_btn[k], MUIA_ShowMe, (sig & (1u << k)) != 0u ? TRUE : FALSE);
+            mui_btn_on(s->col_style_btn[k], (sig & (16u << k)) != 0u);
+        }
+    }
+}
+
 static Object* mui_col_page_group(mui_state* s) {
     mui_aalist_spec sp;
     Object* lg;
@@ -2168,6 +2193,21 @@ static Object* mui_col_page_group(mui_state* s) {
     set(s->col_tag, MUIA_ShowMe, FALSE);
     DoMethod(head, OM_ADDMEMBER, s->col_sort);
     set(s->col_sort, MUIA_ShowMe, FALSE);
+    {
+        uint32_t k;
+        for (k = 0; k < 3u; k++) { /* I1388L-MUIGRID: the same three choices as the Library chooser, hidden until mui_col_style_sync */
+            mui_style_choice c;
+            if (!mui_style_choice_at(k, &c)) {
+                return NULL;
+            }
+            s->col_style_btn[k] = mui_make_button_ex(c.label, c.label, c.icon_key, NULL, CTL_COL_STYLE_BASE + (LONG)k, 0, 0, MUI_AA_ROLE_TAB, MUI_AA_ALIGN_CENTRE, 0, 0);
+            if (s->col_style_btn[k] == NULL) {
+                return NULL;
+            }
+            set(s->col_style_btn[k], MUIA_ShowMe, FALSE);
+            DoMethod(head, OM_ADDMEMBER, s->col_style_btn[k]);
+        }
+    }
     DoMethod(g, OM_ADDMEMBER, head);
     s->col_crumb_grp = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE); /* I1442b */
     s->col_find = mui_make_string(CTL_COL_FIND, 0, "Filter");
@@ -3622,6 +3662,12 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             mui_caption_set(s->col_sort, s->col_sort_buf);
         }
         set(s->col_sort, MUIA_ShowMe, !mui_col_groups(pg) && pg->songs > 1u ? TRUE : FALSE);
+        if (!s->col_view_loaded) { /* the shared style, read once; the desktop and the text UI read the same key */
+            const sel_host* host = sel_engine_plugin_host(s->engine);
+            s->col_view_loaded = 1;
+            s->col_view = sel_uim_col_view_parse(host != NULL && host->config_get != NULL ? host->config_get(host, "ui.collection_view", "0") : "0");
+        }
+        mui_col_style_sync(s, pg);
     }
     if (chg != 0) {
         DoMethod((Object*)chg, MUIM_Group_ExitChange);
@@ -5608,6 +5654,11 @@ static void mui_control_fire(mui_state* s, LONG id) {
         } else if (s->win != NULL) {
             set(s->win, MUIA_Window_ActiveObject, (ULONG)s->str_search);
         }
+    } else if (id >= CTL_COL_STYLE_BASE && id < CTL_COL_STYLE_BASE + 3L) { /* I1388L-MUIGRID: set the style, save it to the shared config; the next update redraws */
+        char pl[64];
+        s->col_view = mui_col_view_from_slot((uint32_t)(id - CTL_COL_STYLE_BASE));
+        snprintf(pl, sizeof pl, "PREF_SET ui.collection_view %u", (unsigned)s->col_view);
+        (void)mui_engine_line(s, pl);
     } else if (id >= CTL_STYLE_BASE && id < CTL_STYLE_BASE + 3L && s->style_cmd[id - CTL_STYLE_BASE] != NULL) { /* I1473g8: the same line as View > Style */
         mui_style_line(s, s->style_cmd[id - CTL_STYLE_BASE]);
     } else if (id >= CTL_FACET_BASE && id < CTL_FACET_BASE + (LONG)SEL_UIM_SEARCH_FACETS) { /* I795 (P5): a Search facet chip */

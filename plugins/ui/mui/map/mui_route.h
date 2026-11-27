@@ -48,6 +48,11 @@ void mui_col_stars_text(uint32_t stars, char* out, size_t cap);
  * (Rating sorts highest first). */
 uint32_t mui_col_sort_next(uint32_t sort);
 const char* mui_col_sort_label(uint32_t sort);
+/* I1388L-MUIGRID E4: 1 when a collection page offers the List / Grid / Cover Flow chooser (desktop col_view_shown): it has songs, is not a
+ * source page (kind == SEL_LIB_ITEM_SOURCE) and no drill level is open (drill_n == 0). mui_col_view_from_slot maps a chooser slot (0 Grid,
+ * 1 Cover Flow, 2 List) to col_view (1 Grid, 2 Cover Flow, 0 List). */
+int mui_col_view_shown(const sel_collection_page* pg, uint32_t drill_n);
+uint32_t mui_col_view_from_slot(uint32_t slot);
 uint32_t mui_col_view_line(const char* filter, uint32_t sort, char* out, size_t cap);
 /* A click on `target` (design doc section 9): resolves, records in the history and enters the page. 1 when a page opened. */
 int mui_route_click(mui_route* r, sel_route_target target, uint32_t item_kind, uint32_t id, const char* key, const char* name, const char* sub,

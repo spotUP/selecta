@@ -3594,7 +3594,9 @@ static int style_rec(void* ctx, const char* line) {
     snprintf(sent_buf[sent_n++ % 8u], 64, "%s", line);
     return 1;
 }
+static void test_col_view(void);
 static void test_style_chooser(void) {
+    test_col_view();
     static char src[400000], desk[900000];
     char body[8000];
     mui_style_choice c[3];
@@ -4187,7 +4189,28 @@ static void test_sidebar_row(void) {
           "a source row opens the collection page with one line: %s", l.n > 0u ? l.line[0] : "(none)");
 }
 
+/* I1388L-MUIGRID E2 + E4: the collection chooser reads the Library's table and the show rule matches the desktop col_view_shown. */
+static void test_col_view(void) {
+    mui_style_choice c;
+    sel_collection_page pg;
+    memset(&pg, 0, sizeof pg);
+    pg.songs = 3u;
+    pg.kind = (uint32_t)SEL_LIB_ITEM_ALBUM;
+    CHECK(mui_style_choice_at(0u, &c) && strcmp(c.label, "Grid") == 0 && strcmp(c.icon_key, "style_grid") == 0 && c.slot == 0u, "slot 0 is Grid");
+    CHECK(mui_style_choice_at(1u, &c) && strcmp(c.label, "Cover Flow") == 0, "slot 1 is Cover Flow");
+    CHECK(mui_style_choice_at(2u, &c) && strcmp(c.label, "List") == 0 && !mui_style_choice_at(3u, &c), "slot 2 is List, 3 is refused");
+    CHECK(mui_col_view_shown(&pg, 0u), "an album page with songs offers the chooser");
+    CHECK(!mui_col_view_shown(&pg, 1u) && !mui_col_view_shown(NULL, 0u), "a drill level or no page hides it");
+    pg.kind = (uint32_t)SEL_LIB_ITEM_SOURCE;
+    CHECK(!mui_col_view_shown(&pg, 0u), "a source page hides it");
+    pg.kind = (uint32_t)SEL_LIB_ITEM_ALBUM;
+    pg.songs = 0u;
+    CHECK(!mui_col_view_shown(&pg, 0u), "an empty page hides it");
+    CHECK(mui_col_view_from_slot(0u) == 1u && mui_col_view_from_slot(1u) == 2u && mui_col_view_from_slot(2u) == 0u, "slot to col_view");
+}
+
 static void test_route(void) {
+    test_col_view();
     mui_route r;
     route_log l;
     memset(&l, 0, sizeof l);
