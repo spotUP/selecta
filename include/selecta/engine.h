@@ -222,6 +222,7 @@ enum {
     SEL_COLL_SORT_ALBUM,
     SEL_COLL_SORT_ADDED, /* Date Added */
     SEL_COLL_SORT_DURATION,
+    SEL_COLL_SORT_RATING, /* I1388L: stars 0..5 (unrated sorts as 0) */
     SEL_COLL_SORT_COUNT
 };
 
@@ -240,6 +241,7 @@ typedef struct sel_collection_page {
     uint32_t shelf_n[SEL_COLLECTION_SHELVES], shelf_total[SEL_COLLECTION_SHELVES];
     sel_engine_collection_row shelf[SEL_COLLECTION_SHELVES][SEL_COLLECTION_SHELF_MAX];
     const uint32_t* order;     /* I994d: shown position -> stored row index; NULL means identity (drill group pages) */
+    const uint8_t* stars;      /* I1388L: per stored row its rating 0..5 (0 unrated), read with the order; NULL when no order was built */
     uint32_t shown;            /* rows in order (<= songs): the filtered count */
     uint32_t sort, descending; /* SEL_COLL_SORT_*, 0/1 */
     char filter[64];           /* the view this order was built for */

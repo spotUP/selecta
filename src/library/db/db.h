@@ -176,6 +176,7 @@ enum {
     SEL_USER_KEPT_GET,     /* I829b: reply [0] = 2 when the key is kept or liked (the cache trim's protect test) */
     SEL_USER_TOP_PLAYED,   /* I829b: at = max keys; out = the most played unskipped keys (most first), each NUL terminated, then "\0"; reply [2] = keys */
     SEL_USER_STICKER_BATCH, /* I1440n4: name = sticker name, value = song keys, each NUL terminated, then "\0"; out = per key its value, NUL terminated ("" when absent); reply [2] = keys answered */
+    SEL_USER_RATING_BATCH, /* I1388L: value = song keys, each NUL terminated, then "\0"; out = per key its stars "0".."5", NUL terminated ("" when unrated); reply [2] = keys answered */
     SEL_USER_META_FILL     /* I1314a: name = title, value = author, duration_ms = length (0 = unknown) the player reported at play time; fills
                             * only the EMPTY name, artist and duration_ms of the songs row, never one with a value; reply [0] = 2 when the row changed */
 };
@@ -481,6 +482,8 @@ int sel_library_loudness_get_ex(sel_library* lib, const char* key, int32_t* gain
  * pending push. */
 int sel_library_rating_set(sel_library* lib, const char* key, int stars, int origin);
 int sel_library_rating_get(sel_library* lib, const char* key, int* stars);
+/* I1388L: the ratings of many keys in one request, same layout as sel_library_sticker_get_many (value "" = unrated). 1 on success. */
+int sel_library_rating_get_many(sel_library* lib, const char* keys, char* out, uint32_t cap, uint32_t* done);
 int sel_library_rating_pending(sel_library* lib, char* out, uint32_t cap, uint32_t* rows);
 int sel_library_rating_done(sel_library* lib, const char* key);
 /* I306: the same queue holds likes (pending_push kind 'like', payload "token mkey r": the device token, the UADE key and

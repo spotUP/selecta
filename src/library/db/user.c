@@ -884,15 +884,16 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
             sqlite3_finalize(st);
         }
         op->out[used] = '\0';
-    } else if (op->op == SEL_USER_STICKER_BATCH && op->name != NULL && op->value != NULL && op->out != NULL && op->out_cap > 0) {
+    } else if (((op->op == SEL_USER_STICKER_BATCH && op->name != NULL) || op->op == SEL_USER_RATING_BATCH) && op->value != NULL && op->out != NULL && op->out_cap > 0) {
         sqlite3_stmt* st = NULL;
         const char* k;
         uint32_t used = 0;
+        int rating = op->op == SEL_USER_RATING_BATCH; /* I1388L: the same batch over the ratings table */
         op->out[0] = '\0';
         rows = 0;
-        rc = sqlite3_prepare_v2(lib->db, "SELECT value FROM stickers WHERE key = ?1 AND name = ?2", -1, &st, NULL);
+        rc = sqlite3_prepare_v2(lib->db, rating ? "SELECT rating FROM ratings WHERE key = ?1" : "SELECT value FROM stickers WHERE key = ?1 AND name = ?2", -1, &st, NULL);
         if (rc == SQLITE_OK) {
-            sqlite3_bind_text(st, 2, op->name, -1, SQLITE_STATIC);
+            if (!rating) sqlite3_bind_text(st, 2, op->name, -1, SQLITE_STATIC);
             for (k = op->value; *k != '\0'; k += strlen(k) + 1u) {
                 const unsigned char* v = NULL;
                 char ck[SEL_SONG_KEY_MAX];

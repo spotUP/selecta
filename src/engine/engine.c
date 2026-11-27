@@ -9495,7 +9495,10 @@ enum { COLL_TAG_CAP = 128, COLL_TAG_BATCH = 32 };
 
 static void coll_order_make(sel_engine* e, sel_collection_page* pg, const char* rows, const char* titles) {
     sel_coll_rec* rec = (sel_coll_rec*)e->host->mem_alloc(e->host, (size_t)pg->songs * sizeof *rec, SEL_MEM_FAST);
-    uint32_t* ord = (uint32_t*)e->host->mem_alloc(e->host, (size_t)pg->songs * sizeof *ord, SEL_MEM_FAST);
+    /* I1388L: the order block also holds one stars byte per stored row after the order (pg->stars), so it moves and frees with the order */
+    uint32_t* ord = (uint32_t*)e->host->mem_alloc(e->host, (size_t)pg->songs * (sizeof *ord + 1u), SEL_MEM_FAST);
+    uint8_t* stars = NULL;
+    pg->stars = NULL;
     const char* r = rows;
     const char* m = titles;
     uint32_t i;
@@ -9523,7 +9526,10 @@ static void coll_order_make(sel_engine* e, sel_collection_page* pg, const char* 
         rec[i].duration_ms = strtoll(m, NULL, 10);
         m += strlen(m) + 1u;
         rec[i].tags = NULL;
+        rec[i].stars = 0;
     }
+    stars = (uint8_t*)(ord + pg->songs);
+    memset(stars, 0, pg->songs);
     /* shortcut: HVSC keys only, as the Song Information rows (sel_library_deepsid_panel); the tags are the ones a DeepSID fetch cached.
      * I1440n4: one request per COLL_TAG_BATCH rows (a per-row request cost ~30 us each, 150 ms for 5000 rows). */
     /* the 11 KB batch buffers live on the heap: Amiga task stacks are a few KB */
@@ -9559,6 +9565,41 @@ static void coll_order_make(sel_engine* e, sel_collection_page* pg, const char* 
         }
         e->host->mem_free(e->host, keys);
     }
+    /* I1388L: every row's rating in one request per COLL_TAG_BATCH rows, for the list stars column and the Rating sort */
+    keys = e->lib != NULL ? (char*)e->host->mem_alloc(e->host, COLL_KEYS_SZ + COLL_VALS_SZ, SEL_MEM_FAST) : NULL;
+    if (keys != NULL) {
+        char* vals = keys + COLL_KEYS_SZ;
+        uint32_t n, j, from, first, got;
+        for (from = 0; from < pg->songs;) {
+            size_t used = 0;
+            n = 0;
+            first = from;
+            for (; from < pg->songs && n < COLL_TAG_BATCH; from++) {
+                size_t kl = strlen(rec[from].key) + 1u;
+                if (used + kl + 1u > COLL_KEYS_SZ) {
+                    if (n == 0) from++; /* a key longer than the buffer stays unrated */
+                    break;
+                }
+                memcpy(keys + used, rec[from].key, kl);
+                used += kl;
+                n++;
+            }
+            keys[used] = '\0';
+            got = 0;
+            if (n == 0 || !sel_library_rating_get_many(e->lib, keys, vals, COLL_VALS_SZ, &got)) continue;
+            for (j = 0, used = 0; j < got && j < n; j++) {
+                const char* v = vals + used;
+                int s = atoi(v);
+                used += strlen(v) + 1u;
+                if (s < 0) s = 0;
+                if (s > 5) s = 5;
+                rec[first + j].stars = s;
+                stars[first + j] = (uint8_t)s;
+            }
+        }
+        e->host->mem_free(e->host, keys);
+    }
+    pg->stars = stars;
     pg->sort = e->rdc_sort;
     pg->descending = e->rdc_desc;
     snprintf(pg->filter, sizeof pg->filter, "%s", e->rdc_filter);
@@ -9723,6 +9764,7 @@ static void coll_publish(sel_engine* e) {
         e->coll_ord = e->rdc_ord;
         e->rdc_ord = NULL;
         e->coll.order = e->coll_ord;
+        e->coll.stars = e->rdc_pg.stars;
         e->coll.shown = e->rdc_pg.shown;
         e->coll.sort = e->rdc_pg.sort;
         e->coll.descending = e->rdc_pg.descending;
