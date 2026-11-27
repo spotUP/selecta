@@ -20159,6 +20159,12 @@ static int desk_present(desk* d) {
     uint32_t dirty = sel_uim_take_dirty(&d->uim);
     const sel_uim_frame* f = &d->uim.frame;
     uint32_t bit;
+    if (d->frames == 0u || d->repaint) {
+        /* YT-IDS-D4F7: a full repaint fills the whole canvas with the frame colour below, so every region must draw again.
+         * A caller that set only repaint (a single click on a YouTube hit or a radio station) left the regions it did not
+         * mark dirty filled with the frame colour: Johan saw panels go blank or black. */
+        dirty |= SEL_UIM_DIRTY_ALL;
+    }
     if (dirty == 0u) {
         return 0;
     }
