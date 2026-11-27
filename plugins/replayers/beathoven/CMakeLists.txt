@@ -12,8 +12,8 @@ set(HN_C "${CMAKE_CURRENT_BINARY_DIR}/beathoven_blob.c")
 add_custom_command(OUTPUT "${HN_BIN}"
   COMMAND "${SEL_VASM}" -quiet -m68000 -no-opt -Fbin -ldots -I "${HN_DIR}" -I "${PROJECT_SOURCE_DIR}/third_party/hippo_native_include"
     -I "${CMAKE_CURRENT_SOURCE_DIR}/../kplayer/asm-include" -I "${AMIGA_GCC_ROOT}/m68k-amigaos/ndk-include"
-    -o "${HN_BIN}" "${HN_DIR}/beathovenproreplay.asm"
-  DEPENDS "${HN_DIR}/beathovenproreplay.asm"
+    -o "${HN_BIN}" "${HN_DIR}/beathoven_shim.s"
+  DEPENDS "${HN_DIR}/beathoven_shim.s"
   COMMENT "Assembling beathoven")
 add_custom_command(OUTPUT "${HN_C}"
   COMMAND "${CMAKE_COMMAND}" -DIN="${HN_BIN}" -DOUT="${HN_C}" -DNAME=beathoven -P "${CMAKE_CURRENT_SOURCE_DIR}/../hippo_native/bin2c.cmake"
