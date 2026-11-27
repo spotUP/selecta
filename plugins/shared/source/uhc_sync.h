@@ -51,11 +51,11 @@ int sel_uhc_sync_sink_flush(sel_uhc_sync_sink* s);
 int sel_uhc_sync_fresh(const sel_host* host, const sel_catalogue* cat, int64_t now);
 void sel_uhc_sync_stamp(const sel_host* host, const sel_catalogue* cat, int64_t now);
 
-/* Syncs `source_id` from the UHC index `searchtype`. `arg` is the sync argument (an http(s) base replaces the default, any
- * other value is ignored); `base_env` names the environment variable that replaces the base (tests). Returns 1 on success
- * (also when fresh), 0 on a failure (the batch is aborted, the catalogue keeps its rows). */
-int sel_uhc_sync(const sel_host* host, const char* source_id, const char* base_env, const char* arg, const char* searchtype,
-                 sel_uhc_row_fn row, int64_t now, sel_uhc_sync_stats* st);
+/* Syncs `source_id` from the UHC index `searchtype` at https://uhc.megaburken.net. A plugin's sync argument is the site
+ * home, not the index, so it is not taken (SYNC-AGAIN-D4F7); `base_env` names the environment variable that replaces the
+ * base (tests). Returns 1 on success (also when fresh), 0 on a failure (the batch is aborted, the catalogue keeps its rows). */
+int sel_uhc_sync(const sel_host* host, const char* source_id, const char* base_env, const char* searchtype, sel_uhc_row_fn row,
+                 int64_t now, sel_uhc_sync_stats* st);
 
 /* The counters a plugin's sync op reports (the asma_sync_host pattern). */
 static inline void sel_uhc_sync_report(sel_tag* stats, uint32_t cap, const sel_uhc_sync_stats* st) {

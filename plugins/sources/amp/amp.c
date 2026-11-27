@@ -26,7 +26,8 @@ static int search(const sel_host* host, const char* query, sel_search_sink* out)
 /* I1521b: the whole AMP index (searchtype ampsearch, ~94.7k rows) into the catalogue, at most daily. */
 static int sync(const sel_host* host, const char* arg, int64_t now, sel_tag* stats, uint32_t cap) {
     sel_uhc_sync_stats st;
-    int ok = sel_uhc_sync(host, "amp", "SELECTA_AMP_UHC", arg, "ampsearch", sel_amp_row, now, &st);
+    int ok = sel_uhc_sync(host, "amp", "SELECTA_AMP_UHC", "ampsearch", sel_amp_row, now, &st);
+    (void)arg; /* the site home, not the index (SYNC-AGAIN-D4F7) */
 
     sel_uhc_sync_report(stats, cap, &st);
     return ok;

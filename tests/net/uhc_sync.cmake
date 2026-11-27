@@ -37,8 +37,12 @@ string(REGEX MATCHALL "\"filename\"" mpl_rows "${mpl_text}")
 list(LENGTH mpl_rows want_mpl)
 
 execute_process(COMMAND "${CLI}" fetch http://fixture.test/__fixture/reset --method POST OUTPUT_VARIABLE o)
-sync_rows(amp http://uhc.megaburken.net ${want_amp})
-sync_rows(modulespl http://uhc.megaburken.net ${want_mpl})
+# SYNC-AGAIN-D4F7: every UI sends the site home as the sync argument; the index must still come from UHC (the env points
+# it at the fixture), not amp.dascene.net / www.modules.pl (refused here by SELECTA_NET_ALLOW, as the old code did).
+set(ENV{SELECTA_AMP_UHC} "http://uhc.megaburken.net")
+set(ENV{SELECTA_MODULESPL_UHC} "http://uhc.megaburken.net")
+sync_rows(amp https://amp.dascene.net ${want_amp})
+sync_rows(modulespl https://www.modules.pl ${want_mpl})
 sync_rows(turran http://uhc.megaburken.net/turran 2)
-sync_rows(amp http://uhc.megaburken.net 0)
+sync_rows(amp https://amp.dascene.net 0)
 message(STATUS "uhc_sync_ok amp=${want_amp} modulespl=${want_mpl} turran=2")
