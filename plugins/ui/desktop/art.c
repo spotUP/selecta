@@ -217,7 +217,7 @@ static void worker(void* ctx) {
     char kind[24];
     uint32_t i, k;
 
-    snprintf(kind, sizeof kind, "thumbf%d", DESK_ART_TILE_EDGE); /* I1384c: "f" = fitted; the cropped "thumb<edge>" rows are no longer read (shortcut: left in the db, purge on a later schema migration) */
+    snprintf(kind, sizeof kind, "thumba%d", DESK_ART_TILE_EDGE); /* I1473n: "a" = fitted with clear bars (the black-barred "thumbf<edge>" rows are no longer read); I1384c: "f" = fitted; the cropped "thumb<edge>" rows are no longer read (shortcut: left in the db, purge on a later schema migration) */
     for (i = 0; i < j->n; i++) {
         int64_t album = j->src->find(j->src->ctx, j->title[i]);
         j->album[i] = 0;

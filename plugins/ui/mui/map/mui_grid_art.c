@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define GRID_THUMB_KIND "thumbf144"
+#define GRID_THUMB_KIND "thumba144"
 #define GRID_THUMB_PX ((size_t)MUI_GRID_THUMB_EDGE * MUI_GRID_THUMB_EDGE)
 #define GRID_THUMB_MAX (SEL_GUI_THUMB_HEAD + 4u * (uint32_t)GRID_THUMB_PX)
 #define GRID_BAD 64u /* albums without a usable cover, a ring: not retried every tick */

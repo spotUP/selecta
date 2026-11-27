@@ -1,6 +1,6 @@
 /* I1384d: a view that draws a cover bigger than the 144 px tile gets the cover decoded from the stored full image at its own size.
  * Through art_load / art_big / art_pump: the first art_big call returns NULL at once (async), after art_pump the pixels are edge x edge,
- * aspect kept with black bars (a 2:1 red picture: top and bottom rows black, centre red), a second call returns the cached pixels,
+ * aspect kept with clear bars (I1473n; were black) (a 2:1 red picture: top and bottom rows clear, centre red), a second call returns the cached pixels,
  * a size at or below the tile edge gives NULL. */
 #include "art.h"
 
@@ -68,7 +68,7 @@ int main(void) {
     big = art_big(a, "song", EDGE);
     CHECK(big != NULL);
     if (big != NULL) {
-        CHECK(big[0] == 0xFF000000u && big[(EDGE - 1) * EDGE + 5] == 0xFF000000u); /* bars above and below */
+        CHECK(big[0] == 0u && big[(EDGE - 1) * EDGE + 5] == 0u); /* clear bars above and below (I1473n) */
         CHECK((big[(EDGE / 2) * EDGE + EDGE / 2] & 0x00FFFFFFu) == 0x00FF0000u);   /* the picture in the middle */
         CHECK(art_big(a, "song", EDGE) == big);                                    /* cached */
     }

@@ -176,25 +176,37 @@ uint32_t sel_gui_art_cache_misses(const sel_gui_art_cache* c) {
     return c->misses;
 }
 
-/* I1384c: the whole picture fits the edge x edge square `px`, aspect kept, black bars on the short side: Demozoo screenshots are wide
- * (360x284) and a centre crop cut off their sides. Square album covers fill it. 0 on out of memory. */
+void sel_gui_image_fit_rect(int32_t w, int32_t h, int32_t edge, int32_t* x0, int32_t* y0, int32_t* fw, int32_t* fh) {
+    int32_t rw = w >= h ? edge : (int32_t)((int64_t)edge * w / (h > 0 ? h : 1));
+    int32_t rh = w >= h ? (int32_t)((int64_t)edge * h / (w > 0 ? w : 1)) : edge;
+    if (rw < 1) rw = 1;
+    if (rh < 1) rh = 1;
+    *fw = rw;
+    *fh = rh;
+    *x0 = (edge - rw) / 2;
+    *y0 = (edge - rh) / 2;
+}
+
+/* I1384c: the whole picture fits the edge x edge square `px`, aspect kept: Demozoo screenshots are wide (360x284) and a centre crop
+ * cut off their sides. Square album covers fill it. I1473n: the bars on the short side are transparent (0x00000000), not black, so
+ * the round blit (sel_gui_blit_image_round) trims them and draws the picture at its own aspect with the corners on the picture.
+ * 0 on out of memory. */
 int sel_gui_image_fit_square(const uint32_t* img, int32_t w, int32_t h, uint32_t* px, int32_t edge) {
-    int32_t fw = w >= h ? edge : (int32_t)((int64_t)edge * w / h);
-    int32_t fh = w >= h ? (int32_t)((int64_t)edge * h / w) : edge;
+    int32_t fw, fh, ox, oy;
     uint32_t* sq;
     int32_t y, x;
 
-    if (fw < 1) fw = 1;
-    if (fh < 1) fh = 1;
+    sel_gui_image_fit_rect(w, h, edge, &ox, &oy, &fw, &fh);
     sq = (uint32_t*)malloc((size_t)fw * (size_t)fh * sizeof *sq);
     if (sq == NULL) {
         return 0;
     }
     sel_gui_image_scale(img, w, h, sq, fw, fh);
-    for (y = 0; y < edge * edge; y++) px[y] = 0xFF000000u;
+    for (y = 0; y < edge * edge; y++) px[y] = 0u;
     for (y = 0; y < fh; y++) {
         for (x = 0; x < fw; x++) {
-            px[(size_t)(y + (edge - fh) / 2) * (size_t)edge + (size_t)(x + (edge - fw) / 2)] = sq[(size_t)y * (size_t)fw + (size_t)x];
+            uint32_t v = sq[(size_t)y * (size_t)fw + (size_t)x];
+            px[(size_t)(y + oy) * (size_t)edge + (size_t)(x + ox)] = (v >> 24) != 0u ? v : (v | 0x01000000u); /* a clear source pixel keeps the picture's edge */
         }
     }
     free(sq);
