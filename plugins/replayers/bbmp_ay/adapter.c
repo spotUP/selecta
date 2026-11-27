@@ -178,7 +178,7 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[13];
+static sel_tag g_hooks[14]; /* 7 static + 6 runtime hooks + END */
 static sel_tag g_desc[5];
 
 #define set bbay_set_tag
