@@ -55,7 +55,10 @@ typedef std::string String;
 #endif
 
 #define _GN(_strS,_strP,_cond) (((_cond)==1)?(_strS):(_strP))
+// Selecta: libnix ctype.h owns _N (the digit class bit libstdc++ ctype_base.h reads); this unused no-op marker must not replace it
+#ifndef _N
 #define _N(_str) _str
+#endif
 
 typedef std::wstring WString;
 
