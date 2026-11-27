@@ -148,6 +148,13 @@ endif()
 
 # KPlayer v33 (HippoPlayer, MIT): ProTracker M.K. on Amiga, HW kind, drives Paula through the CIA timer (I219).
 if(SEL_AMIGA)
+  # vasm 2.0b is pinned (Homebrew 2.0d breaks -nocase and fails dbm0); a cache made before the pin keeps 2.0d, so look again
+  if(SEL_VASM)
+    execute_process(COMMAND "${SEL_VASM}" OUTPUT_VARIABLE _sel_vasm_v ERROR_VARIABLE _sel_vasm_v)
+    if(NOT _sel_vasm_v MATCHES "vasm 2\\.0b")
+      unset(SEL_VASM CACHE)
+    endif()
+  endif()
   add_subdirectory(replayers/kplayer)
 endif()
 
