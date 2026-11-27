@@ -558,6 +558,9 @@ void sel_library_ui_wait_check(const char* what, uint32_t id); /* id 0xFFFFFFFF:
 /* I829: 1 while a job or another caller holds the library (a request now would wait or, in nowait mode, be deferred). */
 int sel_library_busy(sel_library* lib);
 int sel_library_playlist_add(sel_library* lib, const char* name, uint32_t folder, const char* keys_nl, uint32_t* out_id);
+/* The id of the saved playlist named `name` among the first 256 Your Library playlists (STREAM_ADD's "Streams", the Radios
+ * list). 1 with *id set, 0 when there is none, -1 out of memory. */
+int sel_library_playlist_named(sel_library* lib, const char* name, uint32_t* id);
 int sel_library_folder_counts(sel_library* lib, uint32_t* folders, uint32_t* in_folders, uint32_t* playlists, uint32_t* entries);
 /* Fills `out` per the SEL_USER_FOLDER_PLAYLISTS / PLAYLIST_KEYS / FOLDER_TREE formats; *count = rows found. */
 int sel_library_folder_playlists(sel_library* lib, uint32_t folder, char* out, uint32_t cap, uint32_t* count);
@@ -885,6 +888,18 @@ int sel_library_similar(sel_library* lib, const char* song_key, sel_similar_row_
  * is a candidate. Writes the queue form of the pick (plain path for a local song, the key otherwise) to `out`.
  * Returns 1 with a pick, 0 when there is none. */
 int sel_library_radio_next(sel_library* lib, const char* seed, uint32_t draw, const char* avoid, char* out, size_t cap);
+
+/* Radio stations (I1397, radio.c): the one station table every UI lists under Radios, Modules.pl Radio first. A station is
+ * a name and its stream URL (a .pls / .m3u list URL stays as written and is resolved when it plays). */
+typedef struct sel_radio_station {
+    const char* name;
+    const char* url;
+} sel_radio_station;
+const sel_radio_station* sel_radio_stations(uint32_t* count);
+/* Creates the saved playlist "Radios" holding every station URL of the table, in table order, when the library has no
+ * playlist of that name; an existing one is left as the user keeps it. Returns SEL_FOLDER_OK (also when it existed),
+ * a folder error, or -1 out of memory. */
+int sel_library_radios_seed(sel_library* lib);
 
 /* Duplicates (I184, T86): groups of songs with the same md5 across sources. Hashes the local songs that have no
  * md5 yet, then calls `fn` once per group with the md5, the member count and the best key (D-M3-14: local >

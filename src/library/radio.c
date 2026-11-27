@@ -108,3 +108,36 @@ int sel_library_radio_next(sel_library* lib, const char* seed, uint32_t draw, co
     run_pass(&p, use);
     return p.picked;
 }
+
+/* I1397: the station table behind every UI's Radios list (Johan 2026-11-15: Modules.pl Radio first). The Modules.pl
+ * station used to be a button on that source's page (plan 2026-10-26-online-sources 5.2); it lives here now. */
+static const sel_radio_station radio_stations[] = {
+    {"Modules.pl Radio", "http://radio.modules.pl:8500/listen.pls"},
+};
+
+const sel_radio_station* sel_radio_stations(uint32_t* count) {
+    if (count != NULL) *count = (uint32_t)(sizeof radio_stations / sizeof radio_stations[0]);
+    return radio_stations;
+}
+
+/* The Radios list is an ordinary saved playlist, so Your Library on the desktop, text and MUI UIs lists it and plays its
+ * rows through PLAYLIST_PLAY and the one stream path, as the Streams playlist (STREAM_ADD). It is made once: a station the
+ * user removed stays removed. shortcut: a station added to the table later does not reach an existing Radios list; add a
+ * per-station "seeded" mark when the table grows past its first entry. */
+int sel_library_radios_seed(sel_library* lib) {
+    char keys[1024];
+    size_t o = 0;
+    uint32_t id = 0, i;
+    int named;
+
+    if (lib == NULL) return SEL_FOLDER_OK;
+    named = sel_library_playlist_named(lib, "Radios", &id);
+    if (named != 0) return named < 0 ? -1 : SEL_FOLDER_OK;
+    for (i = 0; i < sizeof radio_stations / sizeof radio_stations[0]; i++) {
+        int w = snprintf(keys + o, sizeof keys - o, "%s%s", i > 0 ? "\n" : "", radio_stations[i].url);
+        if (w < 0 || (size_t)w >= sizeof keys - o) break; /* the table is far below the buffer; never a cut URL */
+        o += (size_t)w;
+    }
+    keys[o] = '\0';
+    return sel_library_playlist_add(lib, "Radios", 0u, keys, &id);
+}

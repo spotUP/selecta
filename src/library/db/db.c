@@ -11,6 +11,7 @@
 #include "../../core/count.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void* g_heap;
@@ -926,6 +927,22 @@ int sel_library_playlist_add_song(sel_library* lib, uint32_t id, const char* key
     op.at = id;
     op.value = key;
     return folder_call(lib, &op, NULL);
+}
+
+int sel_library_playlist_named(sel_library* lib, const char* name, uint32_t* id) {
+    sel_library_item* items = (sel_library_item*)malloc(256u * sizeof *items);
+    uint32_t n, i;
+    int found = 0;
+    if (items == NULL) return -1;
+    n = (uint32_t)sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST), 0u, items, 256u, NULL);
+    for (i = 0; i < n && !found; i++) {
+        if (strcmp(items[i].name, name) == 0) {
+            *id = (uint32_t)strtoul(items[i].key, NULL, 10);
+            found = 1;
+        }
+    }
+    free(items);
+    return found;
 }
 
 int sel_library_playlist_remove_song(sel_library* lib, uint32_t id, uint32_t index) {
