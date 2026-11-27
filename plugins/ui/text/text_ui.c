@@ -755,6 +755,12 @@ static int tui_coll_line(const sel_collection_page* pg, const sel_uim_briefs* br
         i -= pg->shelf_n[s];
     }
     r = pg->rows;
+    if (pg->order != NULL) { /* LIST-FILTERS-D4F7d: the shown position maps to the stored row, so a filtered or sorted list plays the row picked */
+        if (i >= pg->shown) {
+            return 0;
+        }
+        i = pg->order[i];
+    }
     for (k = 0; r != NULL && k < pg->songs && *r != '\0'; k++) {
         const char* plays = r + strlen(r) + 1u;
         if (k == i) {
@@ -802,7 +808,7 @@ static uint32_t tui_page_count(const tui* u, const sel_state* s) {
         for (i = 0; i < SEL_COLLECTION_SHELVES; i++) {
             n += s->collection->shelf_n[i];
         }
-        n += s->collection->songs;
+        n += s->collection->order != NULL && s->collection->shown < s->collection->songs ? s->collection->shown : s->collection->songs; /* D4F7d: the filtered count */
     }
     return n;
 }
@@ -862,6 +868,24 @@ static void tui_drill_find(tui* u, const char* find) {
     tui_collection_open(u, pg->kind, key, 1);
 }
 
+/* LIST-FILTERS-D4F7d: filters the open song list through the engine (COLLECTION_VIEW, the desktop's col_changed); the order comes back in pg->order. */
+static void tui_view_find(tui* u, const char* find) {
+    const sel_collection_page* pg = sel_engine_state(u->engine)->collection;
+    char line[160];
+    if (pg == NULL) {
+        return;
+    }
+    snprintf(u->pg_find, sizeof u->pg_find, "%s", find);
+    for (char* c = u->pg_find; *c != '\0'; c++) { /* the verb quotes the text */
+        if (*c == '"' || *c == '\\') {
+            *c = ' ';
+        }
+    }
+    snprintf(line, sizeof line, "COLLECTION_VIEW \"%s\" %u %u", u->pg_find, (unsigned)pg->sort, (unsigned)pg->descending);
+    tui_send(u, line);
+    u->pg_cur = 0u;
+}
+
 /* Keys of an open page. Returns 1 when the page took the key. */
 static int tui_page_key(tui* u, const txt_key* k) {
     uint32_t n = tui_page_count(u, sel_engine_state(u->engine));
@@ -872,7 +896,8 @@ static int tui_page_key(tui* u, const txt_key* k) {
         u->pg_cur -= u->pg_cur > 0u;
     } else if (k->code == TXT_KEY_DOWN || k->code == 'j') {
         u->pg_cur += u->pg_cur + 1u < n;
-    } else if (k->code == '/' && u->pg == TUI_PAGE_COLLECTION && tui_drill_filterable(sel_engine_state(u->engine)->collection)) { /* I1442b: filter this source level */
+    } else if (k->code == '/' && u->pg == TUI_PAGE_COLLECTION && sel_engine_state(u->engine)->collection != NULL &&
+               (tui_drill_filterable(sel_engine_state(u->engine)->collection) || sel_engine_state(u->engine)->collection->order != NULL)) { /* I1442b: filter this source level; D4F7d: every song list */
         txt_cmdline_open(&u->cmd);
         u->cmd_mode = 6;
     } else if ((k->code == 't' || k->code == 'x') && u->pg == TUI_PAGE_COLLECTION) { /* I1440n3: t = next tag (All Tags after the last), x = All Tags */
@@ -1730,7 +1755,11 @@ static void tui_cmd_key(tui* u, const txt_key* k) {
     if (u->cmd_mode == 6) { /* I1442b: the drill filter prompt; an empty line clears the filter */
         u->cmd_mode = 0;
         if (r == TXT_CMD_SUBMIT) {
-            tui_drill_find(u, txt_cmdline_text(&u->cmd));
+            if (tui_drill_filterable(sel_engine_state(u->engine)->collection)) {
+                tui_drill_find(u, txt_cmdline_text(&u->cmd));
+            } else {
+                tui_view_find(u, txt_cmdline_text(&u->cmd));
+            }
         }
         return;
     }
