@@ -5311,10 +5311,15 @@ static int lib_style_compact(desk* d, sel_gui_rect mn) {
     return lib_style_right(d, mn) - w < lib_tabs_end(d, mn) + lpx(d, LIB_STYLE_TAB_GAP);
 }
 
+/* Width of the icon-only chooser (all segments, no labels). */
+static int32_t lib_style_icons_w(desk* d) {
+    return (LIB_STYLES - 1) * lpx(d, LIB_STYLE_GAP) + LIB_STYLES * (2 * lpx(d, LIB_STYLE_PAD) + lpx(d, LIB_STYLE_ICON));
+}
+
 /* 1 when the icon-only chooser does not fit right of the last tab either (I537). */
 static int lib_style_below(desk* d) {
     sel_gui_rect mn = region_rect(d, "main");
-    int32_t w = (LIB_STYLES - 1) * lpx(d, LIB_STYLE_GAP) + LIB_STYLES * (2 * lpx(d, LIB_STYLE_PAD) + lpx(d, LIB_STYLE_ICON));
+    int32_t w = lib_style_icons_w(d);
     return lib_style_right(d, mn) - w < lib_tabs_end(d, mn) + lpx(d, LIB_STYLE_TAB_GAP);
 }
 
@@ -6388,9 +6393,16 @@ static uint32_t col_view_selected(const desk* d) {
     return d->col_view == 0u ? 2u : d->col_view - 1u;
 }
 
+static sel_gui_rect col_find_rect(desk* d, sel_gui_rect mn);
 static sel_gui_rect col_style_rect(desk* d, sel_gui_rect mn, uint32_t i) {
     sel_gui_rect s = col_tag_shown(d) ? col_tag_rect(d, mn) : col_sort_rect(d, mn);
-    return page_style_rect(d, s.x + s.w + lpx(d, LIB_STYLE_TAB_GAP), mn.x + mn.w - lpx(d, HOME_MARGIN), s.y, s.h, i);
+    int32_t left = s.x + s.w + lpx(d, LIB_STYLE_TAB_GAP), right = mn.x + mn.w - lpx(d, HOME_MARGIN);
+    if (right - lib_style_icons_w(d) >= left) return page_style_rect(d, left, right, s.y, s.h, i);
+    /* I1550-KEYS: no room right of Sort (or the tag chip) even as icons: move up to the Back row, left of the find field,
+     * so the segments never draw over the sort button (Johan 2026-11-27). */
+    sel_gui_rect b = pls_back_rect(d, mn), f = col_find_rect(d, mn);
+    right = col_field_shown(d) ? f.x - lpx(d, LIB_STYLE_TAB_GAP) : f.x + f.w;
+    return page_style_rect(d, b.x + b.w + lpx(d, LIB_STYLE_TAB_GAP), right, f.y, f.h, i);
 }
 
 static sel_gui_rect col_find_rect(desk* d, sel_gui_rect mn) {
@@ -11101,6 +11113,17 @@ static const char* library_dump_build(desk* d) {
                          (int)cf.x, (int)cf.y, (int)cf.w, (int)cf.h, (int)pls_cover_rect(d, pmn).w, (unsigned)d->col_flat_draws,
                          (unsigned)cst.collection_views, (unsigned)cst.collection_orders, (unsigned)d->col_eshown);
             o = dump_put(d, o, "collection_tools shown=%d field=%d\n", col_tools_shown(d), col_field_shown(d)); /* I1224, I1229a */
+            if (col_view_shown(d)) { /* I1550-KEYS: the view chooser segments and the tag chip, so a test checks they miss the sort button */
+                sel_gui_rect v = col_style_rect(d, pmn, 0u), tg = col_tag_rect(d, pmn);
+                int32_t vr = v.x + v.w;
+                for (uint32_t k = 1u; k < LIB_STYLES; k++) {
+                    sel_gui_rect e = col_style_rect(d, pmn, k);
+                    if (e.x < v.x) v.x = e.x;
+                    if (e.x + e.w > vr) vr = e.x + e.w;
+                }
+                o = dump_put(d, o, "collection_views chooser=%d,%d,%d,%d tagbtn=%d,%d,%d,%d tagshown=%d\n", (int)v.x, (int)v.y,
+                             (int)(vr - v.x), (int)v.h, (int)tg.x, (int)tg.y, (int)tg.w, (int)tg.h, col_tag_shown(d) ? 1 : 0);
+            }
             if (d->col_kind != 0u) { /* I678f: the kind page's shelves, the Popular limit and the geometry a script clicks */
                 sel_gui_rect mr = col_more_rect(d, pmn), c0 = col_card_rect(d, pmn, 0u, 0u), c2 = col_card_rect(d, pmn, 2u, 0u), sh = pls_more_rect(d, pmn);
                 o = dump_put(d, o, "kindscroll scroll=%u max=%u listtop=%d moredrawn=%d,%d,%d,%d\n", (unsigned)d->pls_scroll, (unsigned)col_scroll_max(d, pmn),
