@@ -50,9 +50,11 @@ extern void _VDBG_free(void *ptr,char *file,long line);
 #ifdef __ANDROID__
     #include <endian.h>
 #endif
-#ifdef __amigaos__
-    /* sys/types.h on m68k-amigaos leaves BYTE_ORDER undefined, so both unions below compiled */
-    #include <machine/endian.h>
+#if !defined(BYTE_ORDER) && defined(__BYTE_ORDER__)
+    /* newlib (m68k-amigaos) hides BYTE_ORDER under strict -std, so both unions below compiled */
+    #define BYTE_ORDER __BYTE_ORDER__
+    #define LITTLE_ENDIAN __ORDER_LITTLE_ENDIAN__
+    #define BIG_ENDIAN __ORDER_BIG_ENDIAN__
 #endif
 
 #if BYTE_ORDER==LITTLE_ENDIAN
