@@ -2108,7 +2108,7 @@ static int mui_col_groups(const sel_collection_page* pg) {
 }
 
 /* LIST-FILTERS-D4F7c: the COLLECTION_VIEW line of the Mac col_changed; a quote cannot be typed on the Mac field, so it is dropped here. */
-static void mui_col_view_line(const char* text, uint32_t sort, uint32_t desc, char* out, size_t cap) {
+static void mui_col_filter_line(const char* text, uint32_t sort, uint32_t desc, char* out, size_t cap) {
     char q[64];
     size_t n = 0;
     for (; text != NULL && *text != '\0' && n + 1u < sizeof q; text++) {
@@ -2210,6 +2210,20 @@ static void mui_expand_follow(mui_state* s) {
  * filler (weight 1: a visible list keeps nearly all the room) gives such a page an unbounded maximum height. */
 static Object* mui_page_filler(void) {
     return MUI_NewObject((char*)MUIC_Rectangle, MUIA_Weight, 1, TAG_DONE); /* I1307: unbounded page height */
+}
+
+/* The shared style ui.collection_view, read once; the desktop and the text UI read the same key. Collection pages and the Queue use it. */
+static void mui_col_view_load(mui_state* s) {
+    if (!s->col_view_loaded) {
+        const sel_host* host = sel_engine_plugin_host(s->engine);
+        s->col_view_loaded = 1;
+        s->col_view = sel_uim_col_view_parse(host != NULL && host->config_get != NULL ? host->config_get(host, "ui.collection_view", "0") : "0");
+    }
+}
+
+/* VIEWSW-D4F7: the Queue page (the queue view on the list pane) takes the collection style col_view, as the desktop Queue does. */
+static int mui_queue_page(const mui_state* s, const sel_view_state* v) {
+    return v != NULL && v->source == (uint32_t)SEL_VIEW_QUEUE && s->list_base;
 }
 
 /* I1388L-MUIGRID: show the collection style chooser where the desktop does (mui_col_view_shown), mark the current style. Writes only on a change. */
@@ -3799,11 +3813,7 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             mui_caption_set(s->col_sort, s->col_sort_buf);
         }
         set(s->col_sort, MUIA_ShowMe, !mui_col_groups(pg) && pg->songs > 1u ? TRUE : FALSE);
-        if (!s->col_view_loaded) { /* the shared style, read once; the desktop and the text UI read the same key */
-            const sel_host* host = sel_engine_plugin_host(s->engine);
-            s->col_view_loaded = 1;
-            s->col_view = sel_uim_col_view_parse(host != NULL && host->config_get != NULL ? host->config_get(host, "ui.collection_view", "0") : "0");
-        }
+        mui_col_view_load(s);
         mui_col_style_sync(s, pg);
         mui_col_tiles_sync(s, pg);
     }
@@ -3828,7 +3838,7 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
         char text[160], line[128];
         s->drl_find_due = 0u;
         mui_str_utf8(s->col_find, text, sizeof text);
-        mui_col_view_line(text, pg->sort, pg->descending, line, sizeof line);
+        mui_col_filter_line(text, pg->sort, pg->descending, line, sizeof line);
         (void)mui_engine_line(s, line);
     }
     mui_col_briefs(s, pg, col);
@@ -4084,6 +4094,13 @@ static void mui_style_chooser_sync(mui_state* s, const sel_view_state* v, int li
     for (k = 0; k < n; k++) {
         sig |= (1u << c[k].slot) | (c[k].selected ? 16u << c[k].slot : 0u);
     }
+    if (mui_queue_page(s, v)) { /* VIEWSW-D4F7: the Queue offers the collection style (col_view), the styles the mask allows */
+        mui_col_view_load(s);
+        n = mui_style_chooser(SEL_VIEW_QUERY, SEL_VIEW_STYLE_REGULAR, mui_view_style_mask(), c);
+        for (k = 0; k < n; k++) {
+            sig |= (1u << c[k].slot) | (mui_col_view_from_slot(c[k].slot) == s->col_view ? 16u << c[k].slot : 0u);
+        }
+    }
     if (sig == s->style_sig || s->mode_row == NULL) {
         return;
     }
@@ -4138,7 +4155,7 @@ static void mui_grid_push(mui_state* s, const sel_view_row* rows, uint32_t row_n
 }
 
 static void mui_grid_refresh(mui_state* s, const sel_view_state* v) {
-    int flow = v->style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
+    int flow = mui_queue_page(s, v) ? s->col_view == 2u : v->style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
     uint32_t want = mui_grid_prep(s, flow);
     if ((s->grid_cols != 0u || flow) && want != s->grid_win) {
         char line[32];
@@ -4328,7 +4345,8 @@ static void mui_refresh(mui_state* s) {
         } else {
             s->style_kind = MUI_STYLE_LIST;
         }
-        s->grid_on = mui_style_canvas(v->style) && s->canvas != NULL;
+        /* VIEWSW-D4F7: the Queue draws Grid / Cover Flow from its window rows on the same canvas (VIEW_CURSOR / VIEW_ACTIVATE input) */
+        s->grid_on = (mui_queue_page(s, v) ? s->col_view != 0u : mui_style_canvas(v->style)) && s->canvas != NULL;
         mui_list_pane_sync(s);
         mui_style_chooser_sync(s, v, s->list_base);
         if (s->col_tiles_on) {
@@ -5929,9 +5947,11 @@ static void mui_control_fire(mui_state* s, LONG id) {
         } else if (s->win != NULL) {
             set(s->win, MUIA_Window_ActiveObject, (ULONG)s->str_search);
         }
-    } else if (id >= CTL_COL_STYLE_BASE && id < CTL_COL_STYLE_BASE + 3L) { /* I1388L-MUIGRID: set the style, save it to the shared config; the next update redraws */
+    } else if ((id >= CTL_COL_STYLE_BASE && id < CTL_COL_STYLE_BASE + 3L) ||
+               (id >= CTL_STYLE_BASE && id < CTL_STYLE_BASE + 3L && mui_queue_page(s, sel_engine_state(s->engine)->view))) {
+        /* I1388L-MUIGRID: set the style, save it to the shared config; the next update redraws. VIEWSW-D4F7: the mode row chooser on the Queue too */
         char pl[64];
-        s->col_view = mui_col_view_from_slot((uint32_t)(id - CTL_COL_STYLE_BASE));
+        s->col_view = mui_col_view_from_slot((uint32_t)(id - (id >= CTL_COL_STYLE_BASE && id < CTL_COL_STYLE_BASE + 3L ? CTL_COL_STYLE_BASE : CTL_STYLE_BASE)));
         snprintf(pl, sizeof pl, "PREF_SET ui.collection_view %u", (unsigned)s->col_view);
         (void)mui_engine_line(s, pl);
     } else if (id >= CTL_STYLE_BASE && id < CTL_STYLE_BASE + 3L && s->style_cmd[id - CTL_STYLE_BASE] != NULL) { /* I1473g8: the same line as View > Style */
