@@ -34,28 +34,45 @@ typedef struct sel_cat_batch {
 
 /* ---- net ---- */
 
+/* A failed GET logs its HTTP status and URL through the host log, so a source that never syncs says why
+ * (SYNC-AGAIN-D4F7). `status` is what sel_sync_net_* returned: 0 means no response at all, and
+ * SEL_NET_CONTENT_REJECTED a 200 whose body failed the content check. */
+static int net_logged(const sel_host* host, const char* what, const char* url, int status, int want) {
+    char msg[320];
+
+    if (status == want || host == NULL || host->log == NULL) {
+        return status;
+    }
+    if (status == 0) {
+        snprintf(msg, sizeof msg, "sync %s failed: no HTTP response: %.240s", what, url);
+    } else if (status == SEL_NET_CONTENT_REJECTED) {
+        snprintf(msg, sizeof msg, "sync %s failed: content rejected: %.240s", what, url);
+    } else {
+        snprintf(msg, sizeof msg, "sync %s failed: HTTP %d: %.240s", what, status, url);
+    }
+    host->log(host, SEL_LOG_WARN, msg);
+    return status;
+}
+
 static int net_get_file(const sel_host* host, const char* url, const char* path, uint32_t* requests,
                         unsigned long* bytes) {
-    (void)host;
-    return sel_sync_net_get_file(url, path, requests, bytes);
+    return net_logged(host, "GET", url, sel_sync_net_get_file(url, path, requests, bytes), 200);
 }
 
 static int net_get_file_wait(const sel_host* host, const char* url, const char* path, uint32_t first_byte_ms,
                              uint32_t* requests, unsigned long* bytes) {
-    (void)host;
-    return sel_sync_net_get_file_wait(url, path, (unsigned)first_byte_ms, requests, bytes);
+    return net_logged(host, "GET", url,
+                      sel_sync_net_get_file_wait(url, path, (unsigned)first_byte_ms, requests, bytes), 200);
 }
 
 static int net_get_file_checked(const sel_host* host, const char* url, const char* path, sel_net_check check,
                                 uint32_t* requests, unsigned long* bytes) {
-    (void)host;
-    return sel_sync_net_get_file_checked(url, path, check, requests, bytes);
+    return net_logged(host, "GET", url, sel_sync_net_get_file_checked(url, path, check, requests, bytes), 200);
 }
 
 static int net_get_range(const sel_host* host, const char* url, const char* path, unsigned long from,
                          unsigned long to, uint32_t* requests, unsigned long* bytes) {
-    (void)host;
-    return sel_sync_net_get_range(url, path, from, to, requests, bytes);
+    return net_logged(host, "range GET", url, sel_sync_net_get_range(url, path, from, to, requests, bytes), 206);
 }
 
 static int net_head_length(const sel_host* host, const char* url, uint32_t* requests, unsigned long* length) {

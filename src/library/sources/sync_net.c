@@ -1,6 +1,7 @@
 /* See sync_net.h. */
 #include "sync_net.h"
 
+#include "../net/backoff.h"
 #include "../net/http.h"
 
 #include <selecta/net.h>
@@ -18,6 +19,9 @@ typedef struct net_ctx {
     int only;                /* nonzero: refuse body bytes unless the status is this (a resume must answer 206) */
 } net_ctx;
 
+/* SYNC-AGAIN-D4F7: retries of a 429/503 answer (Retry-After, else SEL_BACKOFF_DEFAULT_S). */
+#define BUSY_RETRIES 3u
+
 /* I1413: resumes of a whole-file GET cut mid-body. Each resume gets a fresh total deadline, so a big listing
  * (aminet.net INDEX, 7.3 MB) passes on a slow link too; the loop stops as soon as a resume brings no bytes. */
 #define RESUME_MAX 20
@@ -33,6 +37,9 @@ static int file_sink(void* ctx, const void* data, size_t len) {
 
     if (c->only != 0 && c->res->status != c->only) {
         return 0;
+    }
+    if (sel_http_busy(c->res)) {
+        return 1; /* a refused try's body is not the file; the retry starts it */
     }
     c->bytes += (unsigned long)len;
     return fwrite(data, 1, len, c->f) == len;
@@ -63,7 +70,8 @@ static int get_file(const char* url, const char* path, int has_range, unsigned l
     req.range_to = to;
     req.first_byte_ms = first_byte_ms; /* 0: the client default */
     req.total_ms = has_range ? 0u : WHOLE_FILE_TOTAL_MS;
-    err = sel_http_request(&req, file_sink, &c, &res);
+    /* shortcut: res.requests counts the last try only; the Amiga build makes no retry (backoff.c has no sleep there). */
+    err = sel_http_request_retry(&req, file_sink, &c, &res, BUSY_RETRIES, NULL, NULL);
     *requests += res.requests;
     /* A 200 body cut by the server or the total deadline: ask for the rest with a Range from the bytes kept. */
     while (!has_range && want == 200 && (err == SEL_HTTP_E_IO || err == SEL_HTTP_E_TOTAL_TIMEOUT) &&

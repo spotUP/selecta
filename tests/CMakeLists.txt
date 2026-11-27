@@ -1459,6 +1459,12 @@ if(NOT SEL_AMIGA)
   target_include_directories(pi_tls_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
   target_link_libraries(pi_tls_test PRIVATE selecta_library selecta_core)
   add_test(NAME pi-tls COMMAND pi_tls_test)
+  # SYNC-AGAIN-D4F7: a 103 Early Hints head is skipped; a 503 with Retry-After is retried.
+  add_executable(http_interim_test net/http_interim_test.c)
+  target_include_directories(http_interim_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(http_interim_test PRIVATE selecta_library selecta_core)
+  add_test(NAME http-interim COMMAND http_interim_test)
+  set_tests_properties(http-interim PROPERTIES TIMEOUT 30 PASS_REGULAR_EXPRESSION "http_interim_ok")
   # I706d: the About view model holds the module credits (the SunVox credit text from plugins/replayers/sunvox_lib/CREDITS.txt).
   add_executable(uim_about_test uimodel/about_test.c)
   target_link_libraries(uim_about_test PRIVATE selecta_uimodel selecta_core)
