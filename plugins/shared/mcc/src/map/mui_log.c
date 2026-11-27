@@ -4,6 +4,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #if defined(__amigaos__) || defined(AMIGA)
 #include <clib/utility_protos.h>
@@ -43,7 +44,11 @@ static void hook_emit(const char* line) {
 #if defined(__amigaos__) || defined(AMIGA)
     CallHookPkt((struct Hook*)g_hook, NULL, (APTR)line);
 #else
-    ((unsigned long (*)(void*, void*, const void*))((struct Hook*)g_hook)->h_Entry)(g_hook, NULL, line);
+    /* memcpy, not a cast: ISO C has no object-to-function pointer conversion (GCC -Wpedantic rejects the cast). */
+    unsigned long (*entry)(void*, void*, const void*);
+    void* raw = ((struct Hook*)g_hook)->h_Entry;
+    memcpy(&entry, &raw, sizeof entry);
+    entry(g_hook, NULL, line);
 #endif
 }
 
