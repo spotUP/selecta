@@ -154,8 +154,12 @@ typedef struct song_ref {
  * the tiles that fit under the header before the registry is full, and the Now Playing title and the Song info header one each. */
 enum { SM_ROWS = 96 };
 
+/* I1542: the hover action icons a list row shows left of its "..." (Spotify song rows), in draw order left to right. */
+enum { ROW_ACT_PLAY, ROW_ACT_LIKE, ROW_ACT_QUEUE, ROW_ACT_PLAYLIST, ROW_ACTS };
+
 typedef struct song_row {
     sel_gui_rect r, more;
+    sel_gui_rect act[ROW_ACTS]; /* I1542: zero on tiles, the panel title and the open song's header */
     song_ref ref;
 } song_row;
 
@@ -349,6 +353,7 @@ typedef struct desk {
     char si_composer_ref[512]; /* the song path si_composer_key was read for */
     int32_t si_composer_row; /* the info row index of the Author tag, -1 when the song has none */
     sel_gui_rect search_plain_row; /* I1011: the first Albums or Artists row drawn this frame (no song_row_reg), w 0 when none; dump line searchplainrow */
+    uint32_t row_act_drawn, row_act_clicks; /* I1542: hover action icon strips drawn and icon clicks (dump line rowacts) */
     uint32_t row_hover_fill; /* I690b: the fill the list row under the pointer was last painted with, 0 when none (dump line plhover) */
     uint32_t link_hover;     /* I690b: 1 artist or 2 album link of a track row is underlined under the pointer, 0 none (dump line pllink) */
     int32_t pls_playing; /* I690: the position of the playing song in the drawn collection page, -1 when none */
@@ -3741,6 +3746,10 @@ static song_row* song_row_add(desk* d, sel_gui_rect r, const char* path, uint32_
     e->ref.list_version = 0u;
     e->ref.list_index = 0u;
     e->more = rect_of(r.x + r.w - eh - in, r.h > lpx(d, 64) ? r.y + in : r.y + (r.h - eh) / 2, eh, eh);
+    for (i = 0; i < (uint32_t)ROW_ACTS; i++) { /* I1542: list rows only; a tile (taller than a list row) keeps the "..." alone */
+        e->act[i] = home || r.h > lpx(d, 64) ? rect_of(0, 0, 0, 0)
+                                              : rect_of(e->more.x - (int32_t)(ROW_ACTS - i) * (eh + in), e->more.y, eh, eh);
+    }
     return e;
 }
 
@@ -3752,6 +3761,9 @@ static song_row* song_row_reg_shift(desk* d, sel_gui_rect r, const char* path, u
         return NULL;
     }
     e->more.x -= shift;
+    for (uint32_t k = 0; k < (uint32_t)ROW_ACTS; k++) {
+        e->act[k].x -= e->act[k].w > 0 ? shift : 0;
+    }
     hover_reg(d, r);
     if (add_mode(d) && e->more.w > 0) { /* I652b: the Library page adds to a playlist: every song row ends in Add, the same control as the empty playlist's results */
         sel_gui_rect ab = add_btn_rect(d, r);
@@ -3773,6 +3785,67 @@ static song_row* song_row_reg_shift(desk* d, sel_gui_rect r, const char* path, u
 
 static song_row* song_row_reg(desk* d, sel_gui_rect r, const char* path, uint32_t qid, int removable, int home) {
     return song_row_reg_shift(d, r, path, qid, removable, home, 0);
+}
+
+/* I1542: the hover action icon under (x, y): ROW_ACT_PLAY..ROW_ACT_PLAYLIST, ROW_ACTS for the row's "...", -1 for none. Only the
+ * row under the pointer shows its icons, so only that row answers; *e gets the row and *box the icon's rect. */
+static int row_act_at(desk* d, int32_t x, int32_t y, const song_row** e, sel_gui_rect* box) {
+    if (add_mode(d)) {
+        return -1;
+    }
+    for (uint32_t i = 0; i < d->sm_n; i++) {
+        const song_row* r = &d->sm_rows[i];
+        if (r->act[0].w <= 0 || !row_hovered(d, r->r)) {
+            continue;
+        }
+        for (int k = 0; k <= (int)ROW_ACTS; k++) {
+            sel_gui_rect b = k < (int)ROW_ACTS ? r->act[k] : r->more;
+            if (in_rect(b, x, y)) {
+                if (e != NULL) {
+                    *e = r;
+                }
+                if (box != NULL) {
+                    *box = b;
+                }
+                return k;
+            }
+        }
+    }
+    return -1;
+}
+
+/* I1542: the full English tooltip of a hover action icon (k from row_act_at). */
+static const char* row_act_label(int k) {
+    static const char* const label[ROW_ACTS + 1] = {"Play", "Rate 5 stars", "Add to Queue", "Add to Playlist", "More Options"};
+    return k >= 0 && k <= (int)ROW_ACTS ? label[k] : "";
+}
+
+/* I1542: the hovered list row's action icons (Spotify song rows): play, like, add to queue, add to playlist, left of its "...".
+ * Drawn after the page, since a row registers before its text is drawn; the row's hover fill backs them so text under them hides. */
+static void row_acts_draw(desk* d) {
+    static const uint32_t icon[ROW_ACTS] = {SEL_GUI_ICON_PLAY, SEL_GUI_ICON_HEART, SEL_GUI_ICON_LIST, SEL_GUI_ICON_PLUS};
+    sel_gui_rect mn = region_rect(d, "main");
+    int32_t in = lpx(d, 8);
+    if (add_mode(d)) {
+        return;
+    }
+    for (uint32_t i = 0; i < d->sm_n; i++) {
+        const song_row* e = &d->sm_rows[i];
+        sel_gui_rect strip;
+        if (e->act[0].w <= 0 || !row_hovered(d, e->r)) {
+            continue;
+        }
+        strip = rect_of(e->act[0].x - in, e->r.y, e->act[ROW_ACTS - 1].x + e->act[ROW_ACTS - 1].w + in / 2 - (e->act[0].x - in), e->r.h);
+        sel_gui_clip_push(d->canvas, mn);
+        sel_gui_fill_rect(d->canvas, strip, d->row_hover_fill != 0u ? d->row_hover_fill : ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_HOVER]));
+        for (uint32_t k = 0; k < (uint32_t)ROW_ACTS; k++) {
+            hover_reg(d, e->act[k]);
+            sel_gui_icon_draw(d->canvas, &d->icons, icon[k], e->act[k], e->act[k].h, row_ink(d, e->act[k], ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED])));
+        }
+        sel_gui_clip_pop(d->canvas);
+        sel_gui_dirty_add(d->canvas, strip);
+        d->row_act_drawn++;
+    }
 }
 
 /* I632d: a registered row joins a list: its place in the whole list, and a selected row gets a tint of the accent token. */
@@ -3801,6 +3874,7 @@ static void np_title_reg(desk* d) {
     e = song_row_add(d, d->np_title, path, 0, 0, 0);
     if (e != NULL) {
         e->more = rect_of(0, 0, 0, 0);
+        memset(e->act, 0, sizeof e->act);
     }
 }
 
@@ -4458,6 +4532,16 @@ static int dlg_key(desk* d, const sel_gui_input* ev) {
 
 /* A click while the menu is open picks an item or dismisses it; otherwise right-click, ctrl-click or a click on a
  * row's "..." button opens it. Returns 1 when the click was consumed. */
+/* I442: a song action's toast names the song, not only the action ("Added to queue: <title>"). */
+static void song_toast(desk* d, const char* verb, const char* path) {
+    char title[128], text[160];
+    if (sel_engine_song_text(d->engine, SEL_SONG_TEXT_TITLE, path, title, sizeof title) != 1) {
+        snprintf(title, sizeof title, "%s", path_base(path));
+    }
+    snprintf(text, sizeof text, "%s: %s", verb, title);
+    desk_toast(d, text);
+}
+
 static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
     uint32_t i;
     sel_gui_rect mn = region_rect(d, "main");
@@ -4614,15 +4698,7 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
                 }
                 d->menu_picks[slot]++;
                 d->sm_picks++;
-                {
-                    /* I442: the toast names the song, not only the action. */
-                    char title[128], text[160];
-                    if (sel_engine_song_text(d->engine, SEL_SONG_TEXT_TITLE, d->sm_ref.path, title, sizeof title) != 1) {
-                        snprintf(title, sizeof title, "%s", path_base(d->sm_ref.path));
-                    }
-                    snprintf(text, sizeof text, "%s: %s", done[k], title);
-                    desk_toast(d, text);
-                }
+                song_toast(d, done[k], d->sm_ref.path);
             }
             break;
         }
@@ -4647,6 +4723,36 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
                 draw_home(d);
                 return 1;
             }
+        }
+    }
+    if (ev->button == 0u) { /* I1542: a hover action icon runs the same engine command as its song menu item */
+        const song_row* e = NULL;
+        int k = row_act_at(d, ev->x, ev->y, &e, NULL);
+        if (k >= 0 && k < (int)ROW_ACTS && in_rect(e->r, d->ptr_x, d->ptr_y)) {
+            song_ref ref = e->ref; /* the registry is rebuilt by draw_home below */
+            sel_gui_rect ab = e->act[k];
+            d->row_act_clicks++;
+            if (k == ROW_ACT_PLAY) {
+                desk_play_ref(d, &ref);
+                d->row_plays++;
+                song_toast(d, "Playing", ref.path);
+            } else if (k == ROW_ACT_LIKE) { /* I1432: Like is a 5 star rating, the song menu's Rate step at 5 */
+                desk_send_path(d, "RATE 5", ref.path);
+                for (uint32_t ri = 0; ri < d->rate_n; ri++) {
+                    if (d->rate_rows[ri].slot != NULL && strcmp(d->rate_rows[ri].key, ref.path) == 0) *d->rate_rows[ri].slot = 5u;
+                }
+                song_toast(d, "Rated 5 stars", ref.path);
+            } else if (k == ROW_ACT_QUEUE) {
+                desk_send_path(d, "QUEUE_ADD", ref.path);
+                song_toast(d, "Added to queue", ref.path);
+            } else { /* Add to Playlist: the song menu opens at its playlist step under the icon */
+                song_menu_open(d, ab.x, ab.y + ab.h, &ref);
+                d->sm_pl_n = 0u;
+                sm_lib_want(d);
+                d->sm_step = 1;
+            }
+            draw_home(d);
+            return 1;
         }
     }
     for (i = 0; i < d->sm_n; i++) {
@@ -10755,7 +10861,12 @@ static void draw_songinfo(desk* d) {
     sel_gui_clip_push(d->canvas, mn);
     snprintf(d->si_title, sizeof d->si_title, "%s", "Song Information");
     draw_text(d, rect_of(mn.x + mg, mn.y + lpx(d, 16), mn.w - 2 * mg, lpx(d, page_title_h(d))), d->si_title, 1, 32, text);
-    song_row_reg(d, rect_of(mn.x + mg, mn.y + lpx(d, 16), mn.w - 2 * mg, lpx(d, page_title_h(d))), st->song.path, 0, 0, 0); /* the open song (I372) */
+    {
+        song_row* oe = song_row_reg(d, rect_of(mn.x + mg, mn.y + lpx(d, 16), mn.w - 2 * mg, lpx(d, page_title_h(d))), st->song.path, 0, 0, 0); /* the open song (I372) */
+        if (oe != NULL) {
+            memset(oe->act, 0, sizeof oe->act); /* I1542: a page title, not a list row */
+        }
+    }
     for (i = 0; i < SI_BUTTONS; i++) {
         sel_gui_rect b = queue_btn_rect(d, mn, i);
         draw_button(d, b, surf, si_button_label(i), 13, text);
@@ -11218,6 +11329,15 @@ static const char* library_dump_build(desk* d) {
     }
     if (d->page == SEL_UIM_PG_SEARCH) { /* I1011: the fill list_row_fill last gave the row under the pointer (the shared list-row hover path) */
         o = dump_put(d, o, "searchhover fill=%08x\n", (unsigned)d->row_hover_fill);
+        o = dump_put(d, o, "rowacts drawn=%u clicks=%u\n", (unsigned)d->row_act_drawn, (unsigned)d->row_act_clicks); /* I1542 */
+        for (uint32_t j = 0; j < d->sm_n; j++) { /* I1542: the hovered row's action icons, in ROW_ACT order */
+            if (d->sm_rows[j].act[0].w > 0 && row_hovered(d, d->sm_rows[j].r) && !add_mode(d)) {
+                for (uint32_t k = 0; k < (uint32_t)ROW_ACTS; k++) {
+                    const sel_gui_rect* ar = &d->sm_rows[j].act[k];
+                    o = dump_put(d, o, "rowact %u %d %d %d %d\n", (unsigned)k, (int)ar->x, (int)ar->y, (int)ar->w, (int)ar->h);
+                }
+            }
+        }
         o = dump_put(d, o, "searchplainrow %d %d %d %d\n", (int)d->search_plain_row.x, (int)d->search_plain_row.y, (int)d->search_plain_row.w, (int)d->search_plain_row.h);
     }
     o = dump_put(d, o, "search view grid=%u flow=%u\n", (unsigned)d->search_grid_draws, (unsigned)d->search_flow_draws);
@@ -14162,6 +14282,7 @@ static void draw_home_content(desk* d) {
     d->sm_n = 0;
     d->rate_n = 0u;
     d->row_more_hover = 0u;
+    d->row_act_drawn = 0u;
     np_title_reg(d);
     hover_prune(d, region_rect(d, "main")); /* the main region lists its controls afresh: a page change leaves none behind */
     if (d->page == SEL_UIM_PG_BROWSE) {
@@ -14531,6 +14652,7 @@ static void draw_home(desk* d) {
     sel_gui_rect mn = region_rect(d, "main"), pn = panel_rect(d, "main");
     int32_t view = sel_gui_tween_value(&d->tl, ANIM_KEY_VIEW, 65536);
     draw_home_content(d);
+    row_acts_draw(d); /* I1542: over the rows, under the overlays */
     select_sync(d);
     desk_draw_window_overlays(d);
     draw_nav_arrows(d, pn); /* I599: the panel rect, the one the search field row is laid out in */
@@ -15243,6 +15365,7 @@ static sel_gui_rect side_lib_header_rect(const desk* d) {
  * squares; the icon-only rail keeps the width toggle alone, centred, and the bitmap (Amiga) tier only the plus: it has no
  * wider layout. A zero rectangle is a control that is not drawn. */
 #define TIP_HDR_BASE (TIP_CTL_BASE + (int32_t)CTL_COUNT)
+#define TIP_ROW_BASE (TIP_HDR_BASE + 16) /* I1542: the hover action icons of a list row (row_act_at + 1) */
 
 static sel_gui_rect side_hdr_rect(const desk* d, uint32_t which) {
     sel_gui_rect h = side_lib_header_rect(d);
@@ -16841,7 +16964,15 @@ static int desk_draw_tip(desk* d) {
     door = d->tip_shown - 1 - (int32_t)TRANSPORT_COUNT;
     pad = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_SPACING]);
     w = sel_gui_text_width(at, d->tip_text, strlen(d->tip_text)) + 2 * pad;
-    if (d->tip_shown > TIP_HDR_BASE) { /* I609: the box sits below its header control, right edge kept inside the sidebar */
+    if (d->tip_shown > TIP_ROW_BASE) { /* I1542: the box sits above the row's action icon, inside the canvas */
+        if (row_act_at(d, d->ptr_x, d->ptr_y, NULL, &b) < 0) {
+            return 0;
+        }
+        box = rect_of(b.x + b.w / 2 - w / 2, b.y - lpx(d, TIP_H + 4), w, lpx(d, TIP_H));
+        if (box.x + box.w > lpx(d, (int32_t)d->layout.width)) {
+            box.x = lpx(d, (int32_t)d->layout.width) - box.w;
+        }
+    } else if (d->tip_shown > TIP_HDR_BASE) { /* I609: the box sits below its header control, right edge kept inside the sidebar */
         b = side_hdr_rect(d, (uint32_t)(d->tip_shown - TIP_HDR_BASE));
         box = rect_of(b.x + b.w - w, b.y + b.h + lpx(d, 4), w, lpx(d, TIP_H));
         if (box.x < 0) {
@@ -16949,6 +17080,10 @@ static int desk_tip_pointer(desk* d, int32_t x, int32_t y) {
         int32_t k = side_hdr_at(d, x, y);
         btn = k > 0 ? TIP_HDR_BASE + k : 0;
     }
+    if (btn == 0 && x >= 0) { /* I1542: a list row's hover action icons */
+        int k = row_act_at(d, x, y, NULL, NULL);
+        btn = k >= 0 ? TIP_ROW_BASE + 1 + k : 0;
+    }
     if (btn == 0 && x >= 0) { /* I244: the visualizer switch and the Now Playing heart */
         int32_t c = desk_ctl_at(d, x, y);
         btn = c > 0 ? TIP_CTL_BASE + c : 0;
@@ -16990,7 +17125,9 @@ static void desk_tip_tick(desk* d) {
     if (d->tip_btn <= 0 || d->tip_shown > 0 || d->now_ms < d->tip_since + TIP_DELAY_MS) {
         return;
     }
-    if (d->tip_btn > TIP_HDR_BASE) { /* I609: a Your Library header control: its full label */
+    if (d->tip_btn > TIP_ROW_BASE) { /* I1542: a list row's hover action icon */
+        snprintf(d->tip_text, sizeof d->tip_text, "%s", row_act_label(d->tip_btn - TIP_ROW_BASE - 1));
+    } else if (d->tip_btn > TIP_HDR_BASE) { /* I609: a Your Library header control: its full label */
         snprintf(d->tip_text, sizeof d->tip_text, "%s", side_hdr_label(d, (uint32_t)(d->tip_btn - TIP_HDR_BASE)));
     } else if (d->tip_btn > TIP_CTL_BASE) { /* I244: an action-bound control: the action's tooltip text */
         uint32_t c = (uint32_t)(d->tip_btn - TIP_CTL_BASE - 1);
@@ -18885,7 +19022,8 @@ static int song_row_dblclick(desk* d, const sel_gui_input* ev) {
         return 0;
     }
     for (i = 0; i < d->sm_n; i++) {
-        if (in_rect(d->sm_rows[i].r, ev->x, ev->y) && !(d->sm_rows[i].more.w > 0 && in_rect(d->sm_rows[i].more, ev->x, ev->y))) {
+        if (in_rect(d->sm_rows[i].r, ev->x, ev->y) && !(d->sm_rows[i].more.w > 0 && in_rect(d->sm_rows[i].more, ev->x, ev->y)) &&
+            row_act_at(d, ev->x, ev->y, NULL, NULL) < 0) { /* I1542: a double click on an action icon is that icon's, not Play */
             d->clicks++;
             d->double_clicks++;
             d->row_plays++;
