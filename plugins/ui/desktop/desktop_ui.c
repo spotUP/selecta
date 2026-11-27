@@ -7609,7 +7609,10 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
         uint32_t vi;
         for (vi = 0; vi < (uint32_t)LIB_STYLES; vi++) {
             if (in_rect(col_style_rect(d, mn, vi), ev->x, ev->y)) {
+                char pl[48];
                 d->col_view = vi == 2u ? 0u : vi + 1u;
+                snprintf(pl, sizeof pl, "PREF_SET ui.collection_view %u", (unsigned)d->col_view); /* I1388L-MUIGRID: one saved style for every UI */
+                desk_send(d, pl);
                 d->repaint = 1;
                 d->uim.dirty |= SEL_UIM_DIRTY_ALL;
                 return 1;
@@ -15488,6 +15491,7 @@ static void lsort_prefs_load(desk* d) {
     if (v != NULL && v[0] >= '0' && v[0] < (char)('0' + SEL_UIM_LSORTS) && v[1] == '\0') {
         d->side_sort = (uint32_t)(v[0] - '0');
     }
+    d->col_view = sel_uim_col_view_parse(desk_pref(d, "ui.collection_view", "0")); /* I1388L-MUIGRID */
     v = desk_pref(d, "ui.desktop.library_view", "1");
     if (v != NULL && v[0] >= '0' && v[0] < (char)('0' + SEL_UIM_LVIEWS) && v[1] == '\0') {
         d->side_view = (uint32_t)(v[0] - '0');
