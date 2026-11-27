@@ -900,6 +900,8 @@ typedef struct sel_radio_station {
     const char* url;
 } sel_radio_station;
 const sel_radio_station* sel_radio_stations(uint32_t* count);
+/* The title of a stream URL with no songs row: its station name, else the URL host; 0 when `url` is no stream URL (RADIOLIST-D4F7). */
+int sel_radio_stream_title(const char* url, char* out, size_t cap);
 /* Creates the saved playlist "Radios" holding every station URL of the table, in table order, when the library has no
  * playlist of that name; an existing one is left as the user keeps it. Returns SEL_FOLDER_OK (also when it existed),
  * a folder error, or -1 out of memory. */

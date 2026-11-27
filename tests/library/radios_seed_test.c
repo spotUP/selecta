@@ -39,6 +39,20 @@ int main(void) {
     check(count == n, "Radios does not hold one row per station");
     check(n >= 1u && strstr(keys, st[0].url) != NULL, "Radios does not hold the Modules.pl Radio URL");
 
+    { /* RADIOLIST-D4F7: the Radios and Streams rows are titled by station name or host, never the URL's file name "listen.pls" */
+        static const char req[] = "http://radio.modules.pl:8500/listen.pls\0https://stream.example.org:8000/live.m3u\0/no/such/song.mod\0";
+        char out[2048], t[64];
+        const char* r = out;
+        uint32_t done = 0;
+        int f;
+        check(sel_library_song_briefs(lib, req, out, sizeof out, &done) == 1 && done == 3u, "song briefs read");
+        check(strcmp(out, "Modules.pl Radio") == 0, "station URL brief is not the station name");
+        for (f = 0; f < 6; f++) r += strlen(r) + 1u;
+        check(strcmp(r, "stream.example.org") == 0, "unknown stream URL brief is not its host");
+        for (f = 0; f < 6; f++) r += strlen(r) + 1u;
+        check(r[0] == '\0', "a missing local song got a title");
+        check(sel_radio_stream_title("/a/listen.pls", t, sizeof t) == 0, "a path is no stream");
+    }
     check(sel_library_radios_seed(lib) == SEL_FOLDER_OK, "second seed failed");
     check(sel_library_playlist_named(lib, "Radios", &id2) == 1 && id2 == id, "second seed changed the Radios playlist");
     check(sel_library_folder_counts(lib, NULL, NULL, &playlists, &entries) == SEL_FOLDER_OK, "folder counts");

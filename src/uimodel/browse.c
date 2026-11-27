@@ -84,7 +84,11 @@ uint32_t sel_uim_library_item_subtitle(uint32_t kind, const char* sub, uint32_t 
     if (sub == NULL) sub = "";
     switch (kind) {
     case SEL_LIB_ITEM_PLAYLIST:
-        n = snprintf(out, cap, "%s", sub); /* the owner name ("You") */
+        if (strcmp(sub, "Radio") == 0) { /* RADIOLIST-D4F7: a radio list (items.c PART_RADIO) counts stations, not an owner */
+            n = snprintf(out, cap, "Radio" BULLET "%u %s", (unsigned)songs, songs == 1u ? "station" : "stations");
+        } else {
+            n = snprintf(out, cap, "%s", sub); /* the owner name ("You") */
+        }
         break;
     case SEL_LIB_ITEM_ALBUM:
         n = sub[0] != '\0' ? snprintf(out, cap, "Album" BULLET "%s", sub) : snprintf(out, cap, "Album");

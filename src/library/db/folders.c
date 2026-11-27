@@ -351,6 +351,7 @@ static int song_briefs(sqlite3* db, const sel_user_op* op, int64_t* rows) {
     for (k = op->value; *k != '\0'; k += strlen(k) + 1u) {
         char key[SEL_SONG_KEY_MAX];
         const char* f[6] = {"", "", "", "", "", ""};
+        char station[128];
         size_t need = 1u;
         int i;
         sqlite3_reset(st);
@@ -363,6 +364,7 @@ static int song_briefs(sqlite3* db, const sel_user_op* op, int64_t* rows) {
                 }
             }
         }
+        if (f[0][0] == '\0' && sel_radio_stream_title(k, station, sizeof station)) f[0] = station; /* RADIOLIST-D4F7 */
         for (i = 0; i < 6; i++) need += strlen(f[i]) + 1u;
         if (used + need > op->out_cap) break;
         for (i = 0; i < 6; i++) {
