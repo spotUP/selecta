@@ -99,6 +99,7 @@ static int mx_from_url(const char* url, char* path, size_t n) {
 
 static const ytdlp_site g_site = {"mixcloud", "Mixcloud", mx_path_ok, mx_play_arg, NULL, NULL, 0, mx_from_url};
 
+#ifndef __amigaos__ /* host only: the Amiga goes through the relay */
 /* One API item starts at its `"key":"/<user>/<show>/"`; a user object (one segment) is skipped. Returns the key's path in path and the
  * position of the value, NULL at the end. */
 static char* next_item(char* p, char* path, size_t n) {
@@ -168,6 +169,7 @@ static int mx_rows(char* body, sel_search_sink* out) {
     }
     return rows;
 }
+#endif
 
 static int mx_search_ready(const sel_host* host) {
 #ifdef __amigaos__

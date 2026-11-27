@@ -52,7 +52,11 @@ static void* io_fopen(void* ctx, const char* path) {
     return fopen(path, "rb");
 }
 static size_t io_fread(void* buf, size_t size, size_t count, void* h) { return fread(buf, size, count, (FILE*)h); }
+#ifdef __amigaos__ /* libnix has no fseeko; SNSF files are far below 2 GB */
+static int io_fseek(void* h, int64_t off, int whence) { return fseek((FILE*)h, (long)off, whence) == 0 ? 0 : -1; }
+#else
 static int io_fseek(void* h, int64_t off, int whence) { return fseeko((FILE*)h, (off_t)off, whence) == 0 ? 0 : -1; }
+#endif
 static int io_fclose(void* h) { return fclose((FILE*)h); }
 static long io_ftell(void* h) { return ftell((FILE*)h); }
 

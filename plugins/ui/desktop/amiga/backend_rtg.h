@@ -67,6 +67,19 @@ int desk_rtg_open_folder_dialog(desk_rtg* b);
 #define desk_sdl_clipboard(b, out, cap) ((void)(b), (void)(out), (void)(cap), (size_t)0) /* I999: no Amiga clipboard read yet */
 #define desk_sdl_route_picker(b, x, y, w, h, show) ((void)(b), (void)(x), (void)(y), (void)(w), (void)(h), (void)(show)) /* I1039: AirPlay route picker is macOS only */
 #define desk_sdl_route_picker_presents(b) ((void)(b), (uint32_t)0)
+/* I1390b3/I1390d: the TV screen window and the AirPlay video picker are SDL/macOS only; the Amiga has no second display. */
+enum { DESK_SDL_TV_CLOSE = 1, DESK_SDL_TV_DISPLAYS = 2 };
+#define desk_sdl_tv_display(b) ((void)(b), (uint32_t)0)
+#define desk_sdl_tv_open(b, display, w, h) ((void)(b), (void)(display), (void)(w), (void)(h), 0)
+#define desk_sdl_tv_close(b) ((void)(b))
+#define desk_sdl_tv_is_open(b) ((void)(b), 0)
+#define desk_sdl_tv_present(b, c) ((void)(b), (void)(c))
+#define desk_sdl_tv_events(b) ((void)(b), (uint32_t)0)
+#define desk_sdl_tv_key(b) ((void)(b), (uint32_t)0)
+#define desk_sdl_tv_picker(b, x, y, w, h, show) ((void)(b), (void)(x), (void)(y), (void)(w), (void)(h), (void)(show))
+#define desk_sdl_tv_picker_presents(b) ((void)(b), (uint32_t)0)
+#define desk_sdl_tv_stream(b, url) ((void)(b), (void)(url), -1)
+#define desk_sdl_set_fullscreen(b, on) ((void)(b), (void)(on)) /* I1522: the Amiga screen is always full screen */
 #define desk_sdl_open_folder_dialog desk_rtg_open_folder_dialog
 #define desk_sdl_next_input desk_rtg_next_input
 #define desk_sdl_now_ns() ((uint64_t)0u) /* wheel cost timing (I291) is SDL only */

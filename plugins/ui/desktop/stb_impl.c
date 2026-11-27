@@ -25,7 +25,7 @@
 #pragma GCC diagnostic ignored "-Wcast-qual"
 #pragma GCC diagnostic ignored "-Wconversion"
 #pragma GCC diagnostic ignored "-Wunused-but-set-variable"
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 7 /* GCC 6 (m68k) has no -Wstringop-overflow */
 /* GCC 14 false positive in stbi__parse_png_file: tc[k] is bounded by img_n <= 3 for tRNS. */
 #pragma GCC diagnostic ignored "-Wstringop-overflow"
 #endif
