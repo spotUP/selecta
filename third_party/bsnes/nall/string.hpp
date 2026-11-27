@@ -199,6 +199,9 @@ public:
   template<typename T, typename... P> inline auto append(const T&, P&&...) -> type&;
   template<typename... P> inline auto append(const nall::string_format&, P&&...) -> type&;
   template<typename T> inline auto _append(const stringify<T>&) -> type&;
+  //C++14 (m68k gcc 6.5): ends the variadic prepend/append recursion that if constexpr used to cut off
+  inline auto prepend() -> type& { return *this; }
+  inline auto append() -> type& { return *this; }
   inline auto length() const -> uint;
 
   //find.hpp
