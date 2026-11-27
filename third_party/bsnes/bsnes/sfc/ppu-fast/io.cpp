@@ -32,10 +32,10 @@ auto PPU::writeVRAM(uint8 data) -> void {
   if(!io.displayDisable && cpu.vcounter() < vdisp() && !noVRAMBlocking()) return;
   Line::flush();
   auto address = vramAddress();
-  if constexpr(Byte == 0) {
+  if(Byte == 0) {
     vram[address] = vram[address] & 0xff00 | data << 0;
   }
-  if constexpr(Byte == 1) {
+  if(Byte == 1) {
     vram[address] = vram[address] & 0x00ff | data << 8;
   }
 }
@@ -58,10 +58,10 @@ auto PPU::readCGRAM(uint8 address) -> uint8 {
   && cpu.vcounter() > 0 && cpu.vcounter() < vdisp()
   && cpu.hcounter() >= 88 && cpu.hcounter() < 1096
   ) address = latch.cgramAddress;
-  if constexpr(Byte == 0) {
+  if(Byte == 0) {
     return cgram[address] >> 0;
   }
-  if constexpr(Byte == 1) {
+  if(Byte == 1) {
     return cgram[address] >> 8;
   }
 }

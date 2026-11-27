@@ -87,14 +87,16 @@ struct shared_pointer {
     reset();
   }
 
+  //C++14 (m68k gcc 6.5): tag dispatch replaces if constexpr on is_base_of_v<shared_pointer_this_base, T>
+  auto _bindThis(T* source, true_type) -> void { source->weak = *this; }
+  auto _bindThis(T*, false_type) -> void {}
+
   auto operator=(T* source) -> shared_pointer& {
     reset();
     if(source) {
       manager = new shared_pointer_manager((void*)source);
       manager->strong++;
-      if constexpr(is_base_of_v<shared_pointer_this_base, T>) {
-        source->weak = *this;
-      }
+      _bindThis(source, std::integral_constant<bool, is_base_of<shared_pointer_this_base, T>::value>{});
     }
     return *this;
   }
