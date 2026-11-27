@@ -3,7 +3,8 @@
 # sel_state.library_serial; before I1038 desk_library_follow then reloaded the Search page, which sent the query again and opened
 # the results at the top. One reachability test through the real shell and the scripted --input feeder, against the net fixture.
 # -DSELECTA -DSONGS -DWORK -DNETWORK=<net fixture work dir>
-#  run A: type `chip`, let the fan-out answer, scroll the results down. Records searches, scroll y and the station row rect.
+#  calibration: one wheel tick, to learn how many ticks bring the Radio Browser section into view.
+#  run A: type `chip`, let the fan-out answer, scroll the results down that far. Records searches, scroll y and the station row rect.
 #  run B: the same, then double-click that station row. Asserts:
 #   - the play was sent (row_plays 1, the engine song is the station: the sentinel that the click path ran);
 #   - the pin landed (library_pins moved, the sentinel that the I406b path ran) and the page kept its results through it (searches and scroll unchanged);
@@ -24,15 +25,47 @@ function(sc_run outvar input)
   set(${outvar} "${o}" PARENT_SCOPE)
 endfunction()
 
-set(typed "wait 300\nkey c\nkey h\nkey i\nkey p\n") # the debounce sends the query (Enter is not needed)
+set(base "wait 300\nkey c\nkey h\nkey i\nkey p\n") # the debounce sends the query (Enter is not needed)
 foreach(i RANGE 1 12)
-  string(APPEND typed "wait 300\n")
+  string(APPEND base "wait 300\n")
 endforeach()
-string(APPEND typed "move 700 500\n")
-foreach(i RANGE 1 6)
-  string(APPEND typed "wheel 0 -200\nwait 50\n")
-endforeach()
-string(APPEND typed "wait 300\n")
+string(APPEND base "move 700 500\n")
+function(sc_typed outvar ticks)
+  set(t "${base}")
+  foreach(i RANGE 1 ${ticks})
+    string(APPEND t "wheel 0 -20\nwait 50\n")
+  endforeach()
+  set(${outvar} "${t}wait 300\n" PARENT_SCOPE)
+endfunction()
+
+# Calibration: one wheel tick gives the scroll per tick and where each section heading sits. Sources keep being added below
+# Radio Browser, so a fixed scroll goes stale (at max scroll its heading ends above the results body); scroll just far enough
+# that its heading lands at or below the body top instead.
+sc_typed(typed 1)
+sc_run(c "${typed}")
+if(NOT "${c}" MATCHES "search_section ([0-9]+) rows=2 From Radio Browser \\(2\\)")
+  message(FATAL_ERROR "no 'From Radio Browser (2)' section:\n${c}")
+endif()
+set(rb "${CMAKE_MATCH_1}")
+if(NOT "${c}" MATCHES "search scroll y=([0-9]+)")
+  message(FATAL_ERROR "no search scroll line:\n${c}")
+endif()
+math(EXPR per "${CMAKE_MATCH_1} / 65536")
+if(per LESS 1)
+  message(FATAL_ERROR "one wheel tick did not scroll the results:\n${c}")
+endif()
+if(NOT "${c}" MATCHES "search_section_y 0 (-?[0-9]+)\n")
+  message(FATAL_ERROR "no search_section_y 0 line:\n${c}")
+endif()
+set(y0 "${CMAKE_MATCH_1}")
+if(NOT "${c}" MATCHES "search_section_y ${rb} (-?[0-9]+)\n")
+  message(FATAL_ERROR "no search_section_y ${rb} line:\n${c}")
+endif()
+math(EXPR ticks "(${CMAKE_MATCH_1} - ${y0}) / ${per}") # floor: the first section's heading is the body top at scroll 0
+if(ticks LESS 1)
+  set(ticks 1) # the test needs a scrolled list
+endif()
+sc_typed(typed ${ticks})
 
 sc_run(a "${typed}")
 if(NOT "${a}" MATCHES "search_section [0-9]+ rows=2 From Radio Browser \\(2\\)")
