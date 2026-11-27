@@ -280,8 +280,8 @@ typedef struct desk {
     uint32_t search_since;   /* UI clock of the last typed character (DUI-P4-6) */
     int search_pending;      /* 1 when the query changed since the last search sent: the debounce is running */
     int search_on;           /* 1 when the main region shows the search results */
-    /* I1231: instant feedback. A fired query clears the list on the next frame and shows the searching spinner until the
-     * engine's library read of it lands (search_wait); the spinner stays while any From section still reads Searching. */
+    /* I1231: instant feedback. A fired query clears the list on the next frame and shows skeleton rows (I1552: no spinner)
+     * until the engine's library read of it lands (search_wait). */
     int search_wait;
     int spinner_on;              /* the last frame drew the searching spinner; desk_search_spin_follow steps it */
     uint32_t spinner_phase;      /* its lead dot */
@@ -292,6 +292,7 @@ typedef struct desk {
     uint32_t cover_spins;        /* I1455: frames whose cover area drew that spinner while an image downloads or decodes (dump sentinel) */
     uint32_t spinner_first_frame; /* d->frames of the first spinner frame after the last fire, ~0 none */
     uint32_t search_cleared;     /* frames that drew the cleared list (no stale rows) while search_wait */
+    uint32_t search_skel;        /* I1552: placeholder rows + tiles drawn while search_wait, all frames (dump sentinel) */
     int queue_page;          /* --view queue: the main region shows the Queue page (DUI-P4-8) */
     int pl_page;             /* --view playlists: the main region shows the Playlists page (DUI-P4-9) */
     char empty_text[64];     /* the one-line empty state the last page frame drew; empty when it drew none */
@@ -11011,9 +11012,9 @@ static const char* library_dump_build(desk* d) {
         o = dump_put(d, o, "search_fanout peak=%u wall_ms=%u sources=%u\n", (unsigned)fes.search_peak, (unsigned)fes.search_wall_ms, (unsigned)fes.search_src_n);
         o = dump_put(d, o, "search_catalogue_groups=%u\n", (unsigned)fes.search_catalogue_groups);
         o = dump_put(d, o, "cover_spinner drawn=%u slide_switches=%u slide_of=%u fetching_seen=%u\n", (unsigned)d->cover_spins, (unsigned)d->slide.switches, (unsigned)d->slide_of, (unsigned)d->cover_fetch_seen);
-        o = dump_put(d, o, "search_spinner drawn=%u first_frame_after_fire=%d cleared=%u wait=%d\n", (unsigned)d->spinner_draws,
+        o = dump_put(d, o, "search_spinner drawn=%u first_frame_after_fire=%d cleared=%u wait=%d skeleton=%u\n", (unsigned)d->spinner_draws,
                      d->spinner_first_frame == ~0u ? -1 : (int)(d->spinner_first_frame - d->search_fire_frame), (unsigned)d->search_cleared,
-                     d->search_wait);
+                     d->search_wait, (unsigned)d->search_skel);
         for (fi = 0; fi < fes.search_src_n; fi++) {
             o = dump_put(d, o, "search_src %s ms=%u first_ms=%u done_ms=%u hits=%u\n", fes.search_src_id[fi], (unsigned)fes.search_src_ms[fi],
                          (unsigned)fes.search_src_at_ms[fi], (unsigned)fes.search_src_at_ms[fi], (unsigned)fes.search_src_hits[fi]);
@@ -13319,12 +13320,13 @@ static void draw_search(desk* d) {
             d->search_wait = 0;
         }
     }
-    if (d->search_wait && !desk_scope_online(d)) { /* I1231: the previous query's rows go at once; the spinner says the new one is out */
-        int32_t r = lpx(d, 14);
-        draw_search_spinner(d, mn.x + mn.w / 2, y + lpx(d, 48), r);
-        draw_text(d, rect_of(mn.x + mg, y + lpx(d, 72), mn.w - 2 * mg, lpx(d, 28)), "Searching", 0, 14, muted);
-        { /* I1396: placeholder rows (or tiles, in the Grid and Cover Flow modes) under the label while the query is out */
-            int32_t sy = y + lpx(d, 112), bottom = mn.y + mn.h;
+    if (d->search_wait && !desk_scope_online(d)) { /* I1231: the previous query's rows go at once; placeholders say the new one is out */
+        /* I1552 (Johan 2026-11-27 "fail spinner"): skeleton rows only, no spinner or Searching label above them */
+        if (d->spinner_first_frame == ~0u) {
+            d->spinner_first_frame = d->frames; /* the first loading frame after the fire (dump: first_frame_after_fire) */
+        }
+        { /* I1396: placeholder rows (or tiles, in the Grid and Cover Flow modes) while the query is out */
+            int32_t sy = y, bottom = mn.y + mn.h;
             d->skel_rows = 0u;
             d->skel_tiles = 0u;
             if (v != NULL && (v->style == (uint32_t)SEL_VIEW_STYLE_GRID || v->style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW)) {
@@ -13346,6 +13348,7 @@ static void draw_search(desk* d) {
                 }
             }
         }
+        d->search_skel += d->skel_rows + d->skel_tiles;
         d->search_cleared++;
         d->search_drawn = 0;
     } else if (desk_scope_online(d)) { /* I406a: an online source: its hits, not the library's groups */
