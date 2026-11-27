@@ -13250,12 +13250,12 @@ static void draw_search(desk* d) {
     }
     online_draw_chips(d, mn);
     if (!desk_scope_online(d)) { /* I1388L-VIEW: rating sort and the List / Grid / Cover Flow chooser, library results only */
-        sel_gui_rect sr[LIB_STYLES];
+        sel_gui_rect styr[LIB_STYLES];
         for (k = 0; k < (uint32_t)LIB_STYLES; k++) {
-            sr[k] = search_style_rect(d, mn, k);
+            styr[k] = search_style_rect(d, mn, k);
         }
         draw_chip(d, search_rsort_rect(d, mn), search_rsort_label(d), d->search_rsort != 0u, SEL_GUI_TOKEN_SURFACE);
-        draw_style_segs(d, sr, lib_style_selected(st));
+        draw_style_segs(d, styr, lib_style_selected(st));
     }
     y = search_body_y(d, mn);
     {
