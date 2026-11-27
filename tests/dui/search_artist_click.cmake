@@ -7,7 +7,7 @@ get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}")
-set(ENV{SELECTA_NET_ALLOW} "127.0.0.1")
+dui_offline_net("${NETWORK}") # CTFIX-D4F7: the typed query fans out to the online sources; fixture + fake helpers, no live net
 set(db "${WORK}/library.db")
 dui_run(init --db "${db}" --ui desktop --backend mem --view home --canvas 900x600 --clock fixed --stats)
 execute_process(COMMAND "${SQLITE3}" -cmd "PRAGMA trusted_schema=ON" "${db}" INPUT_FILE "${HERE}/fixture_library.sql"

@@ -1,5 +1,5 @@
 # dui-search-dblclick (I714): a double-click on a Search result song row plays that song, through the real shell and the scripted
-# --input feeder (`dclick x y`). -DSELECTA -DSONGS -DWORK
+# --input feeder (`dclick x y`). -DSELECTA -DSONGS -DWORK -DNETWORK=<net fixture work dir>
 # A scanned library holds one song, banana.mod. Typing `/banana` Enter lists it under Songs; the dump line `searchrow` is the
 # registered song row's rectangle. A single click must not play it (engine song stays empty, row_plays 0); the double-click
 # plays it through desk_play_path: the engine's `song` path is the row's file, row_plays 1 and double_clicks 1 (sentinels that
@@ -10,6 +10,7 @@ include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}/songs")
 configure_file("${SONGS}/selecta-test.mod" "${WORK}/songs/banana.mod" COPYONLY)
+dui_offline_net("${NETWORK}") # CTFIX-D4F7: the typed query fans out to the online sources; fixture + fake helpers, no live net
 
 function(sd_run outvar input)
   file(REMOVE_RECURSE "${WORK}/cfg")
