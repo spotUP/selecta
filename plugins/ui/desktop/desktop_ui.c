@@ -526,6 +526,7 @@ typedef struct desk {
     uint32_t sync_waits;     /* I1077d: headless naps spent waiting for a running LIBRARY_SYNC to end */
     uint32_t on_state;       /* online search: 0 none, 1 waiting for the answer, 2 answered */
     uint32_t on_n, on_count, on_searches, on_drawn, on_plays, on_saves; /* rows kept, the engine's hit count, SOURCE_SEARCH lines sent, rows drawn, hits played */
+    uint32_t on_sel; /* I1549: 1 + the hit a single click selected, 0 none */
     struct { char key[128], title[72], artist[40], format[12]; sel_gui_rect rect; int drawn; } on_row[120]; /* the SOURCE_SEARCH hits (the engine caps at 120) */
     struct { char id[64]; sel_gui_rect rect; } search_sync[16]; uint32_t search_sync_n, search_sync_clicks; /* I1053b: the Sync buttons of the Not synced sections the last frame drew */
     uint32_t search_hidden; /* I1206: the zero-hit categories the last list frame left out (the dump's sentinel that the shared predicate ran) */
@@ -1798,7 +1799,7 @@ static void draw_widget(desk* d, uint32_t bit) {
         if (d->open_shown) { /* I1415: the seek bar is the load bar until the sound starts */
             d->open_bar_draws++;
         }
-        draw_bar(d, seek_bar_rect(d), d->open_shown ? open_bar_q16(d) : d->seek_drag >= 0 ? (uint32_t)d->seek_drag : d->seek_hold ? seek_hold_q16(d) : f->progress_q16, &d->seek_fill, 1);
+        draw_bar(d, seek_bar_rect(d), d->seek_drag >= 0 ? (uint32_t)d->seek_drag : d->seek_hold ? seek_hold_q16(d) : f->progress_q16, &d->seek_fill, 1);
         draw_frame_text(d, rect_of(x0 + tw - lw, y0, lw, lpx(d, 16)), f->length, 12, len_changed);
         snprintf(d->seek_length, sizeof d->seek_length, "%s", f->length);
         d->home_parts |= HP_SEEK;
@@ -12660,6 +12661,7 @@ static void online_scope_pick(desk* d, uint32_t k) {
     d->scope_filtered = (nm & (nm - 1u)) != 0u; /* two or more sources: the fan-out, filtered to them */
     d->on_state = 0u;
     d->on_n = 0u;
+    d->on_sel = 0u;
     d->search_on = 0;
     d->search_q16 = 0; /* another scope's results open at the top */
     d->repaint = 1;
@@ -12679,6 +12681,7 @@ static void online_fire(desk* d) {
     desk_send(d, line);
     d->on_state = 1u;
     d->on_n = 0u;
+    d->on_sel = 0u;
     d->on_searches++;
     d->searches++;
     d->search_on = 1;
@@ -12820,7 +12823,7 @@ static void online_draw_results(desk* d, sel_gui_rect mn, int32_t y) {
         d->on_row[k].drawn = 1;
         hover_reg(d, d->on_row[k].rect); /* I1015: a pointer move onto the row repaints it (the fill alone only follows a redraw) */
         {
-            uint32_t rf = list_row_fill(d, d->on_row[k].rect, 0);
+            uint32_t rf = list_row_fill(d, d->on_row[k].rect, d->on_sel == k + 1u);
             if (rf != 0u) {
                 sel_gui_fill_rect(d->canvas, d->on_row[k].rect, rf);
             }
@@ -12848,7 +12851,9 @@ static int online_click(desk* d, sel_gui_rect pm, int32_t x, int32_t y, uint32_t
     }
     for (k = 0; k < d->on_n; k++) {
         if (d->on_row[k].drawn && in_rect(d->on_row[k].rect, x, y)) {
-            if (clicks < 2u) { /* I1540: only a double click plays a hit */
+            if (clicks < 2u) { /* I1540: only a double click plays a hit; I1549: a single click selects it at once */
+                d->on_sel = k + 1u;
+                d->repaint = 1;
                 return 1;
             }
             /* I994e (D6): the hit plays inside the hit list, so the next hits follow; k is the engine's hit index (both cap at 120) */
@@ -14406,6 +14411,7 @@ static void desk_page_apply(desk* d, desk_page pg) {
             d->scope_mask = 0u;
             d->on_state = 0u;
             d->on_n = 0u;
+            d->on_sel = 0u;
         }
         desk_search_focus(d, d->pg_walk || d->search_keep);
     }
