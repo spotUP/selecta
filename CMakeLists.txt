@@ -40,7 +40,10 @@ add_compile_options("$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-pedantic;-Wv
 # I1530g: GCC only (native Pi build). Clang has no -Wformat-truncation, and the
 # codebase cuts display strings with snprintf on purpose, so GCC's heuristic
 # flagged ~30 intended cuts. It stays a warning so the sites remain listed.
-if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+# The Amiga m68k GCC predates -Wformat-truncation (GCC 7) and rejects the flag, so probe it.
+include(CheckCCompilerFlag)
+check_c_compiler_flag(-Wformat-truncation SEL_HAVE_WFORMAT_TRUNCATION)
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU" AND SEL_HAVE_WFORMAT_TRUNCATION)
   add_compile_options("$<$<COMPILE_LANGUAGE:C>:-Wno-error=format-truncation>")
 endif()
 

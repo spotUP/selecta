@@ -10,11 +10,11 @@
 /* Stored order 0..4. Row 3 has no catalogue title: it shows (and sorts as) its file name "alpha.mod". Rows 1 and 4 tie on
  * every sort key except title. */
 static const sel_coll_rec REC[N] = {
-    {"local:/m/zed.mod", "Zed", "Mike", "Blue", 300, 90000, ""},
-    {"local:/m/b.mod", "bravo", "adam", "Red", 100, 60000, "Cover, Vocal"},
-    {"local:/m/c.mod", "Charlie", "Zoe", "green", 500, 30000, ""},
-    {"local:/m/alpha.mod", "", "Mike", "Blue", 200, 60000, "Arp, Cover"},
-    {"local:/m/e.mod", "Echo", "adam", "Red", 100, 60000, "Vocal"},
+    {"local:/m/zed.mod", "Zed", "Mike", "Blue", 300, 90000, 0, ""},
+    {"local:/m/b.mod", "bravo", "adam", "Red", 100, 60000, 0, "Cover, Vocal"},
+    {"local:/m/c.mod", "Charlie", "Zoe", "green", 500, 30000, 0, ""},
+    {"local:/m/alpha.mod", "", "Mike", "Blue", 200, 60000, 0, "Arp, Cover"},
+    {"local:/m/e.mod", "Echo", "adam", "Red", 100, 60000, 0, "Vocal"},
 };
 
 static int fails;
