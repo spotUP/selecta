@@ -224,6 +224,25 @@ if(NOT "${f_out}" MATCHES "qrow 0 " OR "${f_out}" MATCHES "qrow 1 ")
 endif()
 expect_eq("entries after filtering (the filter hides rows, it removes none)" "${f_count}" 4)
 
+# VIEWSW-D4F7: the Queue carries the collection pages' List / Grid / Cover Flow chooser (I1388L-VIEW) right of its filter field.
+# Johan 2026-11-27: "many many lists still dont let me switch view ... the queue for example". Segment 0 is Grid, 1 Cover Flow,
+# 2 List; a click on Grid draws the four songs as tiles, Cover Flow keeps them, List brings the rows back. The queue is untouched.
+if(NOT "${a_out}" MATCHES "qviews view=0 tiles=0\n")
+  message(FATAL_ERROR "the Queue must show the view chooser in List view in:\n${a_out}")
+endif()
+centre_of(vgrid "${a_out}" qview 0)
+centre_of(vflow "${a_out}" qview 1)
+centre_of(vlist "${a_out}" qview 2)
+queue_run(v "click ${vgrid}\nwait 100\n" ${adds})
+if(NOT "${v_out}" MATCHES "qviews view=1 tiles=4\n")
+  message(FATAL_ERROR "Grid on the Queue must draw its 4 songs as tiles in:\n${v_out}")
+endif()
+expect_eq("queue hash after the Grid pick (a view switch edits nothing)" "${v_hash}" "${a_hash}")
+queue_run(w "click ${vflow}\nwait 100\nclick ${vlist}\nwait 100\n" ${adds})
+if(NOT "${w_out}" MATCHES "qviews view=0 tiles=0\n")
+  message(FATAL_ERROR "List after Cover Flow must bring the Queue rows back in:\n${w_out}")
+endif()
+
 set(gfile "${GOLDEN}/desktop/queue-rgba32-1280x800@1.hash")
 if("$ENV{SELECTA_GOLDEN_UPDATE}" STREQUAL "1")
   file(WRITE "${gfile}" "${a_canvas}\n")
