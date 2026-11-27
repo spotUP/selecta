@@ -10653,12 +10653,33 @@ static void search_jobs_end(sel_engine* e) {
     e->search_running = 0;
 }
 #else
-/* One library task per source, one at a time: the first queued bucket of the current generation starts when the slot is free. */
+/* I1400f: speed class of a source's search. 0 = local or catalogue (answers from the db), 1 = network, 2 = a helper-backed slow
+ * search (SEL_SOURCE_SLOW_SEARCH). Unknown ids rank 1 so a missing plugin fails in its normal place. */
+static uint32_t search_speed_class(const char* id) {
+    const sel_source* s = sel_source_find(id);
+
+    if (s == NULL) return 1u;
+    if ((s->flags & SEL_SOURCE_SLOW_SEARCH) != 0u) return 2u;
+    if ((s->flags & SEL_SOURCE_CATALOGUE_SEARCH) != 0u || (s->flags & SEL_SOURCE_REMOTE) == 0u) return 0u;
+    return 1u;
+}
+
+/* One library task per source, one at a time. I1400f: the queued bucket with the lowest speed class starts first (registry order
+ * breaks ties), so local and catalogue sections land at once and a slow network source (modules.pl 8 s, Johan 2026-11-15) adds
+ * its section last instead of holding every source queued behind it. */
 static void search_start_next(sel_engine* e) {
-    uint32_t b;
+    uint32_t b, i, best_class, c;
 
     while (!e->scan_running && !e->sync_running && !e->search_running) {
-        for (b = 0; b < e->search_buckets && e->search_bucket[b].state != SEARCH_QUEUED; b++) {
+        b = e->search_buckets;
+        best_class = 3u;
+        for (i = 0; i < e->search_buckets; i++) {
+            if (e->search_bucket[i].state != SEARCH_QUEUED) continue;
+            c = search_speed_class(e->search_bucket[i].id);
+            if (c < best_class) {
+                best_class = c;
+                b = i;
+            }
         }
         if (b >= e->search_buckets) {
             return;

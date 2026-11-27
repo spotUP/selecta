@@ -40,7 +40,7 @@ static void hidden_cases(void) {
     CHECK(sel_uim_search_section_hidden(r, 15, 1) == 0);  /* Albums (2) */
     CHECK(sel_uim_search_section_hidden(r, 15, 4) == 1);  /* Artists (0) */
     CHECK(sel_uim_search_section_hidden(r, 15, 5) == 1);  /* source done, no hits */
-    CHECK(sel_uim_search_section_hidden(r, 15, 7) == 1);  /* source pending */
+    CHECK(sel_uim_search_section_hidden(r, 15, 7) == 0);  /* I1400f: a pending source shows its loading mark */
     CHECK(sel_uim_search_section_hidden(r, 15, 9) == 0);  /* failure stays */
     CHECK(sel_uim_search_section_hidden(r, 15, 11) == 1); /* Not synced yet hides with its Sync row */
     CHECK(sel_uim_search_section_hidden(r, 15, 13) == 0);
