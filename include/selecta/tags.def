@@ -516,6 +516,8 @@ SEL_TAG(SRC, STATS,            0x701d, PTR)
 SEL_TAG(SRC, STATE,            0x701e, STR)
 /* Search hit rows (I285j2): the album of a hit whose source knows it (SRC_DURATION above carries its seconds). */
 SEL_TAG(SRC, ALBUM,            0x701f, STR)
+/* YT-IDS-D4F7: a hit row's index within its source's section; index 0 starts (or replaces) that section. */
+SEL_TAG(SRC, HIT_INDEX,        0x7020, INT)
 
 /* META STR values come from the song file. The host stores and draws UTF-8: a value that is valid UTF-8 is kept,
  * anything else is read as ISO-8859-1 (Amiga module text) and converted where it enters the host (I444,

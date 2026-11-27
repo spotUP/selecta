@@ -243,7 +243,7 @@ typedef struct sel_search_hit { /* one SOURCE_SEARCH hit; tags point into the sa
     char album[SEL_SEARCH_ARTIST_MAX]; /* I285j2: album and duration (seconds, 0 = unknown) of a hit whose source knows them */
     uint32_t duration;
     uint8_t playlist; /* I285k step 2: the hit is a list of songs (format "<Source> playlist"); a pick imports it instead of pinning a song */
-    sel_tag tags[9];
+    sel_tag tags[10];
 } sel_search_hit;
 #define SEARCH_ONE_TIMEOUT_MS 70000u /* I285c: a search of ONE named source holds nothing else open; yt-dlp takes 11-15 s and its own helper alarm is 60 s */
 #define SEARCH_TIMEOUT_MS 12000u /* safety net: online sources answer in 0.5-2.9 s (I1400), but modules.pl answered after 10-11 s when it worked (I816) */
@@ -759,6 +759,7 @@ struct sel_engine {
         int held;                            /* I1091: the last answer (n, hit) stays published while the same query re-runs (search_refresh) */
         uint32_t ms;                         /* I1044: wall time of this source's search */
         uint32_t at_ms;                      /* I1231: fan-out start to this source's landing (its first hits and its end: a section lands whole) */
+        uint32_t land;                       /* YT-IDS-D4F7: order of this bucket's first landing in the query (1..), 0 none yet: the hit list runs in this order, as the UIs append the rows */
         int solo;                            /* I1231: searched by its own hook, not the grouped catalogue query (not synced, or not FTS words) */
         sel_tag done_tags[4];                /* I1044: the search_done event points here; several sources can land in one pump */
         sel_search_hit hit[SEL_SEARCH_HITS_PER_SOURCE];
@@ -769,6 +770,7 @@ struct sel_engine {
     uint64_t search_t0_ms;
     uint32_t search_bucket_cap;              /* buckets allocated */
     uint32_t search_buckets;                 /* buckets of the current query */
+    uint32_t search_land_seq;                /* YT-IDS-D4F7: last bucket land order handed out */
     uint32_t search_cur;                     /* the bucket the running task fills */
     uint32_t search_gen;                     /* bumped per query; a task of an older generation is dropped at its collect */
     uint32_t search_task_gen;                /* the generation the running task started in */
@@ -3916,22 +3918,28 @@ static void wq_cache_drop_run(sel_library* lib, sel_wq_op* op) {
     (void)sel_library_search_cache_drop(lib, op->s[0]);
 }
 
+/* op->res holds u2 records of six NUL-terminated strings: source, path, title, artist, format, length in ms ("0" = unknown). One op pins a
+ * whole play context (YT-IDS-D4F7: a pin op per hit filled the 64-op ring, so hits past the 32nd got no songs row and the queue showed
+ * youtube:<id>). */
 static void wq_pin_run(sel_library* lib, sel_wq_op* op) {
-    const char* artist = (const char*)op->res;
+    const char* p = (const char*)op->res;
+    uint32_t r;
 
-    const char* format = artist + strlen(artist) + 1u;
-    const char* ms = format + strlen(format) + 1u; /* the hit's length in ms, "0" = unknown */
-    char key[SEL_DEFERRED_PATH_MAX];
+    for (r = 0; r < op->u2; r++) {
+        const char* f[6];
+        char key[SEL_DEFERRED_PATH_MAX];
+        int k;
 
-    sel_library_pin(lib, op->s[0], op->s[1], op->s[2], artist, format);
-    if (strcmp(ms, "0") != 0 && snprintf(key, sizeof key, "%s:%s", op->s[0], op->s[1]) < (int)sizeof key) { /* I285y: the length outlives the search table, so a replay from the library can scrub */
-        sel_library_sticker_set(lib, key, "lengths_ms", ms);
+        for (k = 0; k < 6; k++, p += strlen(p) + 1u) f[k] = p;
+        sel_library_pin(lib, f[0], f[1], f[2], f[3], f[4]);
+        if (strcmp(f[5], "0") != 0 && snprintf(key, sizeof key, "%s:%s", f[0], f[1]) < (int)sizeof key) { /* I285y: the length outlives the search table, so a replay from the library can scrub */
+            sel_library_sticker_set(lib, key, "lengths_ms", f[5]);
+        }
     }
 }
 
 static void wq_pin_done(sel_engine* e, sel_wq_op* op) {
-    (void)op;
-    e->source_pins++;
+    e->source_pins += op->u2;
 }
 
 /* I1019a: the hits of the current query as one list, bucket by bucket in registry order (only finished buckets hold hits). */
@@ -3949,19 +3957,33 @@ static uint32_t search_total(const sel_engine* e) {
     return n;
 }
 
+/* YT-IDS-D4F7: a bucket that published hits takes the next land order once per query, so the hit list keeps its first landing's place. */
+static void search_bucket_landed(sel_engine* e, struct sel_search_bucket* bk) {
+    if (bk->n > 0u && bk->land == 0u) bk->land = ++e->search_land_seq;
+}
+
+/* Hit `idx` of the list the UIs show (list=hits): buckets in land order, not registry order, because the UIs append the hit events as
+ * they arrive (YT-IDS-D4F7: a double click on row k played the neighbour when the sources landed out of registry order). */
 static const sel_search_hit* search_hit_at(const sel_engine* e, uint32_t idx, const char** source) {
-    uint32_t b;
+    uint32_t b, prev = 0u;
 
-    for (b = 0; b < e->search_buckets; b++) {
-        uint32_t n = search_bucket_shown(&e->search_bucket[b]);
+    for (;;) {
+        uint32_t best = e->search_buckets, n;
 
+        for (b = 0; b < e->search_buckets; b++) {
+            const struct sel_search_bucket* bk = &e->search_bucket[b];
+
+            if (bk->land > prev && search_bucket_shown(bk) > 0u && (best == e->search_buckets || bk->land < e->search_bucket[best].land)) best = b;
+        }
+        if (best == e->search_buckets) return NULL;
+        n = search_bucket_shown(&e->search_bucket[best]);
         if (idx < n) {
-            if (source != NULL) *source = e->search_bucket[b].id;
-            return &e->search_bucket[b].hit[idx];
+            if (source != NULL) *source = e->search_bucket[best].id;
+            return &e->search_bucket[best].hit[idx];
         }
         idx -= n;
+        prev = e->search_bucket[best].land;
     }
-    return NULL;
 }
 
 /* 1 while a search is rewriting the hit table behind the UI. Serial build: the worker fills the table in place. Threaded build:
@@ -3976,13 +3998,19 @@ static int search_table_busy(const sel_engine* e) {
 }
 
 static const sel_search_hit* search_find(sel_engine* e, const char* key, const char** source) {
-    uint32_t i, total = search_total(e);
+    uint32_t b, i;
 
     if (e->lib == NULL || search_table_busy(e) || key == NULL) return NULL;
-    for (i = 0; i < total; i++) {
-        const sel_search_hit* hit = search_hit_at(e, i, source);
+    for (b = 0; b < e->search_buckets; b++) { /* order does not matter here: walk the table, not the land-ordered list */
+        const struct sel_search_bucket* bk = &e->search_bucket[b];
+        uint32_t n = search_bucket_shown(bk);
 
-        if (strcmp(hit->key, key) == 0) return hit;
+        for (i = 0; i < n; i++) {
+            if (strcmp(bk->hit[i].key, key) == 0) {
+                if (source != NULL) *source = bk->id;
+                return &bk->hit[i];
+            }
+        }
     }
     return NULL;
 }
@@ -4052,48 +4080,73 @@ static void stream_prewarm(sel_engine* e, const char* key) {
     pw_post(e);
 }
 
-/* prewarm 0: the caller starts the song itself (OPEN) or adds many hits at once (a play context), where each prewarm would kill the last. */
-static int search_pin(sel_engine* e, const char* key, int prewarm) {
-    uint32_t i, total = search_total(e);
+/* One pin record (see wq_pin_run) of `hit` into w, or only its size when w is NULL. */
+static size_t pin_record(const sel_search_hit* hit, const char* source, const char* key, char* w) {
+    char ms[16];
+    const char* f[6];
+    size_t n = 0, l;
+    int k;
 
-    if (e->lib == NULL || search_table_busy(e) || key == NULL || total == 0) {
-        return 0;
+    snprintf(ms, sizeof ms, "%u", (unsigned)(hit->duration * 1000u));
+    f[0] = source;
+    f[1] = key + strlen(source) + 1u;
+    f[2] = hit->title;
+    f[3] = hit->artist;
+    f[4] = hit->format;
+    f[5] = ms;
+    for (k = 0; k < 6; k++) {
+        l = strlen(f[k]) + 1u;
+        if (w != NULL) memcpy(w + n, f[k], l);
+        n += l;
     }
-    for (i = 0; i < total; i++) {
+    return n;
+}
+
+/* Pins the hits among keys[0..n-1] in ONE writer op (non-hits are skipped); returns the hits pinned. keys[0]'s length is kept for
+ * the song start (I285l: shortcut: one hit's length, the one that plays first). prewarm 0: the caller starts the song itself (OPEN)
+ * or adds many hits at once (a play context), where each prewarm would kill the last. */
+static uint32_t search_pin_keys(sel_engine* e, const char* const* keys, uint32_t n, int prewarm, const char* verb) {
+    uint32_t i, hits = 0;
+    size_t total = 0;
+    char* res;
+    sel_wq_op* op;
+
+    if (e->lib == NULL || search_table_busy(e) || search_total(e) == 0u) return 0u;
+    for (i = 0; i < n; i++) {
         const char* source = "";
-        const sel_search_hit* hit = search_hit_at(e, i, &source);
+        const sel_search_hit* hit = search_find(e, keys[i], &source);
 
-        if (strcmp(hit->key, key) == 0) {
-            if (hit->duration > 0u && strlen(key) < sizeof e->hit_len_key) { /* I285l: shortcut: the last hit only, a queue of hits keeps the newest */
-                memcpy(e->hit_len_key, key, strlen(key) + 1u);
-                e->hit_len_ms = hit->duration * 1000u;
-            }
-            const char* artist = hit->artist;
-            const char* format = hit->format;
-            char ms[16];
-            size_t an = strlen(artist) + 1u, fn = strlen(format) + 1u, mn;
-            char* res;
-
-            snprintf(ms, sizeof ms, "%u", (unsigned)(hit->duration * 1000u));
-            mn = strlen(ms) + 1u;
-            res = (char*)e->host->mem_alloc(e->host, an + fn + mn, SEL_MEM_FAST);
-            sel_wq_op* op = res != NULL ? wq_new(e, wq_pin_run, wq_pin_done, source, key + strlen(source) + 1u, hit->title) : NULL;
-
-            if (op == NULL) {
-                if (res != NULL) e->host->mem_free(e->host, res);
-                sel_engine_report_error(e, "library_busy", "SOURCE_PIN");
-            } else {
-                memcpy(res, artist, an);
-                memcpy(res + an, format, fn);
-                memcpy(res + an + fn, ms, mn);
-                op->res = res;
-                wq_submit(e);
-                if (prewarm) stream_prewarm(e, key);
-            }
-            return 1;
+        if (hit == NULL) continue;
+        if (hits == 0u && hit->duration > 0u && strlen(keys[i]) < sizeof e->hit_len_key) {
+            memcpy(e->hit_len_key, keys[i], strlen(keys[i]) + 1u);
+            e->hit_len_ms = hit->duration * 1000u;
         }
+        total += pin_record(hit, source, keys[i], NULL);
+        hits++;
     }
-    return 0;
+    if (hits == 0u) return 0u;
+    res = (char*)e->host->mem_alloc(e->host, total, SEL_MEM_FAST);
+    op = res != NULL ? wq_new(e, wq_pin_run, wq_pin_done, NULL, NULL, NULL) : NULL;
+    if (op == NULL) {
+        if (res != NULL) e->host->mem_free(e->host, res);
+        sel_engine_report_error(e, "library_busy", verb);
+        return hits;
+    }
+    for (total = 0, i = 0; i < n; i++) {
+        const char* source = "";
+        const sel_search_hit* hit = search_find(e, keys[i], &source);
+
+        if (hit != NULL) total += pin_record(hit, source, keys[i], res + total);
+    }
+    op->res = res;
+    op->u2 = hits;
+    wq_submit(e);
+    if (prewarm) stream_prewarm(e, keys[0]);
+    return hits;
+}
+
+static int search_pin(sel_engine* e, const char* key, int prewarm) {
+    return key != NULL && search_pin_keys(e, &key, 1u, prewarm, "SOURCE_PIN") > 0u;
 }
 
 static void cmd_SOURCE_PIN(sel_engine* e, const sel_message* m) {
@@ -10091,7 +10144,7 @@ static void sync_start_next(sel_engine* e) {
  * playable with OPEN), then one with SRC_KIND search_done and SRC_COUNT. The source is remembered as the pref
  * nothing is remembered (I1019a dropped search.last_source). Runs on the library job thread; source `*` fans out over every enabled
  * searchable source, one task per source (search_bucket). */
-static void search_hit_tags(sel_search_hit* h, const char* source) {
+static void search_hit_tags(sel_search_hit* h, const char* source, uint32_t idx) {
     sel_tag* t = h->tags;
 
     t[0].tag = SEL_SRC_KEY;
@@ -10110,8 +10163,10 @@ static void search_hit_tags(sel_search_hit* h, const char* source) {
     t[6].value = (uintptr_t)h->album;
     t[7].tag = SEL_SRC_DURATION;
     t[7].value = h->duration;
-    t[8].tag = SEL_TAG_END;
-    t[8].value = 0;
+    t[8].tag = SEL_SRC_HIT_INDEX; /* YT-IDS-D4F7: row 0 starts a landing, so a UI replaces the section's earlier (cached or held) rows */
+    t[8].value = idx;
+    t[9].tag = SEL_TAG_END;
+    t[9].value = 0;
 }
 
 /* I285u: a playlist hit is flagged by the format suffix " playlist"; the live row and the cached row both derive the flag here. */
@@ -10145,7 +10200,7 @@ static int search_row_ext(void* ctx, const char* path, const char* title, const 
     }
     h = &e->search_hit[i];
     search_hit_fill(h, e->search_source, path, title, artist, format, album, duration);
-    search_hit_tags(h, e->search_source);
+    search_hit_tags(h, e->search_source, 0u);
     e->search_n++;
     return 1;
 }
@@ -10286,13 +10341,14 @@ static void search_land_cached(sel_engine* e, uint32_t b, uint32_t n, const sel_
     e->search_serial++;
     for (i = 0; i < n; i++) {
         if (hit != bk->hit) bk->hit[i] = hit[i];
-        search_hit_tags(&bk->hit[i], bk->id);
+        search_hit_tags(&bk->hit[i], bk->id, i);
         evt_init(&r, SEL_EVT_LIBRARY_RESULT);
         evt_tags(&r, bk->hit[i].tags);
         emit(e, &r);
     }
     bk->n = n;
     bk->held = 1;
+    search_bucket_landed(e, bk);
     e->search_cache_hits++;
 }
 
@@ -10782,6 +10838,7 @@ static void search_bucket_set(sel_engine* e, const char* id) {
     e->search_bucket[b].state = SEARCH_QUEUED;
     e->search_bucket[b].n = 0;
     e->search_bucket[b].held = 0;
+    e->search_bucket[b].land = 0;
     e->search_bucket[b].solo = 0;
     e->search_bucket[b].at_ms = 0;
 }
@@ -10913,13 +10970,14 @@ static void search_land_bucket(sel_engine* e, uint32_t b, const char* id, int rc
     }
     for (i = 0; i < n; i++) {
         e->search_bucket[b].hit[i] = hit[i];
-        search_hit_tags(&e->search_bucket[b].hit[i], e->search_bucket[b].id);
+        search_hit_tags(&e->search_bucket[b].hit[i], e->search_bucket[b].id, i);
         evt_init(&r, SEL_EVT_LIBRARY_RESULT);
         evt_tags(&r, e->search_bucket[b].hit[i].tags);
         emit(e, &r);
     }
     e->search_bucket[b].n = n;
     e->search_bucket[b].state = SEARCH_DONE;
+    search_bucket_landed(e, &e->search_bucket[b]);
     e->search_bucket[b].done_tags[0].tag = SEL_SRC_KEY;
     e->search_bucket[b].done_tags[0].value = (uintptr_t)e->search_bucket[b].id;
     e->search_bucket[b].done_tags[1].tag = SEL_SRC_KIND;
@@ -11062,13 +11120,14 @@ static void search_collect(sel_engine* e) {
             }
             for (i = 0; i < e->search_n; i++) {
                 e->search_bucket[b].hit[i] = e->search_hit[i];
-                search_hit_tags(&e->search_bucket[b].hit[i], e->search_bucket[b].id);
+                search_hit_tags(&e->search_bucket[b].hit[i], e->search_bucket[b].id, i);
                 evt_init(&r, SEL_EVT_LIBRARY_RESULT);
                 evt_tags(&r, e->search_bucket[b].hit[i].tags);
                 emit(e, &r);
             }
             e->search_bucket[b].n = e->search_n;
             e->search_bucket[b].state = SEARCH_DONE;
+            search_bucket_landed(e, &e->search_bucket[b]);
             e->search_done_tags[0].tag = SEL_SRC_KEY;
             e->search_done_tags[0].value = (uintptr_t)e->search_bucket[b].id;
             e->search_done_tags[1].tag = SEL_SRC_KIND;
@@ -13017,16 +13076,15 @@ static void cmd_PLAY_CONTEXT(sel_engine* e, const sel_message* m) {
     }
     first = from;
     q->entries[first].flags |= SEL_QUEUE_FLAG_CONTEXT;
-    search_pin(e, s.plist[0], 0); /* I406b: a search hit that enters the queue is handed to the library, as queue_insert does */
     done = 1u;
     for (i = 1; i < s.pn; i++) {
         if (!engine_queue_insert(e, q, q->count, s.plist[i], &id)) break;
         q->entries[q->count - 1u].flags |= SEL_QUEUE_FLAG_CONTEXT;
-        /* I1549b: 120 hits would fill the 64-op writer ring (library_busy for the + that follows); keep half free. shortcut: a hit
-         * not pinned here is pinned by its OPEN, unless the search table changed by then; upgrade to one batched pin op if that matters. */
-        if (e->wq_tail - e->wq_head < SEL_WQ_N / 2u) search_pin(e, s.plist[i], 0);
         done++;
     }
+    /* I406b: the search hits that enter the queue are handed to the library, as queue_insert does; YT-IDS-D4F7: all of them in one
+     * writer op (I1549b's op per hit filled the ring, and the rows past the cap showed their youtube:<id> key). */
+    (void)search_pin_keys(e, (const char* const*)s.plist, done, 0, "PLAY_CONTEXT");
     dropped = s.pn - done;
     if (dropped > 0u) {
         sel_engine_report_error(e, "queue_full", verb);

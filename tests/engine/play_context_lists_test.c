@@ -98,6 +98,37 @@ static const sel_source g_hit_src = {
     NULL, /* extras (I285o3) */
 };
 
+/* YT-IDS-D4F7: a second source with 40 hits, more than the old 32-pin cap of PLAY_CONTEXT. */
+static int big_search(const sel_host* host, const char* query, sel_search_sink* out) {
+    char name[16];
+    unsigned i;
+    (void)host;
+    (void)query;
+    for (i = 0; i < 40u; i++) {
+        snprintf(name, sizeof name, "b%02u", i);
+        if (!out->row(out->ctx, name, name, "Big Artist", "mod")) return -1;
+    }
+    return 1;
+}
+
+static const sel_source g_big_src = {
+    "i994bbig", "YT-IDS-D4F7 big source", "", "Forty search hits.", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, big_search,
+    NULL, NULL, NULL, NULL,
+};
+
+static uint32_t song_rows(sel_library* lib, const char* source) {
+    sqlite3_stmt* st = NULL;
+    uint32_t n = 0;
+    db_enter(lib);
+    if (sqlite3_prepare_v2(lib->db, "SELECT COUNT(*) FROM songs WHERE source=?", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, source, -1, SQLITE_STATIC);
+        if (sqlite3_step(st) == SQLITE_ROW) n = (uint32_t)sqlite3_column_int(st, 0);
+    }
+    sqlite3_finalize(st);
+    db_leave(lib);
+    return n;
+}
+
 static void pump_until_serial_moves(sel_engine* e, uint32_t from) {
     int i;
     for (i = 0; i < 5000 && sel_engine_state(e)->search_serial < from + 2u; i++) {
@@ -121,6 +152,7 @@ int main(void) {
     snprintf(db, sizeof db, "%s/lib.db", dir);
     CHECK(sel_registry_init(host) > 0);
     CHECK(sel_source_register(&g_hit_src));
+    CHECK(sel_source_register(&g_big_src));
     lib = sel_library_open(host, sel_machine_probe(host), 0, db);
     CHECK(lib != NULL);
     memset(&cfg, 0, sizeof cfg);
@@ -236,6 +268,27 @@ int main(void) {
         snprintf(line, sizeof line, "PLAY_CONTEXT hits %u 0 \"Search\"", (unsigned)serial - 1u);
         run(e, line);
         CHECK(qcount(e) == 3u && stats(e).songs_stale == stale + 1u);
+    }
+
+    /* YT-IDS-D4F7: PLAY_CONTEXT of 40 hits pins every one of them (one batched writer op), so every queued key has a songs row and
+     * Next in queue shows titles, not youtube:<id> keys. Before: only the first ~32 were pinned. */
+    run(e, "QUEUE_CLEAR");
+    ser0 = sel_engine_state(e)->search_serial;
+    run(e, "SOURCE_SEARCH i994bbig q");
+    pump_until_serial_moves(e, ser0);
+    serial = sel_engine_state(e)->search_serial;
+    {
+        uint32_t pins = stats(e).source_pins, k;
+        snprintf(line, sizeof line, "PLAY_CONTEXT hits %u 0 \"Search\"", (unsigned)serial);
+        run(e, line);
+        CHECK(qcount(e) == 40u);
+        for (k = 0; k < 5000u && stats(e).source_pins < pins + 40u; k++) {
+            usleep(1000);
+            (void)sel_engine_pump(e, sink, NULL);
+        }
+        CHECK(stats(e).source_pins == pins + 40u);
+        CHECK(song_rows(lib, "i994bbig") == 40u);
+        CHECK(qcount(e) > 0u && strcmp(qpath(e, qcount(e) - 1u), "i994bbig:b39") == 0);
     }
 
     sel_engine_destroy(e);
