@@ -5485,6 +5485,7 @@ if(NOT SEL_AMIGA)
       "-DKEYS_C=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_pages_c.keys"
       "-DKEYS_D=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_pages_d.keys"
       "-DKEYS_E=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_pages_e.keys"
+      "-DKEYS_F=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_pages_f.keys"
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/text_pages"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/text_pages.cmake")
   set_tests_properties(text-ui-pages PROPERTIES LABELS m3)

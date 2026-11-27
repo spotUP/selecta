@@ -145,6 +145,8 @@ typedef struct tui {
     int pg;                                /* I1189: page on screen, 0 none, 1 Shelf, 2 Collection */
     uint32_t pg_shelf, pg_cur, pg_serial, pg_kind, pg_opens_shelf, pg_opens_coll, pg_rows;
     char pg_key[128], pg_title[96];
+    char lf_text[64]; /* LIST-FILTERS-D4F7e: the filter of the Playlists list or the Queue ("/" there); "" = none */
+    uint32_t lf_src; /* the view source lf_text belongs to; another source clears it */
     char pg_find[64]; /* I1442b: the find text of the open source drill level (cmd_mode 6 types it) */
     /* I1306: the song titles of the open Collection page, from ONE posted song_briefs read (the shared model, I1306b). */
     sel_uim_briefs brf;
@@ -915,6 +917,57 @@ static void tui_view_find(tui* u, const char* find) {
     snprintf(line, sizeof line, "COLLECTION_VIEW \"%s\" %u %u", u->pg_find, (unsigned)pg->sort, (unsigned)pg->descending);
     tui_send(u, line);
     u->pg_cur = 0u;
+}
+
+/* LIST-FILTERS-D4F7e: the Playlists list and the Queue (regular, tree and drilldown styles) drop the rows that do not match lf_text
+ * (sel_uim_lfilter_match, the Mac rule); the cursor stays an engine row, so Enter plays or selects the row shown. Window rows only. */
+static const sel_view_state* tui_lf_view(tui* u) {
+    const sel_view_state* v = sel_engine_state(u->engine)->view;
+    if (v == NULL || u->pg != TUI_PAGE_NONE || (v->source != SEL_VIEW_FOLDERS && v->source != SEL_VIEW_QUEUE) || v->style >= SEL_VIEW_STYLE_GRID) {
+        return NULL;
+    }
+    if (u->lf_src != (uint32_t)v->source) {
+        u->lf_src = (uint32_t)v->source;
+        u->lf_text[0] = '\0';
+    }
+    return v;
+}
+
+static int tui_lf_hidden(const tui* u, const sel_view_row* r) {
+    return u->lf_text[0] != '\0' && !sel_uim_lfilter_match(r->text, u->lf_text);
+}
+
+/* Submit of the "/" prompt on those lists: stores the text and puts the cursor on the first row shown. */
+static void tui_lf_set(tui* u, const sel_view_state* v, const char* text) {
+    uint32_t i;
+    snprintf(u->lf_text, sizeof u->lf_text, "%s", text);
+    for (i = 0; i < v->row_n; i++) {
+        if (!tui_lf_hidden(u, &v->rows[i])) {
+            char buf[48];
+            snprintf(buf, sizeof buf, "VIEW_CURSOR %u", (unsigned)(v->window_start + i));
+            tui_send(u, buf);
+            break;
+        }
+    }
+}
+
+/* Up or Down on a filtered list: the cursor goes to the next row shown. 0 when there is no filter or the action is not a one-row step. */
+static int tui_lf_step(tui* u, const char* action) {
+    const sel_view_state* v = tui_lf_view(u);
+    int dir = strcmp(action, "VIEW_CURSOR +1") == 0 ? 1 : strcmp(action, "VIEW_CURSOR -1") == 0 ? -1 : 0;
+    int64_t at;
+    if (v == NULL || u->lf_text[0] == '\0' || dir == 0 || v->cursor < v->window_start) {
+        return 0;
+    }
+    for (at = (int64_t)(v->cursor - v->window_start) + dir; at >= 0 && at < (int64_t)v->row_n; at += dir) {
+        if (!tui_lf_hidden(u, &v->rows[at])) {
+            char buf[48];
+            snprintf(buf, sizeof buf, "VIEW_CURSOR %u", (unsigned)(v->window_start + (uint32_t)at));
+            tui_send(u, buf);
+            break;
+        }
+    }
+    return 1;
 }
 
 /* Keys of an open page. Returns 1 when the page took the key. */
@@ -1703,7 +1756,7 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
         tui_send(u, s->stats != NULL ? "STATS_HIDE" : "STATS_SHOW");
     } else if (strcmp(name, "search") == 0) {
         txt_cmdline_open(&u->cmd);
-        u->cmd_mode = 2;
+        u->cmd_mode = tui_lf_view(u) != NULL ? 6 : 2; /* LIST-FILTERS-D4F7e: "/" on the Playlists list and the Queue filters the list; Search is its door */
     } else if (strcmp(name, "play_pause") == 0) {
         tui_send(u, s->play == SEL_STOPPED ? "PLAY" : "PAUSE");
     } else if (strcmp(name, "subsong_prev") == 0) {
@@ -1839,7 +1892,10 @@ static void tui_cmd_key(tui* u, const txt_key* k) {
     if (u->cmd_mode == 6) { /* I1442b: the drill filter prompt; an empty line clears the filter */
         u->cmd_mode = 0;
         if (r == TXT_CMD_SUBMIT) {
-            if (tui_drill_filterable(sel_engine_state(u->engine)->collection)) {
+            const sel_view_state* lv = tui_lf_view(u);
+            if (lv != NULL) {
+                tui_lf_set(u, lv, txt_cmdline_text(&u->cmd));
+            } else if (tui_drill_filterable(sel_engine_state(u->engine)->collection)) {
                 tui_drill_find(u, txt_cmdline_text(&u->cmd));
             } else {
                 tui_view_find(u, txt_cmdline_text(&u->cmd));
@@ -2051,7 +2107,7 @@ static void tui_key(tui* u, const txt_key* k) {
     if (u->focus >= 2u && (strncmp(action, "VIEW_CURSOR", 11) == 0 || strcmp(action, "@page_up") == 0 || strcmp(action, "@page_down") == 0)) {
         return;
     }
-    if (tui_search_step(u, action)) {
+    if (tui_lf_step(u, action) || tui_search_step(u, action)) {
         return;
     }
     if (action[0] == '@') {
@@ -2397,7 +2453,7 @@ static void tui_styled_rows(tui* u, const sel_state* s, uint32_t width) {
 static void tui_pane(tui* u, const sel_state* s, uint32_t width) {
     const sel_view_state* v = s->view;
     char buf[300];
-    uint32_t i;
+    uint32_t i, shown;
     txt_style title = tui_style(u, TXT_ROLE_LABEL);
     if (v == NULL) {
         return;
@@ -2419,6 +2475,10 @@ static void tui_pane(tui* u, const sel_state* s, uint32_t width) {
     if (v->source == SEL_VIEW_QUERY || v->source == SEL_VIEW_QUEUE) {
         size_t at = strlen(buf);
         snprintf(buf + at, sizeof buf - at, "  %s", sel_uim_scope_label(sel_uim_scope_index(s->options[SEL_OPT_SCOPE])));
+    }
+    if (tui_lf_view(u) != NULL && u->lf_text[0] != '\0') {
+        size_t at = strlen(buf);
+        snprintf(buf + at, sizeof buf - at, "  [Filter: %s]", u->lf_text);
     }
     tui_ptext(u, 1, 2, buf, width - 1u, title);
     if (v->source == SEL_VIEW_HOME && v->row_count == 0) {
@@ -2443,9 +2503,13 @@ static void tui_pane(tui* u, const sel_state* s, uint32_t width) {
         return;
     }
     u->style_drawn = v->style;
-    for (i = 0; i < v->row_n && i < tui_main_rows(u); i++) {
+    int filtered = tui_lf_view(u) != NULL && u->lf_text[0] != '\0';
+    for (i = 0, shown = 0; i < v->row_n && shown < tui_main_rows(u); i++) {
         const sel_view_row* r = &v->rows[i];
-        uint32_t y = 3u + i;
+        uint32_t y = 3u + shown;
+        if (filtered && tui_lf_hidden(u, r)) {
+            continue;
+        }
         int at_cursor = v->window_start + i == v->cursor;
         int playing = v->source == SEL_VIEW_QUEUE && r->kind == SEL_ROW_QUEUE && r->id == s->queue_playing;
         txt_role role = at_cursor ? TXT_ROLE_CURSOR
@@ -2470,6 +2534,7 @@ static void tui_pane(tui* u, const sel_state* s, uint32_t width) {
         }
         tui_pfill(u, 0, y, width, 1, ' ', st);
         tui_ptext(u, 1, y, buf, width - 1u, st);
+        shown++;
     }
 }
 

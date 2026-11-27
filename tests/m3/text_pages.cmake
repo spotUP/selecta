@@ -71,3 +71,12 @@ string(FIND "${scr_e}" "Techno Pulse" at)
 if(NOT at LESS 0)
   message(FATAL_ERROR "e: Techno Pulse should be filtered out of:\n${scr_e}")
 endif()
+
+# f (LIST-FILTERS-D4F7e): "/" on the Playlists list filters the rows and the title shows the filter; Alpha is hidden, Beta stays.
+run(f "${KEYS_F}")
+expect(f scr_f "Filter: Beta")
+expect(f scr_f "Beta")
+string(FIND "${scr_f}" "Alpha" at)
+if(NOT at LESS 0)
+  message(FATAL_ERROR "f: Alpha should be filtered out of:\n${scr_f}")
+endif()

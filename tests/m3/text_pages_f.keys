@@ -1,0 +1,48 @@
+# LIST-FILTERS-D4F7e: two playlist folders on the Playlists list (f), then / types Beta and Enter: only Beta stays listed.
+wait 400
+:
+F
+O
+L
+D
+E
+R
+_
+A
+D
+D
+Space
+A
+l
+p
+h
+a
+Enter
+wait 300
+:
+F
+O
+L
+D
+E
+R
+_
+A
+D
+D
+Space
+B
+e
+t
+a
+Enter
+wait 300
+f
+wait 400
+/
+B
+e
+t
+a
+Enter
+wait 800
