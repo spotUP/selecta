@@ -50,6 +50,7 @@
 #include "sources/hippo_net.h"
 #include "prefs.h"
 #include "view.h"
+#include "starcache.h"
 #include "../core/pal.h"
 #include "../core/count.h"
 
@@ -933,6 +934,14 @@ struct sel_engine {
     uint64_t vc_key[SEL_VOTE_CACHE], vw_hash[SEL_VOTE_BATCH], vj_hash[SEL_VOTE_BATCH];
     uint8_t vc_state[SEL_VOTE_CACHE], vj_state[SEL_VOTE_BATCH]; /* 0 free, 1 asked: none stored, 2 stored */
     uint32_t vc_head, vw_n, vw_len, vj_n, vote_epoch, vj_epoch, vote_reads;
+    /* I1388L: list ratings (view_stars, state.queue_stars). A miss is queued in stars; the rd_star read fills sj_*; the pump files them
+     * with sel_star_fill. star_epoch drops an answer a RATE overtook. qstars is the published copy for the queue. */
+    sel_lib_read rd_star;
+    sel_star_cache stars;
+    char sj_blk[SEL_STAR_BLK + 1];
+    uint64_t sj_hash[SEL_STAR_BATCH];
+    uint8_t sj_stars[SEL_STAR_BATCH], qstars[SEL_QUEUE_STARS_MAX];
+    uint32_t sj_n, sj_got, sj_epoch, star_epoch, qstars_n, qstars_ver, qstars_gen;
     sel_play_meta pm[4], pm_job;
     char pm_want[SEL_DEFERRED_PATH_MAX];
     uint32_t pm_next, pm_wait, play_meta_reads;
@@ -6885,6 +6894,8 @@ static void wq_rate_run(sel_library* lib, sel_wq_op* op) {
 
 static void wq_rate_done(sel_engine* e, sel_wq_op* op) {
     if (!op->rc) {
+        e->star_epoch++;
+        sel_star_forget(&e->stars, sel_star_hash(op->s[0])); /* I1388L: the lists read the stored value again */
         sel_engine_report_error(e, "library_failed", "RATE");
     } else {
         panel_reload(e);
@@ -6909,6 +6920,8 @@ static void rate_song(sel_engine* e, const sel_message* m, uint32_t stars, uint3
         } else {
             op->u1 = stars;
             op->u2 = (uint32_t)sel_devilbox_item(key, source, sizeof source, &path);
+            e->star_epoch++; /* I1388L: a list read in flight carries the old value */
+            sel_star_fill(&e->stars, sel_star_hash(key), (int)stars);
             wq_submit(e);
         }
     }
@@ -11263,6 +11276,65 @@ static void vote_publish(sel_engine* e) {
     e->votes_generation++;
 }
 
+/* I1388L: answers from the star cache; a miss returns 0 and queues the key for the rd_star read. */
+static uint32_t view_stars(void* ctx, const char* ref, int is_key) {
+    sel_engine* e = ctx;
+    char key[SEL_DEFERRED_PATH_MAX + 8];
+
+    if (is_key) return sel_star_get(&e->stars, ref);
+    song_key(ref, key, sizeof key);
+    return sel_star_get(&e->stars, key);
+}
+
+/* Read thread: the ratings of the queued keys in one request. */
+static void star_run(sel_engine* e) {
+    char vals[SEL_STAR_BATCH * 4u];
+    uint32_t i, got = 0u;
+    size_t off = 0u;
+
+    e->sj_got = 0u;
+    if (!sel_library_rating_get_many(e->lib, e->sj_blk, vals, sizeof vals, &got)) return;
+    for (i = 0; i < got && i < e->sj_n; i++) {
+        e->sj_stars[i] = (uint8_t)atoi(vals + off); /* "" is unrated: 0 */
+        off += strlen(vals + off) + 1u;
+    }
+    e->sj_got = i;
+}
+
+static void star_post(sel_engine* e) {
+    if (e->lib == NULL || e->stars.want_n == 0u || !lib_read_idle(&e->rd_star)) return;
+    e->sj_n = sel_star_take(&e->stars, e->sj_blk, (uint32_t)sizeof e->sj_blk, e->sj_hash);
+    e->sj_epoch = e->star_epoch;
+    if (e->sj_n > 0u) lib_read_post(e, &e->rd_star, star_run);
+}
+
+static void star_publish(sel_engine* e) {
+    uint32_t i;
+
+    for (i = 0; i < e->sj_n; i++) {
+        if (e->sj_epoch == e->star_epoch && i < e->sj_got) {
+            sel_star_fill(&e->stars, e->sj_hash[i], e->sj_stars[i]);
+        } else {
+            sel_star_forget(&e->stars, e->sj_hash[i]); /* overtaken by a RATE, or the read failed: asked again */
+        }
+    }
+    e->stars.generation++;
+}
+
+/* The published queue ratings: read again from the cache when the queue or a rating moved. */
+static void star_queue_publish(sel_engine* e) {
+    uint32_t i, n = e->queue.count < SEL_QUEUE_STARS_MAX ? e->queue.count : SEL_QUEUE_STARS_MAX;
+
+    if (e->lib != NULL && (n != e->qstars_n || e->qstars_ver != e->queue.version || e->qstars_gen != e->stars.generation)) {
+        for (i = 0; i < n; i++) e->qstars[i] = (uint8_t)view_stars(e, sel_queue_path(&e->queue, i), 0);
+        e->qstars_n = n;
+        e->qstars_ver = e->queue.version;
+        e->qstars_gen = e->stars.generation;
+    }
+    e->state.queue_stars = e->lib != NULL ? e->qstars : NULL;
+    e->state.queue_stars_n = e->lib != NULL ? e->qstars_n : 0u;
+}
+
 static void wq_votes_done(sel_engine* e, sel_wq_op* op) {
     if (op->rc) {
         memset(e->vc_state, 0, sizeof e->vc_state); /* I906g: the stored counts are stale */
@@ -11668,6 +11740,9 @@ static void view_src(const sel_engine* e, sel_view_src* s) {
     s->votes_ctx = (void*)e;
     s->votes_generation = e->votes_generation;
     s->art_generation = e->art_generation;
+    s->stars = e->lib != NULL ? view_stars : NULL;
+    s->stars_ctx = (void*)e;
+    s->stars_generation = e->stars.generation;
     s->art_id = e->lib != NULL ? view_art_id : NULL;
     s->art_artist = e->lib != NULL ? view_art_artist : NULL;
     s->art_ctx = (void*)e;
@@ -11925,6 +12000,11 @@ static void lib_reads_collect(sel_engine* e) {
         vote_publish(e);
     }
     vote_post(e);
+    if (lib_read_take(&e->rd_star)) {
+        e->lib_reads_applied++;
+        star_publish(e);
+    }
+    star_post(e);
     if (lib_read_take(&e->rd_total)) {
         e->lib_reads_applied++;
         e->total_reads++;
@@ -13602,6 +13682,7 @@ void sel_engine_destroy(sel_engine* e) {
         lib_read_end(&e->rd_play);
         for (i = 0; i < SEL_PLAY_META_N; i++) play_meta_free_module(e, &e->pm[i]);
         lib_read_end(&e->rd_vote);
+        lib_read_end(&e->rd_star);
         lib_read_end(&e->rd_art);
         lib_read_end(&e->rd_txt);
         lib_read_end(&e->rd_fetch);
@@ -14070,6 +14151,7 @@ static void refresh_snapshot(sel_engine* e) {
     e->state.queue_count = e->queue.count;
     e->state.queue_playing = e->q_playing;
     e->state.queue_version = e->queue.version;
+    star_queue_publish(e);
     e->state.ctx_name = e->ctx_name;
     e->state.players_off = e->registry_hidden_text != NULL ? e->registry_hidden_text() : NULL;
 }
@@ -14119,7 +14201,7 @@ static int sources_pending_live(const sel_engine* e) {
 }
 
 int sel_engine_reads_pending(const sel_engine* e) {
-    return e->wq_head != e->wq_tail || !lib_read_idle(&e->rd_home) || !lib_read_idle(&e->rd_search) || !lib_read_idle(&e->rd_folders) || !lib_read_idle(&e->rd_formats) || !lib_read_idle(&e->rd_composers) || !lib_read_idle(&e->rd_stats) || !lib_read_idle(&e->rd_coll) || !lib_read_idle(&e->rd_panel) || !lib_read_idle(&e->rd_play) || !lib_read_idle(&e->rd_radio) || !lib_read_idle(&e->rd_flags) || !lib_read_idle(&e->rd_vote) || !lib_read_idle(&e->rd_fetch) || e->vw_n > 0u || (e->deferred && (e->pm_wait || (e->op_active && e->op_phase == SEL_OPEN_STARTING))) || /* I1415: the Starting pump still owes the open */ (e->lib != NULL && e->cur != SEL_SLOT_NONE && e->slot[e->cur].rp_state != NULL && e->slot[e->cur].rp_state != e->panel_state) || !lib_read_idle(&e->rd_art) || !lib_read_idle(&e->rd_txt) || !lib_read_idle(&e->rd_grp) || (e->txt != NULL && e->txt->want_n > 0u) || !lib_read_idle(&e->rd_total) || e->art_want_n > 0u || e->rd_panel.again ||
+    return e->wq_head != e->wq_tail || !lib_read_idle(&e->rd_home) || !lib_read_idle(&e->rd_search) || !lib_read_idle(&e->rd_folders) || !lib_read_idle(&e->rd_formats) || !lib_read_idle(&e->rd_composers) || !lib_read_idle(&e->rd_stats) || !lib_read_idle(&e->rd_coll) || !lib_read_idle(&e->rd_panel) || !lib_read_idle(&e->rd_play) || !lib_read_idle(&e->rd_radio) || !lib_read_idle(&e->rd_flags) || !lib_read_idle(&e->rd_vote) || !lib_read_idle(&e->rd_star) || e->stars.want_n > 0u || !lib_read_idle(&e->rd_fetch) || e->vw_n > 0u || (e->deferred && (e->pm_wait || (e->op_active && e->op_phase == SEL_OPEN_STARTING))) || /* I1415: the Starting pump still owes the open */ (e->lib != NULL && e->cur != SEL_SLOT_NONE && e->slot[e->cur].rp_state != NULL && e->slot[e->cur].rp_state != e->panel_state) || !lib_read_idle(&e->rd_art) || !lib_read_idle(&e->rd_txt) || !lib_read_idle(&e->rd_grp) || (e->txt != NULL && e->txt->want_n > 0u) || !lib_read_idle(&e->rd_total) || e->art_want_n > 0u || e->rd_panel.again ||
            e->rd_coll.again || e->rd_stats.again || e->rd_post_stats || e->rd_formats.again || e->rd_composers.again ||
            e->rd_search.again || e->rd_view[0] != '\0';
 }

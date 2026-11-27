@@ -109,11 +109,14 @@ typedef struct sel_view_row {
     const char* artist; /* I476: the album artist the tile draws under its title (Home album tiles, grid and cover flow rows); NULL when unknown */
     const char* format; /* I691c: SEL_ROW_HOME album and composer tiles: the majority format of their songs (representative extension, resolve with sel_platform_of_name); NULL else */
     uint32_t art_id;   /* grid, cover flow and compact queue rows: albums.id of the song's album (the artwork id), 0 none; a Home album tile: albums.id of that album (I678h2) */
+    uint32_t stars;    /* I1388L: queue rows and song rows of a text listing (search, Home): the song's rating 1..5, 0 unrated or not read yet */
 } sel_view_row;
 
 /* The largest view window (VIEW_WINDOW n, 1..SEL_VIEW_WINDOW_MAX); also the most rows a home or search text holds, so a
  * page that draws a whole grouped result (the Search page) asks for this window and gets every row (I1030). */
 #define SEL_VIEW_WINDOW_MAX 256u
+/* I1388L: queue entries sel_state.queue_stars covers (the Songs table lists at most this many). */
+#define SEL_QUEUE_STARS_MAX 512u
 
 /* rows[0..row_n) are the visible window: listing indices window_start and up.
  * Row and path pointers are valid until the next pump. */
@@ -259,6 +262,10 @@ typedef struct sel_state {
     const sel_queue_entry* queue;
     const char* queue_text; /* path arena the entries' path_offset points into */
     uint32_t queue_count, queue_playing, queue_version; /* queue_playing: id, 0 = none */
+    /* I1388L: the rating 0..5 of queue entries 0..queue_stars_n (at most SEL_QUEUE_STARS_MAX), 0 also while not read yet;
+     * the Songs table draws and sorts by it. Valid until the next pump. */
+    const uint8_t* queue_stars;
+    uint32_t queue_stars_n;
     const char* ctx_name; /* label of the play context (PLAY_CONTEXT name), "" none; engine-owned, valid until the next pump */
     const sel_view_state* view; /* the view model, valid until the next pump */
     const sel_viz_frame* viz;   /* newest visualisation frame (seq 0: none yet), valid until the next pump */

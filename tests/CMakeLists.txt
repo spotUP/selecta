@@ -579,6 +579,8 @@ set_tests_properties(shell-config-get PROPERTIES TIMEOUT 120)
 
 # T24: browse listing and view model through the engine command queue and
 # snapshot. The temp tree is created inside the generated songs directory.
+add_executable(starcache_test engine/starcache_test.c ../src/engine/starcache.c)
+add_test(NAME starcache-unit COMMAND starcache_test)
 add_executable(view_test view/view_test.c)
 target_link_libraries(view_test PRIVATE selecta_registry)
 add_test(NAME view-unit COMMAND view_test "${CMAKE_CURRENT_BINARY_DIR}/songs" browse sort cursor activate window style)

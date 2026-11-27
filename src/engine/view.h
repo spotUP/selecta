@@ -41,6 +41,11 @@ typedef struct sel_view_src {
     int (*votes)(void* ctx, const char* path, char* out);
     void* votes_ctx;
     uint32_t votes_generation;
+    /* I1388L: the rating 0..5 of a song, ref a queue path (is_key 0) or a song key (is_key 1); 0 unrated or not read yet.
+     * NULL: no library. The view asks per visible row; stars_generation moves when a rating lands or changes. */
+    uint32_t (*stars)(void* ctx, const char* ref, int is_key);
+    void* stars_ctx;
+    uint32_t stars_generation;
     /* Artwork id (albums.id) of a queue path for the grid, cover flow and compact rows; 0 none. NULL: no library. */
     uint32_t (*art_id)(void* ctx, const char* path);
     /* I476: albums.artist of an artwork id into out (cap bytes, NUL-terminated); 0 when the album has none. NULL: no library. */
@@ -56,7 +61,7 @@ typedef struct sel_view_src {
 
 typedef struct sel_view_sig {
     uint32_t source, style, row_count, cursor, window_start, window_rows, queue_version, browse_generation, playing, prefs_generation;
-    uint32_t group_key, drill_n, folder_generation, votes_generation, art_generation, name_generation;
+    uint32_t group_key, drill_n, folder_generation, votes_generation, art_generation, name_generation, stars_generation;
 } sel_view_sig;
 
 /* Tree and drilldown group table (design doc section 3, VIEW_GROUP): the

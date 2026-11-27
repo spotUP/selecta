@@ -2560,7 +2560,7 @@ static int32_t songs_top(const desk* d) {
 /* I1079d: the songs table is two columns on the shared splitter sel_uim_cols_split (design 2026-11-05-I1079 section 3.2): Title takes weight 3 of
  * the room, Format is fixed at the measured widest Format label (the longest row label or the sorted header) plus the cell padding. The measure
  * is cached until the next draw_songs, which clears it. */
-enum { SONGS_C_TITLE, SONGS_C_FORMAT, SONGS_C_N };
+enum { SONGS_C_TITLE, SONGS_C_FORMAT, SONGS_C_RATING, SONGS_C_N }; /* I1388L: Rating last, so the dump's title/format indexes hold */
 
 static int32_t songs_format_w(desk* d) {
     if (d->songs_fmt_w <= 0) {
@@ -2583,11 +2583,19 @@ static int32_t songs_format_w(desk* d) {
     return d->songs_fmt_w;
 }
 
+/* I1388L: the Rating column fits the five marks and its longest header label. */
+static int32_t songs_rating_w(desk* d) {
+    const sel_gui_atlas* semi = desk_font(d, 1, 13);
+    int32_t marks = 5 * lpx(d, RATE_MARK) + 4 * lpx(d, RATE_GAP), label = semi != NULL ? sel_gui_text_width(semi, "Rating (descending)", strlen("Rating (descending)")) : 0;
+    return (marks > label ? marks : label) + 2 * lpx(d, 8);
+}
+
 static void songs_cols(desk* d, int32_t row_w, int32_t* x, int32_t* w) {
     sel_uim_col c[SONGS_C_N];
     memset(c, 0, sizeof c);
     c[SONGS_C_TITLE].weight = 3;
     c[SONGS_C_FORMAT].fixed = songs_format_w(d);
+    c[SONGS_C_RATING].fixed = songs_rating_w(d);
     (void)sel_uim_cols_split(row_w, 0, c, SONGS_C_N, x, w);
 }
 
@@ -2635,6 +2643,8 @@ static int in_rect(sel_gui_rect r, int32_t x, int32_t y) {
 static void songs_key(const sel_state* st, uint32_t col, uint32_t i, char* out, size_t cap) {
     if (col == 0u) {
         queue_title(st, i, out, cap);
+    } else if (col == (uint32_t)SONGS_C_RATING) { /* I1388L: one digit sorts by rating; unread ratings count as 0 */
+        snprintf(out, cap, "%c", (char)('0' + (i < st->queue_stars_n && st->queue_stars != NULL ? st->queue_stars[i] : 0)));
     } else {
         queue_format(st, i, out, cap);
     }
@@ -2680,15 +2690,15 @@ static void draw_songs(desk* d) {
     if (semi == NULL) {
         return;
     }
-    if (d->order_n != st->queue_count) {
-        songs_resort(d);
+    if (d->order_n != st->queue_count || (d->sort_dir != 0u && d->sort_col == (uint32_t)SONGS_C_RATING)) {
+        songs_resort(d); /* I1388L: ratings arrive after the first frame and change on a click, so a rating sort is redone each draw */
     }
     d->songs_fmt_w = 0; /* I1079d: measure the Format labels again for this frame */
     sel_gui_clip_push(d->canvas, mn);
     sel_gui_fill_rect(d->canvas, rect_of(mn.x, songs_top(d), mn.w, mn.h), ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]));
     draw_text(d, rect_of(panel_rect(d, "main").x + lpx(d, HOME_MARGIN), mn.y + lpx(d, 16), mn.w - 2 * lpx(d, HOME_MARGIN), lpx(d, page_title_h(d))), "Songs", 1, 32, text);
-    for (c = 0; c < 2u; c++) {
-        static const char* const names[2] = {"Title", "Format"};
+    for (c = 0; c < (uint32_t)SONGS_C_N; c++) {
+        static const char* const names[SONGS_C_N] = {"Title", "Format", "Rating"};
         char label[48];
         sel_gui_rect h = songs_header_col(d, c);
         snprintf(label, sizeof label, "%s%s", names[c], d->sort_dir != 0u && d->sort_col == c ? (d->sort_dir == 1u ? " (ascending)" : " (descending)") : "");
@@ -2717,6 +2727,8 @@ static void draw_songs(desk* d) {
                           name, rink, 1, &d->text);
         sel_gui_text_wrap(d->canvas, semi, rect_of(songs_header_col(d, 1).x + pad, r.y + lpx(d, 8), songs_header_col(d, 1).w - 2 * pad, semi->line_height),
                           format, rink, 1, &d->text);
+        rate_row_draw(d, songs_header_col(d, SONGS_C_RATING).x + pad, r.y + r.h / 2, st->queue_text + st->queue[q].path_offset,
+                      q < st->queue_stars_n && st->queue_stars != NULL ? st->queue_stars[q] : 0u, NULL); /* I1388L: RATE takes the path */
     }
     if (d->order_n == 0u) { /* I552: no songs: the column headers alone read as a broken page, so name the way to fill it */
         draw_empty_state(d, mn, songs_top(d) + lpx(d, SONG_HEADER_H), "No songs to list yet. Add songs from the Library page.");
@@ -13296,6 +13308,15 @@ static void draw_search(desk* d) {
                     }
                     {   /* I1412: "Title - Author": the title in the row colour, the divider and the author in the muted text token */
                         sel_gui_rect tr = rect_of(mn.x + mg, y, mn.w - 2 * mg - bw, lpx(d, SEARCH_ROW_H));
+                        if ((group == 1u || group == 4u) && !r->album && r->key != NULL) { /* I1388L: a song row's stars sit left of its badge */
+                            int32_t sw = 5 * lpx(d, RATE_MARK) + 4 * lpx(d, RATE_GAP) + lpx(d, 16);
+                            if (tr.w > 2 * sw) {
+                                tr.w -= sw;
+                                if (y >= top && y + rh <= bottom) { /* a clipped row registers no marks: a click there would rate an unseen song */
+                                    rate_row_draw(d, tr.x + tr.w + lpx(d, 8), y + lpx(d, SEARCH_ROW_H) / 2, r->key, r->stars, NULL);
+                                }
+                            }
+                        }
                         const sel_gui_atlas* ta = desk_text_atlas(d, pl, 14, tr.h);
                         int32_t tw = ta != NULL ? sel_gui_text_width(ta, t, strlen(t)) : 0;
                         draw_text(d, tr, t, pl, 14, pl ? ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]) : text);
@@ -18226,6 +18247,9 @@ static int rate_row_pointer(desk* d, const sel_gui_input* ev) {
     for (i = 0; i < d->rate_n; i++) {
         if ((k = rate_marks_hit(d->rate_rows[i].r, ev->x, ev->y)) > 0u) {
             char line[16];
+            if (ev->clicks >= 2u) { /* I1388L: a double click arrives as two clicks; the second must not toggle the first's rating off, nor play the row */
+                return 1;
+            }
             if (d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, d->rate_rows[i].key)) {
                 acct_open(d, "Log in to send this rating to the DEViLBOX server."); /* I1469: the rating still lands locally */
             }
@@ -18579,7 +18603,7 @@ static int desk_pointer_view(desk* d, const sel_gui_input* ev) {
     if (in_main) {
         uint32_t c;
         int32_t row = songs_row_at(d, ev->x, ev->y);
-        for (c = 0; c < 2u; c++) {
+        for (c = 0; c < (uint32_t)SONGS_C_N; c++) {
             if (in_rect(songs_header_col(d, c), ev->x, ev->y)) { /* header: ascending first, then toggles */
                 if (d->sort_col == c && d->sort_dir == 1u) {
                     d->sort_dir = 2u;
