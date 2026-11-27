@@ -166,7 +166,6 @@ static const char* const g_side_text[SEL_UIM_SIDE_TEXTS] = {
     "Create your first playlist", "Name it, then add songs from your library", "Create playlist"};
 
 /* RADIO-CHIP-D4F7: the radio source; keep in step with PART_RADIO in src/library/db/items.c. */
-int sel_uim_radio_source(const char* key) { return key != (const char*)0 && strcmp(key, "radiobrowser") == 0; }
 
 const char* sel_uim_side_col_name(uint32_t i) {
     static const char* const k_cols[4] = {"Title", "Type", "Date Added", "Played"};
