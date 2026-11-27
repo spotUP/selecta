@@ -34,7 +34,7 @@ static long sync_calls(void) {
 
 static unsigned g_errors, g_results, g_test_rows;
 static char g_name[64], g_kind[16];
-static int g_count = -1, g_enabled = -1;
+static int g_count = -1, g_enabled = -1, g_due = -1;
 
 static void sink(void* ctx, const sel_message* evt) {
     (void)ctx;
@@ -51,6 +51,7 @@ static void sink(void* ctx, const sel_message* evt) {
             snprintf(g_kind, sizeof g_kind, "%s", (const char*)sel_tag_find(t, SEL_SRC_KIND, (uintptr_t)""));
             g_count = (int)sel_tag_find(t, SEL_SRC_COUNT, 0);
             g_enabled = (int)sel_tag_find(t, SEL_SRC_ENABLED, 0);
+            g_due = (int)sel_tag_find(t, SEL_SRC_DUE, 0);
         }
     }
 }
@@ -59,7 +60,7 @@ static int run(sel_engine* e, const char* line) {
     char pool[256];
 
     g_errors = g_results = g_test_rows = 0;
-    g_count = g_enabled = -1;
+    g_count = g_enabled = g_due = -1;
     g_name[0] = g_kind[0] = '\0';
     if (sel_engine_send_line(e, line, pool, sizeof pool) != 0) {
         return 0;
@@ -98,13 +99,32 @@ int main(int argc, char** argv) {
     CHECK(run(e, "SOURCES"));
     CHECK(g_test_rows == 1 && strcmp(g_name, "Test Source") == 0 && strcmp(g_kind, "remote") == 0);
     CHECK(g_enabled == 1 && g_count == 0);
+    CHECK(g_due == 1); /* never synced: offered */
+
+    /* SYNC-SPEED-D4F7: while a sync of the source runs, SOURCES does not offer it again (sync.<id> is stamped only at its end, so a
+     * slow AMP sync was offered a second time). The slow sync is sent and pumped once, not waited for, then SOURCES runs beside it. */
+    {
+        char pool[256];
+
+        setenv("SELECTA_TESTSRC_SLOW_MS", "1500", 1);
+        CHECK(sel_engine_send_line(e, "LIBRARY_SYNC testsrc x 1", pool, sizeof pool) == 0);
+        sel_engine_pump(e, sink, NULL);
+        g_due = -1;
+        CHECK(sel_engine_send_line(e, "SOURCES", pool, sizeof pool) == 0);
+        sel_engine_pump(e, sink, NULL);
+        CHECK(g_due == 0);
+        sel_engine_scan_wait(e, sink, NULL);
+        unsetenv("SELECTA_TESTSRC_SLOW_MS");
+        CHECK(sync_calls() == 1);
+    }
 
     CHECK(run(e, "LIBRARY_SYNC testsrc x 1"));
     CHECK(g_errors == 0);
-    CHECK(sync_calls() == 1);
+    CHECK(sync_calls() == 2);
 
     CHECK(run(e, "SOURCES"));
     CHECK(g_test_rows == 1 && g_count == 3);
+    CHECK(g_due == 0); /* synced just now: fresh */
 
     sel_engine_destroy(e);
     sel_library_close(lib);

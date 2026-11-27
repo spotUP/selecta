@@ -7365,6 +7365,8 @@ typedef struct sources_fill {
     uint32_t n;
 } sources_fill;
 
+static int sync_pending(const sel_engine* e, const char* id);
+
 static void sources_row(void* ctx, const char* id, const char* name, const char* home, int remote) {
     sources_fill* f = (sources_fill*)ctx;
     sel_engine* e = f->e;
@@ -7398,6 +7400,7 @@ static void sources_row(void* ctx, const char* id, const char* name, const char*
     t[7].value = (remote && enabled && sel_source_find(id) != NULL && sel_source_find(id)->sync != NULL && /* I814: no sync hook, nothing to offer */ e->lib != NULL &&
                   /* SYNC-AGAIN-D4F7: a source missing its credentials (Jamendo, no client id) fails every sync: not due */
                   (sel_source_find(id)->search_ready == NULL || sel_source_find(id)->search_ready(&e->pl_host)) &&
+                  !sync_pending(e, id) && /* SYNC-SPEED-D4F7: a sync that runs or waits is not offered again (it stamps at its end) */
                   sel_source_sync_due(synced, snoozed > notice ? snoozed : notice, (int64_t)time(NULL),
                                       (uint32_t)strtoul(e->prefs.value[SEL_PREF_LIBRARY_SYNC_STALE_DAYS], NULL, 10)))
                      ? 1u : 0u;
@@ -12021,7 +12024,7 @@ static void lib_reads_flush(sel_engine* e) {
 #if defined(SEL_LI_THREAD)
     /* I1522-SHELVES: at the start and after the last change of a scan, never per scan batch. shortcut: threaded hosts only, an inline
      * host (Amiga) would run the whole-catalogue group query in the pump and has no TV client; drop the guard if one gets a TV shelf. */
-    if (!e->top_clean && e->lib != NULL && !e->scan_running) {
+    if (!e->top_clean && e->lib != NULL && !e->scan_running && !e->sync_running) { /* SYNC-SPEED-D4F7: a sync is a long batch writer too */
         e->top_clean = 1;
         lib_read_post(e, &e->rd_top, top_composers_read_run);
     }
@@ -12218,6 +12221,9 @@ static void lib_reads_collect(sel_engine* e) {
  * a sync runs it is published at most every SEL_LIB_GEN_MIN_MS, and always when the task ends (lib_gen_flush). A change made only by pin batches
  * (I406b) also moves library_pins, so the Search page that listed those hits keeps its results (I1038). */
 #define SEL_LIB_GEN_MIN_MS 500u
+/* SYNC-SPEED-D4F7: each publish re-reads the open page, folders, formats, composers, stats and sources rows through the one library worker
+ * the sync batches queue on; on a 776k-song library that took most of every 500 ms window (AMP 25-50 rows/s in the app, 700 in the CLI). */
+#define SEL_LIB_GEN_SYNC_MS 5000u
 
 static void lib_gen_poll(sel_engine* e) {
     uint32_t g, p, t, now;
@@ -12240,7 +12246,8 @@ static void lib_gen_poll(sel_engine* e) {
     }
     if (!e->gen_pending) return;
     now = e->host->clock_ms(e->host);
-    if (!e->gen_flush && (e->scan_running || e->sync_running) && now - e->gen_pub_ms < SEL_LIB_GEN_MIN_MS) return;
+    if (!e->gen_flush && (e->scan_running || e->sync_running) &&
+        now - e->gen_pub_ms < (e->sync_running && !e->scan_running ? SEL_LIB_GEN_SYNC_MS : SEL_LIB_GEN_MIN_MS)) return;
     e->gen_pending = 0;
     e->gen_flush = 0;
     e->gen_pub_ms = now;
