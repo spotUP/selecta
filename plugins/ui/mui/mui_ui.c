@@ -405,6 +405,11 @@ typedef struct mui_state {
     mui_flag list_show, canvas_show;
     Object* addfolder_row;          /* I1473h2: the Add Folder button of the Folders page header (Mac desk_add_folder title button), shown on SEL_VIEW_FOLDERS */
     mui_flag addfolder_show;
+    Object* lf_row;                 /* LIST-FILTERS-D4F7e: the Filter this list row of the Playlists list and the Queue (twin of the Mac pl_q / q_q fields) */
+    Object* lf_find;                /* its field; notifies CTL_COL_FIND, applied with the same 250 ms debounce (drl_find_due) */
+    mui_flag lf_show;
+    char lf_text[160];              /* the filter in force; "" = none. The match is sel_uim_lfilter_match, as the Mac lists */
+    uint32_t lf_src;                /* the view source lf_text belongs to; another source clears it */
     mui_flag crumb_show, nav_back_dis, nav_fwd_dis; /* I966: last ShowMe / Disabled written, so mui_refresh sets only on a change */
     char crumb_buf[128];
     Object* crumb_row;              /* MUI-P4-2: the Library breadcrumb buttons (browse path pieces), shown in the browse source */
@@ -1832,6 +1837,61 @@ static void mui_find_live_notify(Object* field) {
     }
 }
 
+/* LIST-FILTERS-D4F7e: the Playlists list (SEL_VIEW_FOLDERS) and the Queue filter their window rows by the field text. The field row shows on those two
+ * sources only; a source change clears the text. mui_lf_apply then drops the entries that do not match (sel_uim_lfilter_match on the row label) and
+ * moves *active with them; each entry keeps its window index, so a click maps through mui_lf_row. Window rows only: the engine windows the view. */
+static int mui_lf_on(uint32_t source) {
+    return source == (uint32_t)SEL_VIEW_FOLDERS || source == (uint32_t)SEL_VIEW_QUEUE;
+}
+static void mui_lf_sync(mui_state* s, uint32_t source) {
+    int on = mui_lf_on(source);
+    if (s->lf_src != source) {
+        s->lf_src = source;
+        s->drl_find_due = 0u;
+        if (s->lf_text[0] != '\0') {
+            s->lf_text[0] = '\0';
+            s->list_sig = 0u;
+        }
+        SetAttrs(s->lf_find, MUIA_String_Contents, (ULONG) "", TAG_DONE);
+    }
+    if (on && s->drl_find_due != 0u && (int32_t)(mui_now_ms() - s->drl_find_due) >= 0) {
+        s->drl_find_due = 0u;
+        mui_str_utf8(s->lf_find, s->lf_text, sizeof s->lf_text);
+        s->list_sig = 0u;
+    }
+    if (mui_flag_commit(&s->lf_show, on)) {
+        ULONG par = 0;
+        GetAttr(MUIA_Parent, s->lf_row, &par);
+        if (par != 0) {
+            DoMethod((Object*)par, MUIM_Group_InitChange);
+        }
+        set(s->lf_row, MUIA_ShowMe, on ? TRUE : FALSE);
+        if (par != 0) {
+            DoMethod((Object*)par, MUIM_Group_ExitChange);
+        }
+    }
+}
+static uint32_t mui_lf_apply(const mui_state* s, uint32_t source, mui_list_entry* e, uint32_t n, int32_t* active) {
+    uint32_t i, k = 0;
+    int32_t act = -1;
+    if (!mui_lf_on(source) || s->lf_text[0] == '\0') {
+        return n;
+    }
+    for (i = 0; i < n; i++) {
+        if (sel_uim_lfilter_match(e[i].label, s->lf_text)) {
+            if ((int32_t)i == *active) {
+                act = (int32_t)k;
+            }
+            if (k != i) {
+                e[k] = e[i];
+            }
+            k++;
+        }
+    }
+    *active = act;
+    return k;
+}
+
 /* I615d (design 8.3): the window-wide top bar of the DEFAULT tier, centred like topbar_compute: Home (round icon button), the search field
  * and Browse joined to its right end by a 1 px divider. Built only on an RTG screen; on the bitmap tier the slot is an empty hidden group
  * (the search field then stays in the tool row). One search String and one control id (CTL_P4_BASE + P4_SEARCH) either way. */
@@ -2670,6 +2730,17 @@ static Object* mui_main_group(mui_state* s) {
         DoMethod(s->addfolder_row, OM_ADDMEMBER, af);
         DoMethod(s->addfolder_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
         DoMethod(g, OM_ADDMEMBER, s->addfolder_row);
+    }
+    {
+        s->lf_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE); /* LIST-FILTERS-D4F7e */
+        s->lf_find = mui_make_string(CTL_COL_FIND, 0, "Filter this list");
+        if (s->lf_row == NULL || s->lf_find == NULL) {
+            return NULL;
+        }
+        DoMethod(s->lf_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
+        DoMethod(s->lf_row, OM_ADDMEMBER, s->lf_find);
+        mui_find_live_notify(s->lf_find);
+        DoMethod(g, OM_ADDMEMBER, s->lf_row);
     }
     s->crumb_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE);
     s->state_txt = mui_aatext(" ", MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 1);
@@ -4235,6 +4306,10 @@ static void mui_refresh(mui_state* s) {
         int32_t active = -1;
         uint32_t n = mui_list_build(mui_list_backend_pick(0, 0), s->entries, MUI_ROWS_MAX, v, &active, s->search_facet, s->search_src);
         uint32_t packed = mui_style_packed(v->style); /* I1473g6: Grid is on the canvas, not packed */
+        mui_lf_sync(s, v->source);
+        if (!packed) {
+            n = mui_lf_apply(s, v->source, s->entries, n, &active); /* LIST-FILTERS-D4F7e */
+        }
         /* The pending click holds a window position (mui_control_fire maps a packed row back), so it resolves before packing. */
         active = mui_list_pending_resolve(&s->list_pending, active);
         if (packed) { /* I1174: Grid, Cover Flow, Compact: pack the window into List rows; a click maps back through mui_style_row_index */
@@ -6066,6 +6141,8 @@ static void mui_control_fire(mui_state* s, LONG id) {
         if (s->style_kind != MUI_STYLE_LIST) { /* I1174: a packed row stands for several window rows */
             v = mui_style_row_index(view->style, s->style_cols, (uint32_t)v, s->style_cursor);
             s->style_cursor = v;
+        } else if (s->lf_text[0] != '\0' && mui_lf_on(view->source) && (uint32_t)v < s->cell_n) { /* LIST-FILTERS-D4F7e: a filtered row stands for its window row */
+            v = (long)(s->entries[v].index - view->window_start);
         } else if (view->source == SEL_VIEW_SEARCH && (uint32_t)v < s->cell_n) { /* I1406: a folded search list skips rows; Show all toggles its category */
             const mui_list_entry* en = &s->entries[v];
             uint32_t ri = en->index - view->window_start;
