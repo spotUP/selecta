@@ -930,6 +930,10 @@ struct sel_engine {
     /* I906g: the vote counts of a view's rows (view_votes). A miss is queued in vw_*; the rd_vote read fills vj_*; the pump files them in the
      * vc_* cache and moves votes_generation so the view asks again. vote_epoch drops an answer a vote write overtook. */
     sel_lib_read rd_vote;
+    /* I1549b: a stream prewarm and its cancel run net_station (yt-dlp fork) and sel_live_prewarm (joins the old pipe's reader), so they
+     * run on rd_pw, never on the pump. pw_want / pw_cancel are the pump's pending keys (newest wins); pw_job_* are the thread's copies. */
+    sel_lib_read rd_pw;
+    char pw_want[1024], pw_cancel[1024], pw_job_want[1024], pw_job_cancel[1024];
     char vc_val[SEL_VOTE_CACHE][SEL_VIEW_VOTES_MAX], vw_blk[SEL_VOTE_BLK], vj_blk[SEL_VOTE_BLK], vj_val[SEL_VOTE_BATCH][SEL_VIEW_VOTES_MAX];
     uint64_t vc_key[SEL_VOTE_CACHE], vw_hash[SEL_VOTE_BATCH], vj_hash[SEL_VOTE_BATCH];
     uint8_t vc_state[SEL_VOTE_CACHE], vj_state[SEL_VOTE_BATCH]; /* 0 free, 1 asked: none stored, 2 stored */
@@ -4018,15 +4022,37 @@ static int expand_hit(sel_engine* e, const char* key, int start) {
 
 /* I285z2b: opens the pipe of a streams source's song early (YouTube: its resolve takes 4-19 s), so a later OPEN of the same song adopts it.
  * Called where a search hit is selected into the queue and for the next queue entry; sel_live_prewarm dedups by pipe command. */
-static void stream_prewarm(sel_engine* e, const char* key) {
+static void pw_run(sel_engine* e) {
     sel_net_read r;
 
-    memset(&r, 0, sizeof r);
-    net_station(e, key, &r, 0u);
-    if (!r.fail && r.station) sel_live_prewarm(e->host, r.path, e->host->clock_ms(e->host));
+    if (e->pw_job_cancel[0] != '\0') {
+        memset(&r, 0, sizeof r);
+        net_station(e, e->pw_job_cancel, &r, 0u);
+        if (!r.fail && r.station) sel_live_prewarm_cancel(r.path);
+    }
+    if (e->pw_job_want[0] != '\0') {
+        memset(&r, 0, sizeof r);
+        net_station(e, e->pw_job_want, &r, 0u);
+        if (!r.fail && r.station) sel_live_prewarm(e->host, r.path, e->host->clock_ms(e->host));
+    }
 }
 
-static int search_pin(sel_engine* e, const char* key) {
+/* I1549b: hands the pending keys to rd_pw when it is idle; the pump's take of rd_pw calls this again for keys that came meanwhile. */
+static void pw_post(sel_engine* e) {
+    if ((e->pw_want[0] == '\0' && e->pw_cancel[0] == '\0') || !lib_read_idle(&e->rd_pw)) return;
+    memcpy(e->pw_job_want, e->pw_want, sizeof e->pw_want);
+    memcpy(e->pw_job_cancel, e->pw_cancel, sizeof e->pw_cancel);
+    e->pw_want[0] = e->pw_cancel[0] = '\0';
+    lib_read_post(e, &e->rd_pw, pw_run);
+}
+
+static void stream_prewarm(sel_engine* e, const char* key) {
+    snprintf(e->pw_want, sizeof e->pw_want, "%s", key);
+    pw_post(e);
+}
+
+/* prewarm 0: the caller starts the song itself (OPEN) or adds many hits at once (a play context), where each prewarm would kill the last. */
+static int search_pin(sel_engine* e, const char* key, int prewarm) {
     uint32_t i, total = search_total(e);
 
     if (e->lib == NULL || search_table_busy(e) || key == NULL || total == 0) {
@@ -4061,7 +4087,7 @@ static int search_pin(sel_engine* e, const char* key) {
                 memcpy(res + an + fn, ms, mn);
                 op->res = res;
                 wq_submit(e);
-                stream_prewarm(e, key);
+                if (prewarm) stream_prewarm(e, key);
             }
             return 1;
         }
@@ -4070,7 +4096,7 @@ static int search_pin(sel_engine* e, const char* key) {
 }
 
 static void cmd_SOURCE_PIN(sel_engine* e, const sel_message* m) {
-    if (!search_pin(e, m->args[0].v.s)) {
+    if (!search_pin(e, m->args[0].v.s, 1)) {
         sel_engine_report_error(e, "not_a_hit", "SOURCE_PIN");
     }
 }
@@ -4293,7 +4319,7 @@ static void cmd_OPEN(sel_engine* e, const sel_message* m) {
     const char* arg = stream_key_of_url(m->args[0].v.s, url_key, sizeof url_key);
 
     if (expand_hit(e, arg, 1)) return; /* I285k step 2: a playlist hit imports and starts at track 1 */
-    search_pin(e, arg);
+    search_pin(e, arg, 0); /* I1549b: the OPEN starts the pipe itself */
     e->q_playing = 0;
     e->open_failed = !begin_song(e, SEL_BEGIN_OPEN, arg, SEL_SUBSONG_DEFAULT, 0);
 }
@@ -4923,10 +4949,9 @@ static void pw_sync(sel_engine* e, uint32_t next) {
     }
     want = next < e->queue.count ? sel_queue_path(&e->queue, next) : NULL;
     if (e->pw_key[0] != '\0' && (want == NULL || strcmp(e->pw_key, want) != 0)) {
-        sel_net_read r;
-        memset(&r, 0, sizeof r);
-        net_station(e, e->pw_key, &r, 0u);
-        if (!r.fail && r.station) sel_live_prewarm_cancel(r.path);
+        snprintf(e->pw_cancel, sizeof e->pw_cancel, "%s", e->pw_key); /* I1549b: on rd_pw */
+        if (strcmp(e->pw_want, e->pw_key) == 0) e->pw_want[0] = '\0';
+        pw_post(e);
         e->pw_key[0] = '\0';
     }
     if (want == NULL || e->pw_key[0] != '\0') {
@@ -5183,7 +5208,7 @@ static void queue_insert(sel_engine* e, uint32_t at, const char* path, const cha
         sel_engine_report_error(e, "queue_full", who);
         return;
     }
-    search_pin(e, path);
+    search_pin(e, path, 1);
     emit_queue_changed(e);
 }
 
@@ -8613,7 +8638,7 @@ static void wq_playlist_add_song_done(sel_engine* e, sel_wq_op* op) {
     if (op->rc != SEL_FOLDER_OK) {
         folder_report(e, op->rc, "PLAYLIST_ADD_SONG");
     } else {
-        search_pin(e, op->s[0]);
+        search_pin(e, op->s[0], 1);
         folders_reload_posted(e);
     }
 }
@@ -12010,6 +12035,7 @@ static void lib_reads_collect(sel_engine* e) {
         e->lib_reads_applied++;
         vote_publish(e);
     }
+    if (lib_read_take(&e->rd_pw)) pw_post(e); /* I1549b: keys that came while the last prewarm ran */
     vote_post(e);
     if (lib_read_take(&e->rd_star)) {
         e->lib_reads_applied++;
@@ -12971,12 +12997,14 @@ static void cmd_PLAY_CONTEXT(sel_engine* e, const sel_message* m) {
     }
     first = from;
     q->entries[first].flags |= SEL_QUEUE_FLAG_CONTEXT;
-    search_pin(e, s.plist[0]); /* I406b: a search hit that enters the queue is handed to the library, as queue_insert does */
+    search_pin(e, s.plist[0], 0); /* I406b: a search hit that enters the queue is handed to the library, as queue_insert does */
     done = 1u;
     for (i = 1; i < s.pn; i++) {
         if (!engine_queue_insert(e, q, q->count, s.plist[i], &id)) break;
         q->entries[q->count - 1u].flags |= SEL_QUEUE_FLAG_CONTEXT;
-        search_pin(e, s.plist[i]);
+        /* I1549b: 120 hits would fill the 64-op writer ring (library_busy for the + that follows); keep half free. shortcut: a hit
+         * not pinned here is pinned by its OPEN, unless the search table changed by then; upgrade to one batched pin op if that matters. */
+        if (e->wq_tail - e->wq_head < SEL_WQ_N / 2u) search_pin(e, s.plist[i], 0);
         done++;
     }
     dropped = s.pn - done;
@@ -13633,6 +13661,7 @@ uint32_t sel_engine_quit_queue_dropped(void) {
 void sel_engine_destroy(sel_engine* e) {
     if (e) {
         SEL_THREAD_NOT_AUDIO(e);
+        lib_read_end(&e->rd_pw); /* I1549b: a prewarm in flight would park a pipe after the clear */
         sel_live_prewarm_clear();
         uint32_t i;
         if (e->snap != NULL) {
@@ -14212,7 +14241,7 @@ static int sources_pending_live(const sel_engine* e) {
 }
 
 int sel_engine_reads_pending(const sel_engine* e) {
-    return e->wq_head != e->wq_tail || !lib_read_idle(&e->rd_home) || !lib_read_idle(&e->rd_search) || !lib_read_idle(&e->rd_folders) || !lib_read_idle(&e->rd_formats) || !lib_read_idle(&e->rd_composers) || !lib_read_idle(&e->rd_stats) || !lib_read_idle(&e->rd_coll) || !lib_read_idle(&e->rd_panel) || !lib_read_idle(&e->rd_play) || !lib_read_idle(&e->rd_radio) || !lib_read_idle(&e->rd_flags) || !lib_read_idle(&e->rd_vote) || !lib_read_idle(&e->rd_star) || e->stars.want_n > 0u || !lib_read_idle(&e->rd_fetch) || e->vw_n > 0u || (e->deferred && (e->pm_wait || (e->op_active && e->op_phase == SEL_OPEN_STARTING))) || /* I1415: the Starting pump still owes the open */ (e->lib != NULL && e->cur != SEL_SLOT_NONE && e->slot[e->cur].rp_state != NULL && e->slot[e->cur].rp_state != e->panel_state) || !lib_read_idle(&e->rd_art) || !lib_read_idle(&e->rd_txt) || !lib_read_idle(&e->rd_grp) || (e->txt != NULL && e->txt->want_n > 0u) || !lib_read_idle(&e->rd_total) || e->art_want_n > 0u || e->rd_panel.again ||
+    return e->wq_head != e->wq_tail || !lib_read_idle(&e->rd_home) || !lib_read_idle(&e->rd_search) || !lib_read_idle(&e->rd_folders) || !lib_read_idle(&e->rd_formats) || !lib_read_idle(&e->rd_composers) || !lib_read_idle(&e->rd_stats) || !lib_read_idle(&e->rd_coll) || !lib_read_idle(&e->rd_panel) || !lib_read_idle(&e->rd_play) || !lib_read_idle(&e->rd_radio) || !lib_read_idle(&e->rd_flags) || !lib_read_idle(&e->rd_vote) || !lib_read_idle(&e->rd_pw) || !lib_read_idle(&e->rd_star) || e->stars.want_n > 0u || !lib_read_idle(&e->rd_fetch) || e->vw_n > 0u || (e->deferred && (e->pm_wait || (e->op_active && e->op_phase == SEL_OPEN_STARTING))) || /* I1415: the Starting pump still owes the open */ (e->lib != NULL && e->cur != SEL_SLOT_NONE && e->slot[e->cur].rp_state != NULL && e->slot[e->cur].rp_state != e->panel_state) || !lib_read_idle(&e->rd_art) || !lib_read_idle(&e->rd_txt) || !lib_read_idle(&e->rd_grp) || (e->txt != NULL && e->txt->want_n > 0u) || !lib_read_idle(&e->rd_total) || e->art_want_n > 0u || e->rd_panel.again ||
            e->rd_coll.again || e->rd_stats.again || e->rd_post_stats || e->rd_formats.again || e->rd_composers.again ||
            e->rd_search.again || e->rd_view[0] != '\0';
 }
