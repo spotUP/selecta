@@ -30,9 +30,10 @@ check source_only 3 "$(grep -c "^modland${TAB}" "$work/modland.tsv")"
 check missing_db_fails 1 "$?"
 
 # A Latin-1 title (lone 0xfc) must leave the exporter as valid UTF-8 (u-umlaut, c3 bc).
-sqlite3 "$work/all.db" "UPDATE songs SET name = CAST(x'6dfc6c6c6572' AS TEXT) WHERE path = 'modland:p/purple.xm'"
+# trusted_schema=1: the songs UPDATE trigger writes song_fts, which a sqlite3 shell built with trusted_schema off refuses.
+sqlite3 -cmd 'PRAGMA trusted_schema=1' "$work/all.db" "UPDATE songs SET name = CAST(x'6dfc6c6c6572' AS TEXT) WHERE path = 'modland:p/purple.xm'" || { echo "latin1 seed failed"; exit 1; }
 "$cli" library export-catalogue --db "$work/all.db" --out "$work/l1.tsv" > /dev/null
-check latin1_utf8 "6dc3bc6c6c6572" "$(grep 'purple.xm' "$work/l1.tsv" | cut -f3 | od -An -tx1 | tr -d ' \n')"
+check latin1_utf8 "6dc3bc6c6c6572" "$(printf %s "$(grep 'purple.xm' "$work/l1.tsv" | cut -f3)" | od -An -tx1 | tr -d ' \n')"
 check valid_utf8 0 "$(iconv -f UTF-8 -t UTF-8 "$work/l1.tsv" > /dev/null 2>&1; echo $?)"
 
 [ "$fail" = 0 ] || exit 1
