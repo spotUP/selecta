@@ -101,6 +101,7 @@ int main(int argc, char** argv) {
     int lo, n;
     char artist[64];
     char briefs[1024];
+    static char indexes[16384], drops[4096];
 
     snprintf(path, sizeof path, "%s/library_source_drill.db", argc > 1 ? argv[1] : ".");
     remove(path);
@@ -108,6 +109,29 @@ int main(int argc, char** argv) {
     check(lib != NULL, "open the library");
     if (lib == NULL) return 1;
     sqlite3_exec(lib->db, "DROP TRIGGER songs_ai;", NULL, NULL, NULL);
+    /* NIGHT-D4F7-DRILLHANG: the fill is a bulk load. 600k random-artist inserts into the songs indexes through the a060 tier's ~3 MB
+     * page cache spilled and re-read index pages per row (still filling at 6 min, ctest timeout 600 s); with the indexes dropped the
+     * inserts append, and CREATE INDEX afterwards sorts each index once (temp_store=FILE as schema.c's index builds: the default
+     * in-memory sorter runs the 8 MB heap dry, SQLITE_NOMEM). The drill levels below run on the same indexes. */
+    sqlite3_exec(lib->db, "PRAGMA synchronous=OFF;", NULL, NULL, NULL);
+    {
+        sqlite3_stmt* st = NULL;
+        size_t used = 0, dused = 0;
+        int w = 0, d = 0;
+
+        sqlite3_prepare_v2(lib->db, "SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name='songs' AND sql IS NOT NULL",
+                           -1, &st, NULL);
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            w = snprintf(indexes + used, sizeof indexes - used, "%s;", (const char*)sqlite3_column_text(st, 1));
+            d = snprintf(drops + dused, sizeof drops - dused, "DROP INDEX \"%s\";", (const char*)sqlite3_column_text(st, 0));
+            if (w <= 0 || (size_t)w >= sizeof indexes - used || d <= 0 || (size_t)d >= sizeof drops - dused) break;
+            used += (size_t)w;
+            dused += (size_t)d;
+        }
+        sqlite3_finalize(st);
+        check(used > 0 && (size_t)w < sizeof indexes - used && (size_t)d < sizeof drops - dused, "the songs index SQL is saved whole");
+        check(sqlite3_exec(lib->db, drops, NULL, NULL, NULL) == SQLITE_OK, "drop the songs indexes for the fill");
+    }
     for (lo = 1; lo <= ROWS; lo += BATCH) {
         snprintf(sql, sizeof sql,
                  "WITH RECURSIVE n(i) AS (SELECT %d UNION ALL SELECT i + 1 FROM n WHERE i < %d)"
@@ -119,6 +143,17 @@ int main(int argc, char** argv) {
                  " ELSE 'format' || (i %% 60) END, 1 FROM n;",
                  lo, lo + BATCH - 1);
         check(sqlite3_exec(lib->db, sql, NULL, NULL, NULL) == SQLITE_OK, "fill");
+    }
+    {
+        char* err = NULL;
+        int rc;
+
+        sqlite3_exec(lib->db, "PRAGMA temp_store=FILE", NULL, NULL, NULL);
+        rc = sqlite3_exec(lib->db, indexes, NULL, NULL, &err);
+        sqlite3_exec(lib->db, "PRAGMA temp_store=DEFAULT", NULL, NULL, NULL);
+        if (rc != SQLITE_OK) printf("recreate rc=%d: %s\n", rc, err ? err : "?");
+        sqlite3_free(err);
+        check(rc == SQLITE_OK, "recreate the songs indexes after the fill");
     }
     sqlite3_exec(lib->db, "INSERT INTO source_new(source, day, n) VALUES('modland', 20000, 12);", NULL, NULL, NULL);
 
