@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* The sentinel: the module appends one byte to $SELECTA_TESTSRC_CALLS per sync call (it is a separate image). */
 static long sync_calls(void) {
@@ -104,10 +105,11 @@ int main(int argc, char** argv) {
     /* SYNC-SPEED-D4F7: while a sync of the source runs, SOURCES does not offer it again (sync.<id> is stamped only at its end, so a
      * slow AMP sync was offered a second time). The slow sync is sent and pumped once, not waited for, then SOURCES runs beside it. */
     {
-        char pool[256];
+        char pool[256], line[64];
 
         setenv("SELECTA_TESTSRC_SLOW_MS", "1500", 1);
-        CHECK(sel_engine_send_line(e, "LIBRARY_SYNC testsrc x 1", pool, sizeof pool) == 0);
+        snprintf(line, sizeof line, "LIBRARY_SYNC testsrc x %lld", (long long)time(NULL));
+        CHECK(sel_engine_send_line(e, line, pool, sizeof pool) == 0);
         sel_engine_pump(e, sink, NULL);
         g_due = -1;
         CHECK(sel_engine_send_line(e, "SOURCES", pool, sizeof pool) == 0);
@@ -118,12 +120,21 @@ int main(int argc, char** argv) {
         CHECK(sync_calls() == 1);
     }
 
-    CHECK(run(e, "LIBRARY_SYNC testsrc x 1"));
+    {
+        char line[64];
+
+        /* a sync is stamped with its `now` argument: both syncs pass a real time, so the stamp is "just now" whichever of the two
+         * the SOURCES rows below read (now=1 is 1970 and stays due) */
+        snprintf(line, sizeof line, "LIBRARY_SYNC testsrc x %lld", (long long)time(NULL));
+        CHECK(run(e, line));
+    }
     CHECK(g_errors == 0);
     CHECK(sync_calls() == 2);
 
+    /* The sync.<id> stamp is a queued write that commits after the sync ends; when it lands during this run, lib_models_follow
+     * re-sends the sources rows (I1077c), so testsrc may come twice. Every such row counts 3. */
     CHECK(run(e, "SOURCES"));
-    CHECK(g_test_rows == 1 && g_count == 3);
+    CHECK(g_test_rows >= 1 && g_count == 3);
     CHECK(g_due == 0); /* synced just now: fresh */
 
     sel_engine_destroy(e);
