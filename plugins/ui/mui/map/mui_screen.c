@@ -15,7 +15,7 @@ static uint32_t g_plans, g_ladder_calls;
 
 uint32_t mui_button_height(int aspect_q8) {
     int asp = aspect_q8; /* I949e2: vertical sizes in rows; 256 (square) gives the old sum */
-    return (uint32_t)(mui_model_icon_h(asp) + 2 * mui_aa_rows(MUI_BTN_PAD_Y, asp) + mui_aa_rows(MUI_BTN_FRAME, asp));
+    return (uint32_t)(mui_model_icon_h(asp) + 2 * up_rows(MUI_BTN_PAD_Y, asp) + up_rows(MUI_BTN_FRAME, asp));
 }
 
 uint32_t mui_layout_rows(uint32_t screen_h, int laced) {

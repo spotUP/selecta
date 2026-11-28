@@ -909,7 +909,7 @@ static LONG g_pen_held[MUI_PEN_TOTAL];
 static int g_pixel_aspect_q8 = 256; /* I949a: pixel height over width x 256 of the opened screen mode, read once in mui_screen_open */
 /* I684b: the Workbench mode is a foreign (RTG) one; the own screen keeps that kind, planar stays planar */
 
-/* I972: the own screen's font follows the tier (mui_aa_screen_font). MUI's stock objects and the PLAIN AA backend (no
+/* I972: the own screen's font follows the tier (up_screen_font). MUI's stock objects and the PLAIN AA backend (no
  * ttengine or no Inter) draw in the screen font; without SA_Font they kept the 8 px Workbench font at 800x600. */
 static struct TextFont* g_scr_font;
 static struct TextAttr g_scr_font_attr;
@@ -939,8 +939,8 @@ static void mui_screen_font_close(void) {
 
 /* Opens the tier font for a screen of rows x cols; NULL keeps the Workbench font (256-row tier, or the font is missing). */
 static struct TextAttr* mui_screen_font_open(int rows, int cols) {
-    mui_aa_screen_font_t f;
-    if (!mui_aa_screen_font(mui_aa_font_px(rows, cols), &f)) {
+    up_screen_font_t f;
+    if (!up_screen_font(up_font_px(rows, cols), &f)) {
         return NULL;
     }
     DiskfontBase = OpenLibrary((CONST_STRPTR) "diskfont.library", 36);
@@ -1045,7 +1045,7 @@ static void mui_screen_open(const uint32_t* tokens) {
     g_pixel_aspect_q8 = 256;
     memset(&di, 0, sizeof di);
     if (mode != (ULONG)INVALID_ID && GetDisplayInfoData(NULL, (UBYTE*)&di, sizeof di, DTAG_DISP, mode) > 0) {
-        g_pixel_aspect_q8 = mui_pixel_aspect_q8((int)di.Resolution.x, (int)di.Resolution.y);
+        g_pixel_aspect_q8 = up_pixel_aspect_q8((int)di.Resolution.x, (int)di.Resolution.y);
     }
     fprintf(stderr, "selecta mui: pixel aspect %d/256 (resolution %dx%d)\n", g_pixel_aspect_q8, (int)di.Resolution.x, (int)di.Resolution.y);
     pal[0] = ((ULONG)MUI_PEN_TOTAL << 16) | 0u;
@@ -1077,7 +1077,7 @@ static void mui_screen_open(const uint32_t* tokens) {
         struct DrawInfo* dri = GetScreenDrawInfo(g_scr);
         int dri_q8 = 256;
         if (dri != NULL) {
-            dri_q8 = mui_pixel_aspect_q8((int)dri->dri_Resolution.X, (int)dri->dri_Resolution.Y);
+            dri_q8 = up_pixel_aspect_q8((int)dri->dri_Resolution.X, (int)dri->dri_Resolution.Y);
             FreeScreenDrawInfo(g_scr, dri);
         }
         fprintf(stderr, "mui aspect dri=%d displayinfo=%d mode=0x%08lx\n", dri_q8, g_pixel_aspect_q8, (unsigned long)GetVPModeID(&g_scr->ViewPort));
@@ -1224,7 +1224,7 @@ static const char* mui_str_utf8(Object* str, char* buf, size_t cap) {
  * extras, doors, toolbar, crumbs) is a Selecta_AAButton (mui_aabtn_class.c): flat rounded face in the role and state token
  * colour, baked Lucide icon, antialiased caption. alt_key names a second icon shown after UPA_Button_Alt (play/pause).
  * icon_only buttons (dense rows) draw no caption so their row fits the smallest screen; the label stays the ShortHelp.
- * weight 100 shares the row, 0 sizes the button to its contents. Sizes come from mui_aa_metrics. */
+ * weight 100 shares the row, 0 sizes the button to its contents. Sizes come from up_metrics. */
 static Object* mui_make_button_ex(const char* label, const char* widest, const char* icon_key, const char* alt_key, LONG id, LONG weight, int icon_only, int role, int align, int fixed_w, int fixed_h) {
     mui_aabtn_spec sp;
     sp.caption = label;
@@ -1644,7 +1644,7 @@ static Object* mui_player_group(mui_state* s) {
         uint32_t sw, sh;
         int laced;
         mui_screen_size(&sw, &sh, &laced);
-        mui_player_band(&band, mui_screen_compact() ? 1u : 0u, g_pixel_aspect_q8, sw, (uint32_t)mui_aa_font_px((int)mui_layout_rows(sh, laced), (int)sw)); /* I949d, I973a */
+        mui_player_band(&band, mui_screen_compact() ? 1u : 0u, g_pixel_aspect_q8, sw, (uint32_t)up_font_px((int)mui_layout_rows(sh, laced), (int)sw)); /* I949d, I973a */
     }
     g = mui_aapanel(MUI_AA_PANEL_SURFACE, 0);
     bar = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_Group_Spacing, (ULONG)band.gap, TAG_DONE);
@@ -1970,11 +1970,11 @@ static void mui_close_spacer_sync(mui_state* s) {
 
 /* I1371: the gap between the buttons of one tool row. A plain MUI group takes its spacing from the MUI preferences (16 px with the UP-MCC
  * theme), so the 7 buttons of a row were 96 px wider than the design: the main page asked 515 px and the open ladder refused step 0 on an
- * 800 px screen. Buttons inside a card sit one spacing unit apart (mui_aa_panel_gap, role Raised), the same rule the card layout hook applies
+ * 800 px screen. Buttons inside a card sit one spacing unit apart (up_panel_gap, card level), the same rule the card layout hook applies
  * to the children it lays out itself. */
 static LONG mui_tool_row_gap(void) {
     int gx, gy;
-    mui_aa_panel_gap(g_tokens, (int)g_pixel_aspect_q8, MUI_AA_PANEL_RAISED, &gx, &gy);
+    up_panel_gap(mui_aa_panel_spacing(g_tokens), (int)g_pixel_aspect_q8, 0, &gx, &gy);
     return (LONG)gx;
 }
 

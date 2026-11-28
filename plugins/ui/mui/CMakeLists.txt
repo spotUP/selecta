@@ -2,8 +2,8 @@
 # so host tests reach them; the plugin entry (mui_ui.c, the only file that will include MUI headers) is registered
 # with the shell on the Amiga only, as sel_add_plugin does for text_ui and desktop_ui.
 add_library(mui_map STATIC map/mui_style.c map/mui_wait.c map/mui_probe.c map/mui_menu.c map/mui_layout.c map/mui_controls.c map/mui_list.c map/mui_views.c map/mui_sidebar.c map/mui_canvas.c map/mui_viz.c map/mui_copper.c map/mui_drop.c map/mui_p8.c map/mui_sources.c map/mui_pens.c map/mui_screen.c map/mui_route.c map/mui_tiles.c map/mui_overlay.c map/mui_aatagmap.c map/mui_iconmap.c map/mui_text.c map/mui_drill.c map/mui_grid_art.c map/mui_theme.c map/mui_icons.c)
-# I1490b S-a: map/mui_theme.c and map/mui_icons.c are the Selecta copies (same symbols, listed before sel_mcc_static so the linker never pulls the package members; S-e deletes the package).
-# I685c/I685e4: aa, aatip, theme and icons (with the baked Lucide table) live in plugins/shared/mcc (sel_mcc_static); the
+# I1490b S-a: map/mui_theme.c and map/mui_icons.c are the Selecta copies (same symbols, listed before sel_mcc_static so the linker never pulls the package members; UPMCC-RESYNC replaced the package with third_party/up-mcc).
+# I685c/I685e4: aa, aatip, theme and icons (with the baked Lucide table) live in up-mcc, third_party/up-mcc (sel_mcc_static); the
 # package references no mui_map symbol, so only this side links the other.
 target_link_libraries(mui_map PUBLIC selecta_uimodel selecta_gui sel_mcc_static selecta_shared_source)
 target_include_directories(mui_map PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/map" PRIVATE "${PROJECT_SOURCE_DIR}/include")
@@ -15,8 +15,12 @@ target_include_directories(sel_plugin_mui_ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR
 target_link_libraries(sel_plugin_mui_ui PUBLIC mui_map)
 # I1305c: the sdk-isolation compile of mui_ui.c clears every include directory, but mui_map.h includes "mui_aa.h" (a class package
 # header under plugins/shared, an allowed root); give that compile the package roots sel_mcc_static exports (src/map, src, include).
-target_include_directories(sel_sdkcheck_mui_ui PRIVATE "${PROJECT_SOURCE_DIR}/plugins/shared/mcc/include" "${PROJECT_SOURCE_DIR}/plugins/shared/mcc/src"
-  "${PROJECT_SOURCE_DIR}/plugins/shared/mcc/src/map" "${PROJECT_SOURCE_DIR}/plugins/shared/mcc/src/class" "${CMAKE_CURRENT_SOURCE_DIR}/map")
+target_include_directories(sel_sdkcheck_mui_ui PRIVATE "${SELECTA_UPMCC_DIR}/include" "${SELECTA_UPMCC_DIR}/src"
+  "${SELECTA_UPMCC_DIR}/src/map" "${SELECTA_UPMCC_DIR}/src/class" "${CMAKE_CURRENT_SOURCE_DIR}/map")
+# UPMCC-RESYNC: the plugin gets UP_MCC_STATIC_CTORS from sel_mcc_static (PUBLIC); without it up.h takes the client inline path, which
+# clashes with mui_ui.c's MUI macros. The isolation compile must see the same up.h branch and C standard as the real one.
+target_compile_definitions(sel_sdkcheck_mui_ui PRIVATE UP_MCC_STATIC_CTORS)
+target_compile_features(sel_sdkcheck_mui_ui PRIVATE c_std_11) # up-mcc headers use _Static_assert, as sel_mcc_static (PUBLIC c_std_11)
 if(SEL_AMIGA)
   # libmui.a (toolchain) holds the out-of-line varargs MUI_NewObject the ApplicationObject/End idiom needs (I508).
   target_link_libraries(sel_plugin_mui_ui PUBLIC mui)

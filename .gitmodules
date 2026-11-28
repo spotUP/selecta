@@ -4,3 +4,6 @@
 [submodule "third_party/libopenmpt"]
 	path = third_party/libopenmpt
 	url = https://github.com/OpenMPT/openmpt
+[submodule "third_party/up-mcc"]
+	path = third_party/up-mcc
+	url = https://github.com/spotUP/up-mcc

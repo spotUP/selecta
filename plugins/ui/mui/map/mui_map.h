@@ -125,7 +125,7 @@ typedef struct mui_player_band_t {
     uint32_t slider_h;    /* slider box height in rows */
     uint32_t text_h;      /* clock/length text box height in rows */
 } mui_player_band_t;
-/* bar_w: the screen (window) width in px; font_px: mui_aa_font_px of the screen. Counts mui_player_bar_builds. */
+/* bar_w: the screen (window) width in px; font_px: up_font_px of the screen. Counts mui_player_bar_builds. */
 void mui_player_band(mui_player_band_t* out, uint32_t compact, int aspect_q8, uint32_t bar_w, uint32_t font_px);
 /* Vertical centre (rows from the bar top) of a child of height child_h in the bar: every child of the bar returns the same value +-1. */
 uint32_t mui_player_centre_y(const mui_player_band_t* pb, uint32_t child_h);
@@ -147,11 +147,11 @@ typedef struct mui_np_page_plan_t {
     uint32_t heading_h, top_h, tabs_h, page_h; /* the four stacked parts; page_h = tallest tab page */
     uint32_t min_h;
 } mui_np_page_plan_t;
-/* m: metrics of the screen (mui_aa_metrics_aspect); main_w: main column width in px (the art never takes more than a third of it). */
-void mui_np_page_plan(const mui_aa_metrics_t* m, uint32_t main_w, mui_np_page_plan_t* out);
+/* m: metrics of the screen (up_metrics_aspect); main_w: main column width in px (the art never takes more than a third of it). */
+void mui_np_page_plan(const up_metrics_t* m, uint32_t main_w, mui_np_page_plan_t* out);
 uint32_t mui_np_page_plans(void); /* sentinel: plans computed since start */
 
-/* I949e2: height of an art frame width px wide so it is square on screen: width x 256 / aspect (mui_aa_rows). The player art is
+/* I949e2: height of an art frame width px wide so it is square on screen: width x 256 / aspect (up_rows). The player art is
  * MUI_PLAYER_ART_PX wide, the detail art MUI_DETAIL_ART_PX. 256 (square pixels) gives the width. */
 #define MUI_DETAIL_ART_PX 64
 uint32_t mui_art_height(uint32_t width, int aspect_q8);
