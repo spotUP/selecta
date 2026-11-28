@@ -33,6 +33,11 @@ function(_sel_submodule_dir VAR REL MARKER)
     endif()
   endif()
   set(${VAR} "${_dir}" CACHE PATH "Source tree of the ${REL} submodule")
+  # UPMCC-RESYNC: a -D${VAR}=<other tree> stays in the cache; once this tree has its own copy, build that one, never a stale outside tree.
+  if(EXISTS "${_own}/${MARKER}" AND NOT "${${VAR}}" STREQUAL "${_own}")
+    message(WARNING "${VAR} pointed at ${${VAR}}; ${REL} is populated here, so using ${_own}")
+    set(${VAR} "${_own}" CACHE PATH "Source tree of the ${REL} submodule" FORCE)
+  endif()
 endfunction()
 
 # Called where a submodule is used (not every build uses both).

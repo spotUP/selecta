@@ -43,6 +43,9 @@ target_include_directories(sel_mcc_static PUBLIC "${MCC_DIR}/include" "${MCC_DIR
 target_link_libraries(sel_mcc_static PUBLIC selecta_uimodel selecta_gui)
 # The classes are linked in: every UP_New* call (the plugin's too) goes to the static constructor, not MUI_NewObject on a .mcc on disk.
 target_compile_definitions(sel_mcc_static PUBLIC UP_MCC_STATIC_CTORS)
+# up-mcc's headers use _Static_assert (C11), which -std=c99 -pedantic rejects. PUBLIC, so every Selecta target that includes them
+# (mui_ui, mui_map, tests) is compiled as C11 too; the rest of Selecta stays C99.
+target_compile_features(sel_mcc_static PUBLIC c_std_11)
 if(SEL_AMIGA)
   target_link_libraries(sel_mcc_static PUBLIC mui)
 endif()
