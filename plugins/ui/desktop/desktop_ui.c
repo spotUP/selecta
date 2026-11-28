@@ -5728,25 +5728,63 @@ static void queue_groups_sync(desk* d) {
     d->qg.valid = 1;
 }
 
-/* LIST-FILTERS-D4F7b: the Queue filter field right of the four buttons. */
-static sel_gui_rect queue_find_rect(desk* d, sel_gui_rect mn) {
-    sel_gui_rect b = queue_btn_rect(d, mn, QUEUE_BUTTONS - 1u);
-    return rect_of(b.x + b.w + lpx(d, QUEUE_BTN_GAP), b.y, lpx(d, 240), b.h);
-}
-
 /* VIEWSW-D4F7: the List / Grid / Cover Flow chooser of the collection pages (I1388L-VIEW) right of the Queue filter field; the
  * Queue uses the same saved style (d->col_view, ui.collection_view) and the same tile renderers. */
 static int queue_view_shown(const desk* d) {
     return d->queue_page && d->page == SEL_UIM_PG_QUEUE && sel_engine_state(d->engine)->queue_count > 0u;
 }
 
+/* I1557: the button row's free span, right of the last button to the content edge. The filter field and the chooser share it. */
+static void queue_tool_span(desk* d, sel_gui_rect mn, int32_t* left, int32_t* right) {
+    sel_gui_rect b = queue_btn_rect(d, mn, QUEUE_BUTTONS - 1u);
+    *left = b.x + b.w + lpx(d, QUEUE_BTN_GAP);
+    *right = mn.x + mn.w - lpx(d, HOME_MARGIN);
+}
+
+/* I1557: 1 when a filter field one button wide plus the icon-only chooser do not fit that span. Both then move up to the right
+ * end of the title row, Spotify's header (as I1550-KEYS moved the collection chooser up to the Back row). */
+static int queue_tools_up(desk* d, sel_gui_rect mn) {
+    int32_t left, right;
+    queue_tool_span(d, mn, &left, &right);
+    return right - (queue_view_shown(d) ? lib_style_icons_w(d) + lpx(d, LIB_STYLE_TAB_GAP) : 0) - left < lpx(d, QUEUE_BTN_W);
+}
+
+/* I1557: y of a button-high control centred on the "Queue" title (draw_queue draws the title 16 below the pane top). */
+static int32_t queue_title_ctl_y(desk* d, sel_gui_rect mn) {
+    return mn.y + lpx(d, 16) + (lpx(d, page_title_h(d)) - lpx(d, QUEUE_BTN_H)) / 2;
+}
+
+static sel_gui_rect queue_style_rect(desk* d, sel_gui_rect mn, uint32_t i);
+
+/* LIST-FILTERS-D4F7b: the Queue filter field right of the four buttons. I1557: it ends left of the chooser, never past the
+ * content edge (Johan 2026-11-28: the chooser drew over "Filter this list"); on a narrow pane both sit on the title row. */
+static sel_gui_rect queue_find_rect(desk* d, sel_gui_rect mn) {
+    sel_gui_rect b = queue_btn_rect(d, mn, 0u);
+    int32_t left, right, w = lpx(d, 240);
+    queue_tool_span(d, mn, &left, &right);
+    if (queue_view_shown(d)) {
+        right = queue_style_rect(d, mn, 0u).x - lpx(d, LIB_STYLE_TAB_GAP);
+    }
+    if (queue_tools_up(d, mn)) { /* right-aligned, clear of the title over button 0 */
+        left = queue_btn_rect(d, mn, 1u).x;
+        w = w < right - left ? w : right - left;
+        return rect_of(right - (w > 0 ? w : 0), queue_title_ctl_y(d, mn), w > 0 ? w : 0, b.h);
+    }
+    w = w < right - left ? w : right - left;
+    return rect_of(left, b.y, w > 0 ? w : 0, b.h);
+}
+
 static int queue_tiles_on(const desk* d) {
     return queue_view_shown(d) && d->col_view != 0u;
 }
 
+/* VIEWSW-D4F7, I1557: the chooser, icon-only (page_style_rect) at the right end of the button row or, on a narrow pane, of the
+ * title row. It is laid out from the content edge first and the filter field takes what is left, so they never meet. */
 static sel_gui_rect queue_style_rect(desk* d, sel_gui_rect mn, uint32_t i) {
-    sel_gui_rect f = queue_find_rect(d, mn);
-    return page_style_rect(d, f.x + f.w + lpx(d, LIB_STYLE_TAB_GAP), mn.x + mn.w - lpx(d, HOME_MARGIN), f.y, f.h, i);
+    sel_gui_rect b = queue_btn_rect(d, mn, 0u);
+    int32_t left, right;
+    queue_tool_span(d, mn, &left, &right);
+    return page_style_rect(d, right, right, queue_tools_up(d, mn) ? queue_title_ctl_y(d, mn) : b.y, b.h, i);
 }
 
 static void draw_queue_tiles(desk* d, sel_gui_rect mn);
