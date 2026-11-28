@@ -60,9 +60,10 @@ static const sel_uim_side_kind TUI_SIDE_KIND_CHIPS = SEL_UIM_SIDE_CHIPS;
 enum { TUI_INFO_NONE = 0, TUI_INFO_NOWPLAYING = 1, TUI_INFO_SONGINFO = 2 };
 
 #define TUI_MENU_MAX 10u
+#define TUI_PGV_MAX 64u /* I1388L: Collection page lines a Grid or Cover Flow draw holds */
 
 /* Menu items (I1190): the song menu in sel_uim_song_menu_label order, the playlist menu, and the playlist picker. */
-enum { MN_PLAY, MN_NEXT, MN_QUEUE, MN_ADDPL, MN_REMOVE, MN_RENAME, MN_DELETE, MN_NEWFOLDER, MN_NEWPL, MN_PLPICK, MN_SRCPICK, MN_QUIT, MN_LOGOUT, MN_LINK, MN_UNLINK, MN_SAVE };
+enum { MN_PLAY, MN_NEXT, MN_QUEUE, MN_ADDPL, MN_REMOVE, MN_RENAME, MN_DELETE, MN_NEWFOLDER, MN_NEWPL, MN_PLPICK, MN_SRCPICK, MN_QUIT, MN_LOGOUT, MN_LINK, MN_UNLINK, MN_SAVE, MN_RATE, MN_RATEPICK };
 
 typedef struct tui {
     sel_engine* engine;
@@ -128,6 +129,7 @@ typedef struct tui {
     uint32_t dot_rows, phase_points; /* I104d sentinels */
     uint32_t cmdline_runs, palette_opens; /* T28 sentinels */
     uint32_t lib_opens, lib_searches;      /* T98 sentinels */
+    uint32_t ssort, pg_view;               /* I1388L: search results sorted by rating (0 Relevance); a Collection page as 0 List, 1 Grid, 2 Cover Flow */
     uint32_t sfacets, ssrc;                /* I1456: search chips on, bit sets (facets Songs 1 Albums 2 Artists 4; one bit per From section in order); 0 = All */
     uint32_t expand_seen;                  /* I285v: engine expand_runs the page was opened for */
     uint32_t folder_opens;                 /* T83 sentinel: openings of the playlist folder tree */
@@ -748,6 +750,22 @@ static const char* tui_drill_find_of(const tui* u, const sel_collection_page* pg
 
 /* Line `i` of a Collection page (the shelf rows in shelf order, then the songs); 0 past the end. `tile` is set when Enter on the line
  * opens another page, `song` points at the song key when it is a song line. */
+/* I1388L: a rating 0..5 as five ASCII marks, '*' set and '.' empty. */
+static const char* tui_marks(uint32_t stars, char out[6]) {
+    uint32_t i;
+    for (i = 0; i < 5u; i++) {
+        out[i] = i < stars ? '*' : '.';
+    }
+    out[5] = '\0';
+    return out;
+}
+
+/* I1388L: the view rows the engine publishes a rating on (queue entries, song rows of search and Home). */
+static int tui_row_rated(const sel_view_row* r) {
+    return r->kind == (uint32_t)SEL_ROW_QUEUE ||
+           (r->kind == (uint32_t)SEL_ROW_HOME && r->key != NULL && r->album == 0u && r->composer == 0u && r->item_kind == 0u);
+}
+
 static int tui_coll_line(const sel_collection_page* pg, const sel_uim_briefs* briefs, uint32_t i, char* buf, size_t cap,
                          sel_uim_tile* tile, const char** song, const char* find) {
     uint32_t s, k;
@@ -808,6 +826,12 @@ static int tui_coll_line(const sel_collection_page* pg, const sel_uim_briefs* br
         }
         i -= pg->shelf_n[s];
     }
+    if (pg->order != NULL) { /* I1388L: shown position -> stored row through the engine's sort and filter order */
+        if (i >= pg->shown) {
+            return 0;
+        }
+        i = pg->order[i];
+    }
     r = pg->rows;
     if (pg->order != NULL) { /* LIST-FILTERS-D4F7d: the shown position maps to the stored row, so a filtered or sorted list plays the row picked */
         if (i >= pg->shown) {
@@ -818,12 +842,13 @@ static int tui_coll_line(const sel_collection_page* pg, const sel_uim_briefs* br
     for (k = 0; r != NULL && k < pg->songs && *r != '\0'; k++) {
         const char* plays = r + strlen(r) + 1u;
         if (k == i) {
+            char mk[6];
             const char* base = strrchr(r, '/');
             const char* title = sel_uim_briefs_title(briefs, pg, k); /* I1306: the catalogued title, else the file name */
             const char* name = title != NULL ? title : base != NULL ? base + 1 : r;
             char tidy[256];
             sel_uim_tidy_title(name, tidy, sizeof tidy); /* I1387 */
-            snprintf(buf, cap, "%s  %s plays", tidy, plays);
+            snprintf(buf, cap, "%s  %s plays  %s", tidy, plays, tui_marks(pg->stars != NULL ? pg->stars[k] : 0u, mk));
             *song = r;
             return 1;
         }
@@ -1011,10 +1036,40 @@ static int tui_lf_step(tui* u, const char* action) {
 }
 
 /* Keys of an open page. Returns 1 when the page took the key. */
+static void tui_page_song_menu(tui* u, const char* key, const char* title);
+
 static int tui_page_key(tui* u, const txt_key* k) {
     uint32_t n = tui_page_count(u, sel_engine_state(u->engine));
+    const sel_collection_page* cp = u->pg == TUI_PAGE_COLLECTION ? sel_engine_state(u->engine)->collection : NULL;
+    int songs = cp != NULL && cp->songs > 0u && cp->drill != (uint32_t)SEL_DRILL_PAGE_ROOT && cp->drill != (uint32_t)SEL_DRILL_PAGE_GROUPS;
     if (k->mods != 0) {
         return 0;
+    }
+    if (k->code == 'z' && songs) { /* I1388L: Sort cycles Custom Order, Title, Rating (highest first), the desktop Sort button */
+        static const char* const lab[] = {"Custom Order", "Title", "Rating"};
+        uint32_t next = cp->sort == (uint32_t)SEL_COLL_SORT_CUSTOM ? (uint32_t)SEL_COLL_SORT_TITLE
+                      : cp->sort == (uint32_t)SEL_COLL_SORT_TITLE ? (uint32_t)SEL_COLL_SORT_RATING : (uint32_t)SEL_COLL_SORT_CUSTOM;
+        char line[160];
+        snprintf(line, sizeof line, "COLLECTION_VIEW \"%s\" %u%s", cp->filter, (unsigned)next, next == (uint32_t)SEL_COLL_SORT_RATING ? " 1" : "");
+        tui_send(u, line);
+        u->pg_cur = 0u;
+        snprintf(u->cmd.status, sizeof u->cmd.status, "Sort: %s", lab[next == (uint32_t)SEL_COLL_SORT_RATING ? 2 : next == (uint32_t)SEL_COLL_SORT_TITLE ? 1 : 0]);
+        return 1;
+    }
+    if (k->code == 'y' && cp != NULL) { /* I1388L: the view switch on a Collection page (the desktop col_view) */
+        static const char* const lab[] = {"List", "Grid", "Cover Flow"};
+        u->pg_view = (u->pg_view + 1u) % 3u;
+        snprintf(u->cmd.status, sizeof u->cmd.status, "View: %s", lab[u->pg_view]);
+        return 1;
+    }
+    if (k->code == 'w' && songs) { /* I1388L: the song menu on a Collection song line: rate without playing it */
+        char buf[300];
+        sel_uim_tile tile;
+        const char* song = NULL;
+        if (tui_coll_line(cp, &u->brf, u->pg_cur, buf, sizeof buf, &tile, &song, tui_drill_find_of(u, cp)) && song != NULL) {
+            tui_page_song_menu(u, song, buf);
+        }
+        return 1;
     }
     if (k->code == TXT_KEY_UP || k->code == 'k') {
         u->pg_cur -= u->pg_cur > 0u;
@@ -1164,6 +1219,11 @@ static const sel_view_state* tui_search_view(tui* u) {
 static int tui_search_chip_key(tui* u, const txt_key* k) {
     const sel_view_state* v = tui_search_view(u);
     uint32_t chip;
+    if (v != NULL && u->pg == TUI_PAGE_NONE && u->cmd_mode == 0 && k->mods == 0 && k->code == 'z') { /* I1388L: the desktop search Sort toggle */
+        u->ssort = !u->ssort;
+        snprintf(u->cmd.status, sizeof u->cmd.status, "Sort: %s", u->ssort ? "Rating" : "Relevance");
+        return 1;
+    }
     if (v == NULL || u->pg != TUI_PAGE_NONE || u->cmd_mode != 0 || k->mods != 0 || k->code < '0' || k->code > '9') {
         return 0;
     }
@@ -1179,18 +1239,39 @@ static int tui_search_chip_key(tui* u, const txt_key* k) {
     return 1;
 }
 
+/* I1388L: the drawn order of the result rows: identity, or with Sort: Rating a stable sort of each heading's run, highest rating first
+ * (the desktop search sort). Headings keep their places, so the fold and chip helpers still read drawn positions. */
+static void tui_search_order(const tui* u, const sel_view_state* v, uint32_t idx[SEL_VIEW_WINDOW_MAX]) {
+    uint32_t i, j, n = v->row_n < SEL_VIEW_WINDOW_MAX ? v->row_n : SEL_VIEW_WINDOW_MAX;
+    for (i = 0; i < n; i++) {
+        idx[i] = i;
+        if (!u->ssort || v->rows[i].kind == (uint32_t)SEL_ROW_HEADING) {
+            continue;
+        }
+        for (j = i; j > 0u && v->rows[idx[j - 1u]].kind != (uint32_t)SEL_ROW_HEADING && v->rows[idx[j - 1u]].stars < v->rows[i].stars; j--) {
+            idx[j] = idx[j - 1u];
+        }
+        idx[j] = i;
+    }
+}
+
 /* Up or Down in the search results: the cursor goes to the next row a fold leaves visible. 0 when the action is not a one-row step. */
 static int tui_search_step(tui* u, const char* action) {
     const sel_view_state* v = tui_search_view(u);
     int dir = strcmp(action, "VIEW_CURSOR +1") == 0 ? 1 : strcmp(action, "VIEW_CURSOR -1") == 0 ? -1 : 0;
-    int64_t at;
+    int64_t at, pos = 0;
+    uint32_t idx[SEL_VIEW_WINDOW_MAX];
     if (v == NULL || dir == 0 || v->cursor < v->window_start) {
         return 0;
     }
-    for (at = (int64_t)(v->cursor - v->window_start) + dir; at >= 0 && at < (int64_t)v->row_n; at += dir) {
+    tui_search_order(u, v, idx);
+    while (pos < (int64_t)v->row_n && idx[pos] != v->cursor - v->window_start) {
+        pos++;
+    }
+    for (at = pos + dir; at >= 0 && at < (int64_t)v->row_n; at += dir) {
         if (!sel_uim_search_row_folded(v->rows, v->row_n, (uint32_t)at) && !sel_uim_search_row_hidden(v->rows, v->row_n, (uint32_t)at, u->sfacets, u->ssrc)) {
             char buf[48];
-            snprintf(buf, sizeof buf, "VIEW_CURSOR %u", (unsigned)(v->window_start + (uint32_t)at));
+            snprintf(buf, sizeof buf, "VIEW_CURSOR %u", (unsigned)(v->window_start + idx[at]));
             tui_send(u, buf);
             break;
         }
@@ -1217,7 +1298,9 @@ static int tui_search_fold_enter(tui* u) {
 static void tui_search_draw(tui* u, const sel_state* s, uint32_t width) {
     const sel_view_state* v = s->view;
     uint32_t i, y = 3u, rows = tui_main_rows(u), head = 0, have_head = 0, x = 1u, nf = sel_uim_search_from_n(v->rows, v->row_n);
+    uint32_t idx[SEL_VIEW_WINDOW_MAX];
     char buf[300];
+    tui_search_order(u, v, idx);
     for (i = 0; i < 4u + nf && x < width; i++) { /* the chip row: [Name] is on, the digit is the key */
         int on = i == 0u ? u->sfacets == 0u && u->ssrc == 0u : i < 4u ? (u->sfacets >> (i - 1u) & 1u) != 0u : (u->ssrc >> (i - 4u) & 1u) != 0u;
         char nm[40];
@@ -1235,7 +1318,7 @@ static void tui_search_draw(tui* u, const sel_state* s, uint32_t width) {
     }
     for (i = 0; i <= v->row_n && y - 3u < rows; i++) {
         int end = i == v->row_n;
-        const sel_view_row* r = end ? NULL : &v->rows[i];
+        const sel_view_row* r = end ? NULL : &v->rows[idx[i]];
         if ((end || r->kind == SEL_ROW_HEADING) && have_head) {
             uint32_t n = sel_uim_search_section_rows(v->rows, v->row_n, head);
             if (n > SEL_UIM_SEARCH_FOLD_ROWS) {
@@ -1262,7 +1345,7 @@ static void tui_search_draw(tui* u, const sel_state* s, uint32_t width) {
             continue;
         }
         {
-            int at = v->window_start + i == v->cursor;
+            int at = v->window_start + idx[i] == v->cursor;
             txt_style st = tui_style(u, at ? TXT_ROLE_CURSOR : r->kind == SEL_ROW_HEADING ? TXT_ROLE_LABEL : TXT_ROLE_FILE);
             tui_pfill(u, 0, y, width, 1, ' ', st);
             if (r->kind == SEL_ROW_HEADING) {
@@ -1274,11 +1357,18 @@ static void tui_search_draw(tui* u, const sel_state* s, uint32_t width) {
                     snprintf(buf, sizeof buf, SEL_UIM_AUTHOR_SEP "%s", r->artist);
                     tui_ptext(u, used, y, buf, width - used, at ? st : tui_style(u, TXT_ROLE_DIM));
                 }
+                if (tui_row_rated(r) && width > 30u) { /* I1388L: the stars column at the right edge */
+                    char mk[6];
+                    tui_ptext(u, width - 7u, y, " ", 1u, st);
+                    tui_ptext(u, width - 6u, y, tui_marks(r->stars, mk), 5u, st);
+                }
             }
             y++;
         }
     }
 }
+
+static void tui_styled_rows(tui* u, const sel_state* s, const sel_view_state* v, uint32_t width, uint32_t top, int prog);
 
 static void tui_page_draw(tui* u, const sel_state* s, uint32_t width) {
     char buf[320];
@@ -1342,6 +1432,29 @@ static void tui_page_draw(tui* u, const sel_state* s, uint32_t width) {
         }
         rows -= hdr;
         n = ready ? tui_page_count(u, s) : 0u;
+        if (u->pg_view != 0u && n > 0u) { /* I1388L: Grid or Cover Flow, the page lines dressed as tiles (the desktop col_view) */
+            static sel_view_row fr[TUI_PGV_MAX]; /* shortcut: a window of TUI_PGV_MAX lines around the cursor, static to spare the 68k stack */
+            static char ft[TUI_PGV_MAX][128];
+            sel_view_state fv;
+            uint32_t base = u->pg_cur / (TUI_PGV_MAX / 2u) * (TUI_PGV_MAX / 2u), m;
+            memset(&fv, 0, sizeof fv);
+            for (m = 0; m < TUI_PGV_MAX && base + m < n; m++) {
+                memset(&fr[m], 0, sizeof fr[m]);
+                if (!tui_coll_line(pg, &u->brf, base + m, ft[m], sizeof ft[m], &tile, &song, tui_drill_find_of(u, pg))) {
+                    break;
+                }
+                fr[m].kind = (uint32_t)SEL_ROW_HOME;
+                fr[m].text = ft[m];
+            }
+            fv.rows = fr;
+            fv.row_n = m;
+            fv.window_start = base;
+            fv.cursor = u->pg_cur;
+            fv.style = u->pg_view == 1u ? (uint32_t)SEL_VIEW_STYLE_GRID : (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
+            tui_styled_rows(u, s, &fv, width, 3u + hdr, 0);
+            n = 0u;
+            drawn = m;
+        }
         for (i = 0; i < n && i < rows; i++) {
             txt_style st = tui_style(u, i == u->pg_cur ? TXT_ROLE_CURSOR : TXT_ROLE_FILE);
             if (!tui_coll_line(pg, &u->brf, i, buf + 1, sizeof buf - 1u, &tile, &song, tui_drill_find_of(u, pg))) {
@@ -1422,6 +1535,7 @@ static void tui_menu_open(tui* u) {
         for (k = 0; k < (uint32_t)SEL_UIM_SONG_MENU_ITEMS; k++) {
             tui_menu_add(u, k, sel_uim_song_menu_label(k, on_queue), 0);
         }
+        tui_menu_add(u, MN_RATE, "Rate", 0); /* I1388L: rate the row without playing it */
         if (sel_uim_key_local(key)) { /* I285n2i (design section 8): a local file links to its online origin */
             tui_menu_add(u, MN_LINK, sel_uim_link_label(0), 0);
             tui_menu_add(u, MN_UNLINK, sel_uim_link_label(1), 0); /* shortcut: shown on every local row, the menu does not read the origin sticker */
@@ -1433,6 +1547,20 @@ static void tui_menu_open(tui* u) {
         snprintf(u->cmd.status, sizeof u->cmd.status, "No song or playlist under the cursor");
         return;
     }
+    u->mn_opens++;
+    u->overlay = 4;
+}
+
+/* I1388L: the menu for a Collection song line (no engine view row under it): Play Next, Add to Queue, Rate. */
+static void tui_page_song_menu(tui* u, const char* key, const char* title) {
+    u->mn_n = 0;
+    u->mn_cur = 0;
+    u->mn_id = u->mn_folder = u->mn_parent = u->mn_qid = u->mn_pending = 0;
+    snprintf(u->mn_key, sizeof u->mn_key, "%s", key);
+    snprintf(u->mn_title, sizeof u->mn_title, "%s", title);
+    tui_menu_add(u, MN_NEXT, sel_uim_song_menu_label(MN_NEXT, 0), 0);
+    tui_menu_add(u, MN_QUEUE, sel_uim_song_menu_label(MN_QUEUE, 0), 0);
+    tui_menu_add(u, MN_RATE, "Rate", 0);
     u->mn_opens++;
     u->overlay = 4;
 }
@@ -1649,6 +1777,24 @@ static void tui_menu_pick(tui* u) {
         snprintf(line, sizeof line, "PLAYLIST_ADD_SONG %u \"%s\"", (unsigned)u->mn_pl[u->mn_cur], u->mn_key);
         tui_menu_send(u, line);
         u->overlay = 0;
+        return;
+    }
+    if (act == (uint32_t)MN_RATE) { /* I1388L: the second step lists No Rating .. 5 Stars (the desktop Rate submenu) */
+        uint32_t n;
+        u->mn_n = 0;
+        u->mn_cur = 0;
+        for (n = 0; n <= 5u; n++) {
+            char lab[16];
+            snprintf(lab, sizeof lab, n == 0u ? "No Rating" : n == 1u ? "1 Star" : "%u Stars", (unsigned)n);
+            tui_menu_add(u, MN_RATEPICK, lab, n);
+        }
+        return;
+    }
+    if (act == (uint32_t)MN_RATEPICK) {
+        u->overlay = 0;
+        snprintf(line, sizeof line, "RATE %u \"%s\"", (unsigned)u->mn_pl[u->mn_cur], u->mn_key);
+        snprintf(u->cmd.status, sizeof u->cmd.status, "%s", u->mn_pl[u->mn_cur] == 0u ? "Rating removed" : "Rated");
+        tui_menu_send(u, line);
         return;
     }
     u->overlay = 0;
@@ -2463,12 +2609,12 @@ static void tui_row_acts(tui* u, uint32_t y, uint32_t width, txt_style st) {
 /* I1186: the Grid, Cover Flow and Compact library styles as text. The engine lists the flat rows of the regular style for
  * them (view.c mode_of); the text UI lays them out. Grid: cells in columns. Cover Flow: the cursor row in the middle with
  * its neighbours around it (artwork has no text form, so the cover itself is exempt). Compact: one dense line per song. */
-static void tui_styled_rows(tui* u, const sel_state* s, uint32_t width) {
-    const sel_view_state* v = s->view;
-    uint32_t rows = tui_main_rows(u), i, cur = v->cursor >= v->window_start ? v->cursor - v->window_start : 0;
+/* I1388L: `v` is the engine view or a Collection page dressed as one; its rows start at page row `top`, `prog` draws the open progress. */
+static void tui_styled_rows(tui* u, const sel_state* s, const sel_view_state* v, uint32_t width, uint32_t top, int prog) {
+    uint32_t rows = tui_main_rows(u) > top - 3u ? tui_main_rows(u) - (top - 3u) : 1u, i, cur = v->cursor >= v->window_start ? v->cursor - v->window_start : 0;
     char buf[300];
     sel_open_progress op;
-    int loading = tui_loading(u, &op);
+    int loading = prog && tui_loading(u, &op);
     if (v->style == SEL_VIEW_STYLE_GRID) {
         uint32_t cols = (width - 1u) / TUI_GRID_CELL;
         cols = cols == 0 ? 1u : cols;
@@ -2477,7 +2623,7 @@ static void tui_styled_rows(tui* u, const sel_state* s, uint32_t width) {
             int at = v->window_start + i == v->cursor;
             int playing = r->kind == SEL_ROW_QUEUE && r->id == s->queue_playing;
             txt_style st = tui_style(u, at ? TXT_ROLE_CURSOR : playing ? TXT_ROLE_PLAYING : TXT_ROLE_FILE);
-            uint32_t x = 1u + (i % cols) * TUI_GRID_CELL, y = 3u + i / cols;
+            uint32_t x = 1u + (i % cols) * TUI_GRID_CELL, y = top + i / cols;
             snprintf(buf, sizeof buf, "%c%s", playing ? '>' : ' ', r->text);
             tui_pfill(u, x, y, TUI_GRID_CELL - 1u, 1, ' ', st);
             tui_ptext(u, x, y, buf, TUI_GRID_CELL - 2u, st);
@@ -2503,10 +2649,10 @@ static void tui_styled_rows(tui* u, const sel_state* s, uint32_t width) {
             } else {
                 snprintf(buf, sizeof buf, "%*s%s", (int)(2u * dist > 8u ? 8u : 2u * dist), "", r->text);
             }
-            tui_pfill(u, 0, 3u + d, width, 1, ' ', st);
-            tui_ptext(u, 1, 3u + d, buf, width - 1u, st);
+            tui_pfill(u, 0, top + d, width, 1, ' ', st);
+            tui_ptext(u, 1, top + d, buf, width - 1u, st);
             if (loading) {
-                tui_row_prog(u, &op, (uint32_t)idx, 0, width - 1u, 3u + d, st);
+                tui_row_prog(u, &op, (uint32_t)idx, 0, width - 1u, top + d, st);
             }
         }
     } else {
@@ -2516,10 +2662,10 @@ static void tui_styled_rows(tui* u, const sel_state* s, uint32_t width) {
             int playing = r->kind == SEL_ROW_QUEUE && r->id == s->queue_playing;
             txt_style st = tui_style(u, at ? TXT_ROLE_CURSOR : playing ? TXT_ROLE_PLAYING : TXT_ROLE_FILE);
             snprintf(buf, sizeof buf, "%c%s", playing ? '>' : ' ', r->text);
-            tui_pfill(u, 0, 3u + i, width, 1, ' ', st);
-            tui_ptext(u, 1, 3u + i, buf, width - 1u, st);
+            tui_pfill(u, 0, top + i, width, 1, ' ', st);
+            tui_ptext(u, 1, top + i, buf, width - 1u, st);
             if (loading) {
-                tui_row_prog(u, &op, i, 0, width - 1u, 3u + i, st);
+                tui_row_prog(u, &op, i, 0, width - 1u, top + i, st);
             }
         }
     }
@@ -2571,7 +2717,7 @@ static void tui_pane(tui* u, const sel_state* s, uint32_t width) {
                       width - 1u, tui_style(u, TXT_ROLE_DIM));
     }
     if (tui_queue_view(v) && v->style >= SEL_VIEW_STYLE_GRID && v->style < SEL_VIEW_STYLE_COUNT) {
-        tui_styled_rows(u, s, width);
+        tui_styled_rows(u, s, s->view, width, 3u, 1);
         return;
     }
     if (v->source == SEL_VIEW_SEARCH) {
@@ -2610,10 +2756,16 @@ static void tui_pane(tui* u, const sel_state* s, uint32_t width) {
                      r->kind == SEL_ROW_DIR && strcmp(r->text, "..") != 0 ? "/" : "");
         }
         tui_pfill(u, 0, y, width, 1, ' ', st);
-        tui_ptext(u, 1, y, buf, width - 1u, st);
+        if (tui_row_rated(r) && width > 30u) { /* I1388L: the stars column at the right edge */
+            char mk[6];
+            tui_ptext(u, 1, y, buf, width - 8u, st);
+            tui_ptext(u, width - 6u, y, tui_marks(r->stars, mk), 5u, st);
+        } else {
+            tui_ptext(u, 1, y, buf, width - 1u, st);
+        }
         if (at_cursor && r->kind != SEL_ROW_NODE && r->kind != SEL_ROW_DIR && r->kind != SEL_ROW_FOLDER && r->kind != SEL_ROW_PLAYLIST &&
             r->kind != SEL_ROW_HEADING && r->kind != SEL_ROW_HOME) {
-            tui_row_acts(u, y, width, st);
+            tui_row_acts(u, y, tui_row_rated(r) && width > 30u ? width - 7u : width, st); /* I1542 actions stay left of the I1388L stars */
         }
         shown++;
     }
