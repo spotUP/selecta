@@ -100,7 +100,14 @@ public:
   bool joinable() const noexcept { return false; }
   void join() {}
   void detach() {}
+  static unsigned hardware_concurrency() noexcept { return 1; } /* psycle's Player then takes its single-thread path */
 };
+/* universalis/stdlib/thread.hpp aliases std::this_thread; nothing else runs, so waiting is a no-op */
+namespace this_thread {
+inline void yield() noexcept {}
+template <class D> void sleep_for(const D&) {}
+template <class T> void sleep_until(const T&) {}
+} // namespace this_thread
 #endif /* SEL_NOTHREADS_H */
 #endif
 } // namespace std
