@@ -169,8 +169,8 @@ void mui_columns_format(uint32_t breakpoint, char* out, size_t cap, int aspect_q
     uint8_t cols[MUI_COL_COUNT];
     uint32_t i, n = mui_columns_for(breakpoint, cols);
     size_t used = 0;
-    mui_aa_list_t lm;
-    mui_aa_list_metrics(13, aspect_q8, &lm); /* I667i: 8 px between a divider and the text on each side (design 3.6) */
+    up_list_t lm;
+    up_list_metrics(13, aspect_q8, &lm); /* I667i: 8 px between a divider and the text on each side (design 3.6) */
     out[0] = '\0';
     for (i = 0; i < n; i++) {
         int w = k_col_weight[cols[i]];
@@ -181,7 +181,7 @@ void mui_columns_format(uint32_t breakpoint, char* out, size_t cap, int aspect_q
         if (last) {
             put = snprintf(out + used, cap - used, "%s", w > 0 ? ws : "");
         } else {
-            put = snprintf(out + used, cap - used, "%s%sDELTA=%d BAR,", w > 0 ? ws : "", w > 0 ? " " : "", mui_aa_list_delta(&lm));
+            put = snprintf(out + used, cap - used, "%s%sDELTA=%d BAR,", w > 0 ? ws : "", w > 0 ? " " : "", up_list_delta(&lm));
         }
         if (put < 0 || (size_t)put >= cap - used) {
             out[used] = '\0';

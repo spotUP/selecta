@@ -21,7 +21,7 @@ cmake -S . -B build/amiga -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/amiga-68020.cmak
 cmake --build build/amiga
 ```
 
-Amiga build prerequisites (outside the repo, checked at configure time by `cmake/amiga-68020.cmake`): bebbo amiga-gcc, built with the MUI 3.8 SDK so that `ndk-include/libraries/mui.h`, `proto/muimaster.h`, `clib/muimaster_protos.h` and `lib/libmui.a` exist under `<AMIGA_GCC_ROOT>/m68k-amigaos` (rebuild amiga-gcc with `SDK=mui`, or copy the SDK files there; the MUI headers carry no redistribution grant, so they are not vendored). Set `AMIGA_GCC_ROOT` if the toolchain is not in `~/opt/amiga` or `/opt/amiga`. Build the packaged targets with `cmake --build build/amiga --target selecta up_mcc_dist`.
+Amiga build prerequisites (outside the repo, checked at configure time by `cmake/amiga-68020.cmake`): bebbo amiga-gcc, built with the MUI 3.8 SDK so that `ndk-include/libraries/mui.h`, `proto/muimaster.h`, `clib/muimaster_protos.h` and `lib/libmui.a` exist under `<AMIGA_GCC_ROOT>/m68k-amigaos` (rebuild amiga-gcc with `SDK=mui`, or copy the SDK files there; the MUI headers carry no redistribution grant, so they are not vendored). Set `AMIGA_GCC_ROOT` if the toolchain is not in `~/opt/amiga` or `/opt/amiga`. Build the packaged target with `cmake --build build/amiga --target selecta`; the UP-MCC class package is built and released by its own repo (spotUP/up-mcc, submodule third_party/up-mcc).
 
 With `vamos` installed, reconfigure `build/host` after the Amiga build and the `amiga-roundtrip` test runs the 68k binary. Render a song to a WAV and play it on the Mac:
 

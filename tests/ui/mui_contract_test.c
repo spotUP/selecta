@@ -1415,15 +1415,15 @@ static void test_panes(void) {
  * the main slot minimum. Square pixels (256, a user-chosen laced screen): art 64x64 and the plan still fits a 256-row screen's main
  * height. The plan moves the output: a wider main column or a taller pixel changes the art. */
 static void test_np_page_plan(void) {
-    mui_aa_metrics_t m;
+    up_metrics_t m;
     mui_np_page_plan_t tall, sq, narrow;
     uint32_t before = mui_np_page_plans();
-    mui_aa_metrics_aspect(0, 512, &m);
+    up_metrics_aspect(0, 512, &m);
     mui_np_page_plan(&m, 436u, &tall);
     CHECK(tall.art_w == 64u && tall.art_h == 32u, "tall art %ux%u, not 64x32", (unsigned)tall.art_w, (unsigned)tall.art_h);
     CHECK(tall.min_h <= (uint32_t)MUI_NP_PAGE_BUDGET_H, "compact page needs %u rows, budget %u", (unsigned)tall.min_h, (unsigned)MUI_NP_PAGE_BUDGET_H);
     CHECK(tall.next_rows == 3u && tall.text_rows == 4u && tall.min_h == tall.heading_h + tall.top_h + tall.tabs_h + tall.page_h, "plan parts do not add up");
-    mui_aa_metrics_aspect(0, 256, &m);
+    up_metrics_aspect(0, 256, &m);
     mui_np_page_plan(&m, 436u, &sq);
     CHECK(sq.min_h <= (uint32_t)MUI_NP_PAGE_BUDGET_H && sq.art_h >= 32u && sq.art_w <= 64u, "square plan art %ux%u min_h %u over budget %u", (unsigned)sq.art_w, (unsigned)sq.art_h, (unsigned)sq.min_h, (unsigned)MUI_NP_PAGE_BUDGET_H);
     mui_np_page_plan(&m, 90u, &narrow);
@@ -2706,7 +2706,7 @@ static void test_aacheck(void) {
     const char* src = ui_source();
     txt_theme th;
     uint32_t i, checks = 0, face, text;
-    mui_aa_metrics_t m;
+    up_metrics_t m;
     const char* br;
     const char* key = "r->ui == (uint32_t)SEL_UIM_PREF_CHECK) {\n        o = ";
     for (i = 0; i < sel_uim_pref_row_count(); i++) {
@@ -2731,16 +2731,16 @@ static void test_aacheck(void) {
     mui_aa_button_rgb(th.token, MUI_AA_ROLE_TOGGLE, MUI_AA_DISABLED, &face, &text);
     CHECK(text == th.token[SEL_GUI_TOKEN_TEXT_DISABLED], "disabled check ink %06X", (unsigned)text);
     CHECK(mui_icon_body(mui_icon_id("check"), 18) != NULL, "check icon missing");
-    mui_aa_metrics(13, &m);
+    up_metrics(13, &m);
     CHECK(m.check_px == 16, "box edge %d, design says 16", m.check_px);
-    mui_aa_metrics(0, &m);
+    up_metrics(0, &m);
     CHECK(m.check_px > 0 && m.check_px <= m.height, "tier S box %d does not fit height %d", m.check_px, m.height);
     {
         /* I667b-3: the paint plan the class executes (class source calls it), checked against the desktop d_checkbox. */
         mui_aa_check_op_t op[MUI_AA_CHECK_OPS];
         uint32_t calls = mui_aa_state_calls();
         int n;
-        mui_aa_metrics(13, &m);
+        up_metrics(13, &m);
         n = mui_aa_check_plan(th.token, &m, MUI_AA_NORMAL, op);
         CHECK(mui_aa_state_calls() > calls, "plan did not run the shared colour path");
         CHECK(n == 3 && op[0].inset == 0 && op[0].radius == 0 && op[0].rgb == th.token[SEL_GUI_TOKEN_SURFACE], "corners not filled with the parent background");
@@ -2752,7 +2752,7 @@ static void test_aacheck(void) {
         CHECK(n == 2 && op[1].rgb == th.token[SEL_GUI_TOKEN_ACCENT] && op[1].radius == (int)th.token[SEL_GUI_TOKEN_RADIUS_SMALL], "checked plan wrong");
         n = mui_aa_check_plan(th.token, &m, MUI_AA_DISABLED, op);
         CHECK(n == 3 && op[1].rgb == th.token[SEL_GUI_TOKEN_TEXT_DISABLED], "disabled outline wrong");
-        mui_aa_metrics(0, &m);
+        up_metrics(0, &m);
         n = mui_aa_check_plan(th.token, &m, MUI_AA_NORMAL, op);
         CHECK(n == 3 && op[1].radius == (int)th.token[SEL_GUI_TOKEN_RADIUS_SMALL] / 2 && op[2].inset == 1, "tier S plan wrong");
     }
@@ -3807,17 +3807,17 @@ static void test_compact_rail(void) {
 /* I973a: the one-row bar's sizes. Pure maths from the metrics; the cap, the centre line and the width budget of design section 4. */
 static void test_player_band_sizes(void) {
     mui_player_band_t c, r, w;
-    mui_aa_metrics_t tm, rm;
-    mui_aa_slider_t tsl, rsl;
+    up_metrics_t tm, rm;
+    up_slider_t tsl, rsl;
     uint32_t b0 = mui_player_bar_builds(), tc[3], rc[3], icon_box, i;
     mui_player_band(&c, 1, 512, 640, 0);
     mui_player_band(&r, 0, 256, 800, 15);
     mui_player_band(&w, 0, 256, 900, 15);
     CHECK(mui_player_bar_builds() == b0 + 3u, "bar sentinel %u (want %u)", (unsigned)mui_player_bar_builds(), (unsigned)(b0 + 3u));
-    mui_aa_metrics_aspect(0, 512, &tm);
-    mui_aa_metrics_aspect(15, 256, &rm);
-    mui_aa_slider_metrics(0, 256, &tsl);
-    mui_aa_slider_metrics(15, 256, &rsl);
+    up_metrics_aspect(0, 512, &tm);
+    up_metrics_aspect(15, 256, &rm);
+    up_slider_metrics(0, 256, &tsl);
+    up_slider_metrics(15, 256, &rsl);
     icon_box = (uint32_t)(tm.icon_h + 2 * tm.pad_y);
     CHECK(c.btn_px == (icon_box > (uint32_t)tm.height ? icon_box : (uint32_t)tm.height) && c.btn_px >= 12u, "640x256 btn_px %u", (unsigned)c.btn_px);
     CHECK(c.btn_w == c.btn_px * 2u, "tall pixels: a square on screen is twice as wide in px, got %u x %u", (unsigned)c.btn_w, (unsigned)c.btn_px);
@@ -3866,12 +3866,12 @@ static void test_compact_player(void) {
     {
         /* I949e2 item 6, rewritten for I973a b6248622: the bar is ONE row (transport, seek and volume side by side), no longer a transport row plus a
          * seek row plus a group gap. The tallest child of that one row plus the band padding fits the 36 px cap at the tight metrics. */
-        mui_aa_metrics_t tm, sqm;
-        mui_aa_slider_t sl;
+        up_metrics_t tm, sqm;
+        up_slider_t sl;
         int need;
-        mui_aa_metrics_aspect(0, 512, &tm);
-        mui_aa_metrics_aspect(0, 256, &sqm);
-        mui_aa_slider_metrics(0, 512, &sl);
+        up_metrics_aspect(0, 512, &tm);
+        up_metrics_aspect(0, 256, &sqm);
+        up_slider_metrics(0, 512, &sl);
         need = (tm.height > sl.height ? tm.height : sl.height) + 2 * MUI_PLAYER_COMPACT_PAD;
         CHECK(need <= MUI_PLAYER_COMPACT_MAX_H && c.height <= (uint32_t)MUI_PLAYER_COMPACT_MAX_H,
               "compact band: one row, tallest child (button %d, seek %d) + 2 x pad = %d of %d", tm.height, sl.height, need, MUI_PLAYER_COMPACT_MAX_H);
@@ -4433,7 +4433,7 @@ static void test_aa_aspect(void) {
     size_t n = f != NULL ? fread(src, 1, sizeof src - 1, f) : 0;
     const char* open_fn;
     uint32_t before = mui_pixel_aspect_calls();
-    mui_aa_metrics_t m;
+    up_metrics_t m;
     if (f != NULL) {
         fclose(f);
     }
@@ -4442,11 +4442,11 @@ static void test_aa_aspect(void) {
     CHECK(mui_pixel_aspect_q8(22, 22) == 256 && mui_pixel_aspect_q8(44, 44) == 256, "laced or square modes are not 256");
     CHECK(mui_pixel_aspect_q8(44, 22) == 256 && mui_pixel_aspect_q8(1, 9) == 512 && mui_pixel_aspect_q8(0, 0) == 256, "clamp or zero case wrong");
     CHECK(mui_pixel_aspect_calls() == before + 6u, "call sentinel %u", (unsigned)(mui_pixel_aspect_calls() - before));
-    mui_aa_metrics(0, &m);
+    up_metrics(0, &m);
     CHECK(m.aspect_q8 == 256, "metrics aspect_q8 default is not square");
     {
         /* I949e: consumers read the metrics. Tall pixels at the bitmap tier select the tight tier and count vertical sizes in rows. */
-        mui_aa_metrics_t sq, tall, m13;
+        up_metrics_t sq, tall, m13;
         char cls[65536];
         FILE* cf = fopen(MCC_CLASS "/mui_aabtn_class.c", "rb");
         size_t cn = cf != NULL ? fread(cls, 1, sizeof cls - 1, cf) : 0;
@@ -4454,14 +4454,14 @@ static void test_aa_aspect(void) {
             fclose(cf);
         }
         cls[cn] = 0;
-        mui_aa_metrics_aspect(0, 256, &sq);
-        mui_aa_metrics_aspect(0, 512, &tall);
-        mui_aa_metrics_aspect(13, 512, &m13);
+        up_metrics_aspect(0, 256, &sq);
+        up_metrics_aspect(0, 512, &tall);
+        up_metrics_aspect(13, 512, &m13);
         CHECK(sq.pad_x == 6 && sq.pad_y == 3 && sq.height == 14 && sq.icon_h == 12 && sq.check_h == 12 && sq.icon_gap == 6, "square S metrics moved");
         CHECK(tall.pad_x == 4 && tall.pad_y == 2 && tall.icon_gap == 4 && tall.height == 12, "tight tier: pad %d,%d gap %d height %d", tall.pad_x, tall.pad_y, tall.icon_gap, tall.height);
         CHECK(tall.icon_px == 16 && tall.icon_h == 8 && tall.check_px == 12 && tall.check_h == 6 && tall.aspect_q8 == 512, "tall icon %dx%d check %dx%d", tall.icon_px, tall.icon_h, tall.check_px, tall.check_h);
-        CHECK(m13.pad_x == 10 && m13.icon_h == 9 && mui_aa_rows(1, 512) == 1 && mui_aa_rows(10, 512) == 5, "larger tiers only scale rows");
-        CHECK(cn > 0 && strstr(cls, "mui_aa_metrics_aspect(d->aa.font_px, d->aa.aspect_q8, &d->m)") != NULL && strstr(cls, "d->m.check_h") != NULL && strstr(cls, "d->m.icon_h") != NULL,
+        CHECK(m13.pad_x == 10 && m13.icon_h == 9 && up_rows(1, 512) == 1 && up_rows(10, 512) == 5, "larger tiers only scale rows");
+        CHECK(cn > 0 && strstr(cls, "up_metrics_aspect(d->aa.font_px, d->aa.aspect_q8, &d->m)") != NULL && strstr(cls, "d->m.check_h") != NULL && strstr(cls, "d->m.icon_h") != NULL,
               "AAButton does not size icon and check from the aspect metrics");
         {
             /* I685e1: the process-wide screen aspect is gone; each object reads its own DrawInfo (design 4.1). */
@@ -4510,13 +4510,13 @@ static void test_aa_aspect(void) {
         lk = mui_icon_body_lookups_wh(16, 8);
         CHECK(mui_icon_body_wh(0, 16, 8) != NULL && mui_icon_body_lookups_wh(16, 8) == lk + 1u, "sentinel: the 16x8 set is the one looked up");
         {
-            mui_aa_metrics_t tt;
+            up_metrics_t tt;
             static char bcls[100000];
             FILE* bf = fopen(MCC_CLASS "/../mui_aa_icon.c", "rb"); /* I1542: AAButton draws its icon through the shared aa_icon */
             size_t bn = bf != NULL ? fread(bcls, 1, sizeof bcls - 1, bf) : 0;
             if (bf != NULL) fclose(bf);
             bcls[bn] = 0;
-            mui_aa_metrics_aspect(0, 512, &tt);
+            up_metrics_aspect(0, 512, &tt);
             CHECK(tt.icon_px == 16 && tt.icon_h == 8 && mui_icon_body_wh(0, tt.icon_px, tt.icon_h) != NULL, "the tight metrics name the 16x8 set");
             CHECK(bn > 0 && strstr(bcls, "mui_icon_body_wh(icon, px, ph)") != NULL, "AAButton does not look up the 16x8 body");
         }
@@ -4533,7 +4533,7 @@ static void test_aa_aspect(void) {
         /* item 4: button height and model icon follow the screen aspect; square is the old formula. */
         sq_h = (int)mui_button_height(256);
         tight_h = (int)mui_button_height(512);
-        CHECK(mui_model_icon_px(512) == 16 && mui_model_icon_h(512) == 8 && tight_h == mui_model_icon_h(512) + 2 * mui_aa_rows(MUI_BTN_PAD_Y, 512) + mui_aa_rows(MUI_BTN_FRAME, 512) && tight_h < sq_h, "tight button %d icon %dx%d (square %d)",
+        CHECK(mui_model_icon_px(512) == 16 && mui_model_icon_h(512) == 8 && tight_h == mui_model_icon_h(512) + 2 * up_rows(MUI_BTN_PAD_Y, 512) + up_rows(MUI_BTN_FRAME, 512) && tight_h < sq_h, "tight button %d icon %dx%d (square %d)",
               tight_h, mui_model_icon_px(512), mui_model_icon_h(512), sq_h);
         CHECK(sq_h == bh_before && mui_button_height(256) == (uint32_t)mui_model_icon_px(256) + 2u * MUI_BTN_PAD_Y + MUI_BTN_FRAME && mui_model_icon_h(256) == mui_model_icon_px(256), "square button height moved");
         /* item 5: group spacing packs on tall pixels, square unchanged. */

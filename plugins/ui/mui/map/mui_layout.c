@@ -84,20 +84,20 @@ static uint32_t g_player_compact_builds;
 uint32_t mui_player_band_compact_builds(void) { return g_player_compact_builds; }
 
 uint32_t mui_art_height(uint32_t width, int aspect_q8) {
-    return (uint32_t)mui_aa_rows((int)width, aspect_q8 > 0 ? aspect_q8 : 256);
+    return (uint32_t)up_rows((int)width, aspect_q8 > 0 ? aspect_q8 : 256);
 }
 
 static uint32_t g_player_bar_builds;
 uint32_t mui_player_bar_builds(void) { return g_player_bar_builds; }
 
 void mui_player_band(mui_player_band_t* out, uint32_t compact, int aspect_q8, uint32_t bar_w, uint32_t font_px) {
-    mui_aa_metrics_t m;
-    mui_aa_slider_t sl;
+    up_metrics_t m;
+    up_slider_t sl;
     uint32_t icon_box;
     memset(out, 0, sizeof *out);
     g_player_bar_builds++;
-    mui_aa_metrics_aspect((int)font_px, aspect_q8, &m);
-    mui_aa_slider_metrics((int)font_px, aspect_q8, &sl);
+    up_metrics_aspect((int)font_px, aspect_q8, &m);
+    up_slider_metrics((int)font_px, aspect_q8, &sl);
     out->band_n = 1;
     out->right_rows = 1;
     out->art_w = (uint32_t)MUI_PLAYER_ART_PX;
@@ -126,7 +126,7 @@ void mui_player_band(mui_player_band_t* out, uint32_t compact, int aspect_q8, ui
 static uint32_t g_np_plans;
 uint32_t mui_np_page_plans(void) { return g_np_plans; }
 
-void mui_np_page_plan(const mui_aa_metrics_t* m, uint32_t main_w, mui_np_page_plan_t* out) {
+void mui_np_page_plan(const up_metrics_t* m, uint32_t main_w, mui_np_page_plan_t* out) {
     uint32_t next_head, lyr, info;
     memset(out, 0, sizeof *out);
     g_np_plans++;

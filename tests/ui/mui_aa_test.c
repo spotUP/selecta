@@ -104,7 +104,7 @@ static void test_state(void) {
     uint32_t face = 0x2A2A32u;
     unsigned long before;
     char *cls, *draw;
-    mui_aa_metrics_t m;
+    up_metrics_t m;
     txt_theme_default(&th);
     before = mui_aa_state_calls();
     CHECK(mui_aa_state_rgb(th.token, face, MUI_AA_NORMAL) == face, "normal is the face");
@@ -115,12 +115,12 @@ static void test_state(void) {
     CHECK(mui_aa_text_rgb(th.token, 0xC8C8D0u, MUI_AA_DISABLED) == th.token[SEL_GUI_TOKEN_TEXT_DISABLED], "disabled text token");
     CHECK(mui_aa_text_rgb(th.token, 0xC8C8D0u, MUI_AA_HOVER) == 0xC8C8D0u, "other states keep the text");
     CHECK(mui_aa_state_calls() > before, "sentinel: state calls counted");
-    CHECK(mui_aa_font_px(600, 800) == 13 && mui_aa_font_px(800, 1280) == 15 && mui_aa_font_px(1024, 1280) == 17 &&
-              mui_aa_font_px(256, 640) == 0 && mui_aa_font_px(256, 320) == 0,
+    CHECK(up_font_px(600, 800) == 13 && up_font_px(800, 1280) == 15 && up_font_px(1024, 1280) == 17 &&
+              up_font_px(256, 640) == 0 && up_font_px(256, 320) == 0,
           "font px by screen rows");
-    mui_aa_metrics(13, &m);
+    up_metrics(13, &m);
     CHECK(m.height == 30 && m.pad_x == 10 && m.pad_y == 6 && m.icon_px == 18 && m.radius == 6, "M metrics");
-    mui_aa_metrics(0, &m);
+    up_metrics(0, &m);
     CHECK(m.height == 14 && m.pad_x == 6 && m.icon_px == 12 && m.radius == 4, "S metrics");
     cls = slurp(AABTN_SOURCE);
     draw = slurp(AADRAW_SOURCE);
@@ -325,7 +325,7 @@ static void test_panel_source(void) {
             CHECK(bn != NULL && strstr(bn, "MUIA_Group_LayoutHook") != NULL && strstr(bn, "MUIA_Group_LayoutHook") < bn_end && strstr(bn, "OM_ADDMEMBER") < bn_end && strstr(bn, "d->inner =") < bn_end,
                   "by-name UP-Panel has no layout hook or inner group, so the pad never applies");
             CHECK(strstr(cls, "return aapanel_new_by_name(") != NULL, "OM_NEW does not route by-name panels through aapanel_new_by_name");
-            CHECK(strstr(cls, "mui_aa_panel_gap(d->aa.tok, d->aa.aspect_q8, d->role,") != NULL, "panel group spacing not from mui_aa_panel_gap");
+            CHECK(strstr(cls, "up_panel_gap(mui_aa_panel_spacing(d->aa.tok), d->aa.aspect_q8, d->role == MUI_AA_PANEL_PANEL,") != NULL, "panel group spacing not from up_panel_gap");
             CHECK(strstr(cls, "mui_aa_panel_role_pad(d->role, px, py)") != NULL, "panel pad not scaled by role");
             CHECK(strstr(cls, "aapanel_space(d->inner, gx, gy, 0)") != NULL, "the program's plain boxes in a panel keep MUI's prefs spacing");
             /* I685w run 6 regression (rig 2 shot): a plain Group passes the Role OM_GET on to its children, so a text in a by-name
@@ -465,8 +465,8 @@ static void test_slider_geom(void) {
     long v;
     txt_theme_default(&th);
     for (i = 0; i < 4; i++) {
-        mui_aa_slider_t m;
-        mui_aa_slider_metrics(fonts[i], 256, &m);
+        up_slider_t m;
+        up_slider_metrics(fonts[i], 256, &m);
         CHECK(m.height == heights[i] && m.track_h == tracks[i] && m.radius == m.track_h / 2 && m.min_w == 80, "tier %d metrics height %d track %d", i, m.height, m.track_h);
     }
     CHECK(mui_aa_slider_fill_w(w, 0, 0, 100) == 0 && mui_aa_slider_fill_w(w, 100, 0, 100) == w && mui_aa_slider_fill_w(w, 50, 0, 100) == 100 &&
@@ -487,9 +487,9 @@ static void test_slider_geom(void) {
               mui_aa_progress_fill_w(200, 500, 100) == 200 && mui_aa_progress_fill_w(200, -3, 100) == 0 && mui_aa_progress_fill_w(200, 5, 0) == 0,
           "progress fill width");
     {
-        mui_aa_slider_t m;
+        up_slider_t m;
         int h = 16;
-        mui_aa_slider_metrics(13, 256, &m);
+        up_slider_metrics(13, 256, &m);
         n = mui_aa_slider_plan(th.token, &m, MUI_AA_NORMAL, w, h, 50, 0, 100, ops);
         CHECK(n == 3 && ops[0].kind == MUI_AA_SLIDER_ERASE && ops[0].x == 0 && ops[0].y == 0 && ops[0].w == w && ops[0].h == h,
               "update plan starts with the full-box erase (n %d)", n);
@@ -562,14 +562,14 @@ static void test_transport_icons(void) {
  * class source must route value-only draws through the update plan. */
 static void test_slider_partial(void) {
     txt_theme th;
-    mui_aa_slider_t m;
+    up_slider_t m;
     mui_aa_slider_op_t ops[MUI_AA_SLIDER_OPS];
     int w = 200, h = 16, prev = -1, tick, n, changes = 0, paints = 0, erases = 0;
     uint32_t before = mui_aa_slider_partial_count();
     char* cls = slurp(AASLIDER_SOURCE);
     CHECK(cls != NULL, "cannot read the slider class");
     txt_theme_default(&th);
-    mui_aa_slider_metrics(13, 256, &m);
+    up_slider_metrics(13, 256, &m);
     for (tick = 0; tick < 200; tick++) {
         long v = tick / 2; /* two ticks per value step: every second tick repeats the value */
         int fw = mui_aa_slider_fill_w(w, v, 0, 100);
@@ -650,9 +650,9 @@ static void test_cycle_step(void) {
           "stock MUIV_Cycle_Active_Next/Prev wrap, plain values pass");
     for (i = 0; i < 4; i++) {
         mui_aa_cycle_t m;
-        mui_aa_metrics_t b;
+        up_metrics_t b;
         mui_aa_cycle_metrics(fonts[i], 256, &m);
-        mui_aa_metrics(fonts[i], &b);
+        up_metrics(fonts[i], &b);
         CHECK(m.height == b.height && m.pad_x == b.pad_x && m.radius == b.radius, "tier %d shares the button metrics", i);
         CHECK(m.chev_w == (i == 0 ? 6 : 8) && m.chev_h == m.chev_w / 2 && m.gap == (i == 0 ? 6 : 8), "tier %d chevron %dx%d gap %d", i, m.chev_w, m.chev_h, m.gap);
         CHECK(mui_aa_cycle_min_w(&m, 50) == 2 * m.pad_x + 50 + m.gap + m.chev_w, "tier %d minimum width", i);
@@ -705,7 +705,7 @@ static void test_cycle_source(void) {
  * the designed colour even where the pen contrast gate would refuse it (ACCENT_TEXT on ACCENT). */
 static void test_i667n(void) {
     txt_theme th;
-    mui_aa_slider_t m;
+    up_slider_t m;
     mui_aa_slider_op_t ops[MUI_AA_SLIDER_OPS];
     int n, i, track_w = 0, fill_w = 0;
     char* bal = slurp(AABALANCE_SOURCE);
@@ -722,7 +722,7 @@ static void test_i667n(void) {
         const char* mk = strstr(fld, "Object* UP_NewField(");
         CHECK(mk != NULL, "AAField constructor present");
     }
-    mui_aa_slider_metrics(13, 256, &m);
+    up_slider_metrics(13, 256, &m);
     n = mui_aa_slider_plan(th.token, &m, MUI_AA_NORMAL, 83, 16, 50, 0, 100, ops);
     for (i = 0; i < n; i++) {
         if (ops[i].kind == MUI_AA_SLIDER_TRACK) {
@@ -745,32 +745,13 @@ static void test_i667n(void) {
  * field face must go into Pens[1] / ActivePens[1] before every draw (MUIA_Background never shows there); (2) aa_pen asked ObtainBestPen
  * at GUI precision only, which matched ACCENT_TEXT E4E4EA to the held TEXT pen C8C8D0 on RTG: exact must come first, GUI last. */
 static void test_i667n_root(void) {
-    txt_theme th;
     int prec[4] = {0, 0, 0, 0};
     char* fld = slurp(AAFIELD_SOURCE);
     char* drw = slurp(AADRAW_SOURCE);
-    uint32_t before = mui_aa_field_calls();
-    txt_theme_default(&th);
-    CHECK(mui_aa_field_string_bg(th.token, 0) == 0x2A2A32u && mui_aa_field_string_bg(th.token, 1) == 0x2A2A32u, "string background is the face 2A2A32 in both states");
-    CHECK(mui_aa_field_calls() == before + 2, "string background counts on the field sentinel");
-    CHECK(mui_aa_field_string_gadget(0x0005u) && mui_aa_field_string_gadget(0x0004u) && mui_aa_field_string_gadget(0x1005u) &&
-              !mui_aa_field_string_gadget(0x0001u) && !mui_aa_field_string_gadget(0x0003u),
-          "string gadget kinds: strgclass custom (5) and classic string (4), not boolean or prop");
+    /* UPMCC-RESYNC: the string pen plan (mui_aa_field_string_bg/_gadget) moved into the up-mcc field class; up-mcc tests it. */
     CHECK(mui_theme_pen_precisions(prec, 4) == 2 && prec[0] == MUI_THEME_PRECISION_EXACT && prec[1] == MUI_THEME_PRECISION_GUI,
           "pen precisions exact then GUI: %d %d", prec[0], prec[1]);
     CHECK(fld != NULL && drw != NULL, "sources readable");
-    if (fld != NULL) {
-        const char* draw = strstr(fld, "static ULONG aafield_draw(");
-        const char* pens = draw != NULL ? strstr(draw, "aafield_string_pens(d);") : NULL;
-        const char* sup = draw != NULL ? strstr(draw, "DoSuperMethodA(") : NULL;
-        const char* fn = strstr(fld, "static void aafield_string_pens(");
-        CHECK(pens != NULL && sup != NULL && pens < sup, "field sets the string pens before the super draws the gadget");
-        CHECK(fn != NULL && strstr(fn, "mui_aa_field_string_gadget(g->GadgetType)") != NULL && strstr(fn, "!= GTYP_STRGADGET") == NULL,
-              "string pens accept the strgclass custom gadget MUI 3.8 makes (rig 2 GadgetType 0005)");
-        CHECK(fn != NULL && strstr(fn, "mui_aa_field_string_bg(") != NULL && strstr(fn, "Extension->Pens[1] =") != NULL &&
-                  strstr(fn, "Extension->ActivePens[1] =") != NULL,
-              "string pens come from the field plan into both background slots");
-    }
     if (drw != NULL) {
         const char* ob = strstr(drw, "static LONG obtain(");
         const char* end = ob != NULL ? strstr(ob, "\n}\n") : NULL;
@@ -798,13 +779,13 @@ static void test_i667n_root(void) {
 static void test_field_plan(void) {
     txt_theme th;
     mui_aa_field_t m, s;
-    mui_aa_metrics_t b;
+    up_metrics_t b;
     mui_aa_check_op_t ops[MUI_AA_FIELD_OPS];
     uint32_t before = mui_aa_field_calls();
     txt_theme_default(&th);
     mui_aa_field_metrics(13, 256, &m);
     mui_aa_field_metrics(0, 256, &s);
-    mui_aa_metrics(13, &b);
+    up_metrics(13, &b);
     CHECK(m.height == b.height && m.radius == 6 && m.pad_x == 8 && m.outline == 1, "tier M metrics: h %d r %d pad %d", m.height, m.radius, m.pad_x);
     CHECK(s.radius == 4 && s.pad_x == 8 && s.pad_x > s.radius, "tier S radius 4, pad 8 clears it");
     CHECK(mui_aa_field_plan(th.token, &m, 0, ops) == MUI_AA_FIELD_OPS, "op count");
@@ -932,13 +913,13 @@ static void test_field_placeholder(void) {
 
 /* I667i mui-scroller-geom (design 3.5): thumb geometry, colour tokens, widths and the sentinel. */
 static void test_scroller_geom(void) {
-    mui_aa_scroller_t m, ms;
+    up_scroller_t m, ms;
     txt_theme th;
     int ty, th_h;
     uint32_t track, thumb, calls0 = mui_aa_scroller_calls();
     txt_theme_default(&th);
-    mui_aa_scroller_metrics(13, 256, &m);
-    mui_aa_scroller_metrics(0, 256, &ms);
+    up_scroller_metrics(13, 256, &m);
+    up_scroller_metrics(0, 256, &ms);
     CHECK(m.width == 10 && ms.width == 6 && m.radius == 4 && ms.radius == 2 && m.min_thumb == 20 && m.min_h == 80, "metrics %d/%d %d/%d %d", m.width, ms.width, m.radius, ms.radius, m.min_thumb);
     CHECK(mui_aa_scroller_geom(&m, 200, 0, 20, 20, &ty, &th_h) == 0 && th_h == 0, "no thumb when everything fits");
     CHECK(mui_aa_scroller_geom(&m, 200, 0, 10, 100, &ty, &th_h) == 1 && ty == 0 && th_h == 20, "top thumb %d %d (min 20)", ty, th_h);
@@ -955,18 +936,18 @@ static void test_scroller_geom(void) {
 
 /* I667i mui-list-rows (design 3.6, Johan 2026-10-29): row metrics, key moves, clamps, row colours and the padding of the text. */
 static void test_list_rows(void) {
-    mui_aa_list_t m, ms;
+    up_list_t m, ms;
     txt_theme th;
     uint32_t face, text, calls0 = mui_aa_list_calls();
     int w[3] = {120, 80, 40}, k;
     long a;
     txt_theme_default(&th);
-    mui_aa_list_metrics(13, 256, &m);
-    mui_aa_list_metrics(0, 256, &ms);
+    up_list_metrics(13, 256, &m);
+    up_list_metrics(0, 256, &ms);
     CHECK(m.row_h == 21 && ms.row_h == 10 && m.pad_x == 10 && m.gap == 8 && m.pad_y >= 2, "metrics %d %d %d %d %d", m.row_h, ms.row_h, m.pad_x, m.gap, m.pad_y);
-    mui_aa_list_metrics(15, 256, &ms);
+    up_list_metrics(15, 256, &ms);
     CHECK(ms.row_h == 23, "L row %d", ms.row_h);
-    mui_aa_list_metrics(17, 256, &ms);
+    up_list_metrics(17, 256, &ms);
     CHECK(ms.row_h == 25, "XL row %d", ms.row_h);
     /* Johan: text sat 5 px from the frame and from the dividers. First column at least the left pad, 8 px each side of a divider. */
     CHECK(mui_aa_list_col_x(&m, 0, w) >= 10, "first column text x %d", mui_aa_list_col_x(&m, 0, w));
@@ -974,7 +955,7 @@ static void test_list_rows(void) {
         int gap_after = mui_aa_list_col_x(&m, k, w) - (mui_aa_list_col_x(&m, k - 1, w) + w[k - 1]);
         CHECK(gap_after >= 2 * 8, "text to text across divider %d: %d (8 each side)", k, gap_after);
     }
-    CHECK(mui_aa_list_delta(&m) >= 16, "stock list DELTA %d centres the BAR, 8 each side", mui_aa_list_delta(&m));
+    CHECK(up_list_delta(&m) >= 16, "stock list DELTA %d centres the BAR, 8 each side", up_list_delta(&m));
     CHECK(mui_aa_list_visible(&m, 2 * m.pad_y + 5 * m.row_h) == 5 && mui_aa_list_visible(&m, 3) == 0, "visible rows");
     CHECK(mui_aa_list_row_at(&m, 0, 0, 10) == -1 && mui_aa_list_row_at(&m, m.pad_y, 0, 10) == 0 && mui_aa_list_row_at(&m, m.pad_y + m.row_h, 3, 10) == 4 &&
               mui_aa_list_row_at(&m, m.pad_y + 20 * m.row_h, 0, 10) == -1,
@@ -1027,7 +1008,7 @@ static void test_list_rows(void) {
 
 /* I667i2 mui-list-cols (design 3.6): column widths from weights and fixed samples, title row height, header colours, lyrics lines. */
 static void test_list_cols(void) {
-    mui_aa_list_t m;
+    up_list_t m;
     txt_theme th;
     uint32_t calls0 = mui_aa_list_calls(), muted = 0, divider = 0;
     int weight[3] = {40, 25, 25}, fixed[3] = {0, 0, 0}, out[3], sum, k;
@@ -1036,7 +1017,7 @@ static void test_list_cols(void) {
     char f[160], line[16];
     uint32_t bp, n;
     txt_theme_default(&th);
-    mui_aa_list_metrics(13, 256, &m);
+    up_list_metrics(13, 256, &m);
     mui_aa_list_col_widths(&m, 600, 3, weight, fixed, out);
     sum = out[0] + out[1] + out[2];
     /* I1079b: the shared splitter hands the integer remainder to the last weighted column, so the row is filled to the pixel. */
@@ -1125,8 +1106,8 @@ static void test_icon_ratio(void) {
     int t;
     uint32_t i, before;
     for (t = 0; t < 4; t++) {
-        mui_aa_metrics_t m;
-        mui_aa_metrics(mui_aa_font_px(rows[t], 640), &m);
+        up_metrics_t m;
+        up_metrics(up_font_px(rows[t], 640), &m);
         CHECK(m.icon_px == want_icon[t] && m.font_px == want_font[t], "tier rows %d: icon %d font %d", rows[t], m.icon_px, m.font_px);
         if (t > 0) {
             CHECK(m.icon_px * 10 >= m.font_px * 13 && m.icon_px * 10 <= m.font_px * 15, "tier rows %d: icon %d to font %d is outside 1.3 to 1.5", rows[t], m.icon_px, m.font_px);
@@ -1142,23 +1123,23 @@ static void test_icon_ratio(void) {
 
 /* I965: list, slider and scroller metrics read the screen aspect like button, cycle, field and panel; tight at 512, square values unchanged at 256. */
 static void test_tight_pad(void) {
-    mui_aa_list_t l;
-    mui_aa_slider_t s;
-    mui_aa_scroller_t sc;
-    mui_aa_metrics_t b;
+    up_list_t l;
+    up_slider_t s;
+    up_scroller_t sc;
+    up_metrics_t b;
     uint32_t tok[SEL_GUI_TOKEN_COUNT] = {0};
     int px, py;
     tok[SEL_GUI_TOKEN_SPACING] = 8;
-    mui_aa_list_metrics(0, 256, &l);
-    mui_aa_slider_metrics(0, 256, &s);
-    mui_aa_scroller_metrics(0, 256, &sc);
+    up_list_metrics(0, 256, &l);
+    up_slider_metrics(0, 256, &s);
+    up_scroller_metrics(0, 256, &sc);
     CHECK(l.pad_x == 6 && l.pad_y == 2 && l.gap == 6, "square list pad %d,%d gap %d", l.pad_x, l.pad_y, l.gap);
     CHECK(s.height == 12 && s.track_h == 2, "square slider height %d track %d", s.height, s.track_h);
     CHECK(sc.width == 6, "square scroller width %d", sc.width);
-    mui_aa_metrics_aspect(0, 512, &b);
-    mui_aa_list_metrics(0, 512, &l);
-    mui_aa_slider_metrics(0, 512, &s);
-    mui_aa_scroller_metrics(0, 512, &sc);
+    up_metrics_aspect(0, 512, &b);
+    up_list_metrics(0, 512, &l);
+    up_slider_metrics(0, 512, &s);
+    up_scroller_metrics(0, 512, &sc);
     CHECK(l.pad_x == b.pad_x && l.pad_x == 4, "tight list pad_x %d (button %d)", l.pad_x, b.pad_x);
     CHECK(l.pad_y == 1 && l.gap == b.icon_gap && l.gap == 4, "tight list pad_y %d gap %d", l.pad_y, l.gap);
     CHECK(s.height == 6 && s.track_h == 1, "tight slider height %d track %d", s.height, s.track_h);
@@ -1167,19 +1148,19 @@ static void test_tight_pad(void) {
         /* I685e1: the aspect is an argument, not a global: one process answers 256 and 512 side by side, for all five metrics and the icons. */
         mui_aa_cycle_t c1, c2;
         mui_aa_field_t f1, f2;
-        mui_aa_list_t l1, l2;
-        mui_aa_slider_t s1, s2;
-        mui_aa_scroller_t k1, k2;
+        up_list_t l1, l2;
+        up_slider_t s1, s2;
+        up_scroller_t k1, k2;
         mui_aa_cycle_metrics(0, 256, &c1);
         mui_aa_cycle_metrics(0, 512, &c2);
         mui_aa_field_metrics(0, 256, &f1);
         mui_aa_field_metrics(0, 512, &f2);
-        mui_aa_list_metrics(0, 256, &l1);
-        mui_aa_list_metrics(0, 512, &l2);
-        mui_aa_slider_metrics(0, 256, &s1);
-        mui_aa_slider_metrics(0, 512, &s2);
-        mui_aa_scroller_metrics(0, 256, &k1);
-        mui_aa_scroller_metrics(0, 512, &k2);
+        up_list_metrics(0, 256, &l1);
+        up_list_metrics(0, 512, &l2);
+        up_slider_metrics(0, 256, &s1);
+        up_slider_metrics(0, 512, &s2);
+        up_scroller_metrics(0, 256, &k1);
+        up_scroller_metrics(0, 512, &k2);
         CHECK(c1.height == 14 && c1.pad_x == 6 && c2.height == 12 && c2.pad_x == 4, "cycle 256: %d,%d 512: %d,%d", c1.height, c1.pad_x, c2.height, c2.pad_x);
         CHECK(f1.height == 14 && f2.height == 12 && f1.pad_x == 8 && f2.pad_x == 8 && f1.pad_y == 2 && f2.pad_y == 2, "field 256: %d 512: %d", f1.height, f2.height);
         CHECK(l1.pad_x == 6 && l1.pad_y == 2 && l1.gap == 6 && l2.pad_x == 4 && l2.pad_y == 1 && l2.gap == 4, "list 256/512 side by side");
@@ -1191,7 +1172,7 @@ static void test_tight_pad(void) {
     mui_aa_panel_pad(tok, 512, &px, &py);
     CHECK(mui_aa_balance_width(tok, 0) == mui_aa_panel_spacing(tok) / 2, "balance width %d is half the SPACING token", mui_aa_balance_width(tok, 0));
     /* I685w run 5: card pad is 3 SPACING units (Mac 24 px over 8); tall pixels pack across by half. */
-    CHECK(px == 12 && py == mui_aa_rows(24, 512), "tight panel pad %d,%d", px, py);
+    CHECK(px == 12 && py == up_rows(24, 512), "tight panel pad %d,%d", px, py);
     mui_aa_panel_pad(tok, 256, &px, &py);
     CHECK(px == 24 && py == 24, "square panel pad %d,%d is the Mac 24 px", px, py);
     mui_aa_panel_role_pad(MUI_AA_PANEL_SURFACE, &px, &py);
@@ -1200,28 +1181,28 @@ static void test_tight_pad(void) {
     mui_aa_panel_role_pad(MUI_AA_PANEL_RAISED, &px, &py);
     CHECK(px == 24 && py == 24, "Raised card pad %d,%d changed", px, py);
     /* I685w run 6: group gaps 8 inside a card, 16 between cards (Mac 8/16 over SPACING 8); tall pixels pack across by half. */
-    mui_aa_panel_gap(tok, 256, MUI_AA_PANEL_RAISED, &px, &py);
+    up_panel_gap(mui_aa_panel_spacing(tok), 256, 0, &px, &py);
     CHECK(px == 8 && py == 8, "card gap %d,%d", px, py);
-    mui_aa_panel_gap(tok, 256, MUI_AA_PANEL_PANEL, &px, &py);
+    up_panel_gap(mui_aa_panel_spacing(tok), 256, 1, &px, &py);
     CHECK(px == 16 && py == 16, "page gap %d,%d", px, py);
-    mui_aa_panel_gap(tok, 512, MUI_AA_PANEL_PANEL, &px, &py);
-    CHECK(px == 8 && py == mui_aa_rows(16, 512), "tight page gap %d,%d", px, py);
+    up_panel_gap(mui_aa_panel_spacing(tok), 512, 1, &px, &py);
+    CHECK(px == 8 && py == up_rows(16, 512), "tight page gap %d,%d", px, py);
 }
 
 /* I972: on RTG 800x600 the text stayed 8 px: the own screen kept the Workbench font, and MUI's stock objects and the PLAIN
- * backend (rig 2 has no ttengine) draw in it. The screen font follows mui_aa_font_px, and mui_screen_open passes it as SA_Font. */
+ * backend (rig 2 has no ttengine) draw in it. The screen font follows up_font_px, and mui_screen_open passes it as SA_Font. */
 static void test_screen_font(void) {
-    mui_aa_screen_font_t f = {NULL, 0};
+    up_screen_font_t f = {NULL, 0};
     char* ui;
-    CHECK(mui_aa_screen_font(mui_aa_font_px(256, 640), &f) == 0, "256 rows keep the Workbench font");
-    CHECK(mui_aa_screen_font(mui_aa_font_px(600, 800), &f) == 1 && f.ysize == 13 && strcmp(f.name, "helvetica.font") == 0,
+    CHECK(up_screen_font(up_font_px(256, 640), &f) == 0, "256 rows keep the Workbench font");
+    CHECK(up_screen_font(up_font_px(600, 800), &f) == 1 && f.ysize == 13 && strcmp(f.name, "helvetica.font") == 0,
           "800x600: helvetica 13, got %d", f.ysize);
-    CHECK(mui_aa_screen_font(mui_aa_font_px(480, 640), &f) == 1 && f.ysize == 13, "640x480: 13, got %d", f.ysize);
-    CHECK(mui_aa_screen_font(mui_aa_font_px(768, 1024), &f) == 1 && f.ysize == 15, "1024x768: 15, got %d", f.ysize);
-    CHECK(mui_aa_screen_font(mui_aa_font_px(1024, 1280), &f) == 1 && f.ysize == 18, "1280x1024: 18, got %d", f.ysize);
-    CHECK(mui_aa_screen_font(4, &f) == 1 && f.ysize == 9, "smallest stock size is the floor, got %d", f.ysize);
+    CHECK(up_screen_font(up_font_px(480, 640), &f) == 1 && f.ysize == 13, "640x480: 13, got %d", f.ysize);
+    CHECK(up_screen_font(up_font_px(768, 1024), &f) == 1 && f.ysize == 15, "1024x768: 15, got %d", f.ysize);
+    CHECK(up_screen_font(up_font_px(1024, 1280), &f) == 1 && f.ysize == 18, "1280x1024: 18, got %d", f.ysize);
+    CHECK(up_screen_font(4, &f) == 1 && f.ysize == 9, "smallest stock size is the floor, got %d", f.ysize);
     ui = slurp(UI_SOURCE);
-    CHECK(ui != NULL && strstr(ui, "mui_aa_screen_font(mui_aa_font_px(") != NULL && strstr(ui, "SA_Font : TAG_IGNORE, (ULONG)font") != NULL &&
+    CHECK(ui != NULL && strstr(ui, "up_screen_font(up_font_px(") != NULL && strstr(ui, "SA_Font : TAG_IGNORE, (ULONG)font") != NULL &&
               strstr(ui, "OpenDiskFont(") != NULL,
           "mui_screen_open opens the tier font and passes it to OpenScreenTags");
     /* I972c: MUI ignores the screen font; the window roots carry MUIA_Font = the tier TextFont, kept open until the screen closes. */

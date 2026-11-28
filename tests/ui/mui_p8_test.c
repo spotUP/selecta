@@ -199,7 +199,7 @@ static void test_tile_steps(void) {
     CHECK(mui_tile_step(5) == 0, "step past the count");
     CHECK(mui_tile_step(0) < mui_tile_step(4), "steps not increasing");
     /* the written exemption: no MUI source reads ui.desktop.zoom */
-    snprintf(cmd, sizeof cmd, "grep -rl 'desktop\\.zoom' %s/plugins/ui/mui %s/plugins/shared/mcc --include=*.c --include=*.h", MUI_SRC_ROOT, MUI_SRC_ROOT);
+    snprintf(cmd, sizeof cmd, "grep -rl 'desktop\\.zoom' %s/plugins/ui/mui %s --include=*.c --include=*.h", MUI_SRC_ROOT, MCC_DIR);
     f = popen(cmd, "r");
     CHECK(f != NULL, "popen");
     if (f != NULL) {
@@ -675,7 +675,7 @@ static int file_count(const char* rel, const char* pattern) {
     char path[512], cmd[1024], buf[64];
     FILE* f;
     int n = -1;
-    snprintf(path, sizeof path, "%s/%s", MUI_SRC_ROOT, rel);
+    snprintf(path, sizeof path, "%s%s%s", rel[0] == '/' ? "" : MUI_SRC_ROOT, rel[0] == '/' ? "" : "/", rel); /* UPMCC-RESYNC: absolute paths reach the up-mcc submodule */
     snprintf(cmd, sizeof cmd, "grep -c -F '%s' %s", pattern, path);
     f = popen(cmd, "r");
     if (f != NULL) {
@@ -766,7 +766,7 @@ static void test_fill_height(void) {
  * doors, the +/> buttons and the PROGDIR: crumb are all MUI_AA_ROLE_GHOST, and aabtn_draw framed every ghost button in TEXT_MUTED
  * (I685w run 5). The desktop buttons carry no outline, so the only aa_round_frame left in the button face path is the focus ring. */
 static void test_button_edge(void) {
-    static const char* cls = "plugins/shared/mcc/src/class/mui_aabtn_class.c";
+    static const char* cls = MCC_DIR "/src/class/mui_aabtn_class.c";
     CHECK(file_count(cls, "d->m.radius, d->aa.tok[SEL_GUI_TOKEN_TEXT_MUTED]);") == 0, "aabtn_draw still frames a button in TEXT_MUTED (grey outline)");
     CHECK(file_count(cls, "aa_round_frame(&d->aa, rp, l, t, w, h, d->m.radius, d->aa.tok[SEL_GUI_TOKEN_FOCUS_RING]);") == 1,
           "the focus ring frame is gone from aabtn_draw");

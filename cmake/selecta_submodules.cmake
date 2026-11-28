@@ -1,4 +1,4 @@
-# Source trees of the pinned submodules (third_party/nuade, third_party/libopenmpt).
+# Source trees of the pinned submodules (third_party/nuade, third_party/libopenmpt, third_party/up-mcc).
 #
 # A linked git worktree (agent worktrees under .claude/worktrees) checks out no
 # submodule contents: the directories exist but are empty. Checking the
@@ -45,3 +45,4 @@ endfunction()
 
 _sel_submodule_dir(SELECTA_NUADE_DIR third_party/nuade cmake/nuade_players.cmake)
 _sel_submodule_dir(SELECTA_OPENMPT_DIR third_party/libopenmpt Makefile)
+_sel_submodule_dir(SELECTA_UPMCC_DIR third_party/up-mcc src/class/mui_aacycle_class.c)
