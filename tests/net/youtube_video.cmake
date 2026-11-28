@@ -140,12 +140,12 @@ endif()
 # same-title hit of another length, and its picture becomes video_url. A plain upload (no " - Topic") sends no search.
 file(WRITE "${dir}/bin/yt-dlp" "#!/bin/sh
 for a in \"$@\"; do printf '%s\\n' \"$a\" >> \"${dir}/argv.log\"; done
-case \" $* \" in
+case \" $* \" in *\" -g \"*) case \" $* \" in
   *aaaaaaaaaaa*) printf 'Daltone - Topic\\tDaltone\\tDu har ingen aning\\t228\\n'; echo 'https://rr1.example/videoplayback?id=atv'; exit 0;;
   *mmmmmmmmmmm*) printf 'DaltoneMusic\\tNA\\tNA\\t233\\n'; echo 'https://rr1.example/videoplayback?id=omv'; exit 0;;
   *ddddddddddd*) echo 'https://rr1.example/videoplayback?id=decoy'; exit 0;;
   *ppppppppppp*) printf 'Some Uploader\\tNA\\tNA\\t200\\n'; echo 'https://rr1.example/videoplayback?id=plain'; exit 0;;
-esac
+esac;; esac # only -g lookups answer by id; the audio download falls through to the song bytes
 dd if='${SONG}' 2>/dev/null
 ")
 set(row "{\"musicResponsiveListItemRenderer\":{\"playlistItemData\":{\"videoId\":\"@ID@\"},\"flexColumns\":[{\"text\":{\"runs\":[{\"text\":\"Daltone - Du har ingen aning (med Roffe Ruff)\"}]}},{\"text\":{\"runs\":[{\"text\":\"DaltoneMusic\"},{\"text\":\" \\u2022 \"},{\"text\":\"161K views\"},{\"text\":\" \\u2022 \"},{\"text\":\"@LEN@\"}]}}],\"menu\":{}}}")
