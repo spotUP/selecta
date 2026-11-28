@@ -10,6 +10,9 @@ if(SEL_AMIGA)
   set(BBPSY_WORK "${CMAKE_CURRENT_BINARY_DIR}/work")
   execute_process(COMMAND ${CMAKE_COMMAND} -E env SEL_AMIGA=1 PREPARE_ONLY=1 /bin/sh "${BBPSY_DIR}/build.sh" "${CMAKE_CURRENT_BINARY_DIR}/out" "${BBPSY_WORK}"
     RESULT_VARIABLE BBPSY_PREP OUTPUT_QUIET ERROR_VARIABLE BBPSY_PREP_ERR)
+  # Re-prepare when the prep script or the Amiga patch changes; otherwise an existing build dir keeps a stale work tree.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BBPSY_DIR}/build.sh"
+    "${PROJECT_SOURCE_DIR}/third_party/patches/bbmp_psycle/psycle-r12005-amiga.patch")
   if(NOT BBPSY_PREP EQUAL 0)
     message(FATAL_ERROR "bbmp_psycle: preparing the Psycle tree failed: ${BBPSY_PREP_ERR}")
   endif()

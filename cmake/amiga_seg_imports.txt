@@ -63,3 +63,6 @@ sel_engine_account_user
 sel_engine_account_logout
 sel_engine_account_wanted
 sel_engine_queue_name
+sel_engine_tv_frame
+sel_engine_tv_stream_url
+sel_engine_library_items_post_match
