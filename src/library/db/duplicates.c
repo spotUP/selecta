@@ -89,9 +89,12 @@ static int hash_next(sqlite3* db, int64_t after, int64_t size, const char* base,
     sqlite3_stmt* st = NULL;
     char key[1200];
     char path[1200];
+    /* "+source": keep the planner off songs_source_path. With that index it gathers every local song and sorts
+     * them by id on each call (3.2 s cold on 200k local songs), which holds the single library worker and starves
+     * a running sync. The rowid walk from ?1 stops at the first match (0.01 s). */
     int rc = sqlite3_prepare_v2(
         db,
-        "SELECT id, key, path FROM songs WHERE source = 'local' AND (COALESCE(md5, '') = '' OR (?2 <= 0 AND ?3 IS NULL AND (uade_key IS NULL OR NOT EXISTS (SELECT 1 FROM song_strings WHERE key = songs.key)))) AND id > ?1"
+        "SELECT id, key, path FROM songs WHERE +source = 'local' AND (COALESCE(md5, '') = '' OR (?2 <= 0 AND ?3 IS NULL AND (uade_key IS NULL OR NOT EXISTS (SELECT 1 FROM song_strings WHERE key = songs.key)))) AND id > ?1"
         " AND (?2 <= 0 OR size = ?2) AND (?2 > 0 OR ?3 IS NULL OR substr(path, -length(?3)) = ?3) ORDER BY id LIMIT 1",
         -1, &st, NULL);
 
