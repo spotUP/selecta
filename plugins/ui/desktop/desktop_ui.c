@@ -16262,7 +16262,7 @@ static void side_lib_draw(desk* d, sel_gui_rect sb) {
         sel_gui_dirty_add(d->canvas, cr);
         tl_draw(d, side_tools_rect(d));
     }
-    if (d->side_n == 0u && labels && v.h > 0 && d->side_chip > 1u) { /* a chip of a kind without rows */
+    if (d->side_n == 0u && labels && v.h > 0 && d->side_chip > 1u && d->side_loaded && !d->side_inflight) { /* I1560: a chip of a kind without rows, only once its read is back (a big library read takes seconds) */
         draw_text(d, rect_of(v.x + pad, v.y, v.w - 2 * pad, lpx(d, 28)), "Nothing here yet.", 0, 14, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]));
     } else if (d->side_n == 0u && labels && v.h > 0 && desk_bitmap_text(d)) {
         draw_text(d, rect_of(v.x + pad, v.y, v.w - 2 * pad, lpx(d, 28)), "No playlists yet.", 0, 14, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]));
