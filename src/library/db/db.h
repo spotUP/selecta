@@ -837,7 +837,7 @@ int sel_library_drill_random(sel_library* lib, const char* source, const char* f
                              uint32_t want, char* out, size_t cap);
 
 /* Every song format of the catalogue with its song count (I615c), most songs first: calls `fn(ctx, format, songs)` each. Returns the
- * number of formats, or -1 without a library. */
+ * number of formats; negative on failure: -1 without a library or reply, else minus the SQLite result code (I1556). */
 typedef void (*sel_format_list_fn)(void* ctx, const char* format, uint32_t songs);
 int sel_library_format_list(sel_library* lib, sel_format_list_fn fn, void* ctx);
 /* I1522-PARTY: the demo parties of the library (SEL_PARTY_LIST), at most `max` rows (0: all), most songs first; year "" when unknown. Rows streamed. */

@@ -57,9 +57,14 @@ static void* holder(void* arg) {
     return NULL;
 }
 
+static int g_fmt_failed_logs; /* I1556: LOG events naming a failed formats read */
+
 static void sink(void* ctx, const sel_message* evt) {
     (void)ctx;
-    (void)evt;
+    if (evt->kind == SEL_MSG_EVT && evt->id == SEL_EVT_LOG && evt->argc >= 1 && evt->args[0].type == SEL_ARG_STR &&
+        evt->args[0].v.s != NULL && strstr(evt->args[0].v.s, "formats_read_failed rc 1") != NULL) {
+        g_fmt_failed_logs++;
+    }
 }
 
 int main(void) {
@@ -154,6 +159,22 @@ int main(void) {
     CHECK(st->composers == NULL && st->top_composers != NULL); /* the TV shelf keeps its rows with the Library page closed */
     CHECK(sel_library_watched_waits() - waits0 == 0u);
     sel_library_watch(was);
+
+    /* I1556: a failing formats query (here: the column renamed away, SQLITE_ERROR) is logged with its code and keeps the last
+     * good list; before, it published the empty block silently and the Browse page lost its Formats row. */
+    CHECK(sqlite3_exec(lib->db, "ALTER TABLE songs RENAME COLUMN format TO fmt_gone", NULL, NULL, NULL) == SQLITE_OK);
+    sel_engine_stats_get(e, &s0);
+    CHECK(sel_engine_send_line(e, "FORMATS_SHOW", pool, sizeof pool) == 0);
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    do {
+        sel_engine_pump(e, sink, NULL);
+        sel_engine_stats_get(e, &s1);
+        if (g_fmt_failed_logs > 0) break;
+        usleep(2000);
+    } while (ms_since(&t0) < 5000);
+    printf("i1556 failed formats read: logs %d, formats first=[%s]\n", g_fmt_failed_logs, st->formats != NULL ? st->formats : "(null)");
+    CHECK(g_fmt_failed_logs == 1);
+    CHECK(st->formats != NULL && strcmp(st->formats, "mod") == 0 && strcmp(st->formats + 4, "2") == 0);
 
     sel_engine_destroy(e);
     sel_library_close(lib);
