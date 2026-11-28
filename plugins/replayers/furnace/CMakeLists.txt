@@ -41,7 +41,7 @@ if(SEL_AMIGA)
   set_target_properties(furnace_engine PROPERTIES CXX_EXTENSIONS ON C_EXTENSIONS ON)
   # The toolchain defaults to -fno-exceptions; the engine uses try/catch across many files (fur.cpp, config.cpp, reSIDfp SID.cpp ...).
   target_compile_options(furnace_engine PRIVATE -Uamiga -fexceptions)
-  sel_add_plugin(furnace 1 adapter.c shim.cpp probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${FURNACE_DIR}/src")
+  sel_add_plugin(furnace 1 adapter.c shim.cpp probe.c amiga_stubs.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${FURNACE_DIR}/src")
   target_include_directories(sel_seg_furnace BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amiga_thread")
   target_compile_options(sel_seg_furnace PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w> $<$<COMPILE_LANGUAGE:CXX>:-Uamiga>)
   set_target_properties(sel_seg_furnace PROPERTIES CXX_STANDARD 14)
