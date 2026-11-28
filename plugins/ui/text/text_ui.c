@@ -737,7 +737,7 @@ static int tui_drill_row_shown(const sel_collection_page* pg, const char* r, con
     if (find[0] == '\0' || strcmp(pg->key, "deepsid") == 0 || sel_uim_drill_engine_find(pg->drill_path)) {
         return 1;
     }
-    sel_uim_drill_label(pg->drill, pg->drill_path, r, lab, sizeof lab);
+    sel_uim_drill_label(pg->key, pg->drill, pg->drill_path, r, lab, sizeof lab);
     return sel_uim_lfilter_match(lab, find) != 0;
 }
 
@@ -774,7 +774,7 @@ static int tui_coll_line(const sel_collection_page* pg, const sel_uim_briefs* br
                     snprintf(tile->name, sizeof tile->name, "%s", sel_uim_ds_label(first, r));
                 } else if (strcmp(pg->key, "deepsid") != 0) { /* I1442b: the shared source drill (formats, artists, platforms) */
                     char lab[160];
-                    sel_uim_drill_label(pg->drill, pg->drill_path, r, lab, sizeof lab);
+                    sel_uim_drill_label(pg->key, pg->drill, pg->drill_path, r, lab, sizeof lab);
                     snprintf(buf, cap, "%s  %s", lab, cnt);
                     char src[64];
                     snprintf(src, sizeof src, "%.*s", (int)strcspn(pg->key, "\x1f\x1e"), pg->key);

@@ -6860,7 +6860,7 @@ static void col_kind_open(desk* d, uint32_t kind, const char* key, const char* n
 
 /* The readable label of one drill row: the shared rule (uimodel/drill.c). */
 static void drl_label(const desk* d, const char* name, char* out, size_t cap) {
-    sel_uim_drill_label(d->drl_page, d->drl_path, name, out, cap);
+    sel_uim_drill_label(d->col_key, d->drl_page, d->drl_path, name, out, cap);
 }
 
 /* I1235: rebuild the visible drill rows from the find field text, matched on the label the row shows. */
@@ -6934,7 +6934,7 @@ static int drl_child(const desk* d, const char* name, char* out, size_t cap) {
 }
 
 static uint32_t drl_crumbs(const desk* d, char (*label)[96], char (*path)[160]) {
-    return sel_uim_drill_crumbs(d->pls_name, d->drl_path, label, path);
+    return sel_uim_drill_crumbs(d->col_key, d->pls_name, d->drl_path, label, path);
 }
 
 static void col_draw_shelves(desk* d, sel_gui_rect mn, uint32_t text, uint32_t muted) {

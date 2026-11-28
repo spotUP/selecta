@@ -25,9 +25,15 @@ static void roundtrip(const char* src, const char* path, uint32_t skip, const ch
     CHECK(strcmp(s, src) == 0 && strcmp(p, path) == 0 && sk == skip && strcmp(f, find) == 0, "roundtrip [%s][%s] -> [%s][%s] %u [%s]", src, path, s, p, (unsigned)sk, f);
 }
 
+static void crumb_src(const char* src, const char* path, uint32_t want_n, const char* last_label, const char* last_path) {
+    char l[4][96], c[4][160];
+    uint32_t n = sel_uim_drill_crumbs(src, "Modland", path, l, c);
+    CHECK(n == want_n && strcmp(l[n - 1u], last_label) == 0 && strcmp(c[n - 1u], last_path) == 0, "crumbs %s [%s] last [%s] [%s]", src, path, l[n - 1u], c[n - 1u]);
+}
+
 static void crumb(const char* path, uint32_t want_n, const char* last_label, const char* last_path) {
     char l[4][96], c[4][160];
-    uint32_t n = sel_uim_drill_crumbs("Modland", path, l, c);
+    uint32_t n = sel_uim_drill_crumbs("modland", "Modland", path, l, c);
     CHECK(n == want_n && strcmp(l[0], "Modland") == 0, "crumbs [%s] n=%u", path, (unsigned)n);
     CHECK(n == want_n && strcmp(l[n - 1u], last_label) == 0 && strcmp(c[n - 1u], last_path) == 0, "crumbs [%s] last [%s] [%s]", path, l[n - 1u], c[n - 1u]);
 }
@@ -59,9 +65,9 @@ int main(void) {
         CHECK(strcmp(up, "letters") == 0, "up letter [%s]", up);
         sel_uim_drill_up("group\x1f" "Fairlight", up, sizeof up);
         CHECK(strcmp(up, "groups") == 0, "up group [%s]", up);
-        sel_uim_drill_label(SEL_DRILL_PAGE_GROUPS, "letters", "#", lab, sizeof lab);
+        sel_uim_drill_label("modland", SEL_DRILL_PAGE_GROUPS, "letters", "#", lab, sizeof lab);
         CHECK(strcmp(lab, "# (other)") == 0, "letter hash label [%s]", lab);
-        sel_uim_drill_label(SEL_DRILL_PAGE_GROUPS, "year\x1f" "2005", "", lab, sizeof lab);
+        sel_uim_drill_label("modland", SEL_DRILL_PAGE_GROUPS, "year\x1f" "2005", "", lab, sizeof lab);
         CHECK(strcmp(lab, "Unknown artist") == 0, "year unknown artist [%s]", lab);
         crumb("years", 2u, "Years", "years");
         crumb("year\x1f" "2005\x1f" "Jogeir", 4u, "Jogeir", "year\x1f" "2005\x1f" "Jogeir");
@@ -72,6 +78,14 @@ int main(void) {
         sel_uim_drill_radio_line("deepsid", "", rl, sizeof rl);
         CHECK(rl[0] == '\0', "no radio for deepsid");
     }
+    crumb_src("hvsc", "formats", 2u, "Categories", "formats"); /* I1559: HVSC formats are its top folders */
+    crumb_src("hvsc", "format\x1f" "HVSC - Games", 3u, "HVSC - Games", "format\x1f" "HVSC - Games");
+    sel_uim_drill_label("hvsc", SEL_DRILL_PAGE_ROOT, "", "formats", out, sizeof out);
+    CHECK(strcmp(out, "Categories") == 0, "hvsc root [%s]", out);
+    sel_uim_drill_label("modland", SEL_DRILL_PAGE_ROOT, "", "formats", out, sizeof out);
+    CHECK(strcmp(out, "Formats") == 0, "modland root [%s]", out);
+    sel_uim_drill_label("hvsc", SEL_DRILL_PAGE_ROOT, "", "artists", out, sizeof out);
+    CHECK(strcmp(out, "Artists") == 0, "hvsc artists root [%s]", out);
     CHECK(sel_uim_drill_engine_find("formats") && sel_uim_drill_engine_find("artists") && sel_uim_drill_engine_find("format\x1f" "X"), "engine find yes");
     CHECK(!sel_uim_drill_engine_find("platforms") && !sel_uim_drill_engine_find("") && !sel_uim_drill_engine_find("format\x1f" "X\x1f" "Y") &&
               !sel_uim_drill_engine_find("formatsx") && !sel_uim_drill_engine_find("tags"), "engine find no");

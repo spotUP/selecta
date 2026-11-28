@@ -32,7 +32,7 @@ uint32_t mui_drill_filter(const sel_collection_page* pg, const char* find, uint3
         if (r == NULL) {
             break;
         }
-        sel_uim_drill_label(pg->drill, pg->drill_path, r, lab, sizeof lab);
+        sel_uim_drill_label(pg->key, pg->drill, pg->drill_path, r, lab, sizeof lab);
         if (!local || sel_uim_lfilter_match(lab, find) != 0) {
             ord[n++] = i;
         }
@@ -68,7 +68,7 @@ void mui_drill_text(const sel_collection_page* pg, uint32_t skip, const uint32_t
     } else if (g == MUI_DRILL_NEXT) {
         snprintf(out, cap, "Next");
     } else if (g >= 0 && (r = mui_drill_triple(pg, (uint32_t)g)) != NULL) {
-        sel_uim_drill_label(pg->drill, pg->drill_path, r, lab, sizeof lab);
+        sel_uim_drill_label(pg->key, pg->drill, pg->drill_path, r, lab, sizeof lab);
         r += strlen(r) + 1u;
         sel_uim_drill_count(pg->drill, strcmp(r, "0") != 0 ? r : "", cnt, sizeof cnt);
         snprintf(out, cap, "%s%s%s", lab, cnt[0] != '\0' ? "  " : "", cnt);
