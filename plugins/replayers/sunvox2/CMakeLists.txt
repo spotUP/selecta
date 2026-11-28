@@ -26,6 +26,8 @@ target_compile_definitions(sunvox2_engine PRIVATE NOMAIN NOGUI NDEBUG MIN_SAMPLE
 # -fpermissive: the engine mixes uint and uint32_t pointers (both 32 bit here); no -fPIC on the Amiga (static link).
 target_compile_options(sunvox2_engine PRIVATE -w -fpermissive -fno-exceptions -fno-rtti)
 set_target_properties(sunvox2_engine PROPERTIES CXX_STANDARD 17)
+# sunvox_lib.cpp gives the sv_* API C linkage only on Windows/Apple/Linux/Emscripten (SUNVOX_EXPORT); adapter.c calls it from C.
+set_source_files_properties("${SV2_DIR}/sunvox_lib/main/sunvox_lib.cpp" PROPERTIES COMPILE_DEFINITIONS "SUNVOX_EXPORT=extern \"C\"")
 
 sel_add_plugin(sunvox2 1 adapter.c probe.c AMIGA_MANIFEST probe.c)
 target_link_libraries(sel_seg_sunvox2 PRIVATE sunvox2_engine stdc++ m)
