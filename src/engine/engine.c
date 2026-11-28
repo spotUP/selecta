@@ -879,6 +879,7 @@ struct sel_engine {
     int rd_stats_ok, rd_stats_want, rd_post_stats;
     int rd_post_formats, rd_post_composers; /* commands asked for a read; lib_reads_flush starts it once the pump dispatched every command (an earlier command never meets the read as a busy library) */
     char* rd_fmt_blk;
+    int rd_fmt_rc; /* I1556: the formats read's failure code (negative), 0 when it worked; logged on the pump */
     char* rd_comp_blk;
     char* rd_comp_page_blk;
     char* rd_top_blk; /* I1522-SHELVES: written by top_composers_read_run only */
@@ -8447,9 +8448,13 @@ static void formats_read_run(sel_engine* e) {
     composer_fill f;
     memset(&f, 0, sizeof f);
     f.host = e->host;
-    if (sel_library_format_list(e->lib, format_list_row, &f) < 0) {
+    e->rd_fmt_rc = sel_library_format_list(e->lib, format_list_row, &f);
+    if (e->rd_fmt_rc < 0) {
         composer_release(e->host, &f.buf);
+        e->rd_fmt_blk = NULL; /* I1556: a failed read keeps the last list (lib_reads_collect) instead of publishing an empty one */
+        return;
     }
+    e->rd_fmt_rc = 0;
     e->rd_fmt_blk = composer_take(&f);
 }
 
@@ -12242,9 +12247,16 @@ static void lib_reads_collect(sel_engine* e) {
     }
     if (lib_read_take(&e->rd_formats)) {
         e->lib_reads_applied++;
-        composer_release(e->host, &e->formats);
-        e->formats = e->rd_fmt_blk;
-        e->rd_fmt_blk = NULL;
+        if (e->rd_fmt_blk != NULL) {
+            composer_release(e->host, &e->formats);
+            e->formats = e->rd_fmt_blk;
+            e->rd_fmt_blk = NULL;
+        } else { /* I1556: never silent; the Formats tiles keep the last good list (the shared empty one before any) */
+            char rc[16];
+            snprintf(rc, sizeof rc, "%d", -e->rd_fmt_rc);
+            emit_log(e, "formats_read_failed rc", rc);
+            if (e->formats == NULL) e->formats = k_composers_empty;
+        }
         if (e->rd_formats.again) lib_read_post(e, &e->rd_formats, formats_read_run);
     }
     if (lib_read_take(&e->rd_composers)) {

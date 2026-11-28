@@ -212,7 +212,10 @@ int sel_genre_call(sel_library* lib, const sel_genre_op* op, int64_t* id) {
         }
     }
     free(rows.text);
-    if (!ok) return -1;
+    if (!ok) { /* I1556: the SQLite code goes back negated, so a caller can log why (-1 also for no reply) */
+        if (reply.argc >= 3 && reply.args[1].v.i != 0) return -(int)reply.args[1].v.i;
+        return rows.failed ? -7 /* SQLITE_NOMEM */ : -1;
+    }
     if (id != NULL) *id = reply.args[2].v.i;
     return reply.args[0].v.i;
 }
