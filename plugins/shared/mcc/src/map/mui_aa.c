@@ -700,6 +700,13 @@ void mui_aa_list_metrics(int font_px, int aspect_q8, mui_aa_list_t* out) {
     out->gap = font_px <= 0 ? b.icon_gap : 8;
     out->scroller_w = s.width;
     out->radius = font_px <= 0 ? 4 : 6;
+    out->act_gap = b.icon_gap;
+    out->act_px = b.icon_px;
+    out->act_h = b.icon_h;
+    if (out->act_h > out->row_h - 2) { /* S tier: the 12 px icon on a 10 px row is cut to the row, width kept in proportion */
+        out->act_px = out->act_px * (out->row_h - 2) / out->act_h;
+        out->act_h = out->row_h - 2;
+    }
 }
 
 int mui_aa_list_col_x(const mui_aa_list_t* m, int col, const int* w) {
@@ -838,6 +845,21 @@ void mui_aa_list_header_rgb(const uint32_t* token, uint32_t* muted, uint32_t* di
     if (divider != NULL) {
         *divider = token[SEL_GUI_TOKEN_DIVIDER];
     }
+}
+
+int mui_aa_list_act_x(const mui_aa_list_t* m, int right, int n, int k) {
+    g_list_calls++;
+    return right - (n - k) * m->act_px - (n - 1 - k) * m->act_gap;
+}
+
+int mui_aa_list_act_at(const mui_aa_list_t* m, int right, int n, int x) {
+    int left = right - n * m->act_px - (n - 1) * m->act_gap, half = m->act_gap / 2, k;
+    g_list_calls++;
+    if (n <= 0 || x < left - half || x >= right + half) {
+        return -1;
+    }
+    k = (x - left + half) / (m->act_px + m->act_gap);
+    return k < n ? k : n - 1;
 }
 
 static uint32_t g_tabs_calls;

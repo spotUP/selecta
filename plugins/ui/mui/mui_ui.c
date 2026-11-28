@@ -816,6 +816,7 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
 #define CTL_VOLUME 0x2101L
 #define CTL_LIST_DBL 0x2110L
 #define CTL_LIST_SEL 0x2111L
+#define CTL_ROW_ACT 0x2113L /* I1542: an action icon of the hovered song row (UPA_List_RowAct, order of sel_uim_row_act_label) */
 #define CTL_GRID_IN 0x2112L /* I1473g7: a key, wheel notch or click on the cover canvas, queued by the canvas class */
 #define CTL_NAV_BACK 0x2801L   /* I794: top bar Back */
 #define CTL_NAV_FWD 0x2802L    /* I794: top bar Forward */
@@ -2724,6 +2725,11 @@ static Object* mui_main_group(mui_state* s) {
     set(s->listview, MUIA_ContextMenu, (ULONG)mui_song_context_menu()); /* MUI-P4-6: right mouse button */
     DoMethod(s->list, MUIM_Notify, UPA_List_Picked, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_LIST_DBL);
     DoMethod(s->list, MUIM_Notify, UPA_List_Active, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_LIST_SEL);
+    { /* I1542: the Mac hover row strip (desktop row_acts_draw), Lucide names in the order of sel_uim_row_act_label */
+        static const char* const row_acts[SEL_UIM_ROW_ACTS + 1u] = {"play", "heart", "list", "plus", "ellipsis", NULL};
+        SetAttrs(s->list, UPA_List_RowActs, (ULONG)row_acts, TAG_DONE);
+        DoMethod(s->list, MUIM_Notify, UPA_List_RowAct, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_ROW_ACT);
+    }
     s->tile_step = 2u; /* I1174: the desktop's TILE_STEP_DEFAULT; no pinch on the Amiga, so the step stays until a control moves it (mui_tile_step_move) */
     s->list_active_set = -1;
     {
@@ -6145,6 +6151,17 @@ static void mui_control_fire(mui_state* s, LONG id) {
         mui_grid_input gin;
         while (s->canvas != NULL && mui_canvas_input_take(s->canvas, &gin)) {
             mui_grid_input_fire(s, &gin);
+        }
+    } else if (id == CTL_ROW_ACT) { /* I1542: the row is already active (AAList sets it first); sync the view cursor, then act on it */
+        long k = -1;
+        GetAttr(UPA_List_RowAct, s->list, (ULONG*)&k);
+        mui_control_fire(s, CTL_LIST_SEL);
+        if (k == 1) {
+            mui_control_fire(s, CTL_RATE_BASE + 5L);
+        } else if (k == 4) { /* MUI 3.8 cannot open a context menu from code; the same Song menu is on the right mouse button */
+            mui_acct_toast(s, "More Options: right-click the song");
+        } else if (k == 0 || k == 2 || k == 3) {
+            mui_song_menu_fire(s, (uint32_t)k); /* Play, Add to Queue, Add to Playlist: the Song menu items of the same index */
         }
     } else if (id == CTL_LIST_SEL || id == CTL_LIST_DBL) {
         const sel_view_state* view = sel_engine_state(s->engine)->view;

@@ -249,6 +249,7 @@ uint32_t mui_aa_scroller_calls(void);
  * SURFACE_PRESSED, playing title ACCENT. Tested on the host (mui-list-rows). */
 typedef struct mui_aa_list_t {
     int row_h, pad_x, pad_y, gap, scroller_w, radius;
+    int act_px, act_h, act_gap; /* I1542: row action icon box (the button icon, cut to the row) and the gap between icons */
 } mui_aa_list_t;
 enum { MUI_AA_LIST_KEY_UP, MUI_AA_LIST_KEY_DOWN, MUI_AA_LIST_KEY_PAGEUP, MUI_AA_LIST_KEY_PAGEDOWN, MUI_AA_LIST_KEY_HOME, MUI_AA_LIST_KEY_END };
 void mui_aa_list_metrics(int font_px, int aspect_q8, mui_aa_list_t* out);
@@ -279,6 +280,10 @@ void mui_aa_list_col_widths(const mui_aa_list_t* m, int total, int n, const int*
 int mui_aa_list_title_h(const mui_aa_list_t* m, int has_title);
 /* Secondary column text (TEXT_MUTED, also the header text) and the header divider / column divider colour (DIVIDER). Any out pointer may be NULL. */
 void mui_aa_list_header_rgb(const uint32_t* token, uint32_t* muted, uint32_t* divider);
+/* I1542: the row action strip (Mac row_act_at twin): n icons of act_px with act_gap between, the last one ending at list-relative x right.
+ * act_x is the left edge of icon k; act_at the icon under x (each icon owns half the gap on both sides), -1 outside the strip. */
+int mui_aa_list_act_x(const mui_aa_list_t* m, int right, int n, int k);
+int mui_aa_list_act_at(const mui_aa_list_t* m, int right, int n, int x);
 
 /* I667j (design 3.9, AATabs): a row of tab captions with a 2 px ACCENT underline under the active one. Tested on the host (mui-tabs). */
 #define MUI_AA_TABS_LINE_PX 2

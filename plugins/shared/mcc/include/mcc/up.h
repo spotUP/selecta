@@ -115,6 +115,9 @@ enum { UPV_Text_Align_Left, UPV_Text_Align_Centre, UPV_Text_Align_Right };
 #define UPA_List_KeysUnfocused UP_TAG(UP_CLS_LIST, 0x0D) /* I BOOL: Up/Down/Return act while no object is active (popup list; MUI draws a white frame round an active object) */
 #define UPA_List_Raised UP_TAG(UP_CLS_LIST, 0x0F)    /* I BOOL: resting rows use the Raised token, for a list in a Raised popup panel (I1349) */
 #define UPA_List_Cancelled UP_TAG(UP_CLS_LIST, 0x0E) /* S BOOL: set TRUE by Esc when UPA_List_KeysUnfocused is on (popup list; notify to close the popup) */
+#define UPA_List_RowActs UP_TAG(UP_CLS_LIST, 0x12) /* IS const char* const*: NULL-terminated Lucide icon names (at most UP_LIST_ROW_ACTS), drawn as an action strip at the right end of the hover row (I1542); the array is NOT copied */
+#define UPA_List_RowAct UP_TAG(UP_CLS_LIST, 0x13)  /* G LONG: index of the row action icon clicked; the row is made active first (notifies every time) */
+#define UP_LIST_ROW_ACTS 6
 /* UPM_List_GetRow (I713): the read-back method for tools that drive the window from outside. The caller fills row and text/cap;
  * the method returns TRUE when the row exists and sets: text = the cell texts joined by two spaces (truncated to cap), x/y/w/h =
  * the row's box in window coordinates (all 0 when scrolled out of view or not shown), selected = 1 on the active row. */

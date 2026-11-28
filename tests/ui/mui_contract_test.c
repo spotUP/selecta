@@ -4512,7 +4512,7 @@ static void test_aa_aspect(void) {
         {
             mui_aa_metrics_t tt;
             static char bcls[100000];
-            FILE* bf = fopen(MCC_CLASS "/mui_aabtn_class.c", "rb");
+            FILE* bf = fopen(MCC_CLASS "/../mui_aa_icon.c", "rb"); /* I1542: AAButton draws its icon through the shared aa_icon */
             size_t bn = bf != NULL ? fread(bcls, 1, sizeof bcls - 1, bf) : 0;
             if (bf != NULL) fclose(bf);
             bcls[bn] = 0;

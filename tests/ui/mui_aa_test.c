@@ -979,6 +979,20 @@ static void test_list_rows(void) {
     CHECK(mui_aa_list_row_at(&m, 0, 0, 10) == -1 && mui_aa_list_row_at(&m, m.pad_y, 0, 10) == 0 && mui_aa_list_row_at(&m, m.pad_y + m.row_h, 3, 10) == 4 &&
               mui_aa_list_row_at(&m, m.pad_y + 20 * m.row_h, 0, 10) == -1,
           "row_at");
+    { /* I1542: the row action strip; five icons right-aligned at 300, each icon owns half the gap on both sides */
+        mui_aa_list_t s0;
+        int x4 = mui_aa_list_act_x(&m, 300, 5, 4), x0 = mui_aa_list_act_x(&m, 300, 5, 0), half = m.act_gap / 2;
+        CHECK(m.act_px > 0 && m.act_h > 0 && m.act_h <= m.row_h - 2, "act box %dx%d in row %d", m.act_px, m.act_h, m.row_h);
+        CHECK(x4 == 300 - m.act_px && x0 == 300 - 5 * m.act_px - 4 * m.act_gap, "act x %d %d", x0, x4);
+        CHECK(mui_aa_list_act_at(&m, 300, 5, x0) == 0 && mui_aa_list_act_at(&m, 300, 5, x4 + m.act_px - 1) == 4 &&
+                  mui_aa_list_act_at(&m, 300, 5, mui_aa_list_act_x(&m, 300, 5, 2) + m.act_px / 2) == 2,
+              "act at icons");
+        CHECK(mui_aa_list_act_at(&m, 300, 5, x0 - half - 1) == -1 && mui_aa_list_act_at(&m, 300, 5, 300 + half) == -1 && mui_aa_list_act_at(&m, 300, 0, 299) == -1,
+              "act at outside the strip");
+        CHECK(mui_aa_list_act_at(&m, 300, 5, mui_aa_list_act_x(&m, 300, 5, 1) - 1) == (half >= 1 ? 1 : 0), "gap left half goes to the next icon");
+        mui_aa_list_metrics(0, 256, &s0);
+        CHECK(s0.act_h <= s0.row_h - 2 && s0.act_px > 0, "S tier act box %dx%d in row %d", s0.act_px, s0.act_h, s0.row_h);
+    }
     CHECK(mui_aa_list_clamp_active(5, 0) == -1 && mui_aa_list_clamp_active(-3, 4) == 0 && mui_aa_list_clamp_active(9, 4) == 3, "active clamp");
     CHECK(mui_aa_list_clamp_first(7, 5, 10) == 5 && mui_aa_list_clamp_first(3, 5, 4) == 0 && mui_aa_list_clamp_first(-1, 5, 10) == 0, "first clamp");
     CHECK(mui_aa_list_move(0, 0, 5, MUI_AA_LIST_KEY_DOWN) == -1, "empty list has no active row");
@@ -1079,6 +1093,10 @@ static void test_list_source(void) {
     CHECK(count_of(ui, "sp.cols = &s->main_cols;") == 1 && count_of(ui, "sp.title = 1;") == 1 && count_of(ui, "sp.double_pick = 1;") == 3 && count_of(ui, "sp.no_select = 1;") == 1,          "main list columns, title row, double pick and lyrics no_select");
     CHECK(count_of(ui, "UPA_List_Columns") == 1 && count_of(ui, "UPA_List_Playing") == 1 && count_of(ui, "UPA_List_Picked") == 13, /* I774n 9bb399c1: + the song info section list pick notify; I1175 2cab9cf1: + src_list notify and read-back; I1440q2: + info_list notify and read-back */ "columns %d, playing %d, picked %d", count_of(ui, "UPA_List_Columns"),
           count_of(ui, "UPA_List_Playing"), count_of(ui, "UPA_List_Picked"));
+    /* I1542: the main list carries the Mac hover row action strip; AAList draws it with the shared icon helper and hit-tests it with act_at. */
+    CHECK(count_of(ui, "UPA_List_RowActs") == 1 && count_of(ui, "CTL_ROW_ACT") == 3 && count_of(ui, "\"play\", \"heart\", \"list\", \"plus\", \"ellipsis\"") == 1,
+          "main list row actions: acts %d, id %d", count_of(ui, "UPA_List_RowActs"), count_of(ui, "CTL_ROW_ACT"));
+    CHECK(count_of(ls, "aa_icon(") == 1 && count_of(ls, "mui_aa_list_act_at(") == 1 && count_of(ls, "UPA_List_RowAct") >= 3, "AAList row action strip draw or hit test missing");
     CHECK(count_of(ui, "mui_list_display(&g_list_hook") == 2 && strstr(ui, "static const char* mui_main_cell(") != NULL, "cells come from the display hook");
     CHECK(strstr(ui, "mui_text_lines(s->np_lyric_buf)") != NULL && strstr(ui, "mui_text_line(s->np_lyric_buf") != NULL, "lyrics rows from the pure line helpers");
     CHECK(strstr(ui, "aa_live(") == NULL || strstr(ui, "_win(obj) != NULL") == NULL, "aa_live, not _win, guards a live object");

@@ -78,6 +78,10 @@ void aa_round_frame(aa_ctx* c, struct RastPort* rp, int x, int y, int w, int h, 
 void aa_low_outline(aa_ctx* c, struct RastPort* rp, int x, int y, int w, int h, int radius); /* I1349: only on a screen of 8 colours or fewer */
 /* Runs of equal nonzero slot in one row of n cells at (x, y); slot_rgb[slot] is the colour (glyph rows). */
 void aa_runs(aa_ctx* c, struct RastPort* rp, int x, int y, const unsigned char* slot, int n, const uint32_t* slot_rgb);
+/* Baked Lucide icon index icon (map/mui_icons.h) at px x ph, or data's alpha mask when data is not NULL, as runs of a four step ramp from
+ * face to ink (I1542: shared by AAButton and the AAList row action strip). */
+struct UP_IconData;
+void aa_icon(aa_ctx* c, struct RastPort* rp, int icon, const struct UP_IconData* data, int x, int y, int px, int ph, uint32_t face, uint32_t ink);
 /* Clear the box (x, y, w, h) of obj to its background: bg_rgb on truecolour, MUIM_DrawBackground otherwise. */
 void aa_erase(aa_ctx* c, Object* obj, int x, int y, int w, int h);
 /* Caption pixel size. */
