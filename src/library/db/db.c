@@ -934,7 +934,7 @@ int sel_library_playlist_named(sel_library* lib, const char* name, uint32_t* id)
     uint32_t n, i;
     int found = 0;
     if (items == NULL) return -1;
-    n = (uint32_t)sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST), 0u, items, 256u, NULL);
+    n = (uint32_t)sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST) | SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_RADIO), 0u, items, 256u, NULL); /* I1558: Radios, Streams are radio rows */
     for (i = 0; i < n && !found; i++) {
         if (strcmp(items[i].name, name) == 0) {
             *id = (uint32_t)strtoul(items[i].key, NULL, 10);

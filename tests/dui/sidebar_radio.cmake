@@ -1,7 +1,7 @@
 # dui-sidebar-radio (RADIO-CHIP-D4F7, FILTER-ALL-D4F7): the Radio chip, the last Your Library chip, lists the radio lists (the Radios
 # and Streams playlists, the Radio Browser source) as playlist and source rows (shared uimodel chip tables, mask bit SEL_LIB_ITEM_RADIO);
 # a click on the Radios row opens its playlist page, and that page carries the I1235 filter field, which narrows the station rows.
-# Radio stays out of the All chip (the All chip lists Radios once, as a playlist).
+# I1558: the Radios and Streams lists are Radio chip rows only; All and Playlists leave them out (Johan read them as one-row categories).
 #   -DSELECTA -DSONGS -DWORK
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
@@ -52,7 +52,7 @@ math(EXPR fx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR fy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
 string(REGEX MATCHALL "kind=3 Radios\n" all_radios "${c0}")
 list(LENGTH all_radios n_all_radios)
-expect_eq("Radios rows under All (once, not doubled by the Radio chip)" "${n_all_radios}" "1")
+expect_eq("Radios rows under All (I1558: none, the Radio chip holds them)" "${n_all_radios}" "0")
 
 # 1. The Radio chip: the Radios row, the chip in force, the page still Home, no album or artist rows.
 file(WRITE "${WORK}/chip.txt" "click ${fx} ${fy}\nwait 100\n")

@@ -33,7 +33,7 @@
     "SELECT 3,CAST(p.id AS TEXT),p.name,'You',(SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id=p.id),p.id," \
     "IFNULL((SELECT MAX(h.played_at) FROM playlist_entries e JOIN history h ON h.key=e.key WHERE e.playlist_id=p.id),0),0,0," \
     "'',p.id," \
-    "IFNULL((SELECT at FROM opened WHERE kind=3 AND id=CAST(p.id AS TEXT)),0) FROM playlists p"
+    "IFNULL((SELECT at FROM opened WHERE kind=3 AND id=CAST(p.id AS TEXT)),0) FROM playlists p WHERE p.name NOT IN " SEL_RADIO_LIST_NAMES /* I1558: the radio lists are PART_RADIO rows */
 #define PART_ALBUM \
     "SELECT 4,CAST(a.id AS TEXT),a.name,IFNULL(a.artist,''),IFNULL(sa.n,0),IFNULL(sa.ad,0),IFNULL(la.t,0),a.id,0," \
     "a.name,a.id," \
@@ -71,7 +71,7 @@
  * not the owner 'You' (RADIOLIST-D4F7: the Radio chip read "Radios You, Streams You"); the subtitle counts stations. */
 #define PART_RADIO \
     "SELECT 3,CAST(p.id AS TEXT),p.name,'Radio',(SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id=p.id),p.id,0,0,0,'',p.id," \
-    "IFNULL((SELECT at FROM opened WHERE kind=3 AND id=CAST(p.id AS TEXT)),0) FROM playlists p WHERE p.name IN ('Radios','Streams')" \
+    "IFNULL((SELECT at FROM opened WHERE kind=3 AND id=CAST(p.id AS TEXT)),0) FROM playlists p WHERE p.name IN " SEL_RADIO_LIST_NAMES \
     " UNION ALL SELECT 7,r.id,r.id,'',IFNULL((SELECT n FROM source_songs WHERE source=r.id),0),0,0,0,0,r.id,0," \
     "IFNULL((SELECT at FROM opened WHERE kind=7 AND id=r.id),0) FROM reg r WHERE r.id='radiobrowser'"
 
