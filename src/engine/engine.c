@@ -12186,9 +12186,7 @@ static void lib_reads_collect(sel_engine* e) {
         vote_publish(e);
     }
     if (lib_read_take(&e->rd_pw)) pw_post(e); /* I1549b: keys that came while the last prewarm ran */
-#if !defined(__amigaos__) && !defined(AMIGA)
-    if (lib_read_take(&e->rd_save)) save_take(e); /* I1540-HANG */
-#endif
+    if (lib_read_take(&e->rd_save)) save_take(e); /* I1540-HANG; on Amiga the save ran inline in save_post */
     vote_post(e);
     if (lib_read_take(&e->rd_star)) {
         e->lib_reads_applied++;
