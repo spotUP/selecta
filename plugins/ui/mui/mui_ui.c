@@ -1045,7 +1045,7 @@ static void mui_screen_open(const uint32_t* tokens) {
     g_pixel_aspect_q8 = 256;
     memset(&di, 0, sizeof di);
     if (mode != (ULONG)INVALID_ID && GetDisplayInfoData(NULL, (UBYTE*)&di, sizeof di, DTAG_DISP, mode) > 0) {
-        g_pixel_aspect_q8 = mui_pixel_aspect_q8((int)di.Resolution.x, (int)di.Resolution.y);
+        g_pixel_aspect_q8 = up_pixel_aspect_q8((int)di.Resolution.x, (int)di.Resolution.y);
     }
     fprintf(stderr, "selecta mui: pixel aspect %d/256 (resolution %dx%d)\n", g_pixel_aspect_q8, (int)di.Resolution.x, (int)di.Resolution.y);
     pal[0] = ((ULONG)MUI_PEN_TOTAL << 16) | 0u;
@@ -1077,7 +1077,7 @@ static void mui_screen_open(const uint32_t* tokens) {
         struct DrawInfo* dri = GetScreenDrawInfo(g_scr);
         int dri_q8 = 256;
         if (dri != NULL) {
-            dri_q8 = mui_pixel_aspect_q8((int)dri->dri_Resolution.X, (int)dri->dri_Resolution.Y);
+            dri_q8 = up_pixel_aspect_q8((int)dri->dri_Resolution.X, (int)dri->dri_Resolution.Y);
             FreeScreenDrawInfo(g_scr, dri);
         }
         fprintf(stderr, "mui aspect dri=%d displayinfo=%d mode=0x%08lx\n", dri_q8, g_pixel_aspect_q8, (unsigned long)GetVPModeID(&g_scr->ViewPort));

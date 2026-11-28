@@ -961,18 +961,22 @@ static void test_list_rows(void) {
               mui_aa_list_row_at(&m, m.pad_y + 20 * m.row_h, 0, 10) == -1,
           "row_at");
     { /* I1542: the row action strip; five icons right-aligned at 300, each icon owns half the gap on both sides */
-        mui_aa_list_t s0;
-        int x4 = mui_aa_list_act_x(&m, 300, 5, 4), x0 = mui_aa_list_act_x(&m, 300, 5, 0), half = m.act_gap / 2;
-        CHECK(m.act_px > 0 && m.act_h > 0 && m.act_h <= m.row_h - 2, "act box %dx%d in row %d", m.act_px, m.act_h, m.row_h);
-        CHECK(x4 == 300 - m.act_px && x0 == 300 - 5 * m.act_px - 4 * m.act_gap, "act x %d %d", x0, x4);
-        CHECK(mui_aa_list_act_at(&m, 300, 5, x0) == 0 && mui_aa_list_act_at(&m, 300, 5, x4 + m.act_px - 1) == 4 &&
-                  mui_aa_list_act_at(&m, 300, 5, mui_aa_list_act_x(&m, 300, 5, 2) + m.act_px / 2) == 2,
+        up_list_t s0;
+        mui_aa_list_act_t a, s0a;
+        int x4, x0, half;
+        mui_aa_list_act_metrics(13, 256, &a);
+        x4 = mui_aa_list_act_x(&a, 300, 5, 4), x0 = mui_aa_list_act_x(&a, 300, 5, 0), half = a.gap / 2;
+        CHECK(a.px > 0 && a.h > 0 && a.h <= m.row_h - 2, "act box %dx%d in row %d", a.px, a.h, m.row_h);
+        CHECK(x4 == 300 - a.px && x0 == 300 - 5 * a.px - 4 * a.gap, "act x %d %d", x0, x4);
+        CHECK(mui_aa_list_act_at(&a, 300, 5, x0) == 0 && mui_aa_list_act_at(&a, 300, 5, x4 + a.px - 1) == 4 &&
+                  mui_aa_list_act_at(&a, 300, 5, mui_aa_list_act_x(&a, 300, 5, 2) + a.px / 2) == 2,
               "act at icons");
-        CHECK(mui_aa_list_act_at(&m, 300, 5, x0 - half - 1) == -1 && mui_aa_list_act_at(&m, 300, 5, 300 + half) == -1 && mui_aa_list_act_at(&m, 300, 0, 299) == -1,
+        CHECK(mui_aa_list_act_at(&a, 300, 5, x0 - half - 1) == -1 && mui_aa_list_act_at(&a, 300, 5, 300 + half) == -1 && mui_aa_list_act_at(&a, 300, 0, 299) == -1,
               "act at outside the strip");
-        CHECK(mui_aa_list_act_at(&m, 300, 5, mui_aa_list_act_x(&m, 300, 5, 1) - 1) == (half >= 1 ? 1 : 0), "gap left half goes to the next icon");
-        mui_aa_list_metrics(0, 256, &s0);
-        CHECK(s0.act_h <= s0.row_h - 2 && s0.act_px > 0, "S tier act box %dx%d in row %d", s0.act_px, s0.act_h, s0.row_h);
+        CHECK(mui_aa_list_act_at(&a, 300, 5, mui_aa_list_act_x(&a, 300, 5, 1) - 1) == (half >= 1 ? 1 : 0), "gap left half goes to the next icon");
+        up_list_metrics(0, 256, &s0);
+        mui_aa_list_act_metrics(0, 256, &s0a);
+        CHECK(s0a.h <= s0.row_h - 2 && s0a.px > 0, "S tier act box %dx%d in row %d", s0a.px, s0a.h, s0.row_h);
     }
     CHECK(mui_aa_list_clamp_active(5, 0) == -1 && mui_aa_list_clamp_active(-3, 4) == 0 && mui_aa_list_clamp_active(9, 4) == 3, "active clamp");
     CHECK(mui_aa_list_clamp_first(7, 5, 10) == 5 && mui_aa_list_clamp_first(3, 5, 4) == 0 && mui_aa_list_clamp_first(-1, 5, 10) == 0, "first clamp");

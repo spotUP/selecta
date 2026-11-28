@@ -2293,7 +2293,7 @@ static void test_open_compact_reach(void) {
     in.bitmap = 1;
     in.rail = (int)m.compact;
     mui_sidebar_build(&in, &rail);
-    mui_player_band(&pb, m.compact, mui_pixel_aspect_q8(22, 44), m.width, 0u);
+    mui_player_band(&pb, m.compact, up_pixel_aspect_q8(22, 44), m.width, 0u);
     CHECK(rail.rail == 1 && rail.row_n == 0u, "the compact class builds the door rail, rows %u", (unsigned)rail.row_n);
     CHECK(pb.compact == 1 && pb.height <= (uint32_t)MUI_PLAYER_COMPACT_MAX_H, "compact player band %u rows", (unsigned)pb.height);
     CHECK(mui_open_ladder_calls() == l0 + 1u && mui_sidebar_rail_builds() == r0 + 1u && mui_player_band_compact_builds() == c0 + 1u,
@@ -3856,7 +3856,7 @@ static void test_compact_player(void) {
     const char* cg = strstr(src, "static Object* mui_player_group(");
     const char* end = cg != NULL ? strstr(cg, "\n}\n") : NULL;
     char* body = NULL;
-    mui_player_band(&c, mui_layout_compact(640, 256, SEL_UIM_TIER_BITMAP), mui_pixel_aspect_q8(22, 44), 640, 0);
+    mui_player_band(&c, mui_layout_compact(640, 256, SEL_UIM_TIER_BITMAP), up_pixel_aspect_q8(22, 44), 640, 0);
     mui_player_band(&tall, 1, 256, 640, 0);
     mui_player_band(&reg, mui_layout_compact(800, 600, SEL_UIM_TIER_BITMAP), 256, 800, 15);
     CHECK(mui_player_band_compact_builds() == builds + 2u, "compact player sentinel %u (want %u)", (unsigned)mui_player_band_compact_builds(), (unsigned)(builds + 2u));
@@ -3884,7 +3884,7 @@ static void test_compact_player(void) {
         CHECK(c.btn_px <= c.height && c.text_h <= c.height && c.slider_h <= c.height && c.art_h <= c.height, "compact bar child taller than the bar: btn %u text %u slider %u art %u of %u",
               (unsigned)c.btn_px, (unsigned)c.text_h, (unsigned)c.slider_h, (unsigned)c.art_h, (unsigned)c.height);
         CHECK(mui_player_min_width(&c) <= 600u && c.height <= 220u, "compact root minimum: bar needs %ux%u, window allows 600x220", (unsigned)mui_player_min_width(&c), (unsigned)c.height);
-        mui_player_band(&wide, 1, mui_pixel_aspect_q8(22, 44), 1000, 0);
+        mui_player_band(&wide, 1, up_pixel_aspect_q8(22, 44), 1000, 0);
         CHECK(wide.show_left == 1u && 2u * wide.text_h <= wide.height, "title and artist (two text rows %u) fit the bar height %u when shown", (unsigned)(2u * wide.text_h), (unsigned)wide.height);
         CHECK(body_has_fixheight(src), "the bar panel takes MUIA_FixHeight from band.height");
     }
@@ -3928,7 +3928,7 @@ static void test_player_bar_reach(void) {
     CHECK(call != NULL && grp_end != NULL && call < grp_end, "mui_player_group takes its sizes from mui_player_band");
     CHECK(grp_end != NULL && strstr(grp, "k < band.n_transport") != NULL && strstr(grp, "(int)band.btn_w, (int)band.btn_px") != NULL,
           "the transport buttons are built n_transport times at btn_w x btn_px");
-    mui_player_band(&t, 1, mui_pixel_aspect_q8(22, 44), 640, 0);
+    mui_player_band(&t, 1, up_pixel_aspect_q8(22, 44), 640, 0);
     mui_player_band(&r, 0, 256, 800, 15);
     CHECK(mui_player_bar_builds() == b0 + 2u, "the bar sentinel ran: %u (want %u)", (unsigned)mui_player_bar_builds(), (unsigned)(b0 + 2u));
     CHECK(t.band_n == 1 && t.right_rows == 1 && t.extras == 0 && r.band_n == 1 && r.right_rows == 1 && r.extras == 0, "one row, no extras row, in both classes");
@@ -4432,16 +4432,16 @@ static void test_aa_aspect(void) {
     FILE* f = fopen(MUI_UI_SOURCE, "rb");
     size_t n = f != NULL ? fread(src, 1, sizeof src - 1, f) : 0;
     const char* open_fn;
-    uint32_t before = mui_pixel_aspect_calls();
+    uint32_t before = up_pixel_aspect_calls();
     up_metrics_t m;
     if (f != NULL) {
         fclose(f);
     }
     src[n] = 0;
-    CHECK(mui_pixel_aspect_q8(22, 44) == 512, "640x256 PAL non-laced gives %d, want 512", mui_pixel_aspect_q8(22, 44));
-    CHECK(mui_pixel_aspect_q8(22, 22) == 256 && mui_pixel_aspect_q8(44, 44) == 256, "laced or square modes are not 256");
-    CHECK(mui_pixel_aspect_q8(44, 22) == 256 && mui_pixel_aspect_q8(1, 9) == 512 && mui_pixel_aspect_q8(0, 0) == 256, "clamp or zero case wrong");
-    CHECK(mui_pixel_aspect_calls() == before + 6u, "call sentinel %u", (unsigned)(mui_pixel_aspect_calls() - before));
+    CHECK(up_pixel_aspect_q8(22, 44) == 512, "640x256 PAL non-laced gives %d, want 512", up_pixel_aspect_q8(22, 44));
+    CHECK(up_pixel_aspect_q8(22, 22) == 256 && up_pixel_aspect_q8(44, 44) == 256, "laced or square modes are not 256");
+    CHECK(up_pixel_aspect_q8(44, 22) == 256 && up_pixel_aspect_q8(1, 9) == 512 && up_pixel_aspect_q8(0, 0) == 256, "clamp or zero case wrong");
+    CHECK(up_pixel_aspect_calls() == before + 6u, "call sentinel %u", (unsigned)(up_pixel_aspect_calls() - before));
     up_metrics(0, &m);
     CHECK(m.aspect_q8 == 256, "metrics aspect_q8 default is not square");
     {
@@ -4474,7 +4474,7 @@ static void test_aa_aspect(void) {
             }
             CHECK(strstr(src, "g_screen_aspect") == NULL && strstr(src, "mui_aa_set_screen_aspect") == NULL && strstr(src, "mui_aa_screen_aspect") == NULL, "mui_ui.c still names the global screen aspect");
             up_read_file(MCC_SRC "/mui_aa_draw.c", gone, sizeof gone);
-            CHECK(strstr(gone, "c->aspect_q8 = _dri(obj) != NULL ? mui_pixel_aspect_q8((int)_dri(obj)->dri_Resolution.X, (int)_dri(obj)->dri_Resolution.Y) : 256;") != NULL, "aa_setup does not set the context aspect from the DrawInfo resolution");
+            CHECK(strstr(gone, "c->aspect_q8 = _dri(obj) != NULL ? up_pixel_aspect_q8((int)_dri(obj)->dri_Resolution.X, (int)_dri(obj)->dri_Resolution.Y) : 256;") != NULL, "aa_setup does not set the context aspect from the DrawInfo resolution");
             CHECK(strstr(src, "\"mui aspect dri=%d displayinfo=%d mode=0x%08lx\\n\"") != NULL, "mui_screen_open does not print the aspect debug line");
         }
     {
@@ -4544,7 +4544,7 @@ static void test_aa_aspect(void) {
     }
     }
     open_fn = strstr(src, "static void mui_screen_open(");
-    CHECK(open_fn != NULL && strstr(open_fn, "g_pixel_aspect_q8 = mui_pixel_aspect_q8((int)di.Resolution.x, (int)di.Resolution.y);") != NULL,
+    CHECK(open_fn != NULL && strstr(open_fn, "g_pixel_aspect_q8 = up_pixel_aspect_q8((int)di.Resolution.x, (int)di.Resolution.y);") != NULL,
           "mui_screen_open does not read the aspect from DisplayInfo.Resolution");
     CHECK(open_fn != NULL && strstr(open_fn, "DTAG_DISP, mode) > 0) {\n        g_pixel_aspect_q8") != NULL, "the aspect read does not use the opened screen mode");
 }

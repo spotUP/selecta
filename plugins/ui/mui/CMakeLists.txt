@@ -17,6 +17,10 @@ target_link_libraries(sel_plugin_mui_ui PUBLIC mui_map)
 # header under plugins/shared, an allowed root); give that compile the package roots sel_mcc_static exports (src/map, src, include).
 target_include_directories(sel_sdkcheck_mui_ui PRIVATE "${SELECTA_UPMCC_DIR}/include" "${SELECTA_UPMCC_DIR}/src"
   "${SELECTA_UPMCC_DIR}/src/map" "${SELECTA_UPMCC_DIR}/src/class" "${CMAKE_CURRENT_SOURCE_DIR}/map")
+# UPMCC-RESYNC: the plugin gets UP_MCC_STATIC_CTORS from sel_mcc_static (PUBLIC); without it up.h takes the client inline path, which
+# clashes with mui_ui.c's MUI macros. The isolation compile must see the same up.h branch and C standard as the real one.
+target_compile_definitions(sel_sdkcheck_mui_ui PRIVATE UP_MCC_STATIC_CTORS)
+target_compile_features(sel_sdkcheck_mui_ui PRIVATE c_std_11) # up-mcc headers use _Static_assert, as sel_mcc_static (PUBLIC c_std_11)
 if(SEL_AMIGA)
   # libmui.a (toolchain) holds the out-of-line varargs MUI_NewObject the ApplicationObject/End idiom needs (I508).
   target_link_libraries(sel_plugin_mui_ui PUBLIC mui)
