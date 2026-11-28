@@ -617,15 +617,11 @@ struct sel_engine {
     int open_failed; /* 1 right after an OPEN whose song failed: the PLAY that follows it must not start the queue (I695e) */
     char open_video[SEL_STREAM_URL_MAX]; /* I285g-5: source key of the stream song the last read_song resolved, "" when none (prepare_slot starts its video lookup) */
     /* I285g-5: the video lookup (yt-dlp -g, 2-5 s) runs on its own thread after the audio opened, never on the open path. Pump thread
-     * owns vid_live / vid_slot / vid_key; the job writes vid_url, then vid_done = its vid_gen. STOP, OPEN and destroy kill and join it. */
-#if defined(SEL_LI_THREAD)
-    pthread_t vid_thread;
-#endif
-    int vid_live;
+     * owns vid / vid_slot; the job owns its sel_vid_job. STOP and the next OPEN cancel a running job and let it end on its own
+     * (I1540-HANG: never joined on the pump); destroy waits for vid_orphans to reach 0. */
+    struct sel_vid_job* vid;
+    int vid_orphans;
     uint32_t vid_slot;
-    volatile unsigned vid_gen, vid_done;
-    char vid_key[SEL_STREAM_URL_MAX];
-    char vid_url[SEL_STREAM_URL_MAX];
     int open_bank_missing; /* I1127c: read_song found a companion bank on no mirror (prepare_slot copies it to the slot) */
     const char* open_source; /* I1072c: display name of the streams source whose song the last read_song resolved, NULL when none */
     int open_status; /* HTTP status of the last failed URL read in read_song, 0 when none (I195g) */
@@ -936,6 +932,15 @@ struct sel_engine {
     /* I1549b: a stream prewarm and its cancel run net_station (yt-dlp fork) and sel_live_prewarm (joins the old pipe's reader), so they
      * run on rd_pw, never on the pump. pw_want / pw_cancel are the pump's pending keys (newest wins); pw_job_* are the thread's copies. */
     sel_lib_read rd_pw;
+    /* I1540-HANG: SOURCE_SAVE resolves (net_station) and downloads (minutes) on rd_save, never on the pump or the writer thread, so likes
+     * and adds no longer wait behind a save. save_*[0] is the job in flight; the pump queues up to 4 and takes save_rc / save_fin. */
+    sel_lib_read rd_save;
+    char save_key[4][SEL_OPEN_PATH_MAX];
+    char save_dir[4][1024];
+    char save_id[4][64];
+    uint32_t save_n;
+    int save_rc; /* -1 not a stream, 0 failed, 1 saved as save_fin */
+    char save_fin[1024];
     char pw_want[1024], pw_cancel[1024], pw_job_want[1024], pw_job_cancel[1024];
     char vc_val[SEL_VOTE_CACHE][SEL_VIEW_VOTES_MAX], vw_blk[SEL_VOTE_BLK], vj_blk[SEL_VOTE_BLK], vj_val[SEL_VOTE_BATCH][SEL_VIEW_VOTES_MAX];
     uint64_t vc_key[SEL_VOTE_CACHE], vw_hash[SEL_VOTE_BATCH], vj_hash[SEL_VOTE_BATCH];
@@ -2360,39 +2365,60 @@ static void net_station(sel_engine* e, const char* path, sel_net_read* r, uint32
 }
 
 #if defined(SEL_LI_THREAD)
+/* I285g-5 / I1540-HANG: one video lookup. state 0 running, 1 answered (the pump joins and frees it), 2 orphaned by STOP or the next
+ * OPEN (the job frees itself): the Music videos curl ignores the cancel for up to 20 s, and joining it on the pump froze the GUI. */
+typedef struct sel_vid_job {
+    sel_engine* e;
+    pthread_t th;
+    int state;
+    char key[SEL_STREAM_URL_MAX];
+    char url[SEL_STREAM_URL_MAX];
+} sel_vid_job;
+
 static void* video_job(void* arg) {
-    sel_engine* e = (sel_engine*)arg;
-    unsigned gen = SEL_ATOMIC_LOAD_ACQ(&e->vid_gen);
+    sel_vid_job* j = (sel_vid_job*)arg;
+    sel_engine* e = j->e;
     sel_sync_ctx sctx;
     sel_host shost;
+    int run = 0;
 
     memset(&sctx, 0, sizeof sctx);
     sctx.scfg.host = &e->pl_host;
     sctx.scfg.lib = e->lib;
     sel_sync_host_bind(&shost, &e->pl_host, &sctx);
-    if (!sel_source_video_url(&shost, e->vid_key, SEL_VIDEO_QUALITY_DEFAULT, e->vid_url, sizeof e->vid_url)) {
-        e->vid_url[0] = '\0';
+    if (!sel_source_video_url(&shost, j->key, SEL_VIDEO_QUALITY_DEFAULT, j->url, sizeof j->url)) {
+        j->url[0] = '\0';
     }
-    __atomic_store_n(&e->vid_done, gen, __ATOMIC_RELEASE);
+    if (!__atomic_compare_exchange_n(&j->state, &run, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        free(j); /* orphaned: nobody takes the answer */
+        __atomic_fetch_sub(&e->vid_orphans, 1, __ATOMIC_ACQ_REL);
+    }
     return NULL;
 }
 #endif
 
-/* I285g-5, pump thread: STOP, the next OPEN and destroy end the running lookup (the source kills its helper) and join it. */
+/* I285g-5, pump thread: STOP, the next OPEN and destroy end the lookup. A running one is cancelled (the source kills its helper) and
+ * left to end on its own thread (I1540-HANG); an answered one is joined (it is returning) and freed. */
 static void video_stop(sel_engine* e) {
 #if defined(SEL_LI_THREAD)
-    if (e->vid_live) {
-        /* only a lookup still in its call is cancelled: the source keeps a cancel nobody consumes for its next lookup, so one sent after
-         * the job answered (vid_done stored, not yet taken) made the next OPEN's lookup give up, cache hit included.
-         * shortcut: a job returning between this load and the cancel still leaves one; close it with a cancel token in the source API if seen. */
-        int running = SEL_ATOMIC_LOAD_ACQ(&e->vid_done) != SEL_ATOMIC_LOAD_ACQ(&e->vid_gen);
-        SEL_ATOMIC_INC_REL(&e->vid_gen); /* a late answer of this job no longer matches */
-        if (running) {
-            sel_source_video_cancel(&e->pl_host, e->vid_key);
-        }
-        (void)pthread_join(e->vid_thread, NULL);
-        e->vid_live = 0;
+    sel_vid_job* j = e->vid;
+    char key[SEL_STREAM_URL_MAX];
+    int run = 0;
+
+    if (j == NULL) return;
+    e->vid = NULL;
+    snprintf(key, sizeof key, "%s", j->key); /* j may be freed by its thread once orphaned */
+    __atomic_fetch_add(&e->vid_orphans, 1, __ATOMIC_ACQ_REL);
+    if (__atomic_compare_exchange_n(&j->state, &run, 2, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        /* only a lookup still in its call is cancelled: the source keeps a cancel nobody consumes for its next lookup.
+         * shortcut: a job answering between the exchange and the cancel still leaves one; close it with a cancel token in the source API if seen. */
+        sel_source_video_cancel(&e->pl_host, key);
+        (void)pthread_detach(j->th);
+        return;
     }
+    __atomic_fetch_sub(&e->vid_orphans, 1, __ATOMIC_ACQ_REL);
+    (void)pthread_join(j->th, NULL);
+    free(j);
 #else
     (void)e;
 #endif
@@ -2401,7 +2427,7 @@ static void video_stop(sel_engine* e) {
 /* I285g-5, pump thread: 1 while a lookup for `key` is live (running, or answered and not yet taken). */
 static int video_live_for(const sel_engine* e, const char* key) {
 #if defined(SEL_LI_THREAD)
-    return e->vid_live && key != NULL && strcmp(e->vid_key, key) == 0;
+    return e->vid != NULL && key != NULL && strcmp(e->vid->key, key) == 0;
 #else
     (void)e;
     (void)key;
@@ -2419,11 +2445,19 @@ static void video_start(sel_engine* e, uint32_t idx, const char* key) {
     }
     video_stop(e);
 #if defined(SEL_LI_THREAD)
-    snprintf(e->vid_key, sizeof e->vid_key, "%s", key);
-    e->vid_url[0] = '\0';
-    e->vid_slot = idx;
-    SEL_ATOMIC_INC_REL(&e->vid_gen);
-    e->vid_live = pthread_create(&e->vid_thread, NULL, video_job, e) == 0;
+    {
+        sel_vid_job* j = (sel_vid_job*)calloc(1u, sizeof *j);
+
+        if (j == NULL) return;
+        j->e = e;
+        snprintf(j->key, sizeof j->key, "%s", key);
+        if (pthread_create(&j->th, NULL, video_job, j) != 0) {
+            free(j);
+            return;
+        }
+        e->vid = j;
+        e->vid_slot = idx;
+    }
 #else
     (void)idx;
     (void)key; /* no thread: no video (the Amiga has no video_url hook either) */
@@ -2433,15 +2467,17 @@ static void video_start(sel_engine* e, uint32_t idx, const char* key) {
 /* I285g-5, pump thread: a finished lookup's URL reaches its slot (published as song.video_url). */
 static void video_take(sel_engine* e, sel_slot* sl) {
 #if defined(SEL_LI_THREAD)
-    if (!e->vid_live || sl != &e->slot[e->vid_slot] || sl->path == NULL ||
-        SEL_ATOMIC_LOAD_ACQ(&e->vid_done) != SEL_ATOMIC_LOAD_ACQ(&e->vid_gen)) {
+    sel_vid_job* j = e->vid;
+
+    if (j == NULL || sl != &e->slot[e->vid_slot] || sl->path == NULL || __atomic_load_n(&j->state, __ATOMIC_ACQUIRE) != 1) {
         return;
     }
-    (void)pthread_join(e->vid_thread, NULL); /* the job has stored vid_done: it is returning */
-    e->vid_live = 0;
-    if (e->vid_url[0] != '\0' && (sl->video = e->host->mem_alloc(e->host, strlen(e->vid_url) + 1u, SEL_MEM_FAST)) != NULL) {
-        memcpy(sl->video, e->vid_url, strlen(e->vid_url) + 1u);
+    (void)pthread_join(j->th, NULL); /* the job has stored state 1: it is returning */
+    e->vid = NULL;
+    if (j->url[0] != '\0' && (sl->video = e->host->mem_alloc(e->host, strlen(j->url) + 1u, SEL_MEM_FAST)) != NULL) {
+        memcpy(sl->video, j->url, strlen(j->url) + 1u);
     }
+    free(j);
 #else
     (void)e;
     (void)sl;
@@ -6576,20 +6612,18 @@ static const char* save_ext(const char* path) {
     return "webm";
 }
 
-/* Writer thread: drains the pipe into the record file until yt-dlp ends (the loop of apps/selecta-cli/record.c).
- * shortcut: one long op holds other library writes back for the download time; move it to its own thread if saving a
- * long mix makes library edits lag. */
-static void wq_save_run(sel_library* lib, sel_wq_op* op) {
-    char part[1024], fin[1024];
+/* rd_save thread (I1540-HANG; was the writer thread, which held every library write back for the download time): drains the pipe into
+ * the record file until yt-dlp ends (the loop of apps/selecta-cli/record.c) and names the file after its magic. 1: saved as `fin`. */
+static int save_download(const char* pipe, const char* dir, const char* id, char* fin, size_t fin_n) {
+    char part[1024];
     sel_live* live;
     int failed;
     unsigned long bytes;
 
-    op->rc = 0;
-    (void)mkdir(op->s[1], 0755); /* one level: the parent ($HOME/Music) exists on a desktop */
-    snprintf(part, sizeof part, "%s/%s.part", op->s[1], op->s[2]);
-    live = sel_live_open_record(sel_host_default(), op->s[0], NULL, 0, part, 0);
-    if (live == NULL) return;
+    (void)mkdir(dir, 0755); /* one level: the parent ($HOME/Music) exists on a desktop */
+    snprintf(part, sizeof part, "%s/%s.part", dir, id);
+    live = sel_live_open_record(sel_host_default(), pipe, NULL, 0, part, 0);
+    if (live == NULL) return 0;
     for (;;) {
         sel_live_discard(live, 65536u); /* no decoder reads the ring: keep the pipe flowing */
         if (sel_live_finished(live)) break;
@@ -6600,17 +6634,59 @@ static void wq_save_run(sel_library* lib, sel_wq_op* op) {
     sel_live_close(live);
     if (failed || bytes == 0) {
         remove(part);
-        return;
+        return 0;
     }
-    snprintf(fin, sizeof fin, "%s/%s.%s", op->s[1], op->s[2], save_ext(part));
-    op->rc = rename(part, fin) == 0;
-    if (op->rc) {
-        char key[sizeof fin + 8];
-        snprintf(key, sizeof key, "local:%s", fin);
-        /* the persistent link (I285n2c): a sticker needs no songs row, so it is safe before the scan adds the file; a failed write only skips the merge */
-        (void)sel_library_sticker_set(lib, key, "origin", op->s[3]);
-        if (op->res != NULL && snprintf((char*)op->res, SEL_OPEN_PATH_MAX, "%s", key) >= (int)SEL_OPEN_PATH_MAX) ((char*)op->res)[0] = '\0'; /* a cut key names another file: return none */
+    snprintf(fin, fin_n, "%s/%s.%s", dir, id, save_ext(part));
+    return rename(part, fin) == 0;
+}
+
+/* rd_save thread: the job in save_*[0]. net_station builds the yt-dlp pipe (and starts the resolver) here, off the pump. */
+static void save_run(sel_engine* e) {
+    sel_net_read r;
+
+    memset(&r, 0, sizeof r);
+    e->save_fin[0] = '\0';
+    net_station(e, e->save_key[0], &r, 0u);
+    e->save_rc = r.fail || !r.station ? -1 : save_download(r.path, e->save_dir[0], e->save_id[0], e->save_fin, sizeof e->save_fin);
+}
+
+static void save_post(sel_engine* e) {
+    if (e->save_n > 0u && lib_read_idle(&e->rd_save)) lib_read_post(e, &e->rd_save, save_run);
+}
+
+/* Writer thread: the persistent link (I285n2c) of the saved file s[0] to its origin key s[3]. A sticker needs no songs row, so it is
+ * safe before the scan adds the file; a failed write only skips the merge. */
+static void wq_save_run(sel_library* lib, sel_wq_op* op) {
+    char key[1024 + 8];
+
+    snprintf(key, sizeof key, "local:%s", op->s[0]);
+    (void)sel_library_sticker_set(lib, key, "origin", op->s[3]);
+    op->rc = 1;
+    if (op->res != NULL && snprintf((char*)op->res, SEL_OPEN_PATH_MAX, "%s", key) >= (int)SEL_OPEN_PATH_MAX) ((char*)op->res)[0] = '\0'; /* a cut key names another file: return none */
+}
+
+static void wq_save_done(sel_engine* e, sel_wq_op* op);
+
+/* Pump: a finished download links through the writer (wq_save_done counts it and scans its folder); then the next queued save starts. */
+static void save_take(sel_engine* e) {
+    sel_wq_op* op;
+
+    if (e->save_rc < 0) {
+        sel_engine_report_error(e, "not_a_stream", "SOURCE_SAVE");
+    } else if (e->save_rc == 0) {
+        sel_engine_report_error(e, "save_failed", "SOURCE_SAVE");
+    } else if ((op = wq_new4(e, wq_save_run, wq_save_done, e->save_fin, e->save_dir[0], e->save_id[0], e->save_key[0])) == NULL) {
+        sel_engine_report_error(e, "library_busy", "SOURCE_SAVE"); /* the file is saved; the next scan of its folder still adds it */
+    } else {
+        op->res = e->host->mem_alloc(e->host, SEL_OPEN_PATH_MAX, SEL_MEM_FAST); /* run reports the final file key here */
+        if (op->res != NULL) ((char*)op->res)[0] = '\0';
+        wq_submit(e);
     }
+    e->save_n--;
+    memmove(e->save_key[0], e->save_key[1], (size_t)e->save_n * sizeof e->save_key[0]);
+    memmove(e->save_dir[0], e->save_dir[1], (size_t)e->save_n * sizeof e->save_dir[0]);
+    memmove(e->save_id[0], e->save_id[1], (size_t)e->save_n * sizeof e->save_id[0]);
+    save_post(e);
 }
 
 /* Pump: count the save and scan its folder so the file becomes a library row. */
@@ -6704,8 +6780,6 @@ static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
 #else
     const char* key = m->args[0].v.s;
     char dir[1024], id[64];
-    sel_net_read r;
-    sel_wq_op* op;
     size_t n = 0;
 
     if (e->lib == NULL || !origin_site_key(key)) { /* I285p sites save like YouTube (I285n2c) */
@@ -6717,9 +6791,7 @@ static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') id[n++] = c;
     }
     id[n] = '\0';
-    memset(&r, 0, sizeof r);
-    net_station(e, m->args[0].v.s, &r, 0u);
-    if (n == 0 || r.fail || !r.station) {
+    if (n == 0) {
         sel_engine_report_error(e, "not_a_stream", "SOURCE_SAVE");
         return;
     }
@@ -6728,14 +6800,15 @@ static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
     } else {
         snprintf(dir, sizeof dir, "%s/Music/Selecta", getenv("HOME") != NULL ? getenv("HOME") : ".");
     }
-    op = wq_new4(e, wq_save_run, wq_save_done, r.path, dir, id, m->args[0].v.s);
-    if (op == NULL) {
+    if (e->save_n >= 4u || strlen(m->args[0].v.s) >= sizeof e->save_key[0]) {
         sel_engine_report_error(e, "library_busy", "SOURCE_SAVE");
         return;
     }
-    op->res = e->host->mem_alloc(e->host, SEL_OPEN_PATH_MAX, SEL_MEM_FAST); /* run reports the final file key here */
-    if (op->res != NULL) ((char*)op->res)[0] = '\0';
-    wq_submit(e);
+    snprintf(e->save_key[e->save_n], sizeof e->save_key[0], "%s", m->args[0].v.s);
+    snprintf(e->save_dir[e->save_n], sizeof e->save_dir[0], "%s", dir);
+    snprintf(e->save_id[e->save_n], sizeof e->save_id[0], "%s", id);
+    e->save_n++;
+    save_post(e);
 #endif
 }
 
@@ -12113,6 +12186,9 @@ static void lib_reads_collect(sel_engine* e) {
         vote_publish(e);
     }
     if (lib_read_take(&e->rd_pw)) pw_post(e); /* I1549b: keys that came while the last prewarm ran */
+#if !defined(__amigaos__) && !defined(AMIGA)
+    if (lib_read_take(&e->rd_save)) save_take(e); /* I1540-HANG */
+#endif
     vote_post(e);
     if (lib_read_take(&e->rd_star)) {
         e->lib_reads_applied++;
@@ -13757,6 +13833,7 @@ void sel_engine_destroy(sel_engine* e) {
     if (e) {
         SEL_THREAD_NOT_AUDIO(e);
         lib_read_end(&e->rd_pw); /* I1549b: a prewarm in flight would park a pipe after the clear */
+        lib_read_end(&e->rd_save); /* I1540-HANG: a save in flight finishes its download (it ran on the writer before) */
         sel_live_prewarm_clear();
         uint32_t i;
         if (e->snap != NULL) {
@@ -13770,6 +13847,9 @@ void sel_engine_destroy(sel_engine* e) {
         SEL_ATOMIC_INC_REL(&e->cancel_gen); /* I285h: a live head wait (a silent yt-dlp pipe) polls cancel_gen, not open_cancel */
         SEL_ATOMIC_INC_REL(&e->open_cancel); /* I1415m: ends the read thread's in-flight song download; lib_read_end(&e->rd_play) below waits for it */
         video_stop(e); /* I285g-5 */
+#if defined(SEL_LI_THREAD)
+        while (__atomic_load_n(&e->vid_orphans, __ATOMIC_ACQUIRE) > 0) sched_yield(); /* I1540-HANG: orphaned lookups use pl_host */
+#endif
         sel_viz_tap_free(&e->viz);
         if (__atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) != 0) { /* I787: end the in-flight sidebar read */
 #if defined(SEL_LI_THREAD)
@@ -14337,7 +14417,7 @@ static int sources_pending_live(const sel_engine* e) {
 }
 
 int sel_engine_reads_pending(const sel_engine* e) {
-    return e->wq_head != e->wq_tail || !lib_read_idle(&e->rd_home) || !lib_read_idle(&e->rd_search) || !lib_read_idle(&e->rd_folders) || !lib_read_idle(&e->rd_formats) || !lib_read_idle(&e->rd_composers) || !lib_read_idle(&e->rd_stats) || !lib_read_idle(&e->rd_coll) || !lib_read_idle(&e->rd_panel) || !lib_read_idle(&e->rd_play) || !lib_read_idle(&e->rd_radio) || !lib_read_idle(&e->rd_flags) || !lib_read_idle(&e->rd_vote) || !lib_read_idle(&e->rd_pw) || !lib_read_idle(&e->rd_star) || e->stars.want_n > 0u || !lib_read_idle(&e->rd_fetch) || e->vw_n > 0u || (e->deferred && (e->pm_wait || (e->op_active && e->op_phase == SEL_OPEN_STARTING))) || /* I1415: the Starting pump still owes the open */ (e->lib != NULL && e->cur != SEL_SLOT_NONE && e->slot[e->cur].rp_state != NULL && e->slot[e->cur].rp_state != e->panel_state) || !lib_read_idle(&e->rd_art) || !lib_read_idle(&e->rd_txt) || !lib_read_idle(&e->rd_grp) || (e->txt != NULL && e->txt->want_n > 0u) || !lib_read_idle(&e->rd_total) || e->art_want_n > 0u || e->rd_panel.again ||
+    return e->wq_head != e->wq_tail || !lib_read_idle(&e->rd_home) || !lib_read_idle(&e->rd_search) || !lib_read_idle(&e->rd_folders) || !lib_read_idle(&e->rd_formats) || !lib_read_idle(&e->rd_composers) || !lib_read_idle(&e->rd_stats) || !lib_read_idle(&e->rd_coll) || !lib_read_idle(&e->rd_panel) || !lib_read_idle(&e->rd_play) || !lib_read_idle(&e->rd_radio) || !lib_read_idle(&e->rd_flags) || !lib_read_idle(&e->rd_vote) || !lib_read_idle(&e->rd_pw) || !lib_read_idle(&e->rd_save) || e->save_n > 0u || !lib_read_idle(&e->rd_star) || e->stars.want_n > 0u || !lib_read_idle(&e->rd_fetch) || e->vw_n > 0u || (e->deferred && (e->pm_wait || (e->op_active && e->op_phase == SEL_OPEN_STARTING))) || /* I1415: the Starting pump still owes the open */ (e->lib != NULL && e->cur != SEL_SLOT_NONE && e->slot[e->cur].rp_state != NULL && e->slot[e->cur].rp_state != e->panel_state) || !lib_read_idle(&e->rd_art) || !lib_read_idle(&e->rd_txt) || !lib_read_idle(&e->rd_grp) || (e->txt != NULL && e->txt->want_n > 0u) || !lib_read_idle(&e->rd_total) || e->art_want_n > 0u || e->rd_panel.again ||
            e->rd_coll.again || e->rd_stats.again || e->rd_post_stats || e->rd_formats.again || e->rd_composers.again ||
            e->rd_search.again || e->rd_view[0] != '\0';
 }
