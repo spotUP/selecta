@@ -321,8 +321,8 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
     rc = sqlite3_prepare_v2(lib->db, sql, -1, &st, NULL);
     if (rc != SQLITE_OK) return rc;
     while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
-        if (op->value != NULL && !name_holds(text(st, 1), op->value)) {
-            continue; /* I1551: a filtered list skips the row before it counts toward the offset, the limit and the total */
+        if (op->value != NULL && !name_holds(text(st, 2), op->value)) {
+            continue; /* I1551: a filtered list skips the row before it counts toward the offset, the limit and the total; column 2 is the shown name, column 1 is the key (a playlist or album id) */
         }
         if (total >= (int64_t)op->offset && emitted < op->limit) {
             char kind[24], songs[24], added[24], last[24], art[24], pinned[24], opened[24];
