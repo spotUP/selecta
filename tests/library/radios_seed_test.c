@@ -9,6 +9,11 @@
 
 static int fails;
 
+static void first_name(void* ctx, const char* const* f) { /* RADIOLIST-D4F7b: the first row's name, as the page sorts and filters by it */
+    char* out = ctx;
+    if (out[0] == '\0') snprintf(out, 64, "%s", f[1]);
+}
+
 static void check(int ok, const char* what) {
     if (!ok) {
         printf("FAIL %s\n", what);
@@ -52,6 +57,12 @@ int main(void) {
         for (f = 0; f < 6; f++) r += strlen(r) + 1u;
         check(r[0] == '\0', "a missing local song got a title");
         check(sel_radio_stream_title("/a/listen.pls", t, sizeof t) == 0, "a path is no stream");
+        { /* RADIOLIST-D4F7b: the playlist page rows carry the same title, so the Radios filter finds "module" */
+            char pid[16], name[64] = "";
+            snprintf(pid, sizeof pid, "%u", (unsigned)id);
+            check(sel_library_collection(lib, SEL_LIB_ITEM_PLAYLIST, pid, SEL_COLL_SONGS, first_name, name) >= 1, "Radios page read");
+            check(strcmp(name, "Modules.pl Radio") == 0, "Radios page row is not titled by station name");
+        }
     }
     check(sel_library_radios_seed(lib) == SEL_FOLDER_OK, "second seed failed");
     check(sel_library_playlist_named(lib, "Radios", &id2) == 1 && id2 == id, "second seed changed the Radios playlist");
