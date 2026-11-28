@@ -36,11 +36,23 @@ endfunction()
 
 file(WRITE "${WORK}/idle.txt" "wait 100\n")
 dui_run(idle ${common} --input "${WORK}/idle.txt")
-side_row(src_xy "${idle}" "Test Source")
+# Every source plugin is a sidebar row in name order; the sources added since this test was written (AmigaRemix, AMP, Bandcamp,
+# Cat Rave, Mixcloud, Remix.Kwed.org, SoundCloud) pushed Test Source below the 1600 px canvas. The Sources chip (index 4, as in
+# source_drill.cmake) narrows the list to the source rows first.
+if(NOT "${idle}" MATCHES "sidechip 4 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
+  message(FATAL_ERROR "no sidechip 4 in:\n${idle}")
+endif()
+math(EXPR chx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
+math(EXPR chy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+set(chip "click ${chx} ${chy}\nwait 300\n")
+file(WRITE "${WORK}/chip.txt" "${chip}")
+file(COPY_FILE "${WORK}/base.db" "${db}")
+dui_run(chipped ${common} --input "${WORK}/chip.txt")
+side_row(src_xy "${chipped}" "Test Source")
 
 # The source page is a drill (source_drill.cmake): the root level lists Formats, Platforms, Artists, New; the Formats level lists one row
 # per format in the library. The seed has a format of its own, the sync adds ProTracker, so the Formats row count must grow by one.
-file(WRITE "${WORK}/root.txt" "click ${src_xy}\nwait 100\n")
+file(WRITE "${WORK}/root.txt" "${chip}click ${src_xy}\nwait 100\n")
 file(COPY_FILE "${WORK}/base.db" "${db}")
 dui_run(root ${common} --input "${WORK}/root.txt")
 if(NOT "${root}" MATCHES "\ndrill [^\n]* row0=(-?[0-9]+),(-?[0-9]+),([0-9]+),([0-9]+)")
@@ -56,7 +68,7 @@ function(drill_rows out dump)
 endfunction()
 
 # Control: with no sync, the Formats level lists the seeded format.
-file(WRITE "${WORK}/ctl.txt" "click ${src_xy}\nwait 100\nclick ${r0x} ${r0y}\nwait 600\n")
+file(WRITE "${WORK}/ctl.txt" "${chip}click ${src_xy}\nwait 100\nclick ${r0x} ${r0y}\nwait 600\n")
 file(COPY_FILE "${WORK}/base.db" "${db}")
 dui_run(ctl ${common} --input "${WORK}/ctl.txt")
 drill_rows(before "${ctl}")
@@ -64,7 +76,7 @@ if(NOT "${ctl}" MATCHES "\ndrill ([^\n]* )?page=2 ")
   message(FATAL_ERROR "control: the Formats level did not open:\n${ctl}")
 endif()
 
-file(WRITE "${WORK}/live.txt" "click ${src_xy}\nwait 100\nclick ${r0x} ${r0y}\nwait 100\nexec LIBRARY_SYNC testsrc ${WORK}\nwait 600\n")
+file(WRITE "${WORK}/live.txt" "${chip}click ${src_xy}\nwait 100\nclick ${r0x} ${r0y}\nwait 100\nexec LIBRARY_SYNC testsrc ${WORK}\nwait 600\n")
 file(COPY_FILE "${WORK}/base.db" "${db}")
 dui_run(o ${common} --input "${WORK}/live.txt")
 drill_rows(after "${o}")

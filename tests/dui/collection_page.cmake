@@ -188,7 +188,9 @@ function(expect_apart what a b)
     message(FATAL_ERROR "${what}: chooser ${a} overlaps ${b}")
   endif()
 endfunction()
-foreach(canvas 1280x800 1024x700 900x600)
+# Only the width moves the chooser. The narrow cases keep a 1000 px height: at 1024x700 the sidebar chips wrap to five lines and the
+# alpha row (y 674..722) sits under the player bar, so open_run's click never opened the page (no `collection_views` line at all).
+foreach(canvas 1280x800 1024x1000 900x1000)
   set(common --ui desktop --backend mem --view home --clock fixed --stats --db "${db}" --canvas ${canvas})
   open_run(v alpha "")
   rect_of(ch "${v}" "collection_views" chooser)
