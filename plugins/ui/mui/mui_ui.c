@@ -3445,7 +3445,7 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             {
                 char cl[4][96];
                 uint32_t k;
-                s->drl_cn = sel_uim_drill_crumbs(pg->title, pg->drill_path, cl, s->drl_cpath);
+                s->drl_cn = sel_uim_drill_crumbs(pg->key, pg->title, pg->drill_path, cl, s->drl_cpath);
                 for (k = 0; k < 4u; k++) {
                     if (k < s->drl_cn) {
                         snprintf(s->col_crumb_buf[k], sizeof s->col_crumb_buf[k], "%s", cl[k]);

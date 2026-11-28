@@ -722,7 +722,7 @@ static int tui_coll_line(const sel_collection_page* pg, const sel_uim_briefs* br
                     snprintf(tile->name, sizeof tile->name, "%s", sel_uim_ds_label(first, r));
                 } else if (strcmp(pg->key, "deepsid") != 0) { /* I1442b: the shared source drill (formats, artists, platforms) */
                     char lab[160];
-                    sel_uim_drill_label(pg->drill, pg->drill_path, r, lab, sizeof lab);
+                    sel_uim_drill_label(pg->key, pg->drill, pg->drill_path, r, lab, sizeof lab);
                     snprintf(buf, cap, "%s  %s", lab, cnt);
                     if (sel_uim_drill_child(pg->drill_path, pg->drill, r, child, sizeof child)) {
                         tile->kind = (uint32_t)SEL_LIB_ITEM_SOURCE;
