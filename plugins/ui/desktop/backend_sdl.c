@@ -110,7 +110,8 @@ static void push_test_events(const char* list) {
 }
 
 /* Test hook: SELECTA_SDL_TEST_TIMED is a space separated list of events pushed from an SDL timer thread while the live
- * loop waits in poll: `m<x>,<y>@<ms>` a mouse motion, `d<btn>,<x>,<y>@<ms>` a mouse button down, `u<btn>,<x>,<y>@<ms>` a button up (1 left, 3 right; a C or G after d/u, `dC1,..`, holds Control or Command),
+ * loop waits in poll: `m<x>,<y>@<ms>` a mouse motion, `d<btn>,<x>,<y>@<ms>` a mouse button down, `u<btn>,<x>,<y>@<ms>` a button up (1 left, 3 right; a C or G after d/u, `dC1,..`, holds Control or Command;
+ * D and U are the same with clicks=2, the second press of a double click: `d1,.. u1,.. D1,.. U1,..`),
  * `w<dx>,<dy>@<ms>` a wheel notch, `k<keycode hex>@<ms>` a key down, `t<text>@<ms>` typed text (`_` types a space), `q@<ms>` a quit, <ms> after open. SELECTA_SDL_TEST_LIVE=1 makes the
  * dummy driver count as a live display, so a test runs the real live loop (I341). */
 typedef struct {
@@ -144,11 +145,12 @@ static void push_timed_events(const char* list) {
         const char* body = tok + 1;
         float x = 0.0f, y = 0.0f;
         unsigned ms = 0u, btn = 0u;
+        const int is_btn = tok[0] == 'd' || tok[0] == 'u' || tok[0] == 'D' || tok[0] == 'U'; /* D/U: clicks=2 (I1540-HANG) */
         if (te == NULL) {
             break;
         }
         ev = &te->ev;
-        if ((tok[0] == 'd' || tok[0] == 'u') && (body[0] == 'C' || body[0] == 'G')) { /* d1,.. -> dC1,.. : button held with Control / Command */
+        if (is_btn && (body[0] == 'C' || body[0] == 'G')) { /* d1,.. -> dC1,.. : button held with Control / Command */
             te->mod = body[0] == 'C' ? SDL_KMOD_CTRL : SDL_KMOD_GUI;
             body++;
         }
@@ -156,11 +158,11 @@ static void push_timed_events(const char* list) {
             ev->type = SDL_EVENT_MOUSE_MOTION;
             ev->motion.x = x;
             ev->motion.y = y;
-        } else if ((tok[0] == 'd' || tok[0] == 'u') && sscanf(body, "%u,%f,%f@%u", &btn, &x, &y, &ms) == 4) {
-            ev->type = tok[0] == 'd' ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        } else if (is_btn && sscanf(body, "%u,%f,%f@%u", &btn, &x, &y, &ms) == 4) {
+            ev->type = tok[0] == 'd' || tok[0] == 'D' ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
             ev->button.button = (Uint8)btn;
-            ev->button.down = tok[0] == 'd';
-            ev->button.clicks = 1;
+            ev->button.down = tok[0] == 'd' || tok[0] == 'D';
+            ev->button.clicks = tok[0] == 'D' || tok[0] == 'U' ? 2 : 1;
             ev->button.x = x;
             ev->button.y = y;
         } else if (tok[0] == 'w' && sscanf(tok + 1, "%f,%f@%u", &x, &y, &ms) == 3) { /* a wheel notch: dx, dy */
