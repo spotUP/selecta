@@ -451,7 +451,7 @@ static int folder_tree(sqlite3* db, const sel_user_op* op, int64_t* rows) {
               " SELECT 'F', id, name, depth, path FROM t"
               " UNION ALL SELECT 'P', p.id, p.name, COALESCE(t.depth + 1, 0),"
               " COALESCE(t.path || '/', '') || 'p' || printf('%08d', p.id)"
-              " FROM playlists p LEFT JOIN t ON t.id = p.folder_id ORDER BY 5");
+              " FROM playlists p LEFT JOIN t ON t.id = p.folder_id WHERE p.name NOT IN " SEL_RADIO_LIST_NAMES " ORDER BY 5"); /* I1558 */
     if (st == NULL) return SQLITE_ERROR;
     *rows = 0;
     while (sqlite3_step(st) == SQLITE_ROW) {
@@ -517,7 +517,7 @@ int sel_folder_exec(sqlite3* db, const sel_user_op* op, int64_t* rows, int32_t c
     case SEL_USER_FOLDER_COUNTS:
         counts[0] = (int32_t)scalar(db, "SELECT COUNT(*) FROM folders", 0, 0);
         counts[1] = (int32_t)scalar(db, "SELECT COUNT(*) FROM playlists WHERE folder_id IS NOT NULL", 0, 0);
-        counts[2] = (int32_t)scalar(db, "SELECT COUNT(*) FROM playlists", 0, 0);
+        counts[2] = (int32_t)scalar(db, "SELECT COUNT(*) FROM playlists WHERE name NOT IN " SEL_RADIO_LIST_NAMES, 0, 0); /* I1558: as the Playlists chip */
         counts[3] = (int32_t)scalar(db, "SELECT COUNT(*) FROM playlist_entries", 0, 0);
         return SQLITE_OK;
     default: return SQLITE_MISUSE;

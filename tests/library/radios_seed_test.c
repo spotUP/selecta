@@ -67,7 +67,34 @@ int main(void) {
     check(sel_library_radios_seed(lib) == SEL_FOLDER_OK, "second seed failed");
     check(sel_library_playlist_named(lib, "Radios", &id2) == 1 && id2 == id, "second seed changed the Radios playlist");
     check(sel_library_folder_counts(lib, NULL, NULL, &playlists, &entries) == SEL_FOLDER_OK, "folder counts");
-    check(playlists == 1u && entries == n, "second seed added a list or a duplicate row");
+    check(playlists == 0u && entries == n, "second seed added a list or a duplicate row (I1558: Radios is no playlist count)");
+    { /* I1558: Radios and Streams list under the Radio chip only, never as Playlists rows or Playlists tree rows */
+        static const char* const names[2] = {"Radios", "Streams"};
+        sel_library_item it[8];
+        char tree[512];
+        uint32_t sid = 0, k, j, got, rows = 0, mine = 0, radio = 0;
+        check(sel_library_playlist_add(lib, "Streams", 0u, "", &sid) == SEL_FOLDER_OK, "Streams create");
+        check(sel_library_playlist_add(lib, "Mine", 0u, "", &sid) == SEL_FOLDER_OK, "Mine create");
+        got = (uint32_t)sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST), 0u, it, 8u, NULL);
+        for (j = 0; j < got; j++) {
+            for (k = 0; k < 2u; k++) check(strcmp(it[j].name, names[k]) != 0, "a radio list is a Playlists chip row");
+            mine += strcmp(it[j].name, "Mine") == 0;
+        }
+        check(mine == 1u, "Mine is not a Playlists chip row");
+        got = (uint32_t)sel_library_items(lib, SEL_LIB_ITEM_ALL, 0u, it, 8u, NULL);
+        for (j = 0; j < got; j++) {
+            for (k = 0; k < 2u; k++) check(strcmp(it[j].name, names[k]) != 0, "a radio list is an All chip row");
+        }
+        got = (uint32_t)sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_RADIO), 0u, it, 8u, NULL);
+        for (j = 0; j < got; j++) radio += strcmp(it[j].name, "Radios") == 0 || strcmp(it[j].name, "Streams") == 0;
+        check(radio == 2u, "the Radio chip does not list Radios and Streams once each");
+        check(sel_library_folder_tree(lib, tree, sizeof tree, &rows) == SEL_FOLDER_OK, "folder tree");
+        check(strstr(tree, "Radios") == NULL && strstr(tree, "Streams") == NULL && strstr(tree, "P ") != NULL && rows == 1u,
+              "the Playlists tree lists a radio list");
+        check(sel_library_playlist_named(lib, "Streams", &id2) == 1 && id2 != 0u, "STREAM_ADD's lookup lost Streams");
+        check(sel_library_folder_counts(lib, NULL, NULL, &playlists, NULL) == SEL_FOLDER_OK && playlists == 1u, "playlist count");
+        check(sel_library_playlist_named(lib, "Radios", &id2) == 1 && id2 == id, "Radios lookup");
+    }
 
     check(sel_library_playlist_remove_song(lib, id, 0u) == SEL_FOLDER_OK, "remove the first station");
     check(sel_library_radios_seed(lib) == SEL_FOLDER_OK, "third seed failed");
