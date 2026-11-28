@@ -850,6 +850,19 @@ static int collection_row(void* ctx, const char* const* f) {
     return 0;
 }
 
+/* RADIOLIST-D4F7b: a song shelf row whose entry has no songs row (a stream URL in Radios or Streams) gets the title song_briefs shows
+ * (sel_radio_stream_title), so the page's sort and filter fields match the row; the Radios filter found nothing by station name. */
+static int collection_song_row(void* ctx, const char* const* f) {
+    const char* g[8];
+    char station[128];
+    int i;
+
+    if (f[1][0] != '\0' || !sel_radio_stream_title(f[0], station, sizeof station)) return collection_row(ctx, f);
+    for (i = 0; i < 8; i++) g[i] = f[i];
+    g[1] = station;
+    return collection_row(ctx, g);
+}
+
 int sel_library_source_drill(sel_library* lib, const char* source, uint32_t level, const char* a, const char* b, uint32_t skip,
                              uint32_t limit, sel_collection_row_fn fn, void* ctx) {
     collection_sink k;
@@ -887,7 +900,7 @@ int sel_library_collection(sel_library* lib, uint32_t kind, const char* key, uin
     op.key = key;
     op.offset = kind;
     op.mask = shelf;
-    op.row = collection_row;
+    op.row = shelf == SEL_COLL_SONGS ? collection_song_row : collection_row;
     op.row_ctx = &k;
     if (sel_genre_call(lib, &op, &rows) < 0) return -1;
     return (int)rows;
