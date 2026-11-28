@@ -40,7 +40,7 @@ sedi '/^ *template void XMInstrument::WaveData<short>::Init();/d' "$H/XMInstrume
 sedi 's/#elif defined __arm__$/#elif defined __arm__ || defined __aarch64__/' "$W/diversalis/src/diversalis/cpu.hpp"
 # Amiga (I1503A): m68k patch (no threads, no dlopen, no 3dnow); PREPARE_ONLY=1 stops here, for the Amiga CMake build, which compiles
 # the prepared tree itself into the LoadSeg module sel_bbmp_psycle.
-if [ -n "${SEL_AMIGA:-}" ]; then patch -s -d "$W" -p1 < "$PATCHES/psycle-r12005-amiga.patch"; sedi "s/changeValue(0)/changeValue(0L)/" "$W/psycle-helpers/src/psycle/helpers/amigasvx.cpp"; fi
+if [ -n "${SEL_AMIGA:-}" ]; then patch -s -d "$W" -p1 < "$PATCHES/psycle-r12005-amiga.patch"; sedi "s/changeValue(0)/changeValue(uint32_t(0))/" "$W/psycle-helpers/src/psycle/helpers/amigasvx.cpp"; fi
 if [ -n "${PREPARE_ONLY:-}" ]; then exit 0; fi
 UNIQUE=-fno-gnu-unique
 if [ "$(uname -s)" = Darwin ]; then CXX="$CXX -Wno-c++11-narrowing -include $MY/compat/darwin.h"; UNIQUE=; LIBDL=; else LIBDL=-ldl; fi
