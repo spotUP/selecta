@@ -371,6 +371,14 @@ if(NOT SEL_AMIGA)
   set_tests_properties(dui-search-online-live PROPERTIES LABELS search-online TIMEOUT 120 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     ENVIRONMENT "TMPDIR=${PROJECT_BINARY_DIR}/tests/dui-search-online-live.tmp")
   file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/tests/dui-search-online-live.tmp")
+  # I1540-HANG: a live double click on a YouTube Search row with a 3 s yt-dlp keeps every UI wait within 200 ms (ledger row, not a plan item).
+  add_test(NAME dui-youtube-dclick-stall
+    COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>" "-DSDL_BUILT=${SELECTA_UI_DESKTOP}"
+      "-DWORK=${PROJECT_BINARY_DIR}/tests/dui-youtube-dclick-stall" -P "${CMAKE_CURRENT_SOURCE_DIR}/youtube_dclick_stall.cmake")
+  set_property(TEST dui-youtube-dclick-stall PROPERTY SKIP_REGULAR_EXPRESSION "SELECTA_SKIP")
+  set_tests_properties(dui-youtube-dclick-stall PROPERTIES LABELS search-online TIMEOUT 120 PASS_REGULAR_EXPRESSION "youtube_dclick_stall_ok"
+    ENVIRONMENT "TMPDIR=${PROJECT_BINARY_DIR}/tests/dui-youtube-dclick-stall.tmp")
+  file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/tests/dui-youtube-dclick-stall.tmp")
   # I828: the top bar field click from a source page gives the field the keyboard, so typing searches.
   add_test(NAME dui-topbar-search-from-source
     COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>" "-DSONGS=${PROJECT_BINARY_DIR}/tests/songs"
