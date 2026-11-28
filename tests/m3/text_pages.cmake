@@ -63,3 +63,20 @@ expect(c scr_c "Albums: Alpha Album")
 run(d "${KEYS_D}")
 expect(d out_d "collection_opens=0")
 expect(d scr_d "No album under the cursor")
+
+# e (LIST-FILTERS-D4F7d): "/" on the artist page sends COLLECTION_VIEW; the list narrows to the matching song and the header shows the filter.
+run(e "${KEYS_E}")
+expect(e scr_e "Filter: Ambient")
+string(FIND "${scr_e}" "Techno Pulse" at)
+if(NOT at LESS 0)
+  message(FATAL_ERROR "e: Techno Pulse should be filtered out of:\n${scr_e}")
+endif()
+
+# f (LIST-FILTERS-D4F7e): "/" on the Playlists list filters the rows and the title shows the filter; Alpha is hidden, Beta stays.
+run(f "${KEYS_F}")
+expect(f scr_f "Filter: Beta")
+expect(f scr_f "Beta")
+string(FIND "${scr_f}" "Alpha" at)
+if(NOT at LESS 0)
+  message(FATAL_ERROR "f: Alpha should be filtered out of:\n${scr_f}")
+endif()

@@ -361,14 +361,12 @@ static const char* option(int argc, char** argv, const char* name, const char* d
 
 /* I575: the one decision "this is a scripted/test run, not a user session". Scripted runs open no control socket unless
  * SELECTA_SOCKET asks (I573). --keys and --input feed input, --console-frames is the test-only console frame flag
- * (I218e), --output null produces no sound or picture a user could want. Builds without the socket (Amiga) have no
- * caller, so the helper is compiled out there. */
-#ifndef SEL_NO_CONTROL_SOCKET
+ * (I218e), --output null produces no sound or picture a user could want. The Radios seed (I1397) asks it on every
+ * build, Amiga included. */
 static int scripted_run(int argc, char** argv, int has_keys, int out_is_null) {
     return has_keys || out_is_null || option(argc, argv, "--input", NULL) != NULL ||
            option(argc, argv, "--console-frames", NULL) != NULL;
 }
-#endif
 
 /* I1023: a launch with no --ui takes the machine default UI (the desktop UI on macOS) only when a person started it by
  * double-click: no terminal on stdin or stdout, and none of the scripted-run markers (--keys, --console-frames, --size,
@@ -936,6 +934,11 @@ int main(int argc, char** argv)
                 return 1;
             }
             cfg.library = library;
+            /* I1397: the Radios list (Modules.pl Radio first) in Your Library on every UI; a scripted run keeps its test DB as written.
+             * CTFIX-D4F7: an --exec run is scripted too (a test seeding its playlists by id: the seeded Radios list took id 1, so
+             * PLAYLIST_ADD_SONG 1 filled Radios instead of the test's first playlist). Not added to scripted_run, which also gates the
+             * control socket and the keystore of --exec runs. */
+            if (!scripted_run(argc, argv, has_keys, is_null) && option(argc, argv, "--exec", NULL) == NULL) (void)sel_library_radios_seed(library);
         }
     }
     cfg.config_dir = option(argc, argv, "--config-dir", NULL);

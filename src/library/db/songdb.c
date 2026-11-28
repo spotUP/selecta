@@ -555,7 +555,10 @@ int sel_library_format_list(sel_library* lib, sel_format_list_fn fn, void* ctx) 
     op.op = SEL_FORMAT_LIST;
     op.row = format_row;
     op.row_ctx = &k;
-    if (sel_genre_call(lib, &op, &rows) < 0) return -1;
+    {
+        int rc = sel_genre_call(lib, &op, &rows);
+        if (rc < 0) return rc;
+    }
     return (int)rows;
 }
 

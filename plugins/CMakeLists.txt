@@ -135,7 +135,8 @@ if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
 endif()
 
 # SNSF (I705a): GPL-3 module over the vendored bsnes core (third_party/bsnes) and psflib, loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
-if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
+# Amiga: off for now; bsnes ICEs m68k GCC 6.5 (amiga3-snsf, partial).
+if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
   add_subdirectory(replayers/snsf)
 endif()
 
@@ -147,6 +148,13 @@ endif()
 
 # KPlayer v33 (HippoPlayer, MIT): ProTracker M.K. on Amiga, HW kind, drives Paula through the CIA timer (I219).
 if(SEL_AMIGA)
+  # vasm 2.0b is pinned (Homebrew 2.0d breaks -nocase and fails dbm0); a cache made before the pin keeps 2.0d, so look again
+  if(SEL_VASM)
+    execute_process(COMMAND "${SEL_VASM}" OUTPUT_VARIABLE _sel_vasm_v ERROR_VARIABLE _sel_vasm_v)
+    if(NOT _sel_vasm_v MATCHES "vasm 2\\.0b")
+      unset(SEL_VASM CACHE)
+    endif()
+  endif()
   add_subdirectory(replayers/kplayer)
 endif()
 
@@ -192,11 +200,14 @@ if(SEL_AMIGA)
 endif()
 
 # libopenmpt is C++17; on the Amiga it is the LoadSeg module sel_openmpt built with the GCC 16 toolchain (I1503A-C17).
-add_subdirectory(replayers/openmpt)
+# Amiga: off for now (Johan 2026-11-27): libopenmpt needs GCC 7.1+, the m68k toolchain is GCC 6.5; native players cover MOD/XM/S3M/IT.
+if(NOT SEL_AMIGA)
+  add_subdirectory(replayers/openmpt)
+endif()
 
 # bbmp_mxm (I710f): Cubic Tiny XM songs (.mxm), bbmp csrc/pc/mxm_engine (clean-room C++ converter to XM, GPL 3 or later) played by the
 # vendored libopenmpt, behind the GPL-plugin gate. Amiga: LoadSeg module (I1503A-C17, GCC 16 toolchain). Needs selecta_openmpt.
-if(SELECTA_GPL_PLUGINS AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32) # Amiga: no selecta_openmpt yet
   add_subdirectory(replayers/bbmp_mxm)
 endif()
 
@@ -292,7 +303,7 @@ endif()
 
 # bbmp_onyx (I710r): Onyx Music Files (.omf), bbmp csrc/retro/jangle_engine (clean-room converter to a module, GPL 3 or later) played by the
 # vendored libopenmpt, behind the GPL-plugin gate. Amiga: LoadSeg module (I1503A-C17, GCC 16 toolchain). Needs selecta_openmpt.
-if(SELECTA_GPL_PLUGINS AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32) # Amiga: no selecta_openmpt yet
   add_subdirectory(replayers/bbmp_onyx)
 endif()
 
@@ -365,7 +376,7 @@ endif()
 # bbmp_skale (I710ab): Skale Tracker songs (.skm), bbmp csrc/synth/skale_engine + skale_fx (GPL 3 or later) over the vendored libopenmpt with Luke
 # Preiner's SKM loader patched in (third_party/patches/libopenmpt), behind the GPL-plugin gate. Host only (C++17 engine and libopenmpt, no Amiga
 # module path; follow-up I710aba). Needs selecta_openmpt.
-if(SELECTA_GPL_PLUGINS AND NOT EMSCRIPTEN AND NOT WIN32)
+if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32) # Amiga: no selecta_openmpt yet
   add_subdirectory(replayers/bbmp_skale)
 endif()
 

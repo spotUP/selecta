@@ -43,6 +43,69 @@ uint32_t mui_col_play_line(const sel_collection_page* pg, uint32_t picked, char*
     return (uint32_t)sel_uim_context_line((uint32_t)SEL_UIM_LIST_COLLECTION, 0u, pg->serial, pos, pg->title, out, cap);
 }
 
+uint32_t mui_col_shown(const sel_collection_page* pg) {
+    return pg == NULL ? 0u : pg->order != NULL ? pg->shown : pg->songs;
+}
+
+uint32_t mui_col_stored(const sel_collection_page* pg, uint32_t row) {
+    if (pg == NULL || row >= mui_col_shown(pg)) {
+        return UINT32_MAX;
+    }
+    return pg->order != NULL ? pg->order[row] : row;
+}
+
+const char* mui_col_path(const sel_collection_page* pg, uint32_t stored) {
+    const char* r;
+    uint32_t i;
+    if (pg == NULL || pg->rows == NULL || stored >= pg->songs) {
+        return NULL;
+    }
+    for (r = pg->rows, i = 0; i < stored && *r != '\0'; i++) {
+        r += strlen(r) + 1u;
+        r += strlen(r) + 1u;
+    }
+    return r;
+}
+
+void mui_col_stars_text(uint32_t stars, char* out, size_t cap) {
+    uint32_t k;
+    if (out == NULL || cap == 0u) {
+        return;
+    }
+    out[0] = '\0';
+    if (cap < 6u) {
+        return;
+    }
+    for (k = 0; k < 5u; k++) {
+        out[k] = k < stars ? '*' : '.';
+    }
+    out[5] = '\0';
+}
+
+uint32_t mui_col_sort_next(uint32_t sort) {
+    return sort == (uint32_t)SEL_COLL_SORT_CUSTOM ? (uint32_t)SEL_COLL_SORT_TITLE
+           : sort == (uint32_t)SEL_COLL_SORT_TITLE ? (uint32_t)SEL_COLL_SORT_RATING
+                                                    : (uint32_t)SEL_COLL_SORT_CUSTOM;
+}
+
+const char* mui_col_sort_label(uint32_t sort) {
+    return sort == (uint32_t)SEL_COLL_SORT_TITLE ? "Sort: Title" : sort == (uint32_t)SEL_COLL_SORT_RATING ? "Sort: Rating" : "Sort: Custom Order";
+}
+
+int mui_col_view_shown(const sel_collection_page* pg, uint32_t drill_n) {
+    return pg != NULL && pg->songs > 0u && pg->kind != (uint32_t)SEL_LIB_ITEM_SOURCE && drill_n == 0u;
+}
+
+uint32_t mui_col_view_from_slot(uint32_t slot) {
+    return slot == 2u ? 0u : slot + 1u;
+}
+
+uint32_t mui_col_view_line(const char* filter, uint32_t sort, char* out, size_t cap) {
+    int n = snprintf(out, cap, "COLLECTION_VIEW \"%s\" %u%s", filter != NULL ? filter : "", (unsigned)sort,
+                     sort == (uint32_t)SEL_COLL_SORT_RATING ? " 1" : "");
+    return n > 0 && (size_t)n < cap ? (uint32_t)n : 0u;
+}
+
 static void seed_home(mui_route* r) {
     sel_route_entry cur;
     memset(&cur, 0, sizeof cur);

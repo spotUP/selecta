@@ -28,7 +28,8 @@ int sel_turran_list_parse(FILE* f, sel_uhc_sync_sink* s) {
         char* field[4];
         char* p = line;
         char* slash;
-        const char* artist;
+        char artist[256];
+        char title[256];
         int i;
 
         line[strcspn(line, "\r\n")] = '\0';
@@ -45,12 +46,10 @@ int sel_turran_list_parse(FILE* f, sel_uhc_sync_sink* s) {
             continue;
         }
         *slash = '\0';
-        artist = strrchr(field[2], '/');
-        artist = artist != NULL ? artist + 1 : field[2];
+        sel_turran_credit(field[2], slash + 1, artist, sizeof artist, title, sizeof title);
         s->size = strtoll(field[1], NULL, 10);
         s->md5 = field[3];
-        /* shortcut: artist = parent directory; the music tree layout (Collection/music/<group or artist>/...) is unverified */
-        sel_turran_row(&s->sink, field[2], slash + 1, "", artist, "");
+        sel_turran_row(&s->sink, field[2], slash + 1, title, artist, "");
     }
     s->md5 = "";
     s->size = 0;

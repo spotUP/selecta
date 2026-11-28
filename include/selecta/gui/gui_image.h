@@ -13,8 +13,12 @@ extern "C" {
 /* Scales sw x sh words into dw x dh words with an integer box filter (nearest when enlarging). */
 void sel_gui_image_scale(const uint32_t* src, int32_t sw, int32_t sh, uint32_t* dst, int32_t dw, int32_t dh);
 
-/* I1384c: fits the whole w x h picture into the edge x edge square `px`, aspect kept, black bars on the short side. 0 on out of memory. */
+/* I1384c: fits the whole w x h picture into the edge x edge square `px`, aspect kept, centred. I1473n: the bars on the short side are
+ * transparent (0x00000000), so sel_gui_blit_image_round draws only the picture, at its own aspect. 0 on out of memory. */
 int sel_gui_image_fit_square(const uint32_t* img, int32_t w, int32_t h, uint32_t* px, int32_t edge);
+
+/* I1473n: where fit_square puts a w x h picture in the edge square: offset x0, y0 and size fw x fh (each at least 1). */
+void sel_gui_image_fit_rect(int32_t w, int32_t h, int32_t edge, int32_t* x0, int32_t* y0, int32_t* fw, int32_t* fh);
 
 /* I285o4b: the centred square cut of a w x h picture: side = the short side; `video` also cuts it to the 16:9 picture (a YouTube
  * hqdefault is 4:3 with black bars baked in), so a video thumbnail fills the square, never squashed or barred. */

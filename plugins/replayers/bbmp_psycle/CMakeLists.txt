@@ -10,6 +10,9 @@ if(SEL_AMIGA)
   set(BBPSY_WORK "${CMAKE_CURRENT_BINARY_DIR}/work")
   execute_process(COMMAND ${CMAKE_COMMAND} -E env SEL_AMIGA=1 PREPARE_ONLY=1 /bin/sh "${BBPSY_DIR}/build.sh" "${CMAKE_CURRENT_BINARY_DIR}/out" "${BBPSY_WORK}"
     RESULT_VARIABLE BBPSY_PREP OUTPUT_QUIET ERROR_VARIABLE BBPSY_PREP_ERR)
+  # Re-prepare when the prep script or the Amiga patch changes; otherwise an existing build dir keeps a stale work tree.
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${BBPSY_DIR}/build.sh"
+    "${PROJECT_SOURCE_DIR}/third_party/patches/bbmp_psycle/psycle-r12005-amiga.patch")
   if(NOT BBPSY_PREP EQUAL 0)
     message(FATAL_ERROR "bbmp_psycle: preparing the Psycle tree failed: ${BBPSY_PREP_ERR}")
   endif()
@@ -27,7 +30,11 @@ if(SEL_AMIGA)
   set(BBPSY_INC "${BBPSY_DIR}/bbmp/compat" "${BBPSY_DIR}/bbmp/compat/host" "${BBPSY_DIR}/bbmp" "${BBPSY_WORK}/psycle/src" "${BBPSY_WORK}/psycle-helpers/src"
     "${BBPSY_WORK}/universalis/src" "${BBPSY_WORK}/diversalis/src" "${BBPSY_WORK}/psycle-plugins/src")
   sel_add_plugin(bbmp_psycle 1 adapter.c probe.c ${BBPSY_ENGINE} AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES ${BBPSY_INC})
-  target_compile_options(sel_seg_bbmp_psycle PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w -fpermissive -fexceptions -frtti -DWINAMP_PLUGIN -DSEL_AMIGA -include "${BBPSY_DIR}/bbmp/compat/amiga.hpp" -include "${BBPSY_DIR}/bbmp/compat/compat.hpp">)
+  # SEL_AMIGA for C too: adapter.c guards dladdr with it. SHELL: keeps CMake from de-duplicating the second -include.
+  target_compile_definitions(sel_seg_bbmp_psycle PRIVATE SEL_AMIGA)
+  target_compile_options(sel_seg_bbmp_psycle PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w -fpermissive -fexceptions -frtti -DWINAMP_PLUGIN>
+    "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${BBPSY_DIR}/bbmp/compat/amiga.hpp>"
+    "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${BBPSY_DIR}/bbmp/compat/compat.hpp>")
   set_target_properties(sel_seg_bbmp_psycle PROPERTIES CXX_STANDARD 14)
   target_link_libraries(sel_seg_bbmp_psycle PRIVATE stdc++)
 else()

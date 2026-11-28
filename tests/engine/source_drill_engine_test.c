@@ -99,7 +99,7 @@ int main(void) {
     snprintf(sql, sizeof sql,
              "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d)"
              " INSERT INTO songs(key, source, path, name, artist, album, format, added)"
-             " SELECT 'modland:' || i, 'modland', '/m/' || i || '.mod', 'Song ' || i, 'Artist ' || (i %% 5000), '',"
+             " SELECT 'modland:' || i, 'modland', '/m/' || i || CASE i %% 3 WHEN 0 THEN '.mod' WHEN 1 THEN '.xm' ELSE '.it' END, 'Song ' || i, 'Artist ' || (i %% 5000), '',"
              " CASE i %% 3 WHEN 0 THEN 'Protracker' WHEN 1 THEN 'Fasttracker 2' ELSE 'Impulsetracker' END, 1 FROM n;",
              ROWS);
     CHECK(sqlite3_exec(lib->db, sql, NULL, NULL, NULL) == SQLITE_OK);
@@ -111,16 +111,24 @@ int main(void) {
     pg = open_page(e, "modland");
     CHECK(pg != NULL && pg->kind == SEL_LIB_ITEM_SOURCE);
     CHECK(pg->drill == SEL_DRILL_PAGE_ROOT);
-    CHECK(pg->songs == 4u);
+    CHECK(pg->songs == 5u); /* I1521a: Letters joins whenever the source has artists; no years, groups, albums or chips here */
     CHECK(pg != NULL && strcmp(group_name(pg, 0), "formats") == 0 && strcmp(group_name(pg, 1), "platforms") == 0 &&
-          strcmp(group_name(pg, 2), "artists") == 0 && strcmp(group_name(pg, 3), "new") == 0);
+          strcmp(group_name(pg, 2), "artists") == 0 && strcmp(group_name(pg, 3), "new") == 0 && strcmp(group_name(pg, 4), "letters") == 0);
     CHECK(strcmp(group_count(pg, 2), "5000") == 0); /* I1244: the Artists value is the distinct artist count, not blank */
     sel_engine_stats_get(e, &st);
     CHECK(st.drill_rows > 0u); /* sentinel: the library drill ran for this page */
     CHECK(pg->songs < ROWS && pg->drill_rows <= 3u * SEL_DRILL_WINDOW);
 
+    { /* HVSCFILTER-D4F7: a source of one platform (noart: Protracker only, like HVSC's C64) has no Platforms row; modland has two */
+        uint32_t r;
+        pg = open_page(e, "noart");
+        CHECK(pg != NULL && pg->drill == SEL_DRILL_PAGE_ROOT && pg->songs >= 1u && strcmp(group_name(pg, 0), "formats") == 0);
+        for (r = 0; pg != NULL && r < pg->songs; r++) CHECK(strcmp(group_name(pg, r), "platforms") != 0);
+    }
+
     /* Deeper levels stay inside the window; each reads through the drill (sentinel moves). */
     snprintf(key, sizeof key, "modland\x1f" "format\x1f" "Protracker");
+    sel_engine_stats_get(e, &st); /* the noart page above also read drill rows */
     before = st.drill_rows;
     pg = open_page(e, key);
     CHECK(pg->drill == SEL_DRILL_PAGE_GROUPS && pg->songs == SEL_DRILL_WINDOW); /* 1667 artists in the format, 200 in the window */
@@ -181,7 +189,7 @@ int main(void) {
         pg = open_page(e, "station");
         CHECK(pg != NULL && pg->drill == SEL_DRILL_PAGE_NONE && pg->songs == 2u); /* other stream sources: the plain song list */
         pg = open_page(e, "modland");
-        CHECK(pg != NULL && pg->drill == SEL_DRILL_PAGE_ROOT && pg->songs == 4u); /* a module archive keeps its categories */
+        CHECK(pg != NULL && pg->drill == SEL_DRILL_PAGE_ROOT && pg->songs == 5u); /* a module archive keeps its categories */
     }
 
     /* Recents keeps the source id, not the drill path. */

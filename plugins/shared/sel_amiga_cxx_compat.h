@@ -62,6 +62,9 @@ template <class T> constexpr const T& clamp(const T& v, const T& lo, const T& hi
 #endif
 
 #ifndef _GLIBCXX_HAS_GTHREADS
+/* Furnace shadows <mutex>/<thread> with amiga_thread/sel_nothreads.h (pulled in by the <mutex> include above); it then owns
+ * std::mutex/std::thread and its thread never runs its function, which Furnace's log/export threads rely on. */
+#ifndef SEL_NOTHREADS_H
 /* shortcut: no-op locks; a module runs on the one player task and these guard one-time table setup.
  * Upgrade to SignalSemaphore-backed locks if a module ever runs code on a second task. */
 class mutex {
@@ -73,6 +76,7 @@ public:
   bool try_lock() { return true; }
   void unlock() {}
 };
+#endif /* SEL_NOTHREADS_H */
 #if __GNUC__ < 7 /* GCC 16's libstdc++ has a single-threaded once_flag/call_once without gthreads */
 struct once_flag {
   bool done = false;
@@ -84,6 +88,7 @@ template <class F, class... A> void call_once(once_flag& f, F&& fn, A&&... a) {
   if (!f.done) { f.done = true; fn(static_cast<A&&>(a)...); }
 }
 #endif
+#ifndef SEL_NOTHREADS_H
 /* shortcut: a "thread" runs its function to completion in the constructor (libresidfp's parallel table builds);
  * join is a no-op. Upgrade to CreateNewProc-backed threads if a module needs real concurrency. */
 class thread {
@@ -95,7 +100,15 @@ public:
   bool joinable() const noexcept { return false; }
   void join() {}
   void detach() {}
+  static unsigned hardware_concurrency() noexcept { return 1; } /* psycle's Player then takes its single-thread path */
 };
+/* universalis/stdlib/thread.hpp aliases std::this_thread; nothing else runs, so waiting is a no-op */
+namespace this_thread {
+inline void yield() noexcept {}
+template <class D> void sleep_for(const D&) {}
+template <class T> void sleep_until(const T&) {}
+} // namespace this_thread
+#endif /* SEL_NOTHREADS_H */
 #endif
 } // namespace std
 

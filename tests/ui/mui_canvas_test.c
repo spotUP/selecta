@@ -393,7 +393,7 @@ static int test_grid_art(void) {
     CHECK(a != NULL && a[0] == 0xFF00FF00u && a[96 * 96 - 1] == 0xFF00FF00u && mui_grid_art_get(g, 6) == NULL, "tile 96 squared from the thumbnail, one per tick");
     CHECK(mui_grid_art_tick(g, t, 4) == 6 && g_decodes == 2u && g_puts == 1u && mui_grid_art_decodes(g) == 1u, "decode on miss writes the thumbnail back");
     a = mui_grid_art_get(g, 6);
-    CHECK(a != NULL && a[0] == 0xFF000000u && a[96 * 48] == 0xFF2040C0u, "wide cover is fitted with black bars (bar %08x, middle %08x)",
+    CHECK(a != NULL && a[0] == 0u && a[96 * 48] == 0xFF2040C0u, "wide cover is fitted with clear bars (I1473n) (bar %08x, middle %08x)",
           a ? (unsigned)a[0] : 0u, a ? (unsigned)a[96 * 48] : 0u);
     CHECK(mui_grid_art_tick(g, t, 4) == 0 && g_decodes == 2u, "bad album 7 is not retried, nothing left");
     mui_grid_art_close(g);

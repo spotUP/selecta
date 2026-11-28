@@ -1,5 +1,5 @@
 # Row I285r: Cat Rave source over a local selector-data.min.json fixture (no live network).
-#  1. library sync --dump: 3 valid sets become rows (one with a bad id is skipped), label "artist, channel year";
+#  1. library sync --dump: 4 valid sets become rows (one with a bad id is skipped, one has no genre list, I1555), label "artist, channel year";
 #  2. SOURCE_SEARCH by genre text finds the genre's set; `random` returns rows; the data file is fetched once and cached;
 #  3. a body of another shape syncs nothing and does not crash.
 # -DCLI=<selecta-cli> -DWORK=<fixture work dir>
@@ -28,7 +28,8 @@ message(STATUS "${so}${se}")
 if(NOT src EQUAL 0)
   message(FATAL_ERROR "I285r: sync rc=${src}\n${so}${se}")
 endif()
-need("row count" "${so}" "listing_rows=3")
+need("row count" "${so}" "listing_rows=4")
+need("set without genre list (I1555)" "${so}" "ddddddddddd")
 need("skipped bad id" "${so}" "skipped_rows=1")
 need("row id" "${so}" "aaaaaaaaaaa")
 need("label" "${so}" "Artist One, Channel Alpha 2019")

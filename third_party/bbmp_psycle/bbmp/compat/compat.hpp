@@ -102,7 +102,9 @@ struct SYSTEM_INFO { int wProcessorArchitecture; };
 inline void GetSystemInfo(SYSTEM_INFO* si) { si->wProcessorArchitecture = PROCESSOR_ARCHITECTURE_AMD64; }
 inline BOOL IsOS(int) { return FALSE; }
 inline char* _strlwr(char* s) { for (char* p = s; *p; ++p) *p = static_cast<char>(std::tolower(static_cast<unsigned char>(*p))); return s; }
+#ifndef __amigaos__ // libnix string.h declares strlwr
 inline char* strlwr(char* s) { return _strlwr(s); }
+#endif
 typedef unsigned char byte;
 union ULARGE_INTEGER {
   struct { DWORD LowPart; DWORD HighPart; };

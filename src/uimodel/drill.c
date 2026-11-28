@@ -54,7 +54,9 @@ uint32_t sel_uim_drill_split(const char* path, char (*part)[SEL_UIM_DRILL_PART])
     return n;
 }
 
-void sel_uim_drill_label(uint32_t page, const char* path, const char* name, char* out, size_t cap) {
+const char* sel_uim_drill_formats_word(const char* source) { return strcmp(source, "hvsc") == 0 ? "Categories" : "Formats"; }
+
+void sel_uim_drill_label(const char* source, uint32_t page, const char* path, const char* name, char* out, size_t cap) {
     uint32_t f;
     char part[3][SEL_UIM_DRILL_PART];
     uint32_t np = sel_uim_drill_split(path, part);
@@ -66,6 +68,10 @@ void sel_uim_drill_label(uint32_t page, const char* path, const char* name, char
     }
     sel_uim_drill_row_label(path, name, out, cap); /* I1440m/s: a DeepSID folder row shows its leaf */
     if (strcmp(out, name) != 0) {
+        return;
+    }
+    if (page == (uint32_t)SEL_DRILL_PAGE_ROOT && strcmp(name, "formats") == 0) {
+        snprintf(out, cap, "%s", sel_uim_drill_formats_word(source));
         return;
     }
     if (page == (uint32_t)SEL_DRILL_PAGE_ROOT) {
@@ -136,7 +142,8 @@ int sel_uim_drill_filterable(uint32_t page, const char* path, uint32_t n, uint32
     if (sel_uim_drill_engine_find(path)) { /* the engine filters the whole list, so any window state takes the field; it stays while a filtered page loads */
         return (page == (uint32_t)SEL_DRILL_PAGE_GROUPS && n > 0u) || find[0] != '\0';
     }
-    return page == (uint32_t)SEL_DRILL_PAGE_GROUPS && n > 0u && skip == 0u && n < (uint32_t)SEL_DRILL_WINDOW;
+    /* HVSCFILTER-D4F7: the root (category) rows filter locally too; the field showed there and typing did nothing */
+    return (page == (uint32_t)SEL_DRILL_PAGE_GROUPS || page == (uint32_t)SEL_DRILL_PAGE_ROOT) && n > 0u && skip == 0u && n < (uint32_t)SEL_DRILL_WINDOW;
 }
 
 /* I1440m: the C64 SID drill kinds: the list kinds and the one-item kinds a click opens. */
@@ -153,7 +160,7 @@ static const char* drill_deepsid_kind(const char* kind, const char** root) {
     return NULL;
 }
 
-uint32_t sel_uim_drill_crumbs(const char* source_name, const char* path, char (*label)[96], char (*cpath)[160]) {
+uint32_t sel_uim_drill_crumbs(const char* source, const char* source_name, const char* path, char (*label)[96], char (*cpath)[160]) {
     char part[3][SEL_UIM_DRILL_PART];
     uint32_t np = sel_uim_drill_split(path, part), n, k;
     const char* dsroot;
@@ -163,7 +170,7 @@ uint32_t sel_uim_drill_crumbs(const char* source_name, const char* path, char (*
     if (np == 0u) {
         return 1u;
     }
-    snprintf(label[1], 96, "%s", strcmp(part[0], "format") == 0 || strcmp(part[0], "formats") == 0 ? "Formats"
+    snprintf(label[1], 96, "%s", strcmp(part[0], "format") == 0 || strcmp(part[0], "formats") == 0 ? sel_uim_drill_formats_word(source)
                                  : strcmp(part[0], "artist") == 0 || strcmp(part[0], "artists") == 0 ? "Artists"
                                  : strcmp(part[0], "platform") == 0 || strcmp(part[0], "platforms") == 0 ? "Platforms" : "New");
     snprintf(cpath[1], 160, "%s", strcmp(part[0], "format") == 0 ? "formats" : strcmp(part[0], "artist") == 0 ? "artists" : strcmp(part[0], "platform") == 0 ? "platforms" : part[0]);

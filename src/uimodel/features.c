@@ -188,10 +188,10 @@ int sel_uim_search_section_hidden(const sel_view_row* rows, uint32_t row_n, uint
     if (next == NULL || next->kind == SEL_ROW_HEADING) {
         return 1; /* 0 hits, no row under it */
     }
-    /* 0 hits and one keyless state row: Searching (pending, shows once hits arrive), No results (done) and Not synced yet (an empty
-     * catalogue has no hits; the Sources page still offers its sync) hide. Could not reach is a failure, not a zero-hit result, so it stays. */
-    return next->key == NULL && next->text != NULL &&
-           (strcmp(next->text, "Searching") == 0 || strcmp(next->text, "No results") == 0 || strcmp(next->text, "Not synced yet") == 0);
+    /* 0 hits and one keyless state row: No results (done) and Not synced yet (an empty catalogue has no hits; the Sources page still
+     * offers its sync) hide. Could not reach is a failure, not a zero-hit result, so it stays. I1400f: Searching stays too, so the
+     * page shows the fast sources' hits plus one loading mark per slow source still out, not one page spinner until the slowest lands. */
+    return next->key == NULL && next->text != NULL && (strcmp(next->text, "No results") == 0 || strcmp(next->text, "Not synced yet") == 0);
 }
 
 uint32_t sel_uim_search_section_rows(const sel_view_row* rows, uint32_t row_n, uint32_t heading) {
@@ -276,6 +276,11 @@ const char* sel_uim_song_menu_label(uint32_t item, int on_queue) {
         return NULL;
     }
     return item == 4u && on_queue ? "Remove from Queue" : items[item];
+}
+
+const char* sel_uim_row_act_label(uint32_t k) {
+    static const char* const label[SEL_UIM_ROW_ACTS] = {"Play", "Rate 5 stars", "Add to Queue", "Add to Playlist", "More Options"};
+    return k < SEL_UIM_ROW_ACTS ? label[k] : NULL;
 }
 
 void sel_uim_rate_line(uint32_t current, uint32_t star, char* out, size_t cap) {

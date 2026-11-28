@@ -19,6 +19,8 @@ target_compile_options(selecta_sidplayfp PRIVATE -w -fvisibility=hidden)
 set_target_properties(selecta_sidplayfp PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 if(SEL_AMIGA)
   target_compile_definitions(selecta_sidplayfp PRIVATE SEL_NO_THREADS)
+  # libsidplayfp and reSIDfp report load and config errors with throw/catch; the Amiga toolchain defaults to -fno-exceptions.
+  target_compile_options(selecta_sidplayfp PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions>)
 else()
   set_target_properties(selecta_sidplayfp PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
@@ -51,7 +53,7 @@ if(SEL_AMIGA)
   # the C driver: libstdc++ is named here.
   sel_add_plugin(sid 1 adapter.c shim.cpp probe.c "${SEL_OPENROMS_CPP}" AMIGA_MANIFEST probe.c
     THIRD_PARTY_INCLUDES "${SIDPLAYFP_DIR};${RESIDFP_DIR}")
-  target_compile_options(sel_seg_sid PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w>)
+  target_compile_options(sel_seg_sid PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   set_target_properties(sel_seg_sid PROPERTIES CXX_STANDARD 17)
   target_link_libraries(sel_seg_sid PRIVATE selecta_sidplayfp stdc++)
 else()

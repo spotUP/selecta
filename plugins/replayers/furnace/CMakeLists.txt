@@ -37,10 +37,11 @@ if(SEL_AMIGA)
   # stand-ins for <mutex>, <thread>, <condition_variable>, <future> (the dummy audio backend needs no threads). The module links
   # with the C driver: libstdc++ is named here.
   target_include_directories(furnace_engine BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amiga_thread")
-  # gnu++14 for M_PI; its predefined `amiga` macro (=1) is undefined because the engine has a member named DivInstrument::amiga.
-  set_target_properties(furnace_engine PROPERTIES CXX_EXTENSIONS ON)
-  target_compile_options(furnace_engine PRIVATE -Uamiga)
-  sel_add_plugin(furnace 1 adapter.c shim.cpp probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${FURNACE_DIR}/src")
+  # gnu++14 and gnu C for M_PI (mzpokeysnd.c); its predefined `amiga` macro (=1) is undefined because the engine has a member named DivInstrument::amiga.
+  set_target_properties(furnace_engine PROPERTIES CXX_EXTENSIONS ON C_EXTENSIONS ON)
+  # The toolchain defaults to -fno-exceptions; the engine uses try/catch across many files (fur.cpp, config.cpp, reSIDfp SID.cpp ...).
+  target_compile_options(furnace_engine PRIVATE -Uamiga -fexceptions)
+  sel_add_plugin(furnace 1 adapter.c shim.cpp probe.c amiga_stubs.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${FURNACE_DIR}/src")
   target_include_directories(sel_seg_furnace BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amiga_thread")
   target_compile_options(sel_seg_furnace PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w> $<$<COMPILE_LANGUAGE:CXX>:-Uamiga>)
   set_target_properties(sel_seg_furnace PROPERTIES CXX_STANDARD 14)

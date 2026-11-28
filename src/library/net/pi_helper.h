@@ -72,7 +72,8 @@ void sel_pi_tls_set(int pi_tls_on, const char* addr, unsigned port, const char* 
 /* Any thread: 1 while the stored setting routes https through the helper (on and healthy). */
 int sel_pi_tls_usable(void);
 /* Any thread: sel_pi_tls_url with the stored setting, without probing. sel_http_request calls it for every request
- * and redirect hop, so every https fetch of Selecta goes through this one rule. */
-int sel_pi_tls_route(char* out, size_t n, const char* url);
+ * and redirect hop, so every https fetch of Selecta goes through this one rule. Only method "GET" is routed (the
+ * helper's /fetch is GET only); HEAD and writes stay direct. */
+int sel_pi_tls_route(char* out, size_t n, const char* method, const char* url);
 
 #endif

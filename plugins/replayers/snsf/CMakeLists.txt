@@ -28,12 +28,14 @@ list(TRANSFORM BSNES_SFC_SOURCES PREPEND "${BSNES_DIR}/bsnes/")
 
 add_library(selecta_bsnes_core STATIC ${BSNES_SFC_SOURCES} "${BSNES_DIR}/libco/libco.c" bsnes_bridge.cpp
   "${PSFLIB_DIR}/psflib.c")
-target_include_directories(selecta_bsnes_core SYSTEM PUBLIC "${BSNES_DIR}/bsnes" "${BSNES_DIR}" "${PSFLIB_DIR}")
+# Plain -I, not SYSTEM: m68k-amigaos gcc wraps -isystem headers in an implicit extern "C", which breaks nall's C++ (AMIGA3-SNSF);
+# warnings stay quiet through -w below. PRIVATE: adapter.c gets psflib through THIRD_PARTY_INCLUDES and needs no bsnes header.
+target_include_directories(selecta_bsnes_core PRIVATE "${BSNES_DIR}/bsnes" "${BSNES_DIR}" "${PSFLIB_DIR}")
 target_include_directories(selecta_bsnes_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_options(selecta_bsnes_core PRIVATE -w -fvisibility=hidden)
 if(SEL_AMIGA)
   target_include_directories(selecta_bsnes_core BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amiga_zlib" "${PROJECT_SOURCE_DIR}/third_party/miniz")
-  target_include_directories(selecta_bsnes_core SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amiga_posix")
+  target_include_directories(selecta_bsnes_core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amiga_posix")
   # nall uses typeid (any.hpp) and throw (vector); the Amiga toolchain defaults to -fno-rtti -fno-exceptions.
   target_compile_options(selecta_bsnes_core PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-frtti -fexceptions>)
   target_link_libraries(selecta_bsnes_core PUBLIC selecta_archive)

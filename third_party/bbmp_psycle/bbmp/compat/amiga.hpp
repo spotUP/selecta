@@ -15,9 +15,12 @@ inline int posix_memalign(void** p, std::size_t, std::size_t n) { *p = std::mall
 #define DIVERSALIS__OS__POSIX
 namespace std {
 using ::lround;
+inline float log10f(float x) { return static_cast<float>(::log10(static_cast<double>(x))); } // C++17 name, not in gcc 6.5 libstdc++ (internal_machines.cpp)
 // libstdc++ keeps lock_guard, unique_lock and once_flag; only the mutex classes need gthreads.
 // One thread runs everything, so the locks are empty (the helper's host.cpp already says so for the thread pool).
+#ifndef SEL_AMIGA_CXX_COMPAT_H // the force-included shared compat header already gives std::mutex
 struct mutex { void lock() {} void unlock() {} bool try_lock() { return true; } };
+#endif
 struct recursive_mutex : mutex {};
 struct timed_mutex : mutex {};
 struct recursive_timed_mutex : mutex {};

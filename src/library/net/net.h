@@ -67,6 +67,10 @@ int sel_net_local_ip(int h, char* out, size_t cap);
  * with the quit flag as generation) and by the engine pump for STOP and OPEN (I195a, I195c). No-op where there is no
  * second thread (Amiga: jobs run inline, decided later with I199). */
 void sel_net_set_cancel(const volatile unsigned* gen, unsigned start);
+/* SIGKILLs the process group of every child of this process that leads its own group (helper children started by
+ * ytdlp_popen and stream_open's pipe_download), so threads blocked reading their pipes see EOF. Engine destroy only
+ * (CTFIX-D4F7). POSIX host only; no-op where children cannot be listed. */
+void sel_net_kill_children(void);
 void sel_net_stats_get(sel_net_stats* out);
 /* Milliseconds on a monotonic clock (for deadlines). */
 unsigned long sel_net_now_ms(void);

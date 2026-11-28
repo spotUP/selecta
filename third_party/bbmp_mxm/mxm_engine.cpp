@@ -361,7 +361,8 @@ extern "C" int pcw_mxm_open(const char*, const uint8_t* data, size_t size, int t
                             pc_info* info) {
   try {
     const std::vector<uint8_t> xm = convert(In(data, size));
-    if (const char* dump = std::getenv("BBMP_MXM_XM"); dump && *dump) {
+    const char* dump = std::getenv("BBMP_MXM_XM"); /* no if-init: m68k GCC 6.5 predates it */
+    if (dump && *dump) {
       if (FILE* out = std::fopen(dump, "wb")) {
         std::fwrite(xm.data(), 1, xm.size(), out);
         std::fclose(out);

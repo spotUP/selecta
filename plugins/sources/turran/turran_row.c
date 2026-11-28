@@ -66,3 +66,41 @@ int sel_turran_parse(const char* path, char* scratch, size_t n, sel_tag* out) {
     out[2].value = 0;
     return 1;
 }
+
+int sel_turran_credit(const char* dir, const char* file, char* artist, size_t an, char* title, size_t tn) {
+    const char* dot = strrchr(file, '.');
+    size_t stem = dot != NULL && dot != file ? (size_t)(dot - file) : strlen(file);
+    const char* sep = strstr(file, "_-_");
+    const char* parent = strrchr(dir, '/');
+    size_t skip = 3;
+    int depth = 0;
+    const char* c;
+    char* u;
+
+    if (sep == NULL || (size_t)(sep - file) >= stem) {
+        sep = strstr(file, " - ");
+    }
+    if (sep != NULL && sep != file && (size_t)(sep - file) + skip < stem) {
+        snprintf(artist, an, "%.*s", (int)(sep - file), file);
+        snprintf(title, tn, "%.*s", (int)(stem - (size_t)(sep - file) - skip), sep + skip);
+        if (sep[0] == '_') {
+            for (u = artist; *u != '\0'; u++) {
+                *u = *u == '_' ? ' ' : *u;
+            }
+            for (u = title; *u != '\0'; u++) {
+                *u = *u == '_' ? ' ' : *u;
+            }
+        }
+        return 1;
+    }
+    for (c = dir; *c != '\0'; c++) {
+        depth += *c == '/';
+    }
+    parent = parent != NULL ? parent + 1 : dir;
+    artist[0] = '\0';
+    if (depth >= 3 && !(parent[0] >= '0' && parent[0] <= '9') && strstr(parent, "Half Year") == NULL) {
+        snprintf(artist, an, "%s", parent);
+    }
+    title[0] = '\0';
+    return 0;
+}

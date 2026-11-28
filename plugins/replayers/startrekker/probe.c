@@ -1,5 +1,5 @@
 /* startrekker: probe and static hook facts, also the Amiga manifest unit the registry links (kplayer pattern, I427e4).
- * Probe basis: FLT4 at 1080 (Startrekker 4-channel header; the .nt companion is read at open, not here). Priority 11 beats kplayer (10), which also answers YES for FLT4: both YES, the higher priority wins (sel_replayer_outranks). A FLT4 song without .nt plays here with a zero companion buffer (no AM instruments), i.e. as plain Startrekker/ProTracker. */
+ * Probe basis: FLT4 at 1080 (Startrekker 4-channel header; the .nt companion is read at open, not here). Priority 9 stays below kplayer (10), which also answers YES for FLT4: both YES, the higher priority wins (sel_replayer_outranks), so FLT4 goes to kplayer first (Johan 2026-11-24, I1503H-C9-PRIO). shortcut: the probe cannot see the .nt companion, so FLT4 songs with AM instruments also go to kplayer; upgrade by probing for the .nt file if AM songs need this player. */
 #include "probe.h"
 #include "../hippo_native/hn_probe.h"
 #include <selecta/replayer.h>
@@ -23,7 +23,7 @@ size_t hn_startrekker_static_hooks(sel_tag* t) {
     set(&t[3], SEL_RP_EXTENSIONS, (uintptr_t) "flt4");
     set(&t[4], SEL_RP_PROBE, SEL_TAG_FN(hn_startrekker_probe));
     set(&t[5], SEL_RP_MIN_CPU, 68000);
-    set(&t[6], SEL_RP_PRIORITY, 11);
+    set(&t[6], SEL_RP_PRIORITY, 9);
     set(&t[7], SEL_RP_MEMORY, 131072); /* UNMEASURED guess: no build or rig run yet (I1503H) */
     set(&t[8], SEL_RP_COMPANIONS, (uintptr_t) "*.mod>*.nt;*.flt4>*.nt;mod.*>nt.*"); /* name.mod + name.nt (also name.mod.nt via the extension-kept form is tried at open, not fetched) */
     return 9u;

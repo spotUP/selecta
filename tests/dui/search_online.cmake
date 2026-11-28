@@ -5,7 +5,8 @@
 #     searches>=1 is the sentinel that the worker search ran);
 #  2. a click on the first row plays it: plays=1 and the engine's `song` is modulespl:<path>;
 #  3. the scope is remembered: a restart with the same config dir comes back with scope=modulespl (pref search.last_source);
-#  4. (I1019h) the Search page has no radio entry; the Modules.pl source page has it and a click counts radio_plays=1;
+#  4. (I1019h, I1397) neither the Search page nor the Modules.pl source page has a radio button: Modules.pl Radio is a row of the
+#     Radios playlist (src/library/radio.c), which a scripted run does not seed;
 #  5. (I816) the fixture delays the first byte of the chip search by 4 s, past the client's 3 s default: rows=3 only
 #     arrives because the plugin asks for the longer first-byte wait;
 #  5b. (I406b, I994e) playing a hit pins it and every hit PLAY_CONTEXT queues behind it: pins=3 pin_rows=3 for the 3 rows (the sentinel that the library pin ran, 0 after a search alone),
@@ -45,10 +46,10 @@ function(so_run outvar input)
 endfunction()
 
 function(so_online outvar dump)
-  if(NOT "${dump}" MATCHES "online scope=([^ ]*) searches=([0-9]+) rows=([0-9]+) drawn=([0-9]+) state=([0-9]+) plays=([0-9]+) radio_plays=([0-9]+)")
+  if(NOT "${dump}" MATCHES "online scope=([^ ]*) searches=([0-9]+) rows=([0-9]+) drawn=([0-9]+) state=([0-9]+) plays=([0-9]+) ")
     message(FATAL_ERROR "no online line in:\n${dump}")
   endif()
-  set(${outvar} "${CMAKE_MATCH_1};${CMAKE_MATCH_2};${CMAKE_MATCH_3};${CMAKE_MATCH_4};${CMAKE_MATCH_5};${CMAKE_MATCH_6};${CMAKE_MATCH_7}" PARENT_SCOPE)
+  set(${outvar} "${CMAKE_MATCH_1};${CMAKE_MATCH_2};${CMAKE_MATCH_3};${CMAKE_MATCH_4};${CMAKE_MATCH_5};${CMAKE_MATCH_6}" PARENT_SCOPE)
 endfunction()
 
 # Pass 1: find the Modules.pl chip by the scope=modulespl key the dump names (never by index: sources add chips).
@@ -145,48 +146,20 @@ if(NOT "${again}" MATCHES "online scope=- searches=0 ")
   message(FATAL_ERROR "I406b: the restart run must not search:\n${again}")
 endif()
 
-# Pass 5 (I1019h): the radio entry lives on the Modules.pl source page. The Search run above counted no radio play (a click where the
-# entry used to sit plays the first hit); the pinned song of pass 3 gives the library a modulespl sidebar row, a click on it opens
-# the source page, which draws the radio button (kindhead radio=x,y,w,h); a click on that counts radio_plays=1 and opens the stream.
-so_online(on "${played}")
-list(GET on 6 rp0)
-if(NOT rp0 EQUAL 0)
-  message(FATAL_ERROR "I1019h: Search must never count a radio play, got radio_plays=${rp0}:\n${played}")
-endif()
+# Pass 5 (I1397, was I1019h): the Modules.pl source page has no radio button any more (Johan 2026-11-15: the station moved to the
+# Radios list). The pinned song of pass 3 gives the library a modulespl sidebar row; a click on it opens the source page, whose
+# kindhead line still draws the toggle and Sync slot but names no radio rectangle.
 set(SO_CANVAS 2000x2200) # the Modules.pl sidebar row sits below the 1600 px player bar edge since the composer and group rows (kind 5, 6) joined the sidebar
 so_run(side "wait 300\n")
 if(NOT "${side}" MATCHES "sidelib_row [0-9]+ (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) pinned=[01] open=[01] kind=7 [Mm]odules[^\n]*\n")
-  message(FATAL_ERROR "I1019h: no modulespl source row in the sidebar:\n${side}")
+  message(FATAL_ERROR "I1397: no modulespl source row in the sidebar:\n${side}")
 endif()
 math(EXPR sx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR sy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
 so_run(page "wait 300\nmove ${sx} ${sy}\nclick ${sx} ${sy}\nwait 300\n")
-if(NOT "${page}" MATCHES "kindhead [^\n]*radio=(-?[0-9]+),(-?[0-9]+),([0-9]+),([0-9]+) ")
-  message(FATAL_ERROR "I1019h: the modulespl source page has no radio button:\n${page}")
+if(NOT "${page}" MATCHES "kindhead [^\n]*source=1 [^\n]*sync=")
+  message(FATAL_ERROR "I1397: the modulespl source page did not open:\n${page}")
 endif()
-if(CMAKE_MATCH_3 EQUAL 0)
-  message(FATAL_ERROR "I1019h: the modulespl source page radio button has no rectangle:\n${page}")
-endif()
-math(EXPR rdx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
-math(EXPR rdy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
-# The page open above touched Recents and reordered the sidebar, so the row is read again from an idle run right before the click.
-so_run(side2 "wait 300\n")
-if(NOT "${side2}" MATCHES "sidelib_row [0-9]+ (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) pinned=[01] open=[01] kind=7 [Mm]odules[^\n]*\n")
-  message(FATAL_ERROR "I1019h: no modulespl source row in the sidebar (second read):\n${side2}")
-endif()
-math(EXPR sx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
-math(EXPR sy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
-so_run(radio "wait 300\nmove ${sx} ${sy}\nclick ${sx} ${sy}\nwait 300\nmove ${rdx} ${rdy}\nclick ${rdx} ${rdy}\nwait 1500\n")
-so_online(on "${radio}")
-list(GET on 6 rp)
-if(NOT rp EQUAL 1)
-  message(FATAL_ERROR "a click on the Modules.pl Radio button must count radio_plays=1, got ${rp}:\n${radio}")
-endif()
-# I815: the click reaches the real stream open path (listen.pls -> radio.modules.pl:8500/; with ICY metadata, joined mid-stream).
-# The engine must open it: no open_failed toast, and the transport shows the stream playing.
-if(NOT radio MATCHES "open_fail_toasts=0 ")
-  message(FATAL_ERROR "the Modules.pl Radio stream failed to open (open_failed toast):\n${radio}")
-endif()
-if(NOT radio MATCHES "play_state=1")
-  message(FATAL_ERROR "the Modules.pl Radio stream must be playing after the click:\n${radio}")
+if("${page}" MATCHES "kindhead [^\n]*radio=" OR "${page}" MATCHES "Modules\\.pl Radio")
+  message(FATAL_ERROR "I1397: the modulespl source page must have no radio button:\n${page}")
 endif()

@@ -18,6 +18,7 @@
 #include "local.h"
 #include "db.h"
 #include "query.h"
+#include "source/latin1.h"
 #include "source.h"
 #include "sources/local_source.h"
 #include "watch.h"
@@ -1166,6 +1167,91 @@ static int library_export_index(int argc, char** argv) {
     return 0;
 }
 
+#ifndef __amigaos__
+/* One TSV field: tab and line breaks become spaces so a tag can never split a row. */
+static void catalogue_field(FILE* f, const unsigned char* s) {
+    char* conv = NULL;
+
+    /* Tags can hold Latin-1 bytes: the TSV is UTF-8, so an invalid field is re-read as Latin-1 (sel_text_to_utf8). */
+    if (s != NULL && !sel_utf8_valid((const char*)s)) {
+        size_t cap = strlen((const char*)s) * 2u + 1u;
+        conv = (char*)malloc(cap);
+        if (conv != NULL) {
+            sel_text_to_utf8(conv, cap, (const char*)s);
+            s = (const unsigned char*)conv;
+        }
+    }
+    for (; s != NULL && *s; s++) {
+        fputc(*s == '\t' || *s == '\n' || *s == '\r' ? ' ' : *s, f);
+    }
+    free(conv);
+}
+
+/* `library export-catalogue --db <path> --out <file> [<source>]` (I1545, Pi offload plan C2): every song (or the
+ * songs of one source) as `source<TAB>path<TAB>title<TAB>author` lines, the input of tools/pi pi_routes.py
+ * build-catalogue. Prints `catalogue_rows=<n> catalogue_file=<file>`. */
+static int library_export_catalogue(int argc, char** argv) {
+    const char* db_path = NULL;
+    const char* out = NULL;
+    const char* source = NULL;
+    sqlite3* db = NULL;
+    sqlite3_stmt* st = NULL;
+    FILE* f;
+    unsigned long rows = 0;
+    int a, rc;
+
+    for (a = 0; a < argc; a++) {
+        if (strcmp(argv[a], "--db") == 0 && a + 1 < argc) {
+            db_path = argv[++a];
+        } else if (strcmp(argv[a], "--out") == 0 && a + 1 < argc) {
+            out = argv[++a];
+        } else if (argv[a][0] != '-' && source == NULL) {
+            source = argv[a];
+        }
+    }
+    if (db_path == NULL || out == NULL) {
+        fputs("usage: selecta-cli library export-catalogue --db <path> --out <file> [<source>]\n", stderr);
+        return 2;
+    }
+    if (sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK ||
+        sqlite3_prepare_v2(db, "SELECT source, path, COALESCE(name,''), COALESCE(artist,'') FROM songs"
+                               " WHERE ?1 IS NULL OR source = ?1 ORDER BY source, path", -1, &st, NULL) != SQLITE_OK) {
+        sqlite3_close(db);
+        puts("ERROR db_open");
+        return 1;
+    }
+    if (source != NULL) {
+        sqlite3_bind_text(st, 1, source, -1, SQLITE_STATIC);
+    }
+    f = fopen(out, "wb");
+    if (f == NULL) {
+        sqlite3_finalize(st);
+        sqlite3_close(db);
+        puts("ERROR out_open");
+        return 1;
+    }
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+        int c;
+        for (c = 0; c < 4; c++) {
+            if (c > 0) {
+                fputc('\t', f);
+            }
+            catalogue_field(f, sqlite3_column_text(st, c));
+        }
+        fputc('\n', f);
+        rows++;
+    }
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+    if (fclose(f) != 0 || rc != SQLITE_DONE) {
+        puts("ERROR export_failed");
+        return 1;
+    }
+    printf("catalogue_rows=%lu catalogue_file=%s\n", rows, out);
+    return 0;
+}
+#endif
+
 int sel_cli_wrong(int argc, char** argv) {
     const sel_host* host = sel_host_default();
     const char* db_path = ":memory:";
@@ -1462,6 +1548,11 @@ int sel_cli_library(int argc, char** argv) {
     if (argc >= 1 && strcmp(argv[0], "export-index") == 0) {
         return library_export_index(argc - 1, argv + 1);
     }
+#ifndef __amigaos__
+    if (argc >= 1 && strcmp(argv[0], "export-catalogue") == 0) {
+        return library_export_catalogue(argc - 1, argv + 1);
+    }
+#endif
     if (argc >= 1 && strcmp(argv[0], "stats") == 0) {
         return library_stats(argc - 1, argv + 1);
     }
@@ -1486,6 +1577,6 @@ int sel_cli_library(int argc, char** argv) {
     if (argc >= 1 && strcmp(argv[0], "query") == 0) {
         return library_query(argc - 1, argv + 1);
     }
-    fputs("usage: selecta-cli library browse <dir> | search --catalogue <tsv> <q> | scan [--db <path>] [--dump] [--watch <ms>|--poll <ms>] <dir> | rescan [--db <path>] <dir>... | sync [--db <path>] [--now <epoch>] [--dump] modland <dir or http(s) url> | meta [--db <path>] <key> | key <source> <path> | genre --db <path> | composer --db <path> <name> | similar --db <path> <key> | also-by --db <path> <key> | duplicates --db <path> | trim [--budget <n>] [--machine <name>] | query --explain <q> | export-folder --db <path> --dir <dir> [--folder <id>] [--format m3u] | stats [--machine <name>] [--db <path>] | gen [--songs <n>] --out <path> | bench --db <path> [--runs <n>]\n", stderr);
+    fputs("usage: selecta-cli library browse <dir> | search --catalogue <tsv> <q> | scan [--db <path>] [--dump] [--watch <ms>|--poll <ms>] <dir> | rescan [--db <path>] <dir>... | sync [--db <path>] [--now <epoch>] [--dump] modland <dir or http(s) url> | meta [--db <path>] <key> | key <source> <path> | genre --db <path> | composer --db <path> <name> | similar --db <path> <key> | also-by --db <path> <key> | duplicates --db <path> | trim [--budget <n>] [--machine <name>] | query --explain <q> | export-folder --db <path> --dir <dir> [--folder <id>] [--format m3u] | export-catalogue --db <path> --out <file> [<source>] | stats [--machine <name>] [--db <path>] | gen [--songs <n>] --out <path> | bench --db <path> [--runs <n>]\n", stderr);
     return 2;
 }

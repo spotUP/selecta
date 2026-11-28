@@ -36,6 +36,24 @@ int mui_route_take_scroll(mui_route* r, int32_t* scroll);
 /* I1329h: the PLAY_CONTEXT line (desk_play_context, via sel_uim_context_line) that plays row `picked` of a collection page and queues the rest
  * behind it, named after the page. The list shows the stored order; `pos` is the shown position the engine counts. Length, 0 when none. */
 uint32_t mui_col_play_line(const sel_collection_page* pg, uint32_t picked, char* out, size_t cap);
+/* I1388L-mui: the collection list shows the engine's shown order (pg->order, sorted and filtered by COLLECTION_VIEW): its row count, and
+ * the stored row index of list row `row` (UINT32_MAX when out of range). Without an order the list is the stored rows. */
+uint32_t mui_col_shown(const sel_collection_page* pg);
+uint32_t mui_col_stored(const sel_collection_page* pg, uint32_t row);
+/* I1388L-mui: the rating marks of a list row as text, filled '*' then empty '.', five in all ("***.."); "" when cap is too small. */
+/* The song path of stored row `stored` (rows are "path\0plays\0" pairs); NULL when out of range. */
+const char* mui_col_path(const sel_collection_page* pg, uint32_t stored);
+void mui_col_stars_text(uint32_t stars, char* out, size_t cap);
+/* I1388L-mui: the Sort button cycles Custom Order, Title, Rating (desktop col_sort); its caption and the COLLECTION_VIEW line it sends
+ * (Rating sorts highest first). */
+uint32_t mui_col_sort_next(uint32_t sort);
+const char* mui_col_sort_label(uint32_t sort);
+/* I1388L-MUIGRID E4: 1 when a collection page offers the List / Grid / Cover Flow chooser (desktop col_view_shown): it has songs, is not a
+ * source page (kind == SEL_LIB_ITEM_SOURCE) and no drill level is open (drill_n == 0). mui_col_view_from_slot maps a chooser slot (0 Grid,
+ * 1 Cover Flow, 2 List) to col_view (1 Grid, 2 Cover Flow, 0 List). */
+int mui_col_view_shown(const sel_collection_page* pg, uint32_t drill_n);
+uint32_t mui_col_view_from_slot(uint32_t slot);
+uint32_t mui_col_view_line(const char* filter, uint32_t sort, char* out, size_t cap);
 /* A click on `target` (design doc section 9): resolves, records in the history and enters the page. 1 when a page opened. */
 int mui_route_click(mui_route* r, sel_route_target target, uint32_t item_kind, uint32_t id, const char* key, const char* name, const char* sub,
                     mui_route_send_fn send, void* ctx);

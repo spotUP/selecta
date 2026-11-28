@@ -627,7 +627,7 @@ endif()
 # Amiga MUI UI (plan 2026-10-25-amiga-mui.md): MUI-P0-4 sentinel tag, MUI-P1-2 descriptor, MUI-P1-1 build split,
 # MUI-P0-6 SDK probe. Host only; the plugin entry is compiled straight into the test (it is not registered on the host).
 # I685c: the MUI class package source tree; every test that reads a shipped class source starts from this one path.
-set(MCC_DIR "${PROJECT_SOURCE_DIR}/plugins/shared/mcc")
+set(MCC_DIR "${SELECTA_UPMCC_DIR}")
 add_test(NAME mcc-include-check COMMAND "${CMAKE_COMMAND}" "-DMCC_DIR=${MCC_DIR}" "-DUI_DIR=${PROJECT_SOURCE_DIR}/plugins/ui/mui"
   "-DSDK_DIR=${PROJECT_SOURCE_DIR}/include/selecta" "-DROOTS=${MCC_CHECK_ROOTS}" -P "${PROJECT_SOURCE_DIR}/cmake/mcc_check_includes.cmake")
 set_tests_properties(mcc-include-check PROPERTIES TIMEOUT 30)
@@ -743,6 +743,7 @@ if(NOT SEL_AMIGA)
   add_executable(mui_p8_test ui/mui_p8_test.c)
   target_include_directories(mui_p8_test PRIVATE "${PROJECT_SOURCE_DIR}/plugins/ui/mui/map")
   target_link_libraries(mui_p8_test PRIVATE mui_map selecta_uimodel)
+  target_compile_definitions(mui_p8_test PRIVATE "MCC_DIR=\"${MCC_DIR}\"")
   add_test(NAME mui-p8-transport-extras COMMAND mui_p8_test transport-extras)
   add_test(NAME mui-p8-voices-programs COMMAND mui_p8_test voices-programs)
   add_test(NAME mui-p8-library-modes COMMAND mui_p8_test library-modes)
@@ -803,73 +804,8 @@ if(NOT SEL_AMIGA)
   add_test(NAME mui-tagmap COMMAND mui_tagmap_test tags)
   add_test(NAME mui-tagmap-source COMMAND mui_tagmap_test source)
   set_tests_properties(mui-tagmap mui-tagmap-source PROPERTIES TIMEOUT 30 LABELS mui)
-  # I685i: the eleven UP-*.mcc libraries compile the same class sources as sel_mcc_static (host check of the lists both builds use).
-  add_test(NAME mcc-classlibs-source COMMAND "${CMAKE_COMMAND}" "-DLIB_SOURCES=${MCC_CLASS_LIB_SOURCES}" "-DSTATIC_SOURCES=${MCC_STATIC_SOURCES}"
-    -P "${PROJECT_SOURCE_DIR}/cmake/mcc_check_classlibs.cmake")
-  set_tests_properties(mcc-classlibs-source PROPERTIES TIMEOUT 30 LABELS mui)
-  # I685e2: the package log gate (aa_log quiet unless UP_MCC_DEBUG / ENV:UP-MCC/Debug is set) and the source check that no other stderr writer remains.
-  add_executable(mcc_log_test ui/mcc_log_test.c)
-  target_link_libraries(mcc_log_test PRIVATE sel_mcc_static)
-  target_compile_definitions(mcc_log_test PRIVATE "MCC_DIR=\"${MCC_DIR}\"")
-  foreach(t gate-off gate-on source)
-    add_test(NAME mcc-log-${t} COMMAND mcc_log_test ${t} "${CMAKE_CURRENT_BINARY_DIR}/mcc_log_${t}.txt")
-    set_tests_properties(mcc-log-${t} PROPERTIES TIMEOUT 30 LABELS mui)
-  endforeach()
-  # I685e2 part 2: the package font search list (setter, theme key font.file, default) and the source check that no Selecta:/RAM: path remains.
-  # I685e4: the package links alone (no mui_map on the link line) and serves the baked icon table.
-  add_executable(mcc_link_test ui/mcc_link_test.c)
-  target_link_libraries(mcc_link_test PRIVATE sel_mcc_static)
-  add_test(NAME mcc-link-no-map COMMAND mcc_link_test)
-  set_tests_properties(mcc-link-no-map PROPERTIES TIMEOUT 30 LABELS mui)
-
-  add_executable(mcc_font_list_test ui/mcc_font_list_test.c)
-  target_link_libraries(mcc_font_list_test PRIVATE sel_mcc_static)
-  target_compile_definitions(mcc_font_list_test PRIVATE "MCC_DIR=\"${MCC_DIR}\"")
-  add_test(NAME mcc-font-list-order COMMAND mcc_font_list_test order "${CMAKE_CURRENT_BINARY_DIR}/mcc_font_list_theme.txt")
-  add_test(NAME mcc-font-list-source COMMAND mcc_font_list_test source)
-  set_tests_properties(mcc-font-list-order mcc-font-list-source PROPERTIES TIMEOUT 30 LABELS mui)
-  # I685h: the up-mcc.library API (lib/support_lib.c, compiled into sel_mcc_static and into the Amiga library) through the static build.
-  add_executable(mcc_support_api_test ui/mcc_support_api_test.c)
-  target_link_libraries(mcc_support_api_test PRIVATE sel_mcc_static)
-  add_test(NAME mcc-support-api COMMAND mcc_support_api_test)
-  set_tests_properties(mcc-support-api PROPERTIES TIMEOUT 30 LABELS mui)
-  # I685n (section 8.4, gate item 2): two class-library clients (src/map/up_store_client.c) bound to one library see one token array and
-  # one registry. The client file is compiled here without UP_CLASS_LIBRARY: only the instance API, no mui_theme_tokens forwarders.
-  add_executable(mcc_shared_store_test ui/mcc_shared_store_test.c "${MCC_DIR}/src/map/up_store_client.c")
-  target_link_libraries(mcc_shared_store_test PRIVATE sel_mcc_static)
-  add_test(NAME mcc-shared-store COMMAND mcc_shared_store_test)
-  set_tests_properties(mcc-shared-store PROPERTIES TIMEOUT 30 LABELS mui)
-  # I685j: the UP-MCC.mcp prefs page, host part: theme writer round trip, gadget/token mapping, shipped theme files, the CMake name.
-  # I685k: UP-Demo is built from the release headers only (no Selecta include path, no sel_mcc_static); the checked lists are the
-  # ones target up_demo is built from (asserted in the Amiga part of the package CMakeLists).
-  add_test(NAME mcc-demo-headers-only COMMAND "${CMAKE_COMMAND}" "-DINCLUDES=${MCC_DEMO_INCLUDES}" "-DLIBS=${MCC_DEMO_LIBS}"
-    "-DSOURCE=${MCC_DIR}/demo/updemo.c" "-DRELEASE_INC=${MCC_RELEASE_INC}" "-DSOURCE_ROOT=${PROJECT_SOURCE_DIR}" "-DBINARY_ROOT=${PROJECT_BINARY_DIR}" -P "${PROJECT_SOURCE_DIR}/cmake/mcc_check_demo.cmake")
-  set_tests_properties(mcc-demo-headers-only PROPERTIES TIMEOUT 30 LABELS mui)
-  # I685k: the sentinel attribute UPA_Shared_Origin is 0 in the static build, the library base in a .mcc (gate item 1).
-  add_executable(mcc_origin_test ui/mcc_origin_test.c)
-  target_link_libraries(mcc_origin_test PRIVATE sel_mcc_static)
-  add_test(NAME mcc-shared-origin COMMAND mcc_origin_test)
-  set_tests_properties(mcc-shared-origin PROPERTIES TIMEOUT 30 LABELS mui)
-  # I685t: library open applies the ENV theme file with no UP_ThemeReload.
-  add_executable(mcc_lib_init_test ui/mcc_lib_init_test.c)
-  target_link_libraries(mcc_lib_init_test PRIVATE sel_mcc_static)
-  add_test(NAME mcc-lib-init-theme COMMAND mcc_lib_init_test "${MCC_DIR}/dist/themes/Light.theme")
-  set_tests_properties(mcc-lib-init-theme PROPERTIES TIMEOUT 30 LABELS mui)
-  add_executable(mcc_prefs_test ui/mcc_prefs_test.c)
-  target_link_libraries(mcc_prefs_test PRIVATE sel_mcc_static)
-  add_test(NAME mcc-prefs-writer COMMAND mcc_prefs_test writer)
-  add_test(NAME mcc-prefs-mapping COMMAND mcc_prefs_test mapping)
-  add_test(NAME mcc-prefs-themes COMMAND mcc_prefs_test themes "${MCC_DIR}/dist/themes")
-  add_test(NAME mcc-theme-complete COMMAND mcc_prefs_test complete "${MCC_DIR}/dist/themes")
-  add_test(NAME mcc-prefs-cmake COMMAND mcc_prefs_test cmake "${MCC_DIR}/CMakeLists.txt" "${MCC_PREFS_NAME}")
-  set_tests_properties(mcc-prefs-writer mcc-prefs-mapping mcc-prefs-themes mcc-theme-complete mcc-prefs-cmake PROPERTIES TIMEOUT 30 LABELS mui)
-  # I685l: every public UPA_/UPM_ name in up.h and UP_ function in up_lib.h has an AutoDoc entry (section 8.5), and the staging of the
-  # distribution tree (section 9) produces every path of the layout (empty stand-ins for the Amiga build products).
-  find_package(Python3 COMPONENTS Interpreter REQUIRED)
-  add_test(NAME mcc-autodoc COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/mcc_autodoc.py" check)
-  add_test(NAME mcc-dist-layout COMMAND "${CMAKE_COMMAND}" -DMODE=selftest "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/mcc_dist_selftest"
-    "-DROOT=${PROJECT_SOURCE_DIR}" "-DCLASS_NAMES=${MCC_CLASS_NAMES}" -P "${PROJECT_SOURCE_DIR}/cmake/mcc_dist.cmake")
-  set_tests_properties(mcc-autodoc mcc-dist-layout PROPERTIES TIMEOUT 30 LABELS mui)
+  # UPMCC-RESYNC: the mcc-* package tests (class libraries, log gate, link, fonts, support API, store, demo, origin, lib init, prefs,
+  # AutoDoc, dist layout) moved to the up-mcc repo with the package; up-mcc CI runs them.
   # I970: the baked 16x8 tall-pixel icon bodies (List, Repeat, Stop) keep their detail; the revert proof is the old baker.
   add_executable(mui_icon_fit_test ui/mui_icon_fit_test.c)
   target_include_directories(mui_icon_fit_test PRIVATE "${PROJECT_SOURCE_DIR}/include")
@@ -1459,6 +1395,12 @@ if(NOT SEL_AMIGA)
   target_include_directories(pi_tls_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
   target_link_libraries(pi_tls_test PRIVATE selecta_library selecta_core)
   add_test(NAME pi-tls COMMAND pi_tls_test)
+  # SYNC-AGAIN-D4F7: a 103 Early Hints head is skipped; a 503 with Retry-After is retried.
+  add_executable(http_interim_test net/http_interim_test.c)
+  target_include_directories(http_interim_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(http_interim_test PRIVATE selecta_library selecta_core)
+  add_test(NAME http-interim COMMAND http_interim_test)
+  set_tests_properties(http-interim PROPERTIES TIMEOUT 30 PASS_REGULAR_EXPRESSION "http_interim_ok")
   # I706d: the About view model holds the module credits (the SunVox credit text from plugins/replayers/sunvox_lib/CREDITS.txt).
   add_executable(uim_about_test uimodel/about_test.c)
   target_link_libraries(uim_about_test PRIVATE selecta_uimodel selecta_core)
@@ -2295,6 +2237,13 @@ if(NOT SEL_AMIGA)
             ${CMAKE_CURRENT_BINARY_DIR}/m3-index-attach
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
   set_tests_properties(library-index-attach PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "index_checks=13")
+
+  # I1545: export-catalogue writes the Pi /search catalogue TSV (Pi offload plan C2).
+  add_test(NAME library-export-catalogue
+    COMMAND sh m3/export_catalogue.sh $<TARGET_FILE:selecta-cli>
+            ${CMAKE_CURRENT_SOURCE_DIR}/m3/catalogue.tsv ${CMAKE_CURRENT_BINARY_DIR}/m3-export-catalogue
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(library-export-catalogue PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "export_catalogue_checks=9")
 
   add_test(NAME play-query
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/play_query.sh $<TARGET_FILE:selecta-cli>
@@ -4135,6 +4084,12 @@ if(NOT SEL_AMIGA)
   target_link_libraries(hide_dups_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-hide-dups COMMAND hide_dups_test)
   set_tests_properties(library-hide-dups PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "hide_dups_ok")
+  # I1397: the shared station table and the Radios playlist seed (Modules.pl Radio first, made once).
+  add_executable(radios_seed_test library/radios_seed_test.c)
+  target_include_directories(radios_seed_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(radios_seed_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-radios-seed COMMAND radios_seed_test)
+  set_tests_properties(library-radios-seed PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "radios_seed_ok")
   add_executable(composer_page_test library/composer_page_test.c)
   target_include_directories(composer_page_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db ${PROJECT_SOURCE_DIR}/src/library)
   target_link_libraries(composer_page_test PRIVATE selecta_library selecta_core)
@@ -5148,6 +5103,11 @@ if(NOT SEL_AMIGA)
   target_link_libraries(search_source_timeout_test PRIVATE selecta_core selecta_library)
   add_test(NAME search-source-timeout COMMAND search_source_timeout_test)
   set_tests_properties(search-source-timeout PROPERTIES LABELS m3 TIMEOUT 60 PASS_REGULAR_EXPRESSION "search_source_timeout_ok")
+  add_executable(search_fast_first_test engine/search_fast_first_test.c)
+  target_include_directories(search_fast_first_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(search_fast_first_test PRIVATE selecta_core selecta_library)
+  add_test(NAME search-fast-first COMMAND search_fast_first_test)
+  set_tests_properties(search-fast-first PROPERTIES LABELS m3 TIMEOUT 60 PASS_REGULAR_EXPRESSION "search_fast_first_ok")
   add_executable(search_follows_library_test engine/search_follows_library_test.c)
   target_include_directories(search_follows_library_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
   target_link_libraries(search_follows_library_test PRIVATE selecta_library selecta_core)
@@ -5460,6 +5420,8 @@ if(NOT SEL_AMIGA)
       "-DKEYS_B=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_pages_b.keys"
       "-DKEYS_C=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_pages_c.keys"
       "-DKEYS_D=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_pages_d.keys"
+      "-DKEYS_E=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_pages_e.keys"
+      "-DKEYS_F=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_pages_f.keys"
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/text_pages"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/text_pages.cmake")
   set_tests_properties(text-ui-pages PROPERTIES LABELS m3)
@@ -5487,7 +5449,14 @@ if(NOT SEL_AMIGA)
       "-DKEYS_B=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_menu_b.keys"
       "-DKEYS_C=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_menu_c.keys"
       "-DKEYS_D=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_menu_d.keys"
+      "-DKEYS_E=${CMAKE_CURRENT_SOURCE_DIR}/m3/text_menu_e.keys"
       "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/text_menu"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/text_menu.cmake")
   set_tests_properties(text-ui-menu PROPERTIES LABELS m3)
 endif()
+
+# PI-EXIT-SEGV: each replayer adapter's g_hooks array is big enough for the tags its entry point writes (bbmp_ay overran
+# into a static std::string and every Pi render crashed in exit()).
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+add_test(NAME plugin-hook-capacity COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_hook_capacity.py" "${PROJECT_SOURCE_DIR}")
+set_tests_properties(plugin-hook-capacity PROPERTIES TIMEOUT 30)

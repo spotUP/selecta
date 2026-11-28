@@ -1,0 +1,4 @@
+# d4f7 text UI HVSC filter + MUI sort flag
+
+Task 1: text UI did NOT use sel_uim_drill_filterable (tui_drill_filterable only checked sel_uim_drill_engine_find, so root and local group levels had no filter). Now plugins/ui/text/text_ui.c tui_drill_filterable calls sel_uim_drill_filterable (key skip via sel_uim_drill_key_parse); local levels narrow rows with sel_uim_lfilter_match on sel_uim_drill_label (tui_drill_row_shown, used by tui_coll_line and tui_page_count); engine levels still reopen via tui_drill_find. clang -fsyntax-only clean. Unbuilt, unrun.
+Task 2: mui_col_view_line / mui_col_filter_line. Only caller of the renamed local function (mui_ui.c:3841) calls mui_col_filter_line and passes pg->descending. The other caller (mui_ui.c:5772, CTL_COL_SORT) always called the shared mui_col_view_line (plugins/ui/mui/map/mui_route.c:103), unchanged by 4a67b021f; it sets the desc flag only for Rating sort (" 1"), by design. No flag lost, no fix needed.

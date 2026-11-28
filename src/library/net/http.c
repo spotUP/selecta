@@ -296,6 +296,9 @@ static int header_is(const char* line, const char* name) {
 /* Total head size we will skim through before giving up (I917); kept lines are bounded separately. */
 #define HEAD_TOTAL_CAP (1024u * 1024u)
 
+/* Interim 1xx heads skipped before the final one; a server that sends more is answered as its last 1xx. */
+#define INTERIM_MAX 8
+
 /* Every header name parse_head reads; a line not listed here is dropped before parse_head sees it. */
 static const char* const kept_headers[] = {"content-length:", "icy-metaint:", "content-type:", "retry-after:", "transfer-encoding:", "location:",
                                              "icy-name:", "icy-br:"};
@@ -504,7 +507,7 @@ static sel_http_err exchange(const sel_http_req* req, const char* method, const 
     body_ctx b;
     size_t have = 0;
     char* end = NULL;
-    int h, n, rq;
+    int h, n, rq, interim;
     int no_body;
 
     memset(&b, 0, sizeof b);
@@ -546,8 +549,10 @@ static sel_http_err exchange(const sel_http_req* req, const char* method, const 
     }
     /* Read the head as a stream (I917): lines are examined as they arrive; only the status line and the
      * headers this client uses are kept, every other line (ccMixter sends a ~94 KB X-JSON) is dropped
-     * unstored. hdr only ever holds the unprocessed tail, then the body bytes that followed the head. */
-    {
+     * unstored. hdr only ever holds the unprocessed tail, then the body bytes that followed the head.
+     * SYNC-AGAIN-D4F7: a 1xx interim head (100 Continue, 103 Early Hints) is skipped and the next head read, up to
+     * INTERIM_MAX; 101 is final (a protocol switch). */
+    for (interim = 0;; interim++) {
         char kept[HDR_CAP];
         size_t kept_len = 0, head_total = 0;
         int skipping = 0, first_line = 1, got_any = 0;
@@ -611,6 +616,10 @@ static sel_http_err exchange(const sel_http_req* req, const char* method, const 
         }
         memmove(hdr, hdr + 2, have - 2); /* body bytes already read start at hdr[0] */
         have -= 2;
+        if (head.status >= 200 || head.status == 101 || interim >= INTERIM_MAX) {
+            break;
+        }
+        end = NULL;
     }
     res->status = head.status;
     res->content_length = head.chunked ? -1 : head.content_length;
@@ -694,7 +703,7 @@ sel_http_err sel_http_request(const sel_http_req* req, sel_http_sink sink, void*
          * helper's /fetch route as plain http; every other request, and every request while it is off or down, stays
          * direct. Each redirect hop passes here again. The route is GET only (tools/pi/pi_routes.py), so a write
          * keeps the direct path. */
-        if (!with_body && sel_pi_tls_route(next, sizeof next, cur)) {
+        if (sel_pi_tls_route(next, sizeof next, method, cur)) {
             strcpy(cur, next);
         }
         if (!parse_url(cur, &u)) {

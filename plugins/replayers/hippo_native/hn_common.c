@@ -156,13 +156,13 @@ static void hn_reloc(const hn_desc* d) {
 
 #ifdef __m68k__
 /* Role 'X': Hippo's dmawait routine (puu016.s), registers preserved: waits about 12 raster lines for Paula DMA. */
-extern void hn_dmawait(void);
+extern void hn_dmawait(void) __asm__("hn_dmawait"); /* asm label: m68k-amigaos prefixes C symbols with _ */
 __asm__(".text\n.even\n.globl hn_dmawait\nhn_dmawait:\n movem.l %d0-%d1,-(%sp)\n moveq #11,%d1\n"
         "1: move.b 0xdff006,%d0\n2: cmp.b 0xdff006,%d0\n beq.b 2b\n dbf %d1,1b\n movem.l (%sp)+,%d0-%d1\n rts\n");
 #define HN_DMAWAIT ((uint32_t)(uintptr_t)hn_dmawait)
 /* Roles 'Y' and 'Z': channel allocate (d0 = 0 = ok, Z set) and free stubs; Selecta already owns Paula. */
-extern void hn_allocstub(void);
-extern void hn_freestub(void);
+extern void hn_allocstub(void) __asm__("hn_allocstub"); /* asm label: m68k-amigaos prefixes C symbols with _ */
+extern void hn_freestub(void) __asm__("hn_freestub"); /* asm label: m68k-amigaos prefixes C symbols with _ */
 __asm__(".text\n.even\n.globl hn_allocstub\nhn_allocstub:\n moveq #0,%d0\n rts\n.globl hn_freestub\nhn_freestub:\n rts\n");
 #define HN_ALLOCSTUB ((uint32_t)(uintptr_t)hn_allocstub)
 #define HN_FREESTUB ((uint32_t)(uintptr_t)hn_freestub)
@@ -384,7 +384,7 @@ static int rp_start_impl(hn_inst* s) {
     s->name = s->d->id;
     s->is_data = s;
 #ifdef __m68k__
-    s->is_code = (void*)hn_vb_code;
+    s->is_code = (void*)(uintptr_t)hn_vb_code /* via an integer: ISO C has no function-to-object pointer cast */;
 #endif
     g_owner = s;
     s->playing = 1;

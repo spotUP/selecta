@@ -20,6 +20,9 @@
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
 
 /* The slot table is shared by every thread that talks HTTP (engine, prefetch, DEViLBOX push, I173c): g_lock guards
  * slot choice and the stats; a slot is reserved (-2) while its connect runs, and a handle belongs to one caller. */
@@ -119,6 +122,23 @@ void sel_net_stats_get(sel_net_stats* out) {
 static __thread const volatile unsigned* t_cancel;
 static __thread unsigned t_cancel_start;
 #define NET_CANCEL_SLICE_MS 50u
+
+void sel_net_kill_children(void) {
+#ifdef __APPLE__
+    pid_t kids[256];
+    int n = proc_listchildpids(getpid(), kids, (int)sizeof kids), i;
+
+    if (n > (int)(sizeof kids / sizeof kids[0])) {
+        n = (int)(sizeof kids / sizeof kids[0]);
+    }
+    for (i = 0; i < n; i++) {
+        if (kids[i] > 0 && getpgid(kids[i]) == kids[i]) {
+            (void)kill(-kids[i], SIGKILL);
+        }
+    }
+#endif
+    /* shortcut: Linux has no proc_listchildpids; scan /proc/<pid>/stat for ppid when the exit hang shows there. */
+}
 
 void sel_net_set_cancel(const volatile unsigned* gen, unsigned start) {
     t_cancel = gen;

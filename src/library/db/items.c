@@ -33,7 +33,7 @@
     "SELECT 3,CAST(p.id AS TEXT),p.name,'You',(SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id=p.id),p.id," \
     "IFNULL((SELECT MAX(h.played_at) FROM playlist_entries e JOIN history h ON h.key=e.key WHERE e.playlist_id=p.id),0),0,0," \
     "'',p.id," \
-    "IFNULL((SELECT at FROM opened WHERE kind=3 AND id=CAST(p.id AS TEXT)),0) FROM playlists p"
+    "IFNULL((SELECT at FROM opened WHERE kind=3 AND id=CAST(p.id AS TEXT)),0) FROM playlists p WHERE p.name NOT IN " SEL_RADIO_LIST_NAMES /* I1558: the radio lists are PART_RADIO rows */
 #define PART_ALBUM \
     "SELECT 4,CAST(a.id AS TEXT),a.name,IFNULL(a.artist,''),IFNULL(sa.n,0),IFNULL(sa.ad,0),IFNULL(la.t,0),a.id,0," \
     "a.name,a.id," \
@@ -66,8 +66,17 @@
     "IFNULL((SELECT at FROM opened WHERE kind=8 AND id=f.format),0) FROM" \
     " (SELECT format,COUNT(*) AS n FROM songs WHERE IFNULL(format,'')<>'' GROUP BY format) f"
 
+/* RADIO-CHIP-D4F7: the radio lists. Rows keep their own kinds (3 playlist, 7 source) so every UI opens them as it opens any
+ * playlist or source; the Radios and Streams playlists, then the Radio Browser source when it is registered. Their sub is 'Radio',
+ * not the owner 'You' (RADIOLIST-D4F7: the Radio chip read "Radios You, Streams You"); the subtitle counts stations. */
+#define PART_RADIO \
+    "SELECT 3,CAST(p.id AS TEXT),p.name,'Radio',(SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id=p.id),p.id,0,0,0,'',p.id," \
+    "IFNULL((SELECT at FROM opened WHERE kind=3 AND id=CAST(p.id AS TEXT)),0) FROM playlists p WHERE p.name IN " SEL_RADIO_LIST_NAMES \
+    " UNION ALL SELECT 7,r.id,r.id,'',IFNULL((SELECT n FROM source_songs WHERE source=r.id),0),0,0,0,0,r.id,0," \
+    "IFNULL((SELECT at FROM opened WHERE kind=7 AND id=r.id),0) FROM reg r WHERE r.id='radiobrowser'"
+
 static const char* const k_part[SEL_LIB_ITEM_KINDS] = {PART_LIKED,  PART_RECENT, PART_LOCAL,    PART_PLAYLIST, PART_ALBUM,
-                                                       PART_ARTIST, PART_COMPOSER, PART_SOURCE, PART_FORMAT};
+                                                       PART_ARTIST, PART_COMPOSER, PART_SOURCE, PART_FORMAT, PART_RADIO};
 
 /* Helper tables the parts join (a CTE nobody reads costs nothing). I787: the history joins are CROSS JOINs, which fixes the loop
  * order: history (a few thousand rows) drives and songs is probed by its unique key. Left to the planner it walked the whole songs
@@ -120,8 +129,8 @@ static size_t put_reg(char* sql, size_t cap, size_t n) {
 /* Builds the statement for `mask`; 0 when it does not fit or the mask names no kind. */
 static int build_sql(uint32_t mask, char* sql, size_t cap) {
     static const char* const cte[CTE_COUNT] = {CTE_SA, CTE_LA, CTE_SR, CTE_LR, CTE_LC, CTE_LS, NULL};
-    /* bit i = cte[i]: albums read sa+la, artists sr+lr, composers lc, sources ls+reg. */
-    static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x03u, 0x0Cu, 0x10u, 0x60u, 0};
+    /* bit i = cte[i]: albums read sa+la, artists sr+lr, composers lc, sources ls+reg, radio reg. */
+    static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x03u, 0x0Cu, 0x10u, 0x60u, 0, 0x40u};
     uint32_t k, with = 0, parts = 0, i;
     size_t n = 0;
     int first = 1;
@@ -153,6 +162,24 @@ static int build_sql(uint32_t mask, char* sql, size_t cap) {
 }
 
 static void num(char* buf, size_t cap, sqlite3_stmt* st, int col) { snprintf(buf, cap, "%lld", (long long)sqlite3_column_int64(st, col)); }
+
+/* I1551: ASCII case-insensitive substring test, the same rule as sel_uim_lfilter_match (no strcasestr on the Amiga libc). */
+static int name_holds(const char* name, const char* needle) {
+    size_t i, j;
+    if (needle == NULL || needle[0] == '\0') return 1;
+    if (name == NULL) return 0;
+    for (i = 0; name[i] != '\0'; i++) {
+        for (j = 0; needle[j] != '\0'; j++) {
+            char a = name[i + j], b = needle[j];
+            if (a == '\0') return 0;
+            if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+            if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+            if (a != b) break;
+        }
+        if (needle[j] == '\0') return 1;
+    }
+    return 0;
+}
 
 static const char* text(sqlite3_stmt* st, int col) {
     const char* t = (const char*)sqlite3_column_text(st, col);
@@ -294,6 +321,9 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
     rc = sqlite3_prepare_v2(lib->db, sql, -1, &st, NULL);
     if (rc != SQLITE_OK) return rc;
     while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+        if (op->value != NULL && !name_holds(text(st, 2), op->value)) {
+            continue; /* I1551: a filtered list skips the row before it counts toward the offset, the limit and the total; column 2 is the shown name, column 1 is the key (a playlist or album id) */
+        }
         if (total >= (int64_t)op->offset && emitted < op->limit) {
             char kind[24], songs[24], added[24], last[24], art[24], pinned[24], opened[24];
             char fmt[16];
@@ -360,6 +390,11 @@ static int items_row(void* ctx, const char* const* f) {
 }
 
 int sel_library_items(sel_library* lib, uint32_t kind_mask, uint32_t offset, sel_library_item* out, uint32_t max, uint32_t* total) {
+    return sel_library_items_match(lib, kind_mask, offset, out, max, total, NULL);
+}
+
+int sel_library_items_match(sel_library* lib, uint32_t kind_mask, uint32_t offset, sel_library_item* out, uint32_t max, uint32_t* total,
+                            const char* match) {
     items_sink k;
     sel_genre_op op;
     int64_t rows = 0;
@@ -375,6 +410,7 @@ int sel_library_items(sel_library* lib, uint32_t kind_mask, uint32_t offset, sel
     op.mask = kind_mask;
     op.offset = offset;
     op.limit = max;
+    op.value = match != NULL && match[0] != '\0' ? match : NULL;
     op.row = items_row;
     op.row_ctx = &k;
     if (sel_genre_call(lib, &op, &rows) < 0) return -1;
@@ -424,8 +460,11 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
         return NULL;
     case SEL_COLL_ALBUMS: return kind == SEL_LIB_ITEM_ARTIST ? ALBUM_COLS " WHERE a.artist=?1 COLLATE NOCASE" NEWEST : NULL;
     case SEL_COLL_APPEARS:
+        /* I1417s: the artist's album names come from one songs_artist_nocase seek. The old per-album EXISTS probed songs_album by
+         * name for every album and filtered the artist NOCASE row by row (its index column is BINARY): 340 ms CPU, 0.6-2.4 s on the
+         * real 677k-song library, run on the worker before the songs shelf, so the page sat on its skeleton. albums.name is NOT NULL. */
         return kind == SEL_LIB_ITEM_ARTIST
-                   ? ALBUM_COLS " WHERE IFNULL(a.artist,'')<>?1 COLLATE NOCASE AND EXISTS (SELECT 1 FROM songs s WHERE s.album IS a.name AND s.artist=?1 COLLATE NOCASE)" NEWEST
+                   ? ALBUM_COLS " WHERE IFNULL(a.artist,'')<>?1 COLLATE NOCASE AND a.name IN (SELECT album FROM songs WHERE artist=?1 COLLATE NOCASE)" NEWEST
                    : NULL;
     case SEL_COLL_MORE:
         return kind == SEL_LIB_ITEM_ALBUM
@@ -811,6 +850,19 @@ static int collection_row(void* ctx, const char* const* f) {
     return 0;
 }
 
+/* RADIOLIST-D4F7b: a song shelf row whose entry has no songs row (a stream URL in Radios or Streams) gets the title song_briefs shows
+ * (sel_radio_stream_title), so the page's sort and filter fields match the row; the Radios filter found nothing by station name. */
+static int collection_song_row(void* ctx, const char* const* f) {
+    const char* g[8];
+    char station[128];
+    int i;
+
+    if (f[1][0] != '\0' || !sel_radio_stream_title(f[0], station, sizeof station)) return collection_row(ctx, f);
+    for (i = 0; i < 8; i++) g[i] = f[i];
+    g[1] = station;
+    return collection_row(ctx, g);
+}
+
 int sel_library_source_drill(sel_library* lib, const char* source, uint32_t level, const char* a, const char* b, uint32_t skip,
                              uint32_t limit, sel_collection_row_fn fn, void* ctx) {
     collection_sink k;
@@ -848,7 +900,7 @@ int sel_library_collection(sel_library* lib, uint32_t kind, const char* key, uin
     op.key = key;
     op.offset = kind;
     op.mask = shelf;
-    op.row = collection_row;
+    op.row = shelf == SEL_COLL_SONGS ? collection_song_row : collection_row;
     op.row_ctx = &k;
     if (sel_genre_call(lib, &op, &rows) < 0) return -1;
     return (int)rows;

@@ -167,6 +167,10 @@ void sel_uim_search_fold_toggle(const char* heading);
 /* Song context menu (DUI-P4-16): five items on every page; item 4 is Remove from Queue on the Queue page. */
 #define SEL_UIM_SONG_MENU_ITEMS 5u
 const char* sel_uim_song_menu_label(uint32_t item, int on_queue);
+/* I1542: the song row actions (the desktop hover icons, the text UI focused row, the MUI row strip): 0 Play, 1 Rate 5 stars
+ * (Like), 2 Add to Queue, 3 Add to Playlist, 4 More Options. Full English labels; NULL past the last. */
+#define SEL_UIM_ROW_ACTS 5u
+const char* sel_uim_row_act_label(uint32_t k);
 /* RATE n for a click on star `star` (1..5) while the song has `current`: clicking the current rating clears it. */
 void sel_uim_rate_line(uint32_t current, uint32_t star, char* out, size_t cap);
 /* Confirm texts of the library removals (DUI-P4-18). */

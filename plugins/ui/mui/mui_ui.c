@@ -213,6 +213,17 @@ typedef struct mui_state {
     Object* col_artist;             /* the Artist link of an album page (META_ARTIST) */
     Object* col_tag;                /* I1440n3: the Tag button, "Tag" or "Tag: <name>", shown when the page has DeepSID tags */
     char col_tag_buf[96];           /* the caption col_tag shows now */
+    Object* col_sort;               /* I1388L-mui: the Sort button, cycles Custom Order, Title, Rating (desktop col_sort) */
+    char col_sort_buf[32];          /* the caption col_sort shows now */
+    Object* col_style_btn[3];       /* I1388L-MUIGRID: Grid / Cover Flow / List in the collection head, shown per mui_col_view_shown */
+    uint32_t col_view;              /* 0 List, 1 Grid, 2 Cover Flow; the shared config ui.collection_view (desktop col_view) */
+    uint32_t col_style_sig;         /* what the three buttons show now (shown bits, selected bits), writes only on a change */
+    Object* col_lg;                 /* I1388L-MUIGRID: the song list group, hidden while the tiles show */
+    int col_tiles_on;               /* the collection page shows Grid or Cover Flow tiles on the shared canvas */
+    uint32_t col_cur, col_base, col_n; /* the cursor tile (shown index), the shown index of tile 0, tiles pushed */
+    char col_page_key[128];         /* the page the cursor belongs to; a different key resets col_cur */
+    mui_flag lg_show;
+    int col_view_loaded;            /* the config value is read once, on the first collection page */
     Object* col_src_row;            /* I1482: a source page status row, the desktop draw_col_src: status text plus Sync */
     Object* col_src_text;
     Object* col_src_sync;
@@ -256,6 +267,7 @@ typedef struct mui_state {
     char drl_cpath[4][160];         /* the path each crumb reopens */
     uint32_t drl_cn;
     Object* col_find;               /* I1442b: the drill filter field; ShowMe per sel_uim_drill_filterable */
+    char col_find_key[128];         /* LIST-FILTERS-D4F7c: the page key the list filter text belongs to; a new key clears the field */
     uint32_t drl_find_due;          /* mui_now_ms() when the typed filter is applied, 0 = none pending (debounce) */
     int drl_find_shown;
     sel_uim_briefs col_brf;         /* I1306b: the catalogued song titles of the page, one posted song_briefs read per page (shared model) */
@@ -335,6 +347,11 @@ typedef struct mui_state {
     Object* np_prog;                /* I1415: progress bar + Cancel while a slow open runs, hidden otherwise */
     Object* np_gauge;
     uint32_t prog_on, prog_pct;     /* I1415: shown now / last percent written (also the list signature) */
+    Object* sync_card;              /* I1328: sync card (text line, bar, Cancel) while a source sync runs, hidden otherwise */
+    Object* sync_text;
+    Object* sync_gauge;
+    char sync_buf[112];
+    uint32_t sync_on, sync_pct;     /* I1328: shown now / last bar value written */
     char prog_path[SEL_OPEN_PATH_MAX]; /* I1415: the OPEN path of the shown progress, the list row that gets the percent */
     Object* np_note;                /* I1127c: "Sample bank not found" under the album line */
     Object* np_tabs;                /* I960d: the Now Playing page's tab strip (Lyrics, Info, Tracks) */
@@ -388,6 +405,11 @@ typedef struct mui_state {
     mui_flag list_show, canvas_show;
     Object* addfolder_row;          /* I1473h2: the Add Folder button of the Folders page header (Mac desk_add_folder title button), shown on SEL_VIEW_FOLDERS */
     mui_flag addfolder_show;
+    Object* lf_row;                 /* LIST-FILTERS-D4F7e: the Filter this list row of the Playlists list and the Queue (twin of the Mac pl_q / q_q fields) */
+    Object* lf_find;                /* its field; notifies CTL_COL_FIND, applied with the same 250 ms debounce (drl_find_due) */
+    mui_flag lf_show;
+    char lf_text[160];              /* the filter in force; "" = none. The match is sel_uim_lfilter_match, as the Mac lists */
+    uint32_t lf_src;                /* the view source lf_text belongs to; another source clears it */
     mui_flag crumb_show, nav_back_dis, nav_fwd_dis; /* I966: last ShowMe / Disabled written, so mui_refresh sets only on a change */
     char crumb_buf[128];
     Object* crumb_row;              /* MUI-P4-2: the Library breadcrumb buttons (browse path pieces), shown in the browse source */
@@ -530,6 +552,38 @@ static void mui_song_menu_items(Object* parent, uint32_t which) {
  * is built once; mui_ctx_sync enables what the cursor row offers (sel_uim_ctx_mask) and swaps item 4's title. Remove from Playlist
  * (SEL_UIM_CTX_PLREMOVE) has no row to act on: the MUI lists no playlist's songs (a playlist row plays on activate), so the item is
  * exempt until a playlist page exists; its line and label are the shared sel_uim_plremove_* the desktop uses. */
+#define CTL_RATE_BASE 0x2D00L /* I1388L-mui: Rate > No Rating .. 5 Stars, CTL_RATE_BASE + stars */
+/* I1388L-mui: the Rate item (desktop song menu step 7): No Rating, then 1 to 5 stars; rates the menu's song without playing it. */
+static void mui_rate_menu(Object* parent) {
+    static const char* const lab[6] = {"No Rating", "1 Star", "2 Stars", "3 Stars", "4 Stars", "5 Stars"};
+    Object* rate = MUI_NewObject((char*)MUIC_Menuitem, MUIA_Menuitem_Title, (ULONG) "Rate", TAG_DONE);
+    uint32_t k;
+    if (rate == NULL) {
+        return;
+    }
+    DoMethod(parent, OM_ADDMEMBER, rate);
+    for (k = 0; k < 6u; k++) {
+        Object* it = MUI_NewObject((char*)MUIC_Menuitem, MUIA_Menuitem_Title, (ULONG)lab[k], TAG_DONE);
+        if (it != NULL) {
+            DoMethod(rate, OM_ADDMEMBER, it);
+            DoMethod(it, MUIM_Notify, MUIA_Menuitem_Trigger, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID,
+                     (ULONG)(CTL_RATE_BASE + (LONG)k));
+        }
+    }
+}
+
+/* I1388L-mui: the collection list's context strip: Rate on the selected row (the song items act on the view cursor, not this list). */
+static Object* mui_col_context_menu(void) {
+    Object* strip = MUI_NewObject((char*)MUIC_Menustrip, TAG_DONE);
+    Object* menu = MUI_NewObject((char*)MUIC_Menu, MUIA_Menu_Title, (ULONG) "Song", TAG_DONE);
+    if (strip == NULL || menu == NULL) {
+        return NULL;
+    }
+    DoMethod(strip, OM_ADDMEMBER, menu);
+    mui_rate_menu(menu);
+    return strip;
+}
+
 #define CTL_P4_BASE_CTX 0x2300L /* same value as CTL_P4_BASE below */
 static Object* g_ctx_pl[2];
 static Object* mui_song_context_menu(void) {
@@ -561,6 +615,7 @@ static Object* mui_song_context_menu(void) {
                      (ULONG)(CTL_P4_BASE_CTX + (LONG)(act == SEL_UIM_PLACT_RENAME ? P4_PRENAME : P4_PDELETE)));
         }
     }
+    mui_rate_menu(menu); /* I1388L-mui: last, as the desktop song menu */
     return strip;
 }
 
@@ -761,12 +816,14 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
 #define CTL_VOLUME 0x2101L
 #define CTL_LIST_DBL 0x2110L
 #define CTL_LIST_SEL 0x2111L
+#define CTL_ROW_ACT 0x2113L /* I1542: an action icon of the hovered song row (UPA_List_RowAct, order of sel_uim_row_act_label) */
 #define CTL_GRID_IN 0x2112L /* I1473g7: a key, wheel notch or click on the cover canvas, queued by the canvas class */
 #define CTL_NAV_BACK 0x2801L   /* I794: top bar Back */
 #define CTL_NAV_FWD 0x2802L    /* I794: top bar Forward */
 #define CTL_COL_LIST 0x2803L   /* I794: a song of the collection page was picked */
 #define CTL_COL_ARTIST 0x2804L /* I794: the Artist link of an album page */
 #define CTL_COL_CRUMB_BASE 0x2AE0L /* I1442b: the drill page crumb buttons, CTL_COL_CRUMB_BASE + i (up to 4) */
+#define CTL_COL_STYLE_BASE 0x2AE9L /* I1388L-MUIGRID: the collection page Grid / Cover Flow / List chooser, + slot (0..2) */
 #define CTL_STYLE_BASE 0x2AECL     /* I1473g8: the Grid / Cover Flow / List chooser, CTL_STYLE_BASE + slot (0..2) */
 #define CTL_COL_SRC_SYNC 0x2AE4L   /* I1482: the source page Sync button */
 #define CTL_COL_SRC_SWITCH 0x2AE5L /* I1484: the source page on/off check */
@@ -778,6 +835,7 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
 #define CTL_ACCT_TOGGLE 0x2818L /* Create Account Instead / Log In Instead */
 #define CTL_ACCT_SUBMIT 0x2819L /* Log In / Create Account / Log Out */
 #define CTL_ACCT_CANCEL 0x281AL /* Cancel / Close */
+#define CTL_COL_SORT 0x281DL  /* I1388L-mui: the Sort button of a collection page */
 #define CTL_COL_TAG 0x2814L   /* I1440n3: the Tag button of a collection page cycles the DeepSID tag filter (All Tags first) */
 #define CTL_NP_TOGGLE 0x2805L  /* I798 (T2, R3): Hide / Show Now Playing at the right end of the top bar */
 #define CTL_PAL_BTN 0x2806L    /* I798 (O1): the Commands button opening the palette window */
@@ -799,6 +857,7 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
 #define CTL_SRC_SWITCH 0x2AC2L      /* I1175: the Sources page Switch button (the per-source toggle) */
 #define CTL_SCOPE 0x2AC4L           /* I1176: the Queue scope Cycle */
 #define CTL_OPEN_CANCEL 0x2AC5L     /* I1415: the now-playing Cancel button, posts CANCEL_OPEN */
+#define CTL_SYNC_CANCEL 0x2AD1L     /* I1328: the sync card Cancel button (sel_engine_sync_cancel, as the desktop card) */
 #define CTL_SRC_BASE 0x2AC8L        /* I1456: the From source chips, CTL_SRC_BASE + k; I1463b: off 0x2AD8, which CTL_ABOUT_OPEN + 0..11 swallowed */
 #define CTL_SI_PICK_BASE 0x2AF0L    /* I774n R11c: CTL_SI_PICK_BASE + k, a row of Song Information section list k (1..5) was picked */
 #define CTL_FCHIP_BASE 0x2AF8L      /* I774n R11c: CTL_FCHIP_BASE + 0..2: the Format, Channels, Publisher chips */
@@ -850,7 +909,7 @@ static LONG g_pen_held[MUI_PEN_TOTAL];
 static int g_pixel_aspect_q8 = 256; /* I949a: pixel height over width x 256 of the opened screen mode, read once in mui_screen_open */
 /* I684b: the Workbench mode is a foreign (RTG) one; the own screen keeps that kind, planar stays planar */
 
-/* I972: the own screen's font follows the tier (mui_aa_screen_font). MUI's stock objects and the PLAIN AA backend (no
+/* I972: the own screen's font follows the tier (up_screen_font). MUI's stock objects and the PLAIN AA backend (no
  * ttengine or no Inter) draw in the screen font; without SA_Font they kept the 8 px Workbench font at 800x600. */
 static struct TextFont* g_scr_font;
 static struct TextAttr g_scr_font_attr;
@@ -880,8 +939,8 @@ static void mui_screen_font_close(void) {
 
 /* Opens the tier font for a screen of rows x cols; NULL keeps the Workbench font (256-row tier, or the font is missing). */
 static struct TextAttr* mui_screen_font_open(int rows, int cols) {
-    mui_aa_screen_font_t f;
-    if (!mui_aa_screen_font(mui_aa_font_px(rows, cols), &f)) {
+    up_screen_font_t f;
+    if (!up_screen_font(up_font_px(rows, cols), &f)) {
         return NULL;
     }
     DiskfontBase = OpenLibrary((CONST_STRPTR) "diskfont.library", 36);
@@ -986,7 +1045,7 @@ static void mui_screen_open(const uint32_t* tokens) {
     g_pixel_aspect_q8 = 256;
     memset(&di, 0, sizeof di);
     if (mode != (ULONG)INVALID_ID && GetDisplayInfoData(NULL, (UBYTE*)&di, sizeof di, DTAG_DISP, mode) > 0) {
-        g_pixel_aspect_q8 = mui_pixel_aspect_q8((int)di.Resolution.x, (int)di.Resolution.y);
+        g_pixel_aspect_q8 = up_pixel_aspect_q8((int)di.Resolution.x, (int)di.Resolution.y);
     }
     fprintf(stderr, "selecta mui: pixel aspect %d/256 (resolution %dx%d)\n", g_pixel_aspect_q8, (int)di.Resolution.x, (int)di.Resolution.y);
     pal[0] = ((ULONG)MUI_PEN_TOTAL << 16) | 0u;
@@ -1018,7 +1077,7 @@ static void mui_screen_open(const uint32_t* tokens) {
         struct DrawInfo* dri = GetScreenDrawInfo(g_scr);
         int dri_q8 = 256;
         if (dri != NULL) {
-            dri_q8 = mui_pixel_aspect_q8((int)dri->dri_Resolution.X, (int)dri->dri_Resolution.Y);
+            dri_q8 = up_pixel_aspect_q8((int)dri->dri_Resolution.X, (int)dri->dri_Resolution.Y);
             FreeScreenDrawInfo(g_scr, dri);
         }
         fprintf(stderr, "mui aspect dri=%d displayinfo=%d mode=0x%08lx\n", dri_q8, g_pixel_aspect_q8, (unsigned long)GetVPModeID(&g_scr->ViewPort));
@@ -1165,7 +1224,7 @@ static const char* mui_str_utf8(Object* str, char* buf, size_t cap) {
  * extras, doors, toolbar, crumbs) is a Selecta_AAButton (mui_aabtn_class.c): flat rounded face in the role and state token
  * colour, baked Lucide icon, antialiased caption. alt_key names a second icon shown after UPA_Button_Alt (play/pause).
  * icon_only buttons (dense rows) draw no caption so their row fits the smallest screen; the label stays the ShortHelp.
- * weight 100 shares the row, 0 sizes the button to its contents. Sizes come from mui_aa_metrics. */
+ * weight 100 shares the row, 0 sizes the button to its contents. Sizes come from up_metrics. */
 static Object* mui_make_button_ex(const char* label, const char* widest, const char* icon_key, const char* alt_key, LONG id, LONG weight, int icon_only, int role, int align, int fixed_w, int fixed_h) {
     mui_aabtn_spec sp;
     sp.caption = label;
@@ -1585,7 +1644,7 @@ static Object* mui_player_group(mui_state* s) {
         uint32_t sw, sh;
         int laced;
         mui_screen_size(&sw, &sh, &laced);
-        mui_player_band(&band, mui_screen_compact() ? 1u : 0u, g_pixel_aspect_q8, sw, (uint32_t)mui_aa_font_px((int)mui_layout_rows(sh, laced), (int)sw)); /* I949d, I973a */
+        mui_player_band(&band, mui_screen_compact() ? 1u : 0u, g_pixel_aspect_q8, sw, (uint32_t)up_font_px((int)mui_layout_rows(sh, laced), (int)sw)); /* I949d, I973a */
     }
     g = mui_aapanel(MUI_AA_PANEL_SURFACE, 0);
     bar = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_Group_Spacing, (ULONG)band.gap, TAG_DONE);
@@ -1779,6 +1838,61 @@ static void mui_find_live_notify(Object* field) {
     }
 }
 
+/* LIST-FILTERS-D4F7e: the Playlists list (SEL_VIEW_FOLDERS) and the Queue filter their window rows by the field text. The field row shows on those two
+ * sources only; a source change clears the text. mui_lf_apply then drops the entries that do not match (sel_uim_lfilter_match on the row label) and
+ * moves *active with them; each entry keeps its window index, so a click maps through mui_lf_row. Window rows only: the engine windows the view. */
+static int mui_lf_on(uint32_t source) {
+    return source == (uint32_t)SEL_VIEW_FOLDERS || source == (uint32_t)SEL_VIEW_QUEUE;
+}
+static void mui_lf_sync(mui_state* s, uint32_t source) {
+    int on = mui_lf_on(source);
+    if (s->lf_src != source) {
+        s->lf_src = source;
+        s->drl_find_due = 0u;
+        if (s->lf_text[0] != '\0') {
+            s->lf_text[0] = '\0';
+            s->list_sig = 0u;
+        }
+        SetAttrs(s->lf_find, MUIA_String_Contents, (ULONG) "", TAG_DONE);
+    }
+    if (on && s->drl_find_due != 0u && (int32_t)(mui_now_ms() - s->drl_find_due) >= 0) {
+        s->drl_find_due = 0u;
+        mui_str_utf8(s->lf_find, s->lf_text, sizeof s->lf_text);
+        s->list_sig = 0u;
+    }
+    if (mui_flag_commit(&s->lf_show, on)) {
+        ULONG par = 0;
+        GetAttr(MUIA_Parent, s->lf_row, &par);
+        if (par != 0) {
+            DoMethod((Object*)par, MUIM_Group_InitChange);
+        }
+        set(s->lf_row, MUIA_ShowMe, on ? TRUE : FALSE);
+        if (par != 0) {
+            DoMethod((Object*)par, MUIM_Group_ExitChange);
+        }
+    }
+}
+static uint32_t mui_lf_apply(const mui_state* s, uint32_t source, mui_list_entry* e, uint32_t n, int32_t* active) {
+    uint32_t i, k = 0;
+    int32_t act = -1;
+    if (!mui_lf_on(source) || s->lf_text[0] == '\0') {
+        return n;
+    }
+    for (i = 0; i < n; i++) {
+        if (sel_uim_lfilter_match(e[i].label, s->lf_text)) {
+            if ((int32_t)i == *active) {
+                act = (int32_t)k;
+            }
+            if (k != i) {
+                e[k] = e[i];
+            }
+            k++;
+        }
+    }
+    *active = act;
+    return k;
+}
+
 /* I615d (design 8.3): the window-wide top bar of the DEFAULT tier, centred like topbar_compute: Home (round icon button), the search field
  * and Browse joined to its right end by a 1 px divider. Built only on an RTG screen; on the bitmap tier the slot is an empty hidden group
  * (the search field then stays in the tool row). One search String and one control id (CTL_P4_BASE + P4_SEARCH) either way. */
@@ -1856,11 +1970,11 @@ static void mui_close_spacer_sync(mui_state* s) {
 
 /* I1371: the gap between the buttons of one tool row. A plain MUI group takes its spacing from the MUI preferences (16 px with the UP-MCC
  * theme), so the 7 buttons of a row were 96 px wider than the design: the main page asked 515 px and the open ladder refused step 0 on an
- * 800 px screen. Buttons inside a card sit one spacing unit apart (mui_aa_panel_gap, role Raised), the same rule the card layout hook applies
+ * 800 px screen. Buttons inside a card sit one spacing unit apart (up_panel_gap, card level), the same rule the card layout hook applies
  * to the children it lays out itself. */
 static LONG mui_tool_row_gap(void) {
     int gx, gy;
-    mui_aa_panel_gap(g_tokens, (int)g_pixel_aspect_q8, MUI_AA_PANEL_RAISED, &gx, &gy);
+    up_panel_gap(mui_aa_panel_spacing(g_tokens), (int)g_pixel_aspect_q8, 0, &gx, &gy);
     return (LONG)gx;
 }
 
@@ -1994,13 +2108,26 @@ static int mui_col_groups(const sel_collection_page* pg) {
     return pg != NULL && (pg->drill == (uint32_t)SEL_DRILL_PAGE_ROOT || pg->drill == (uint32_t)SEL_DRILL_PAGE_GROUPS);
 }
 
+/* LIST-FILTERS-D4F7c: the COLLECTION_VIEW line of the Mac col_changed; a quote cannot be typed on the Mac field, so it is dropped here. */
+static void mui_col_filter_line(const char* text, uint32_t sort, uint32_t desc, char* out, size_t cap) {
+    char q[64];
+    size_t n = 0;
+    for (; text != NULL && *text != '\0' && n + 1u < sizeof q; text++) {
+        if (*text != '"') {
+            q[n++] = *text;
+        }
+    }
+    q[n] = '\0';
+    snprintf(out, cap, "COLLECTION_VIEW \"%s\" %u %u", q, (unsigned)sort, (unsigned)desc);
+}
+
 static const char* mui_col_row(void* ctx, long row) {
     mui_state* s = (mui_state*)ctx;
     const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
     const char* r;
     const char* base;
     static char tidy[256]; /* I1387: the row text is read at once by the list callback, one row at a time */
-    long i;
+    uint32_t stored;
     if (s->col_wait) { /* I1396: the page is still loading */
         return row == 0 ? "Loading..." : "";
     }
@@ -2011,23 +2138,31 @@ static const char* mui_col_row(void* ctx, long row) {
         mui_drill_text(pg, s->drl_skip, s->drl_ord, s->drl_vn, row, tidy, sizeof tidy);
         return tidy;
     }
-    if (pg == NULL || pg->rows == NULL || row < 0 || (uint32_t)row >= pg->songs) {
+    if (pg == NULL || pg->rows == NULL || row < 0) {
         return "";
     }
-    r = sel_uim_briefs_title(&s->col_brf, pg, (uint32_t)row);
+    stored = mui_col_stored(pg, (uint32_t)row); /* I1388L-mui: the list shows the engine's sorted, filtered order */
+    if (stored == UINT32_MAX) {
+        return "";
+    }
+    r = sel_uim_briefs_title(&s->col_brf, pg, stored);
     if (r != NULL) {
         sel_uim_tidy_title(r, tidy, sizeof tidy);
-        return tidy;
+    } else if ((r = mui_col_path(pg, stored)) != NULL) {
+        base = strrchr(r, '/');
+        if (base == NULL) {
+            base = strrchr(r, ':');
+        }
+        sel_uim_tidy_title(base != NULL ? base + 1 : r, tidy, sizeof tidy);
+    } else {
+        tidy[0] = '\0';
     }
-    for (r = pg->rows, i = 0; i < row && *r != '\0'; i++) {
-        r += strlen(r) + 1u;
-        r += strlen(r) + 1u;
+    if (pg->stars != NULL) { /* I1388L-mui: the stars column (desktop rate_row_draw), right of the title */
+        char st[8];
+        size_t n = strlen(tidy);
+        mui_col_stars_text(pg->stars[stored], st, sizeof st);
+        snprintf(tidy + n, sizeof tidy - n, "   %s", st);
     }
-    base = strrchr(r, '/');
-    if (base == NULL) {
-        base = strrchr(r, ':');
-    }
-    sel_uim_tidy_title(base != NULL ? base + 1 : r, tidy, sizeof tidy);
     return tidy;
 }
 
@@ -2078,6 +2213,40 @@ static Object* mui_page_filler(void) {
     return MUI_NewObject((char*)MUIC_Rectangle, MUIA_Weight, 1, TAG_DONE); /* I1307: unbounded page height */
 }
 
+/* The shared style ui.collection_view, read once; the desktop and the text UI read the same key. Collection pages and the Queue use it. */
+static void mui_col_view_load(mui_state* s) {
+    if (!s->col_view_loaded) {
+        const sel_host* host = sel_engine_plugin_host(s->engine);
+        s->col_view_loaded = 1;
+        s->col_view = sel_uim_col_view_parse(host != NULL && host->config_get != NULL ? host->config_get(host, "ui.collection_view", "0") : "0");
+    }
+}
+
+/* VIEWSW-D4F7: the Queue page (the queue view on the list pane) takes the collection style col_view, as the desktop Queue does. */
+static int mui_queue_page(const mui_state* s, const sel_view_state* v) {
+    return v != NULL && v->source == (uint32_t)SEL_VIEW_QUEUE && s->list_base;
+}
+
+/* I1388L-MUIGRID: show the collection style chooser where the desktop does (mui_col_view_shown), mark the current style. Writes only on a change. */
+static void mui_col_style_sync(mui_state* s, const sel_collection_page* pg) {
+    uint32_t k, sig = 0;
+    if (mui_col_view_shown(pg, pg != NULL && pg->drill != (uint32_t)SEL_DRILL_PAGE_NONE ? 1u : 0u)) {
+        for (k = 0; k < 3u; k++) {
+            sig |= (1u << k) | (mui_col_view_from_slot(k) == s->col_view ? 16u << k : 0u);
+        }
+    }
+    if (sig == s->col_style_sig) {
+        return;
+    }
+    s->col_style_sig = sig;
+    for (k = 0; k < 3u; k++) {
+        if (s->col_style_btn[k] != NULL) {
+            set(s->col_style_btn[k], MUIA_ShowMe, (sig & (1u << k)) != 0u ? TRUE : FALSE);
+            mui_btn_on(s->col_style_btn[k], (sig & (16u << k)) != 0u);
+        }
+    }
+}
+
 static Object* mui_col_page_group(mui_state* s) {
     mui_aalist_spec sp;
     Object* lg;
@@ -2093,6 +2262,8 @@ static Object* mui_col_page_group(mui_state* s) {
     s->col_artist = mui_make_button_w("Artist", "Artist", CTL_COL_ARTIST, 0);
     s->col_tag = mui_make_button_w("Tag", "Tag", CTL_COL_TAG, 0);
     snprintf(s->col_tag_buf, sizeof s->col_tag_buf, "Tag");
+    snprintf(s->col_sort_buf, sizeof s->col_sort_buf, "%s", mui_col_sort_label((uint32_t)SEL_COLL_SORT_CUSTOM));
+    s->col_sort = mui_make_button_w(s->col_sort_buf, "Sort: Custom Order", CTL_COL_SORT, 0); /* I1388L-mui; widest caption sizes it */
     memset(&sp, 0, sizeof sp);
     sp.active = -1;
     sp.row = mui_col_row;
@@ -2100,10 +2271,12 @@ static Object* mui_col_page_group(mui_state* s) {
     sp.max_rows = 12;
     sp.double_pick = 1;
     lg = mui_aalist_new(&sp, &s->col_list);
-    if (g == NULL || head == NULL || s->col_title == NULL || s->col_meta == NULL || s->col_artist == NULL || s->col_tag == NULL || lg == NULL || s->col_list == NULL) {
+    s->col_lg = lg;
+    if (g == NULL || head == NULL || s->col_title == NULL || s->col_meta == NULL || s->col_artist == NULL || s->col_tag == NULL || s->col_sort == NULL || lg == NULL || s->col_list == NULL) {
         return NULL;
     }
     DoMethod(s->col_list, MUIM_Notify, UPA_List_Picked, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_COL_LIST);
+    set(s->col_list, MUIA_ContextMenu, (ULONG)mui_col_context_menu()); /* I1388L-mui: right mouse: Rate the selected song */
     { /* I1440q5/q4: the composer photo (design 3.1), a canvas in a square panel on RTG and AGA; hidden until a photo decodes */
         s->col_photo_box = mui_aapanel_wh(MUI_AA_PANEL_RAISED, MUI_COL_PHOTO_PX, MUI_COL_PHOTO_PX);
         s->col_photo = mui_canvas_cover_new(g_screen_rtg);
@@ -2119,9 +2292,26 @@ static Object* mui_col_page_group(mui_state* s) {
     DoMethod(head, OM_ADDMEMBER, s->col_artist);
     DoMethod(head, OM_ADDMEMBER, s->col_tag);
     set(s->col_tag, MUIA_ShowMe, FALSE);
+    DoMethod(head, OM_ADDMEMBER, s->col_sort);
+    set(s->col_sort, MUIA_ShowMe, FALSE);
+    {
+        uint32_t k;
+        for (k = 0; k < 3u; k++) { /* I1388L-MUIGRID: the same three choices as the Library chooser, hidden until mui_col_style_sync */
+            mui_style_choice c;
+            if (!mui_style_choice_at(k, &c)) {
+                return NULL;
+            }
+            s->col_style_btn[k] = mui_make_button_ex(c.label, c.label, c.icon_key, NULL, CTL_COL_STYLE_BASE + (LONG)k, 0, 0, MUI_AA_ROLE_TAB, MUI_AA_ALIGN_CENTRE, 0, 0);
+            if (s->col_style_btn[k] == NULL) {
+                return NULL;
+            }
+            set(s->col_style_btn[k], MUIA_ShowMe, FALSE);
+            DoMethod(head, OM_ADDMEMBER, s->col_style_btn[k]);
+        }
+    }
     DoMethod(g, OM_ADDMEMBER, head);
     s->col_crumb_grp = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE); /* I1442b */
-    s->col_find = mui_make_string(CTL_COL_FIND, 0, "Filter");
+    s->col_find = mui_make_string(CTL_COL_FIND, 0, "Filter this list");
     if (s->col_crumb_grp == NULL || s->col_find == NULL) {
         return NULL;
     }
@@ -2535,6 +2725,11 @@ static Object* mui_main_group(mui_state* s) {
     set(s->listview, MUIA_ContextMenu, (ULONG)mui_song_context_menu()); /* MUI-P4-6: right mouse button */
     DoMethod(s->list, MUIM_Notify, UPA_List_Picked, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_LIST_DBL);
     DoMethod(s->list, MUIM_Notify, UPA_List_Active, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_LIST_SEL);
+    { /* I1542: the Mac hover row strip (desktop row_acts_draw), Lucide names in the order of sel_uim_row_act_label */
+        static const char* const row_acts[SEL_UIM_ROW_ACTS + 1u] = {"play", "heart", "list", "plus", "ellipsis", NULL};
+        SetAttrs(s->list, UPA_List_RowActs, (ULONG)row_acts, TAG_DONE);
+        DoMethod(s->list, MUIM_Notify, UPA_List_RowAct, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_ROW_ACT);
+    }
     s->tile_step = 2u; /* I1174: the desktop's TILE_STEP_DEFAULT; no pinch on the Amiga, so the step stays until a control moves it (mui_tile_step_move) */
     s->list_active_set = -1;
     {
@@ -2555,6 +2750,17 @@ static Object* mui_main_group(mui_state* s) {
         DoMethod(s->addfolder_row, OM_ADDMEMBER, af);
         DoMethod(s->addfolder_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
         DoMethod(g, OM_ADDMEMBER, s->addfolder_row);
+    }
+    {
+        s->lf_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE); /* LIST-FILTERS-D4F7e */
+        s->lf_find = mui_make_string(CTL_COL_FIND, 0, "Filter this list");
+        if (s->lf_row == NULL || s->lf_find == NULL) {
+            return NULL;
+        }
+        DoMethod(s->lf_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
+        DoMethod(s->lf_row, OM_ADDMEMBER, s->lf_find);
+        mui_find_live_notify(s->lf_find);
+        DoMethod(g, OM_ADDMEMBER, s->lf_row);
     }
     s->crumb_row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE);
     s->state_txt = mui_aatext(" ", MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 1);
@@ -2652,6 +2858,19 @@ static Object* mui_detail_group(mui_state* s, int compact) {
         DoMethod(s->np_prog, OM_ADDMEMBER, s->np_gauge);
         DoMethod(s->np_prog, OM_ADDMEMBER, mui_make_button_w("Cancel", NULL, CTL_OPEN_CANCEL, 0));
     }
+    /* I1328: the sync card, the MUI twin of the desktop card (desktop_ui.c sync_card_draw): the shared line, a bar and Cancel. */
+    s->sync_text = mui_np_text(s->sync_buf, sizeof s->sync_buf, " ", MUI_LBL_UPCOMING);
+    s->sync_gauge = mui_aaprogress_new(0, 100);
+    s->sync_card = MUI_NewObject((char*)MUIC_Group, MUIA_ShowMe, (ULONG)FALSE, TAG_DONE);
+    if (s->sync_card != NULL && s->sync_text != NULL && s->sync_gauge != NULL) {
+        Object* row = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, (ULONG)TRUE, TAG_DONE);
+        DoMethod(s->sync_card, OM_ADDMEMBER, s->sync_text);
+        if (row != NULL) {
+            DoMethod(row, OM_ADDMEMBER, s->sync_gauge);
+            DoMethod(row, OM_ADDMEMBER, mui_make_button_w("Cancel", NULL, CTL_SYNC_CANCEL, 0));
+            DoMethod(s->sync_card, OM_ADDMEMBER, row);
+        }
+    }
     {
         mui_aalist_spec sp;
         memset(&sp, 0, sizeof sp);
@@ -2709,6 +2928,9 @@ static Object* mui_detail_group(mui_state* s, int compact) {
         if (s->np_prog != NULL) {
             DoMethod(txt, OM_ADDMEMBER, s->np_prog);
         }
+        if (s->sync_card != NULL) {
+            DoMethod(txt, OM_ADDMEMBER, s->sync_card);
+        }
         DoMethod(top, OM_ADDMEMBER, txt);
         if (like != NULL) {
             DoMethod(top, OM_ADDMEMBER, like);
@@ -2724,6 +2946,9 @@ static Object* mui_detail_group(mui_state* s, int compact) {
         DoMethod(g, OM_ADDMEMBER, s->np_note);
         if (s->np_prog != NULL) {
             DoMethod(g, OM_ADDMEMBER, s->np_prog);
+        }
+        if (s->sync_card != NULL) {
+            DoMethod(g, OM_ADDMEMBER, s->sync_card);
         }
         if (like != NULL) {
             DoMethod(g, OM_ADDMEMBER, like);
@@ -3312,6 +3537,8 @@ static void mui_browse_fill(mui_state* s, const sel_state* st) {
 /* The page that shows in the main panel: the collection page (P3), the Home page and Show all page (P1), the Browse tile page (P4), else
  * the main list; and the Search facet chips (P5) above the list while its source is Search. */
 static void mui_list_pane_set(mui_state* s);
+static void mui_list_pane_sync(mui_state* s);
+static void mui_col_tiles_sync(mui_state* s, const sel_collection_page* pg);
 static void mui_pages_sync(mui_state* s, const sel_state* st, const sel_route_entry* cur, int col) {
     const sel_view_state* v = st->view;
     char key[128];
@@ -3368,6 +3595,9 @@ static void mui_pages_sync(mui_state* s, const sel_state* st, const sel_route_en
         set(s->mode_row, MUIA_ShowMe, modes ? TRUE : FALSE);
         set(s->scope_row, MUIA_ShowMe, scope ? TRUE : FALSE);
         s->list_base = col || home || browse || srcp ? 0u : 1u; /* I1473g6: the list or the canvas, mui_list_pane_set */
+        if (!col) {
+            s->col_tiles_on = 0; /* I1388L-MUIGRID: the tiles belong to the collection page */
+        }
         mui_list_pane_set(s);
         for (k = 0; k < SEL_UIM_SEARCH_FACETS; k++) {
             mui_btn_on(s->facet_btn[k], mui_facet_on(s->search_facet, k));
@@ -3403,7 +3633,7 @@ static void mui_col_about_sync(mui_state* s, const sel_collection_page* pg) {
         set(s->col_about_open[i], MUIA_ShowMe, s->col_about_url[i][0] != '\0' ? TRUE : FALSE);
         set(s->col_about_row[i], MUIA_ShowMe, on ? TRUE : FALSE);
     }
-    set(s->col_about_grp, MUIA_ShowMe, *about != '\0' ? TRUE : FALSE);
+    set(s->col_about_grp, MUIA_ShowMe, *about != '\0' && !s->col_tiles_on ? TRUE : FALSE); /* the Mac hides the about block in tile mode */
     DoMethod(s->col_about_grp, MUIM_Group_ExitChange);
     if (parent != 0) {
         DoMethod((Object*)parent, MUIM_Group_ExitChange);
@@ -3412,7 +3642,7 @@ static void mui_col_about_sync(mui_state* s, const sel_collection_page* pg) {
 
 static void mui_col_briefs(mui_state* s, const sel_collection_page* pg, int col) {
     if (sel_uim_briefs_take(&s->col_brf, s->engine) && col && pg != NULL && pg->serial == s->col_brf.serial) {
-        SetAttrs(s->col_list, UPA_List_Count, (ULONG)pg->songs, TAG_DONE);
+        SetAttrs(s->col_list, UPA_List_Count, (ULONG)mui_col_shown(pg), TAG_DONE);
     }
     if (!col || mui_col_groups(pg) || !sel_uim_briefs_due(&s->col_brf, s->engine, pg)) { /* I1440s: group rows are not songs */
         return;
@@ -3527,7 +3757,7 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             {
                 char cl[4][96];
                 uint32_t k;
-                s->drl_cn = sel_uim_drill_crumbs(pg->title, pg->drill_path, cl, s->drl_cpath);
+                s->drl_cn = sel_uim_drill_crumbs(pg->key, pg->title, pg->drill_path, cl, s->drl_cpath);
                 for (k = 0; k < 4u; k++) {
                     if (k < s->drl_cn) {
                         snprintf(s->col_crumb_buf[k], sizeof s->col_crumb_buf[k], "%s", cl[k]);
@@ -3542,13 +3772,29 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             s->drl_skip = 0u;
             s->drl_vn = 0u;
             s->drl_cn = 0u;
-            set(s->col_crumb_grp, MUIA_ShowMe, FALSE);
+            {
+                uint32_t k;
+                for (k = 0; k < 4u; k++) {
+                    set(s->col_crumb[k], MUIA_ShowMe, FALSE);
+                }
+            }
+            if (strcmp(pg->key, s->col_find_key) != 0) { /* LIST-FILTERS-D4F7c: a new page starts unfiltered (the engine resets its view on open) */
+                snprintf(s->col_find_key, sizeof s->col_find_key, "%s", pg->key);
+                s->drl_find_due = 0u;
+                SetAttrs(s->col_find, MUIA_String_Contents, (ULONG) "", TAG_DONE);
+            }
         }
         {
-            int fshow = mui_col_groups(pg) && sel_uim_drill_filterable(pg->drill, pg->drill_path, pg->songs, s->drl_skip, s->drl_find);
+            int fshow;
+            if (mui_col_groups(pg)) {
+                fshow = sel_uim_drill_filterable(pg->drill, pg->drill_path, pg->songs, s->drl_skip, s->drl_find);
+            } else { /* LIST-FILTERS-D4F7c: every page with rows and every source page; stays while an applied filter shows no rows (Mac col_tools_shown) */
+                fshow = pg->songs > 0u || pg->kind == (uint32_t)SEL_LIB_ITEM_SOURCE || pg->filter[0] != '\0';
+                set(s->col_crumb_grp, MUIA_ShowMe, fshow ? TRUE : FALSE); /* the field lives in the crumb row; its crumb buttons are hidden here */
+            }
             set(s->col_find, MUIA_ShowMe, fshow ? TRUE : FALSE);
         }
-        SetAttrs(s->col_list, UPA_List_Count, (ULONG)(mui_col_groups(pg) ? mui_drill_rows(pg, s->drl_skip, s->drl_vn) : pg->songs), UPA_List_Active, (ULONG)-1L, TAG_DONE);
+        SetAttrs(s->col_list, UPA_List_Count, (ULONG)(mui_col_groups(pg) ? mui_drill_rows(pg, s->drl_skip, s->drl_vn) : mui_col_shown(pg)), UPA_List_Active, (ULONG)-1L, TAG_DONE);
         {
             int32_t first;
             if (mui_route_take_scroll(&s->route, &first)) { /* I1329i: Back or Forward: the list is where it was left */
@@ -3568,6 +3814,14 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             mui_caption_set(s->col_tag, s->col_tag_buf);
         }
         set(s->col_tag, MUIA_ShowMe, show ? TRUE : FALSE);
+        if (strcmp(mui_col_sort_label(pg->sort), s->col_sort_buf) != 0) { /* I1388L-mui: the Sort caption follows the engine's sort */
+            snprintf(s->col_sort_buf, sizeof s->col_sort_buf, "%s", mui_col_sort_label(pg->sort));
+            mui_caption_set(s->col_sort, s->col_sort_buf);
+        }
+        set(s->col_sort, MUIA_ShowMe, !mui_col_groups(pg) && pg->songs > 1u ? TRUE : FALSE);
+        mui_col_view_load(s);
+        mui_col_style_sync(s, pg);
+        mui_col_tiles_sync(s, pg);
     }
     if (chg != 0) {
         DoMethod((Object*)chg, MUIM_Group_ExitChange);
@@ -3585,6 +3839,13 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
             s->drl_vn = mui_drill_filter(pg, text, s->drl_ord, (uint32_t)SEL_DRILL_WINDOW);
             SetAttrs(s->col_list, UPA_List_Count, (ULONG)mui_drill_rows(pg, s->drl_skip, s->drl_vn), UPA_List_Active, (ULONG)-1L, TAG_DONE);
         }
+    }
+    if (col && s->drl_find_due != 0u && (int32_t)(mui_now_ms() - s->drl_find_due) >= 0 && !mui_col_groups(pg)) { /* LIST-FILTERS-D4F7c: the engine filters the rows, keeping the sort */
+        char text[160], line[128];
+        s->drl_find_due = 0u;
+        mui_str_utf8(s->col_find, text, sizeof text);
+        mui_col_filter_line(text, pg->sort, pg->descending, line, sizeof line);
+        (void)mui_engine_line(s, line);
     }
     mui_col_briefs(s, pg, col);
     mui_pages_sync(s, st, cur, col || wait);
@@ -3694,6 +3955,46 @@ static void mui_open_sync(mui_state* s) {
     }
 }
 
+/* I1328: poll the source sync on the refresh tick, as the desktop desk_sync_follow: a snapshot read under no lock, so it never waits
+ * on the sync. Shown while a sync runs: the shared line (sel_sync_progress_text), the bar by done/total (empty while the source gave
+ * no total) and Cancel; hidden when the engine reports the sync ended. */
+static void mui_sync_card_sync(mui_state* s) {
+    sel_sync_progress sp;
+    int on;
+    if (s->sync_card == NULL) {
+        return;
+    }
+    sel_engine_sync_progress(s->engine, &sp);
+    on = sp.active != 0u;
+    if (on) {
+        char txt[sizeof s->sync_buf];
+        uint32_t pct = sp.total > 0u ? (uint32_t)(((uint64_t)(sp.done < sp.total ? sp.done : sp.total) * 100u) / sp.total) : 0u;
+        sel_sync_progress_text(&sp, txt, sizeof txt);
+        if (strcmp(txt, s->sync_buf) != 0) {
+            snprintf(s->sync_buf, sizeof s->sync_buf, "%s", txt);
+            mui_text_set(s->sync_text, s->sync_buf);
+        }
+        if (pct + 1u != s->sync_pct) {
+            set(s->sync_gauge, UPA_Progress_Value, (ULONG)pct);
+            s->sync_pct = pct + 1u;
+        }
+    } else {
+        s->sync_pct = 0u;
+    }
+    if (on != (int)s->sync_on) {
+        ULONG parent = 0;
+        s->sync_on = (uint32_t)on;
+        GetAttr(MUIA_Parent, s->sync_card, &parent);
+        if (parent != 0) {
+            DoMethod((Object*)parent, MUIM_Group_InitChange);
+        }
+        set(s->sync_card, MUIA_ShowMe, on ? TRUE : FALSE);
+        if (parent != 0) {
+            DoMethod((Object*)parent, MUIM_Group_ExitChange);
+        }
+    }
+}
+
 /* I1455 / I1454: the Now Playing cover's download spinner and cover slide show, once per refresh. The spinner turns
  * while a cover is fetched (the Mac draws the same ring); the slide show steps the playing song's stills (cover + dz<k>)
  * every art.slideshow_seconds, and a hard cut to the next still (the crossfade and side scroll are not built). Both cap the
@@ -3767,15 +4068,19 @@ static void mui_list_pane_set(mui_state* s) {
     if (mui_flag_commit(&s->list_show, s->list_base && !s->grid_on)) {
         set(s->listview, MUIA_ShowMe, s->list_base && !s->grid_on ? TRUE : FALSE);
     }
-    if (s->canvas != NULL && mui_flag_commit(&s->canvas_show, s->list_base && s->grid_on)) {
-        set(s->canvas, MUIA_ShowMe, s->list_base && s->grid_on ? TRUE : FALSE);
+    if (s->canvas != NULL && mui_flag_commit(&s->canvas_show, (s->list_base && s->grid_on) || s->col_tiles_on)) {
+        set(s->canvas, MUIA_ShowMe, (s->list_base && s->grid_on) || s->col_tiles_on ? TRUE : FALSE);
+    }
+    if (s->col_lg != NULL && mui_flag_commit(&s->lg_show, !s->col_tiles_on)) { /* I1388L-MUIGRID: tiles replace the song list */
+        set(s->col_lg, MUIA_ShowMe, s->col_tiles_on ? FALSE : TRUE);
     }
 }
 
 static void mui_list_pane_sync(mui_state* s) {
     ULONG parent = 0;
-    uint32_t list_on = s->list_base && !s->grid_on, canvas_on = s->list_base && s->grid_on;
-    if (s->canvas == NULL || (s->list_show.known && s->list_show.value == list_on && s->canvas_show.known && s->canvas_show.value == canvas_on)) {
+    uint32_t list_on = s->list_base && !s->grid_on, canvas_on = (s->list_base && s->grid_on) || s->col_tiles_on, lg_on = !s->col_tiles_on;
+    if (s->canvas == NULL || (s->list_show.known && s->list_show.value == list_on && s->canvas_show.known && s->canvas_show.value == canvas_on &&
+                              s->lg_show.known && s->lg_show.value == lg_on)) {
         return;
     }
     GetAttr(MUIA_Parent, s->canvas, &parent);
@@ -3795,6 +4100,13 @@ static void mui_style_chooser_sync(mui_state* s, const sel_view_state* v, int li
     for (k = 0; k < n; k++) {
         sig |= (1u << c[k].slot) | (c[k].selected ? 16u << c[k].slot : 0u);
     }
+    if (mui_queue_page(s, v)) { /* VIEWSW-D4F7: the Queue offers the collection style (col_view), the styles the mask allows */
+        mui_col_view_load(s);
+        n = mui_style_chooser(SEL_VIEW_QUERY, SEL_VIEW_STYLE_REGULAR, mui_view_style_mask(), c);
+        for (k = 0; k < n; k++) {
+            sig |= (1u << c[k].slot) | (mui_col_view_from_slot(c[k].slot) == s->col_view ? 16u << c[k].slot : 0u);
+        }
+    }
     if (sig == s->style_sig || s->mode_row == NULL) {
         return;
     }
@@ -3812,10 +4124,9 @@ static void mui_style_chooser_sync(mui_state* s, const sel_view_state* v, int li
 /* I1473g6: one Grid frame. The engine window is columns x (visible rows + 1) so the row below the fold is on hand; the tiles come from
  * the window (headings skipped, so the cursor counts the non-heading rows before it); a cover that arrived redraws through
  * mui_canvas_invalidate (the tiles, hence the signature, did not change). */
-static void mui_grid_refresh(mui_state* s, const sel_view_state* v) {
-    uint32_t cols = 0, rows = 0, want, n, cur = 0, k, in_win;
-    int flow;
-    flow = v->style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
+/* The canvas setup both pages share: the art loader at the style's edge, the flow mode, the fit. Returns the tiles the window wants. */
+static uint32_t mui_grid_prep(mui_state* s, int flow) {
+    uint32_t cols = 0, rows = 0, want;
     if (s->grid_art != NULL && flow != s->flow_on) { /* I1473g8b6 D-F1: the one loader reopens at the style's edge (flow 144 / 12 slots) */
         mui_grid_art_close(s->grid_art);
         s->grid_art = NULL;
@@ -3830,21 +4141,16 @@ static void mui_grid_refresh(mui_state* s, const sel_view_state* v) {
         s->flow_on = flow;
     }
     want = flow ? MUI_ROWS_MAX : cols * (rows + 1u); /* the flow shows a strip around the cursor: the Mac's 64-row window */
-    if (want > MUI_ROWS_MAX) {
-        want = MUI_ROWS_MAX;
+    return want > MUI_ROWS_MAX ? MUI_ROWS_MAX : want;
+}
+
+/* Tiles from a row array, art tick, one canvas frame. `sel` is the row index of the cursor, or >= row_n for none. */
+static void mui_grid_push(mui_state* s, const sel_view_row* rows, uint32_t row_n, uint32_t sel, int sel_valid) {
+    uint32_t n = mui_grid_tiles_rows(rows, row_n, s->grid_tiles, MUI_ROWS_MAX), cur = 0, k;
+    for (k = 0; sel_valid && k < sel && k < row_n; k++) {
+        cur += rows[k].kind != (uint32_t)SEL_ROW_HEADING;
     }
-    if ((cols != 0u || flow) && want != s->grid_win) {
-        char line[32];
-        snprintf(line, sizeof line, "VIEW_WINDOW %u", (unsigned)want);
-        mui_engine_line(s, line);
-        s->grid_win = want;
-    }
-    n = mui_grid_tiles(v, s->grid_tiles, MUI_ROWS_MAX);
-    in_win = v->cursor >= v->window_start && v->cursor - v->window_start < v->row_n;
-    for (k = 0; in_win && k < v->cursor - v->window_start; k++) {
-        cur += v->rows[k].kind != (uint32_t)SEL_ROW_HEADING;
-    }
-    if (!in_win || cur >= n) {
+    if (!sel_valid || cur >= n) {
         cur = n; /* no tile selected */
     }
     if (s->grid_art != NULL && mui_grid_art_tick(s->grid_art, s->grid_tiles, n) != 0) {
@@ -3852,6 +4158,81 @@ static void mui_grid_refresh(mui_state* s, const sel_view_state* v) {
     }
     mui_canvas_set_grid(s->canvas, s->grid_tiles, n, cur, s->grid_art != NULL ? mui_grid_art_get : NULL, s->grid_art);
     s->grid_n = n;
+}
+
+static void mui_grid_refresh(mui_state* s, const sel_view_state* v) {
+    int flow = mui_queue_page(s, v) ? s->col_view == 2u : v->style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW;
+    uint32_t want = mui_grid_prep(s, flow);
+    if ((s->grid_cols != 0u || flow) && want != s->grid_win) {
+        char line[32];
+        snprintf(line, sizeof line, "VIEW_WINDOW %u", (unsigned)want);
+        mui_engine_line(s, line);
+        s->grid_win = want;
+    }
+    mui_grid_push(s, v->rows, v->row_n, v->cursor - v->window_start, v->cursor >= v->window_start && v->cursor - v->window_start < v->row_n);
+}
+
+/* I1388L-MUIGRID rows 3-5 (design 2026-11-27-mui-collection-grid.md): the collection page's tiles. The window is a slice of the shown order
+ * around col_cur, built by the shared sel_uim_col_tile_rows; col_base is the shown index of tile 0. */
+static void mui_col_grid_refresh(mui_state* s, const sel_collection_page* pg) {
+    static sel_view_row rows[MUI_ROWS_MAX];
+    static char text[MUI_ROWS_MAX][128];
+    uint32_t want = mui_grid_prep(s, s->col_view == 2u), shown = mui_col_shown(pg);
+    if (s->col_cur >= shown) {
+        s->col_cur = shown > 0u ? shown - 1u : 0u;
+    }
+    s->col_base = sel_uim_col_tile_base(s->col_cur, shown, want);
+    s->col_n = (uint32_t)sel_uim_col_tile_rows(pg, &s->col_brf, s->col_base, want, rows, text);
+    mui_grid_push(s, rows, s->col_n, s->col_cur - s->col_base, 1);
+}
+
+/* The collection page shows tiles while the chosen style is not List and the chooser is shown (the desktop col_tiles_on). Called every update
+ * of a collection page; a change swaps the song list for the canvas and back (the list then lands on the tile cursor). */
+static void mui_col_tiles_sync(mui_state* s, const sel_collection_page* pg) {
+    int on = pg != NULL && s->canvas != NULL && s->col_view != 0u && mui_col_view_shown(pg, pg->drill != (uint32_t)SEL_DRILL_PAGE_NONE ? 1u : 0u);
+    if (pg != NULL && strcmp(pg->key, s->col_page_key) != 0) {
+        snprintf(s->col_page_key, sizeof s->col_page_key, "%s", pg->key);
+        s->col_cur = 0u;
+    }
+    if (on != s->col_tiles_on) {
+        s->col_tiles_on = on;
+        if (!on && pg != NULL && s->col_list != NULL) {
+            SetAttrs(s->col_list, UPA_List_Active, (ULONG)s->col_cur, TAG_DONE);
+        }
+        mui_list_pane_sync(s);
+        if (pg != NULL) {
+            mui_col_about_sync(s, pg);
+        }
+    }
+    if (on) {
+        mui_col_grid_refresh(s, pg);
+    }
+}
+
+/* Canvas input on a collection page: MOVE and PICK move col_cur, OPEN and ACTIVATE play from that tile as a List double-click does. */
+static void mui_col_grid_input(mui_state* s, const mui_grid_input* in) {
+    const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
+    uint32_t shown = mui_col_shown(pg);
+    char pl[640];
+    if (shown == 0u) {
+        return;
+    }
+    if (in->kind == MUI_GIN_MOVE) {
+        int32_t c = (int32_t)s->col_cur + in->arg;
+        s->col_cur = c < 0 ? 0u : (uint32_t)c >= shown ? shown - 1u : (uint32_t)c;
+    } else if (in->kind == MUI_GIN_PICK || in->kind == MUI_GIN_OPEN) {
+        if (in->arg < 0 || (uint32_t)in->arg >= s->col_n) {
+            return;
+        }
+        s->col_cur = s->col_base + (uint32_t)in->arg;
+    }
+    if (in->kind == MUI_GIN_MOVE || in->kind == MUI_GIN_PICK) {
+        mui_col_grid_refresh(s, pg);
+        return;
+    }
+    if (mui_col_play_line(pg, mui_col_stored(pg, s->col_cur), pl, sizeof pl) != 0u) {
+        (void)mui_engine_line(s, pl);
+    }
 }
 
 static void mui_refresh(mui_state* s) {
@@ -3939,6 +4320,7 @@ static void mui_refresh(mui_state* s) {
     mui_subsong_sync(s, f);
     mui_palette_sync(s);
     mui_open_sync(s);
+    mui_sync_card_sync(s);
     mui_detail_refresh(s, st);
     mui_cover_tick(s, st);
     mui_src_chips_sync(s);
@@ -3947,6 +4329,10 @@ static void mui_refresh(mui_state* s) {
         int32_t active = -1;
         uint32_t n = mui_list_build(mui_list_backend_pick(0, 0), s->entries, MUI_ROWS_MAX, v, &active, s->search_facet, s->search_src);
         uint32_t packed = mui_style_packed(v->style); /* I1473g6: Grid is on the canvas, not packed */
+        mui_lf_sync(s, v->source);
+        if (!packed) {
+            n = mui_lf_apply(s, v->source, s->entries, n, &active); /* LIST-FILTERS-D4F7e */
+        }
         /* The pending click holds a window position (mui_control_fire maps a packed row back), so it resolves before packing. */
         active = mui_list_pending_resolve(&s->list_pending, active);
         if (packed) { /* I1174: Grid, Cover Flow, Compact: pack the window into List rows; a click maps back through mui_style_row_index */
@@ -3965,10 +4351,13 @@ static void mui_refresh(mui_state* s) {
         } else {
             s->style_kind = MUI_STYLE_LIST;
         }
-        s->grid_on = mui_style_canvas(v->style) && s->canvas != NULL;
+        /* VIEWSW-D4F7: the Queue draws Grid / Cover Flow from its window rows on the same canvas (VIEW_CURSOR / VIEW_ACTIVATE input) */
+        s->grid_on = (mui_queue_page(s, v) ? s->col_view != 0u : mui_style_canvas(v->style)) && s->canvas != NULL;
         mui_list_pane_sync(s);
         mui_style_chooser_sync(s, v, s->list_base);
-        if (s->grid_on) {
+        if (s->col_tiles_on) {
+            /* the collection tiles own the canvas (mui_col_tiles_sync) */
+        } else if (s->grid_on) {
             mui_grid_refresh(s, v);
         } else if (s->grid_win != 0u) { /* left Grid: back to the default window */
             char line[32];
@@ -4755,6 +5144,10 @@ static void mui_grid_input_fire(mui_state* s, const mui_grid_input* in) {
     const sel_view_state* v = sel_engine_state(s->engine)->view;
     char line[32];
     int32_t row;
+    if (s->col_tiles_on) { /* I1388L-MUIGRID: the canvas shows the collection page, never the Library view */
+        mui_col_grid_input(s, in);
+        return;
+    }
     if (v == NULL) {
         return;
     }
@@ -5379,6 +5772,30 @@ static void mui_control_fire(mui_state* s, LONG id) {
             sel_uim_tag_line(tag, tag_line, sizeof tag_line);
             (void)mui_engine_line(s, tag_line);
         }
+    } else if (id == CTL_COL_SORT) { /* I1388L-mui: Custom Order, Title, Rating; the engine sorts, the list refills on the new serial */
+        const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
+        char vl[128];
+        if (pg != NULL && mui_col_view_line(pg->filter, mui_col_sort_next(pg->sort), vl, sizeof vl) != 0u) {
+            (void)mui_engine_line(s, vl);
+        }
+    } else if (id >= CTL_RATE_BASE && id <= CTL_RATE_BASE + 5L) { /* I1388L-mui: rate the selected song; nothing plays */
+        const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
+        const char* key = NULL;
+        char rl[640];
+        long act = -1;
+        if (mui_route_on_collection(&s->route) && !s->list_base) {
+            if (s->col_tiles_on) { /* the tile cursor is the selected song */
+                act = (long)s->col_cur;
+            } else {
+                GetAttr(UPA_List_Active, s->col_list, (ULONG*)&act);
+            }
+            key = act >= 0 && !mui_col_groups(pg) ? mui_col_path(pg, mui_col_stored(pg, (uint32_t)act)) : NULL;
+        } else {
+            key = sel_engine_view_cursor_key(s->engine);
+        }
+        if (key != NULL && key[0] != '\0' && mui_rate_key_line((uint32_t)(id - CTL_RATE_BASE), key, rl, sizeof rl) != 0u && mui_engine_line(s, rl)) {
+            mui_acct_toast(s, id == CTL_RATE_BASE ? "Rating removed" : "Rated");
+        }
     } else if (id == CTL_COL_ARTIST) {
         const sel_collection_page* pg = sel_engine_state(s->engine)->collection; /* META_ARTIST: the album page's artist link */
         if (pg != NULL && pg->sub[0] != '\0') {
@@ -5418,7 +5835,7 @@ static void mui_control_fire(mui_state* s, LONG id) {
                     r += strlen(r) + 1u;
                     r += strlen(r) + 1u;
                 }
-                if (sel_uim_drill_child(pg->drill_path, pg->drill, r, child, sizeof child) != 0) {
+                if (sel_uim_drill_child(s->drl_src, pg->drill_path, pg->drill, r, child, sizeof child) != 0) {
                     sel_uim_drill_key(s->drl_src, child, 0u, "", key, sizeof key);
                     mui_route_click(&s->route, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, key, pg->title, "", mui_route_send, s);
                 }
@@ -5426,7 +5843,7 @@ static void mui_control_fire(mui_state* s, LONG id) {
             return;
         }
         /* I1329h: PLAY_CONTEXT plays the row and queues the rest of the page behind it, named for the "Playing from" line (desk_play_context). */
-        if (pg != NULL && picked >= 0 && mui_col_play_line(pg, (uint32_t)picked, pl, sizeof pl) != 0u && mui_engine_line(s, pl)) {
+        if (pg != NULL && picked >= 0 && mui_col_play_line(pg, mui_col_stored(pg, (uint32_t)picked), pl, sizeof pl) != 0u && mui_engine_line(s, pl)) {
             s->row_plays++;
         }
     } else if (id > CTL_PANE_BASE + (LONG)MUI_PANE_LIST && id < CTL_PANE_BASE + (LONG)MUI_PANE_COUNT) {
@@ -5496,6 +5913,8 @@ static void mui_control_fire(mui_state* s, LONG id) {
         }
     } else if (id == CTL_OPEN_CANCEL) { /* I1415 */
         (void)mui_engine_line(s, "CANCEL_OPEN");
+    } else if (id == CTL_SYNC_CANCEL) { /* I1328: the sync stops at its next batch; the card hides when the engine reports it ended */
+        sel_engine_sync_cancel(s->engine);
     } else if (id == CTL_COL_SRC_SWITCH) { /* I1484: the shared off-list line (mui_srcs_toggle), as the desktop src_toggle_send */
         const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
         char tx[96];
@@ -5534,6 +5953,13 @@ static void mui_control_fire(mui_state* s, LONG id) {
         } else if (s->win != NULL) {
             set(s->win, MUIA_Window_ActiveObject, (ULONG)s->str_search);
         }
+    } else if ((id >= CTL_COL_STYLE_BASE && id < CTL_COL_STYLE_BASE + 3L) ||
+               (id >= CTL_STYLE_BASE && id < CTL_STYLE_BASE + 3L && mui_queue_page(s, sel_engine_state(s->engine)->view))) {
+        /* I1388L-MUIGRID: set the style, save it to the shared config; the next update redraws. VIEWSW-D4F7: the mode row chooser on the Queue too */
+        char pl[64];
+        s->col_view = mui_col_view_from_slot((uint32_t)(id - (id >= CTL_COL_STYLE_BASE && id < CTL_COL_STYLE_BASE + 3L ? CTL_COL_STYLE_BASE : CTL_STYLE_BASE)));
+        snprintf(pl, sizeof pl, "PREF_SET ui.collection_view %u", (unsigned)s->col_view);
+        (void)mui_engine_line(s, pl);
     } else if (id >= CTL_STYLE_BASE && id < CTL_STYLE_BASE + 3L && s->style_cmd[id - CTL_STYLE_BASE] != NULL) { /* I1473g8: the same line as View > Style */
         mui_style_line(s, s->style_cmd[id - CTL_STYLE_BASE]);
     } else if (id >= CTL_FACET_BASE && id < CTL_FACET_BASE + (LONG)SEL_UIM_SEARCH_FACETS) { /* I795 (P5): a Search facet chip */
@@ -5583,9 +6009,9 @@ static void mui_control_fire(mui_state* s, LONG id) {
     } else if (id == CTL_NAME_STR) {
         uint32_t which = s->name_for;
         if (s->name_win != NULL && which == MUI_NAME_LINK) { /* I285n2i: the typed URL links the armed local song */
-            char url[512], line[1200];
+            char url[512], lline[1200];
             mui_str_utf8(s->str_name, url, sizeof url);
-            if (sel_uim_link_line(0u, s->link_key, url, line, sizeof line) > 0u && mui_engine_line(s, line)) {
+            if (sel_uim_link_line(0u, s->link_key, url, lline, sizeof lline) > 0u && mui_engine_line(s, lline)) {
                 mui_acct_toast(s, "Online Link added");
             } else {
                 mui_acct_toast(s, "Not an online link");
@@ -5726,6 +6152,17 @@ static void mui_control_fire(mui_state* s, LONG id) {
         while (s->canvas != NULL && mui_canvas_input_take(s->canvas, &gin)) {
             mui_grid_input_fire(s, &gin);
         }
+    } else if (id == CTL_ROW_ACT) { /* I1542: the row is already active (AAList sets it first); sync the view cursor, then act on it */
+        long k = -1;
+        GetAttr(UPA_List_RowAct, s->list, (ULONG*)&k);
+        mui_control_fire(s, CTL_LIST_SEL);
+        if (k == 1) {
+            mui_control_fire(s, CTL_RATE_BASE + 5L);
+        } else if (k == 4) { /* MUI 3.8 cannot open a context menu from code; the same Song menu is on the right mouse button */
+            mui_acct_toast(s, "More Options: right-click the song");
+        } else if (k == 0 || k == 2 || k == 3) {
+            mui_song_menu_fire(s, (uint32_t)k); /* Play, Add to Queue, Add to Playlist: the Song menu items of the same index */
+        }
     } else if (id == CTL_LIST_SEL || id == CTL_LIST_DBL) {
         const sel_view_state* view = sel_engine_state(s->engine)->view;
         GetAttr(UPA_List_Active, s->list, (ULONG*)&v);
@@ -5741,6 +6178,8 @@ static void mui_control_fire(mui_state* s, LONG id) {
         if (s->style_kind != MUI_STYLE_LIST) { /* I1174: a packed row stands for several window rows */
             v = mui_style_row_index(view->style, s->style_cols, (uint32_t)v, s->style_cursor);
             s->style_cursor = v;
+        } else if (s->lf_text[0] != '\0' && mui_lf_on(view->source) && (uint32_t)v < s->cell_n) { /* LIST-FILTERS-D4F7e: a filtered row stands for its window row */
+            v = (long)(s->entries[v].index - view->window_start);
         } else if (view->source == SEL_VIEW_SEARCH && (uint32_t)v < s->cell_n) { /* I1406: a folded search list skips rows; Show all toggles its category */
             const mui_list_entry* en = &s->entries[v];
             uint32_t ri = en->index - view->window_start;

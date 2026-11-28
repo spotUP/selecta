@@ -7,6 +7,7 @@
 # 2. A click on the first row descends to the formats (page=2, 3 rows, 2 crumbs); a click on the first format lists its artists, held to
 #    the window (rows == window), and the rows built so far stay under three windows while the source holds 4000 songs.
 # 3. A click on the first crumb (the source name) goes back up to the root level.
+# 4. VIEWSW-D4F7: the view chooser (`collection_views chooser=`) shows on the song drill level only, not on the root or group levels.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
@@ -93,7 +94,7 @@ dui_run(root ${common} --input "${WORK}/root.txt")
 drill_field(pg "${root}" page)
 expect_eq("the source page opens the root drill level" "${pg}" "1")
 drill_field(rows "${root}" rows)
-expect_eq("root rows (Formats, Platforms, Artists, New)" "${rows}" "4")
+expect_eq("root rows (Formats, Platforms, Artists, New, Letters: I1521a)" "${rows}" "5")
 drill_field(first "${root}" first)
 expect_eq("first root row" "${first}" "[Formats]")
 drill_field(built "${root}" built)
@@ -165,6 +166,22 @@ drill_field(rows "${noart}" rows)
 expect_eq("the no-artist format lists its group row (I911: it listed 0)" "${rows}" "1")
 if(NOT "${noart}" MATCHES "\ndrill [^\n]* first=\\[Unknown artist\\] ")
   message(FATAL_ERROR "the group of songs with no artist is not labelled Unknown artist:\n${noart}")
+endif()
+
+# 4b. VIEWSW-D4F7: the List / Grid / Cover Flow chooser shows on a drill level that lists songs (page 3, the Unknown artist group's five
+# Chrome songs) and never on a category level (the formats and artists group pages keep the plain list).
+foreach(lvl root fmt art noart)
+  if("${${lvl}}" MATCHES "\ncollection_views chooser=")
+    message(FATAL_ERROR "the view chooser shows on the ${lvl} category level:\n${${lvl}}")
+  endif()
+endforeach()
+file(WRITE "${WORK}/songs.txt" "${chip}click ${src_xy}\nwait 100\nclick ${row0}\nwait 100\nclick ${row0}\nwait 100\nclick ${row0}\nwait 100\n")
+fresh()
+dui_run(songs ${common} --input "${WORK}/songs.txt")
+drill_field(pg "${songs}" page)
+expect_eq("the Unknown artist group lists its songs" "${pg}" "3")
+if(NOT "${songs}" MATCHES "\ncollection_views chooser=-?[0-9]+,-?[0-9]+,[1-9][0-9]*,[1-9]")
+  message(FATAL_ERROR "no view chooser on the song drill level (VIEWSW-D4F7):\n${songs}")
 endif()
 
 # 5. I1235: the find field narrows the formats level. Typing "tracker" leaves three of the four formats, "pro" leaves Protracker only; the

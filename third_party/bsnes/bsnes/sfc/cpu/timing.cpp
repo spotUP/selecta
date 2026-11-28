@@ -27,7 +27,7 @@ auto CPU::step() -> void {
   if(overclocking.target) {
     overclocking.counter += Clocks;
     if(overclocking.counter < overclocking.target) {
-      if constexpr(Synchronize) {
+      if(Synchronize) {
         if(configuration.hacks.coprocessor.delayedSync) return;
         synchronizeCoprocessors();
       }
@@ -35,12 +35,12 @@ auto CPU::step() -> void {
     }
   }
 
-  if constexpr(Clocks >=  2) stepOnce();
-  if constexpr(Clocks >=  4) stepOnce();
-  if constexpr(Clocks >=  6) stepOnce();
-  if constexpr(Clocks >=  8) stepOnce();
-  if constexpr(Clocks >= 10) stepOnce();
-  if constexpr(Clocks >= 12) stepOnce();
+  if(Clocks >=  2) stepOnce();
+  if(Clocks >=  4) stepOnce();
+  if(Clocks >=  6) stepOnce();
+  if(Clocks >=  8) stepOnce();
+  if(Clocks >= 10) stepOnce();
+  if(Clocks >= 12) stepOnce();
 
   smp.clock -= Clocks * (uint64)smp.frequency;
   ppu.clock -= Clocks;
@@ -76,7 +76,7 @@ auto CPU::step() -> void {
     }
   }
 
-  if constexpr(Synchronize) {
+  if(Synchronize) {
     if(configuration.hacks.coprocessor.delayedSync) return;
     synchronizeCoprocessors();
   }

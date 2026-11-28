@@ -1,5 +1,5 @@
 # dui-search-dblclick (I714): a double-click on a Search result song row plays that song, through the real shell and the scripted
-# --input feeder (`dclick x y`). -DSELECTA -DSONGS -DWORK
+# --input feeder (`dclick x y`). -DSELECTA -DSONGS -DWORK -DNETWORK=<net fixture work dir>
 # A scanned library holds one song, banana.mod. Typing `/banana` Enter lists it under Songs; the dump line `searchrow` is the
 # registered song row's rectangle. A single click must not play it (engine song stays empty, row_plays 0); the double-click
 # plays it through desk_play_path: the engine's `song` path is the row's file, row_plays 1 and double_clicks 1 (sentinels that
@@ -10,6 +10,7 @@ include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}/songs")
 configure_file("${SONGS}/selecta-test.mod" "${WORK}/songs/banana.mod" COPYONLY)
+dui_offline_net("${NETWORK}") # CTFIX-D4F7: the typed query fans out to the online sources; fixture + fake helpers, no live net
 
 function(sd_run outvar input)
   file(REMOVE_RECURSE "${WORK}/cfg")
@@ -54,4 +55,28 @@ if(NOT "${hov}" MATCHES "searchhover fill=([0-9a-f]+)\n")
 endif()
 if(NOT CMAKE_MATCH_1 MATCHES "34343e$")
   message(FATAL_ERROR "the Search row under the pointer has no hover fill (searchhover fill=${CMAKE_MATCH_1}):\n${hov}")
+endif()
+
+# I1542: the hovered row shows its action icons (play, like, add to queue, add to playlist) left of its "..."; the dump lines
+# `rowact <k> x y w h` are their rects. A click on the add-to-queue icon (k 2) sends QUEUE_ADD, the song menu's Add to Queue: the
+# engine queue grows by 1, the icon click is counted and the song does not start playing (an icon click is not a row click).
+if(NOT "${hov}" MATCHES "rowact 2 (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+)\n")
+  message(FATAL_ERROR "the hovered Search row shows no add-to-queue icon (no rowact 2 line):\n${hov}")
+endif()
+math(EXPR qx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
+math(EXPR qy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+if(NOT "${hov}" MATCHES "playlist_entries=([0-9]+)")
+  message(FATAL_ERROR "no playlist_entries in:\n${hov}")
+endif()
+set(q0 "${CMAKE_MATCH_1}")
+sd_run(queued "${typed}move ${x} ${y}\nwait 5\nmove ${qx} ${qy}\nwait 5\nclick ${qx} ${qy}\nwait 20\n")
+if(NOT "${queued}" MATCHES "rowacts drawn=[0-9]+ clicks=([0-9]+)\n" OR NOT CMAKE_MATCH_1 EQUAL 1)
+  message(FATAL_ERROR "the add-to-queue icon click was not taken (rowacts clicks=${CMAKE_MATCH_1}):\n${queued}")
+endif()
+if(NOT "${queued}" MATCHES "playlist_entries=([0-9]+)")
+  message(FATAL_ERROR "no playlist_entries in:\n${queued}")
+endif()
+math(EXPR grew "${CMAKE_MATCH_1} - ${q0}")
+if(NOT grew EQUAL 1 OR queued MATCHES "song=[^\n]*banana.mod")
+  message(FATAL_ERROR "the add-to-queue icon must grow the queue by 1 without playing (grew ${grew}):\n${queued}")
 endif()

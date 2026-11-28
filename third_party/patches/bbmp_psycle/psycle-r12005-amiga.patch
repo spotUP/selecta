@@ -13,24 +13,26 @@ diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=p
 diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=psycle-plugins w0/psycle/src/psycle/host/FileIO.hpp w/psycle/src/psycle/host/FileIO.hpp
 --- w0/psycle/src/psycle/host/FileIO.hpp	2026-11-24 17:07:13
 +++ w/psycle/src/psycle/host/FileIO.hpp	2026-11-24 17:08:38
-@@ -172,6 +172,10 @@
+@@ -172,6 +172,12 @@
  			}
  
  			bool Read(int32_t & x) { return Read(reinterpret_cast<uint32_t&>(x)); }
-+#ifdef SEL_AMIGA // I1503A: int32_t is long here, so int and unsigned (UINT) are their own types
-+			bool Read(int & x) { return Read(reinterpret_cast<uint32_t&>(x)); }
-+			bool Read(unsigned int & x) { return Read(reinterpret_cast<uint32_t&>(x)); }
++#ifdef SEL_AMIGA // I1503A: int and long are both 32-bit; int32_t is one of them (int on libnix, long elsewhere), so the other one needs its own overload
++			typedef std::conditional<std::is_same<int32_t, int>::value, long, int>::type other_int32_t;
++			typedef std::make_unsigned<other_int32_t>::type other_uint32_t;
++			bool Read(other_int32_t & x) { return Read(reinterpret_cast<uint32_t&>(x)); }
++			bool Read(other_uint32_t & x) { return Read(reinterpret_cast<uint32_t&>(x)); }
 +#endif
  
  			bool ReadBE(uint32_t & x) {
  				uint8_t data[4];
-@@ -188,6 +192,10 @@
+@@ -188,6 +194,10 @@
  			}
  
  			bool Write(int32_t x) { return Write(reinterpret_cast<uint32_t&>(x)); }
 +#ifdef SEL_AMIGA // I1503A
-+			bool Write(int x) { return Write(static_cast<uint32_t>(x)); }
-+			bool Write(unsigned int x) { return Write(static_cast<uint32_t>(x)); }
++			bool Write(other_int32_t x) { return Write(static_cast<uint32_t>(x)); }
++			bool Write(other_uint32_t x) { return Write(static_cast<uint32_t>(x)); }
 +#endif
  		///\}
  

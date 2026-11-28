@@ -10,5 +10,8 @@
 void sel_open_progress_text(const sel_open_progress* p, char* out, size_t n);
 /* Bar fill in q16 (65536 = full) while the download has a known total; -1 = indeterminate (moving segment). */
 int32_t sel_open_progress_fraction(const sel_open_progress* p);
+/* I1328: the sync card line of a running sync (sel_engine_sync_progress), shared by the desktop card and the MUI card:
+ * "Fetching <source>" before the first rows, then "Importing <source>: N songs[, M more waiting]". */
+void sel_sync_progress_text(const sel_sync_progress* sp, char* out, size_t cap);
 
 #endif

@@ -63,22 +63,13 @@ static int make_texture(desk_sdl* b, int32_t w, int32_t h) {
     }
     SDL_SetTextureBlendMode(t, SDL_BLENDMODE_NONE);
     SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
-    sel_video_free(b->video);
-#ifdef __APPLE__
-    if (b->route_picker != NULL) {
-        sel_route_picker_free(b->route_picker);
-    }
-    if (b->video_picker != NULL) {
-        sel_route_picker_free(b->video_picker);
-    }
-#endif
     if (b->texture != NULL) {
         SDL_DestroyTexture(b->texture);
     }
     b->texture = t;
     b->w = w;
     b->h = h;
-    SDL_SetRenderLogicalPresentation(b->renderer, w, h, SDL_LOGICAL_PRESENTATION_STRETCH);
+    SDL_SetRenderLogicalPresentation(b->renderer, w, h, SDL_LOGICAL_PRESENTATION_LETTERBOX); /* COVER-SQUISH-D4F7: a frame whose size lags the window keeps its aspect */
     return 1;
 }
 
@@ -119,7 +110,8 @@ static void push_test_events(const char* list) {
 }
 
 /* Test hook: SELECTA_SDL_TEST_TIMED is a space separated list of events pushed from an SDL timer thread while the live
- * loop waits in poll: `m<x>,<y>@<ms>` a mouse motion, `d<btn>,<x>,<y>@<ms>` a mouse button down, `u<btn>,<x>,<y>@<ms>` a button up (1 left, 3 right; a C or G after d/u, `dC1,..`, holds Control or Command),
+ * loop waits in poll: `m<x>,<y>@<ms>` a mouse motion, `d<btn>,<x>,<y>@<ms>` a mouse button down, `u<btn>,<x>,<y>@<ms>` a button up (1 left, 3 right; a C or G after d/u, `dC1,..`, holds Control or Command;
+ * D and U are the same with clicks=2, the second press of a double click: `d1,.. u1,.. D1,.. U1,..`),
  * `w<dx>,<dy>@<ms>` a wheel notch, `k<keycode hex>@<ms>` a key down, `t<text>@<ms>` typed text (`_` types a space), `q@<ms>` a quit, <ms> after open. SELECTA_SDL_TEST_LIVE=1 makes the
  * dummy driver count as a live display, so a test runs the real live loop (I341). */
 typedef struct {
@@ -153,11 +145,12 @@ static void push_timed_events(const char* list) {
         const char* body = tok + 1;
         float x = 0.0f, y = 0.0f;
         unsigned ms = 0u, btn = 0u;
+        const int is_btn = tok[0] == 'd' || tok[0] == 'u' || tok[0] == 'D' || tok[0] == 'U'; /* D/U: clicks=2 (I1540-HANG) */
         if (te == NULL) {
             break;
         }
         ev = &te->ev;
-        if ((tok[0] == 'd' || tok[0] == 'u') && (body[0] == 'C' || body[0] == 'G')) { /* d1,.. -> dC1,.. : button held with Control / Command */
+        if (is_btn && (body[0] == 'C' || body[0] == 'G')) { /* d1,.. -> dC1,.. : button held with Control / Command */
             te->mod = body[0] == 'C' ? SDL_KMOD_CTRL : SDL_KMOD_GUI;
             body++;
         }
@@ -165,11 +158,11 @@ static void push_timed_events(const char* list) {
             ev->type = SDL_EVENT_MOUSE_MOTION;
             ev->motion.x = x;
             ev->motion.y = y;
-        } else if ((tok[0] == 'd' || tok[0] == 'u') && sscanf(body, "%u,%f,%f@%u", &btn, &x, &y, &ms) == 4) {
-            ev->type = tok[0] == 'd' ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        } else if (is_btn && sscanf(body, "%u,%f,%f@%u", &btn, &x, &y, &ms) == 4) {
+            ev->type = tok[0] == 'd' || tok[0] == 'D' ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
             ev->button.button = (Uint8)btn;
-            ev->button.down = tok[0] == 'd';
-            ev->button.clicks = 1;
+            ev->button.down = tok[0] == 'd' || tok[0] == 'D';
+            ev->button.clicks = tok[0] == 'D' || tok[0] == 'U' ? 2 : 1;
             ev->button.x = x;
             ev->button.y = y;
         } else if (tok[0] == 'w' && sscanf(tok + 1, "%f,%f@%u", &x, &y, &ms) == 3) { /* a wheel notch: dx, dy */
@@ -267,7 +260,18 @@ desk_sdl* desk_sdl_open(int32_t w, int32_t h) {
     return b;
 }
 
-static void sdl_destroy(desk_sdl* b) { /* the window, renderer and texture only: SDL itself stays up */
+static void sdl_destroy(desk_sdl* b) { /* the window, its renderer, texture, song video and pickers: SDL itself stays up */
+    /* I1548: these frees sat in make_texture, so every resize freed the video and both pickers and kept the pointers;
+     * the next AirPlay stream tick, picker place or video frame then used freed objects (the TV mode resize crash). */
+    sel_video_free(b->video);
+#ifdef __APPLE__
+    if (b->route_picker != NULL) {
+        sel_route_picker_free(b->route_picker);
+    }
+    if (b->video_picker != NULL) {
+        sel_route_picker_free(b->video_picker);
+    }
+#endif
     if (b->texture != NULL) {
         SDL_DestroyTexture(b->texture);
     }
@@ -863,8 +867,11 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
             result = DESK_SDL_ACTIVITY;
         }
     }
-#ifdef __EMSCRIPTEN__ /* I694a: the canvas may be sized after the window opens without any resize event; re-read the pixel size so the first layout uses it */
-    if (result != DESK_SDL_RESIZE) {
+    /* I694a: on the web the canvas may be sized after the window opens without any resize event. COVER-SQUISH-D4F7: on macOS a
+     * full screen exit (TV mode off) can end at a pixel size no resize event reports, or after desk_sdl_resize pushed the window
+     * back to a stale event size; the texture then no longer matches the window and every cover is drawn squashed. Re-read the
+     * live pixel size each poll so the canvas always follows the window. */
+    if (result != DESK_SDL_RESIZE && !desk_sdl_headless(b)) {
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(b->window, &pw, &ph);
         if (pw > 0 && ph > 0 && (pw != b->w || ph != b->h)) {
@@ -873,7 +880,6 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
             result = DESK_SDL_RESIZE;
         }
     }
-#endif
     return result;
 }
 

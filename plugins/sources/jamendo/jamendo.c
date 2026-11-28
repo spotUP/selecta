@@ -326,10 +326,11 @@ static int jm_sync(const sel_host* host, const char* arg, int64_t now, sel_tag* 
         return 0;
     }
     snprintf(path, sizeof path, "%s/tracks.json", dir);
-    snprintf(url, sizeof url, "%s/tracks/?client_id=%s&format=json&audioformat=mp31%s%s%s%s", base, cid,
-             q[0] != '\0' ? "&" : "", q, has_param(q, "limit") ? "" : "&limit=100",
-             has_param(q, "order") ? "" : "&order=popularity_total");
-    if (net->get_file(host, url, path, &rq, &got) == 200 && (f = fopen(path, "rb")) != NULL) {
+    /* A cut URL would fetch the wrong thing: fail the request instead. */
+    if (snprintf(url, sizeof url, "%s/tracks/?client_id=%s&format=json&audioformat=mp31%s%s%s%s", base, cid,
+                 q[0] != '\0' ? "&" : "", q, has_param(q, "limit") ? "" : "&limit=100",
+                 has_param(q, "order") ? "" : "&order=popularity_total") < (int)sizeof url &&
+        net->get_file(host, url, path, &rq, &got) == 200 && (f = fopen(path, "rb")) != NULL) {
         read_results(f, add_track, &r);
         fclose(f);
         ok = 1;
@@ -370,8 +371,10 @@ static int jm_search(const sel_host* host, const char* query, sel_search_sink* o
         !cat->cache_dir(host, "jamendo", dir, sizeof dir) || !sel_url_query_encode(query, enc, sizeof enc)) {
         return -1;
     }
-    snprintf(url, sizeof url, "%s/tracks/?client_id=%s&format=json&audioformat=mp31&limit=%u&search=%s", api_base(), cid,
-             SEARCH_ROWS, enc);
+    if (snprintf(url, sizeof url, "%s/tracks/?client_id=%s&format=json&audioformat=mp31&limit=%u&search=%s", api_base(), cid,
+                 SEARCH_ROWS, enc) >= (int)sizeof url) {
+        return -1; /* a cut URL would fetch the wrong thing */
+    }
     /* A search may run while a sync of this source is fetching: each keeps its own file. */
     snprintf(path, sizeof path, "%s/search.json", dir);
     if (net->get_file(host, url, path, &rq, &got) == 200 && (f = fopen(path, "rb")) != NULL) {
@@ -416,7 +419,10 @@ static int jm_play_url(const sel_host* host, const char* path, char* out, size_t
     if (!id_ok(id) || !client_id(host, cid, sizeof cid) || !cat->cache_dir(host, "jamendo", dir, sizeof dir)) {
         return 0;
     }
-    snprintf(url, sizeof url, "%s/tracks/?client_id=%s&format=json&audioformat=mp31&id=%s", api_base(), cid, id);
+    if (snprintf(url, sizeof url, "%s/tracks/?client_id=%s&format=json&audioformat=mp31&id=%s", api_base(), cid, id) >=
+        (int)sizeof url) {
+        return 0;
+    }
     snprintf(file, sizeof file, "%s/play.json", dir);
     memset(&p, 0, sizeof p);
     if (net->get_file(host, url, file, &rq, &got) != 200 || (f = fopen(file, "rb")) == NULL) {

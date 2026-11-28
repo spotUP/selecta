@@ -243,7 +243,7 @@ typedef struct sel_search_hit { /* one SOURCE_SEARCH hit; tags point into the sa
     char album[SEL_SEARCH_ARTIST_MAX]; /* I285j2: album and duration (seconds, 0 = unknown) of a hit whose source knows them */
     uint32_t duration;
     uint8_t playlist; /* I285k step 2: the hit is a list of songs (format "<Source> playlist"); a pick imports it instead of pinning a song */
-    sel_tag tags[9];
+    sel_tag tags[10];
 } sel_search_hit;
 #define SEARCH_ONE_TIMEOUT_MS 70000u /* I285c: a search of ONE named source holds nothing else open; yt-dlp takes 11-15 s and its own helper alarm is 60 s */
 #define SEARCH_TIMEOUT_MS 12000u /* safety net: online sources answer in 0.5-2.9 s (I1400), but modules.pl answered after 10-11 s when it worked (I816) */
@@ -617,15 +617,11 @@ struct sel_engine {
     int open_failed; /* 1 right after an OPEN whose song failed: the PLAY that follows it must not start the queue (I695e) */
     char open_video[SEL_STREAM_URL_MAX]; /* I285g-5: source key of the stream song the last read_song resolved, "" when none (prepare_slot starts its video lookup) */
     /* I285g-5: the video lookup (yt-dlp -g, 2-5 s) runs on its own thread after the audio opened, never on the open path. Pump thread
-     * owns vid_live / vid_slot / vid_key; the job writes vid_url, then vid_done = its vid_gen. STOP, OPEN and destroy kill and join it. */
-#if defined(SEL_LI_THREAD)
-    pthread_t vid_thread;
-#endif
-    int vid_live;
+     * owns vid / vid_slot; the job owns its sel_vid_job. STOP and the next OPEN cancel a running job and let it end on its own
+     * (I1540-HANG: never joined on the pump); destroy waits for vid_orphans to reach 0. */
+    struct sel_vid_job* vid;
+    int vid_orphans;
     uint32_t vid_slot;
-    volatile unsigned vid_gen, vid_done;
-    char vid_key[SEL_STREAM_URL_MAX];
-    char vid_url[SEL_STREAM_URL_MAX];
     int open_bank_missing; /* I1127c: read_song found a companion bank on no mirror (prepare_slot copies it to the slot) */
     const char* open_source; /* I1072c: display name of the streams source whose song the last read_song resolved, NULL when none */
     int open_status; /* HTTP status of the last failed URL read in read_song, 0 when none (I195g) */
@@ -759,6 +755,7 @@ struct sel_engine {
         int held;                            /* I1091: the last answer (n, hit) stays published while the same query re-runs (search_refresh) */
         uint32_t ms;                         /* I1044: wall time of this source's search */
         uint32_t at_ms;                      /* I1231: fan-out start to this source's landing (its first hits and its end: a section lands whole) */
+        uint32_t land;                       /* YT-IDS-D4F7: order of this bucket's first landing in the query (1..), 0 none yet: the hit list runs in this order, as the UIs append the rows */
         int solo;                            /* I1231: searched by its own hook, not the grouped catalogue query (not synced, or not FTS words) */
         sel_tag done_tags[4];                /* I1044: the search_done event points here; several sources can land in one pump */
         sel_search_hit hit[SEL_SEARCH_HITS_PER_SOURCE];
@@ -769,6 +766,7 @@ struct sel_engine {
     uint64_t search_t0_ms;
     uint32_t search_bucket_cap;              /* buckets allocated */
     uint32_t search_buckets;                 /* buckets of the current query */
+    uint32_t search_land_seq;                /* YT-IDS-D4F7: last bucket land order handed out */
     uint32_t search_cur;                     /* the bucket the running task fills */
     uint32_t search_gen;                     /* bumped per query; a task of an older generation is dropped at its collect */
     uint32_t search_task_gen;                /* the generation the running task started in */
@@ -822,6 +820,7 @@ struct sel_engine {
      * thread publishes the rows before it stores 2). */
     int li_state;
     uint32_t li_mask, li_max, li_n, li_total;
+    char li_match[64]; /* I1551: the name filter of the posted read ("" = every row) */
     sel_engine_library_item* li_rows;
 #if defined(SEL_LI_THREAD)
     pthread_t li_thread;
@@ -880,6 +879,7 @@ struct sel_engine {
     int rd_stats_ok, rd_stats_want, rd_post_stats;
     int rd_post_formats, rd_post_composers; /* commands asked for a read; lib_reads_flush starts it once the pump dispatched every command (an earlier command never meets the read as a busy library) */
     char* rd_fmt_blk;
+    int rd_fmt_rc; /* I1556: the formats read's failure code (negative), 0 when it worked; logged on the pump */
     char* rd_comp_blk;
     char* rd_comp_page_blk;
     char* rd_top_blk; /* I1522-SHELVES: written by top_composers_read_run only */
@@ -930,6 +930,19 @@ struct sel_engine {
     /* I906g: the vote counts of a view's rows (view_votes). A miss is queued in vw_*; the rd_vote read fills vj_*; the pump files them in the
      * vc_* cache and moves votes_generation so the view asks again. vote_epoch drops an answer a vote write overtook. */
     sel_lib_read rd_vote;
+    /* I1549b: a stream prewarm and its cancel run net_station (yt-dlp fork) and sel_live_prewarm (joins the old pipe's reader), so they
+     * run on rd_pw, never on the pump. pw_want / pw_cancel are the pump's pending keys (newest wins); pw_job_* are the thread's copies. */
+    sel_lib_read rd_pw;
+    /* I1540-HANG: SOURCE_SAVE resolves (net_station) and downloads (minutes) on rd_save, never on the pump or the writer thread, so likes
+     * and adds no longer wait behind a save. save_*[0] is the job in flight; the pump queues up to 4 and takes save_rc / save_fin. */
+    sel_lib_read rd_save;
+    char save_key[4][SEL_OPEN_PATH_MAX];
+    char save_dir[4][1024];
+    char save_id[4][64];
+    uint32_t save_n;
+    int save_rc; /* -1 not a stream, 0 failed, 1 saved as save_fin */
+    char save_fin[1024];
+    char pw_want[1024], pw_cancel[1024], pw_job_want[1024], pw_job_cancel[1024];
     char vc_val[SEL_VOTE_CACHE][SEL_VIEW_VOTES_MAX], vw_blk[SEL_VOTE_BLK], vj_blk[SEL_VOTE_BLK], vj_val[SEL_VOTE_BATCH][SEL_VIEW_VOTES_MAX];
     uint64_t vc_key[SEL_VOTE_CACHE], vw_hash[SEL_VOTE_BATCH], vj_hash[SEL_VOTE_BATCH];
     uint8_t vc_state[SEL_VOTE_CACHE], vj_state[SEL_VOTE_BATCH]; /* 0 free, 1 asked: none stored, 2 stored */
@@ -2205,6 +2218,7 @@ static void catalogue_length_read(sel_engine* e, sel_slot* sl) {
 }
 
 static uint32_t songlen_db_ms(sel_engine* e, sel_slot* sl);
+static const sel_search_hit* search_find(sel_engine* e, const char* key, const char** source);
 
 /* I434f: THE song length (ms, 0 = unknown) of the slot's current subsong; the display duration and the hardware replayer's
  * end (rp_hw_length) both come from here. Order: what the player itself published (exact for the tune), then the user's
@@ -2215,7 +2229,13 @@ static uint32_t song_length_ms(sel_engine* e, sel_slot* sl) {
     if (ms == 0u) ms = songlen_db_ms(e, sl);
     if (ms == 0u) catalogue_length_read(e, sl); /* I434: every replayer kind, not only the hardware path */
     if (ms == 0u && sl->cat_sub == sl->subsong + 1u) ms = sl->cat_ms;
-    if (ms == 0u && sl->path != NULL && e->hit_len_key[0] != '\0' && strcmp(sl->path, e->hit_len_key) == 0) ms = e->hit_len_ms; /* I285l: the search hit's length (a pipe stream has none of its own) */
+    if (ms == 0u && sl->path != NULL) { /* I285l: the search hit's length (a pipe stream has none of its own) */
+        /* YT-SEEK-QUEUE-D4F7: every queued hit still in the table, not only the one hit_len remembers (the song-start sticker read can
+         * run before the pin op wrote lengths_ms, and hit_len holds only the first hit of the last pin) */
+        const sel_search_hit* hit = search_find(e, sl->path, NULL);
+        if (hit != NULL) ms = hit->duration * 1000u;
+        if (ms == 0u && e->hit_len_key[0] != '\0' && strcmp(sl->path, e->hit_len_key) == 0) ms = e->hit_len_ms;
+    }
     return ms;
 }
 
@@ -2346,39 +2366,60 @@ static void net_station(sel_engine* e, const char* path, sel_net_read* r, uint32
 }
 
 #if defined(SEL_LI_THREAD)
+/* I285g-5 / I1540-HANG: one video lookup. state 0 running, 1 answered (the pump joins and frees it), 2 orphaned by STOP or the next
+ * OPEN (the job frees itself): the Music videos curl ignores the cancel for up to 20 s, and joining it on the pump froze the GUI. */
+typedef struct sel_vid_job {
+    sel_engine* e;
+    pthread_t th;
+    int state;
+    char key[SEL_STREAM_URL_MAX];
+    char url[SEL_STREAM_URL_MAX];
+} sel_vid_job;
+
 static void* video_job(void* arg) {
-    sel_engine* e = (sel_engine*)arg;
-    unsigned gen = SEL_ATOMIC_LOAD_ACQ(&e->vid_gen);
+    sel_vid_job* j = (sel_vid_job*)arg;
+    sel_engine* e = j->e;
     sel_sync_ctx sctx;
     sel_host shost;
+    int run = 0;
 
     memset(&sctx, 0, sizeof sctx);
     sctx.scfg.host = &e->pl_host;
     sctx.scfg.lib = e->lib;
     sel_sync_host_bind(&shost, &e->pl_host, &sctx);
-    if (!sel_source_video_url(&shost, e->vid_key, SEL_VIDEO_QUALITY_DEFAULT, e->vid_url, sizeof e->vid_url)) {
-        e->vid_url[0] = '\0';
+    if (!sel_source_video_url(&shost, j->key, SEL_VIDEO_QUALITY_DEFAULT, j->url, sizeof j->url)) {
+        j->url[0] = '\0';
     }
-    __atomic_store_n(&e->vid_done, gen, __ATOMIC_RELEASE);
+    if (!__atomic_compare_exchange_n(&j->state, &run, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        free(j); /* orphaned: nobody takes the answer */
+        __atomic_fetch_sub(&e->vid_orphans, 1, __ATOMIC_ACQ_REL);
+    }
     return NULL;
 }
 #endif
 
-/* I285g-5, pump thread: STOP, the next OPEN and destroy end the running lookup (the source kills its helper) and join it. */
+/* I285g-5, pump thread: STOP, the next OPEN and destroy end the lookup. A running one is cancelled (the source kills its helper) and
+ * left to end on its own thread (I1540-HANG); an answered one is joined (it is returning) and freed. */
 static void video_stop(sel_engine* e) {
 #if defined(SEL_LI_THREAD)
-    if (e->vid_live) {
-        /* only a lookup still in its call is cancelled: the source keeps a cancel nobody consumes for its next lookup, so one sent after
-         * the job answered (vid_done stored, not yet taken) made the next OPEN's lookup give up, cache hit included.
-         * shortcut: a job returning between this load and the cancel still leaves one; close it with a cancel token in the source API if seen. */
-        int running = SEL_ATOMIC_LOAD_ACQ(&e->vid_done) != SEL_ATOMIC_LOAD_ACQ(&e->vid_gen);
-        SEL_ATOMIC_INC_REL(&e->vid_gen); /* a late answer of this job no longer matches */
-        if (running) {
-            sel_source_video_cancel(&e->pl_host, e->vid_key);
-        }
-        (void)pthread_join(e->vid_thread, NULL);
-        e->vid_live = 0;
+    sel_vid_job* j = e->vid;
+    char key[SEL_STREAM_URL_MAX];
+    int run = 0;
+
+    if (j == NULL) return;
+    e->vid = NULL;
+    snprintf(key, sizeof key, "%s", j->key); /* j may be freed by its thread once orphaned */
+    __atomic_fetch_add(&e->vid_orphans, 1, __ATOMIC_ACQ_REL);
+    if (__atomic_compare_exchange_n(&j->state, &run, 2, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        /* only a lookup still in its call is cancelled: the source keeps a cancel nobody consumes for its next lookup.
+         * shortcut: a job answering between the exchange and the cancel still leaves one; close it with a cancel token in the source API if seen. */
+        sel_source_video_cancel(&e->pl_host, key);
+        (void)pthread_detach(j->th);
+        return;
     }
+    __atomic_fetch_sub(&e->vid_orphans, 1, __ATOMIC_ACQ_REL);
+    (void)pthread_join(j->th, NULL);
+    free(j);
 #else
     (void)e;
 #endif
@@ -2387,7 +2428,7 @@ static void video_stop(sel_engine* e) {
 /* I285g-5, pump thread: 1 while a lookup for `key` is live (running, or answered and not yet taken). */
 static int video_live_for(const sel_engine* e, const char* key) {
 #if defined(SEL_LI_THREAD)
-    return e->vid_live && key != NULL && strcmp(e->vid_key, key) == 0;
+    return e->vid != NULL && key != NULL && strcmp(e->vid->key, key) == 0;
 #else
     (void)e;
     (void)key;
@@ -2405,11 +2446,19 @@ static void video_start(sel_engine* e, uint32_t idx, const char* key) {
     }
     video_stop(e);
 #if defined(SEL_LI_THREAD)
-    snprintf(e->vid_key, sizeof e->vid_key, "%s", key);
-    e->vid_url[0] = '\0';
-    e->vid_slot = idx;
-    SEL_ATOMIC_INC_REL(&e->vid_gen);
-    e->vid_live = pthread_create(&e->vid_thread, NULL, video_job, e) == 0;
+    {
+        sel_vid_job* j = (sel_vid_job*)calloc(1u, sizeof *j);
+
+        if (j == NULL) return;
+        j->e = e;
+        snprintf(j->key, sizeof j->key, "%s", key);
+        if (pthread_create(&j->th, NULL, video_job, j) != 0) {
+            free(j);
+            return;
+        }
+        e->vid = j;
+        e->vid_slot = idx;
+    }
 #else
     (void)idx;
     (void)key; /* no thread: no video (the Amiga has no video_url hook either) */
@@ -2419,15 +2468,17 @@ static void video_start(sel_engine* e, uint32_t idx, const char* key) {
 /* I285g-5, pump thread: a finished lookup's URL reaches its slot (published as song.video_url). */
 static void video_take(sel_engine* e, sel_slot* sl) {
 #if defined(SEL_LI_THREAD)
-    if (!e->vid_live || sl != &e->slot[e->vid_slot] || sl->path == NULL ||
-        SEL_ATOMIC_LOAD_ACQ(&e->vid_done) != SEL_ATOMIC_LOAD_ACQ(&e->vid_gen)) {
+    sel_vid_job* j = e->vid;
+
+    if (j == NULL || sl != &e->slot[e->vid_slot] || sl->path == NULL || __atomic_load_n(&j->state, __ATOMIC_ACQUIRE) != 1) {
         return;
     }
-    (void)pthread_join(e->vid_thread, NULL); /* the job has stored vid_done: it is returning */
-    e->vid_live = 0;
-    if (e->vid_url[0] != '\0' && (sl->video = e->host->mem_alloc(e->host, strlen(e->vid_url) + 1u, SEL_MEM_FAST)) != NULL) {
-        memcpy(sl->video, e->vid_url, strlen(e->vid_url) + 1u);
+    (void)pthread_join(j->th, NULL); /* the job has stored state 1: it is returning */
+    e->vid = NULL;
+    if (j->url[0] != '\0' && (sl->video = e->host->mem_alloc(e->host, strlen(j->url) + 1u, SEL_MEM_FAST)) != NULL) {
+        memcpy(sl->video, j->url, strlen(j->url) + 1u);
     }
+    free(j);
 #else
     (void)e;
     (void)sl;
@@ -2980,7 +3031,8 @@ static void leveler_writeback(sel_engine* e, sel_slot* sl) {
 }
 
 static void wq_meta_fill_run(sel_library* lib, sel_wq_op* op) {
-    op->rc = sel_library_song_meta_fill(lib, op->s[0], op->s[1], op->s[2], op->s[3], (int32_t)op->u1, (int32_t)op->n1);
+    op->rc = sel_library_song_meta_fill(lib, op->s[0], op->s[1], op->s[2], op->s[3], (int32_t)op->u1, (int32_t)op->n1,
+                                         (int)op->u2);
 }
 
 static void wq_meta_fill_done(sel_engine* e, sel_wq_op* op) {
@@ -3378,6 +3430,10 @@ static uint8_t* pi_decode_song(sel_engine* e, uint32_t idx, const char* path, co
         return NULL;
     }
     *fs = sel_file_stream_open(e->host, tmp, &head, headn);
+    if (*fs != NULL && head == NULL) { /* the caller only keeps fs with the head it probes */
+        sel_file_stream_close(*fs);
+        *fs = NULL;
+    }
     return *fs != NULL ? head : NULL;
 }
 
@@ -3907,22 +3963,28 @@ static void wq_cache_drop_run(sel_library* lib, sel_wq_op* op) {
     (void)sel_library_search_cache_drop(lib, op->s[0]);
 }
 
+/* op->res holds u2 records of six NUL-terminated strings: source, path, title, artist, format, length in ms ("0" = unknown). One op pins a
+ * whole play context (YT-IDS-D4F7: a pin op per hit filled the 64-op ring, so hits past the 32nd got no songs row and the queue showed
+ * youtube:<id>). */
 static void wq_pin_run(sel_library* lib, sel_wq_op* op) {
-    const char* artist = (const char*)op->res;
+    const char* p = (const char*)op->res;
+    uint32_t r;
 
-    const char* format = artist + strlen(artist) + 1u;
-    const char* ms = format + strlen(format) + 1u; /* the hit's length in ms, "0" = unknown */
-    char key[SEL_DEFERRED_PATH_MAX];
+    for (r = 0; r < op->u2; r++) {
+        const char* f[6];
+        char key[SEL_DEFERRED_PATH_MAX];
+        int k;
 
-    sel_library_pin(lib, op->s[0], op->s[1], op->s[2], artist, format);
-    if (strcmp(ms, "0") != 0 && snprintf(key, sizeof key, "%s:%s", op->s[0], op->s[1]) < (int)sizeof key) { /* I285y: the length outlives the search table, so a replay from the library can scrub */
-        sel_library_sticker_set(lib, key, "lengths_ms", ms);
+        for (k = 0; k < 6; k++, p += strlen(p) + 1u) f[k] = p;
+        sel_library_pin(lib, f[0], f[1], f[2], f[3], f[4]);
+        if (strcmp(f[5], "0") != 0 && snprintf(key, sizeof key, "%s:%s", f[0], f[1]) < (int)sizeof key) { /* I285y: the length outlives the search table, so a replay from the library can scrub */
+            sel_library_sticker_set(lib, key, "lengths_ms", f[5]);
+        }
     }
 }
 
 static void wq_pin_done(sel_engine* e, sel_wq_op* op) {
-    (void)op;
-    e->source_pins++;
+    e->source_pins += op->u2;
 }
 
 /* I1019a: the hits of the current query as one list, bucket by bucket in registry order (only finished buckets hold hits). */
@@ -3940,19 +4002,33 @@ static uint32_t search_total(const sel_engine* e) {
     return n;
 }
 
+/* YT-IDS-D4F7: a bucket that published hits takes the next land order once per query, so the hit list keeps its first landing's place. */
+static void search_bucket_landed(sel_engine* e, struct sel_search_bucket* bk) {
+    if (bk->n > 0u && bk->land == 0u) bk->land = ++e->search_land_seq;
+}
+
+/* Hit `idx` of the list the UIs show (list=hits): buckets in land order, not registry order, because the UIs append the hit events as
+ * they arrive (YT-IDS-D4F7: a double click on row k played the neighbour when the sources landed out of registry order). */
 static const sel_search_hit* search_hit_at(const sel_engine* e, uint32_t idx, const char** source) {
-    uint32_t b;
+    uint32_t b, prev = 0u;
 
-    for (b = 0; b < e->search_buckets; b++) {
-        uint32_t n = search_bucket_shown(&e->search_bucket[b]);
+    for (;;) {
+        uint32_t best = e->search_buckets, n;
 
+        for (b = 0; b < e->search_buckets; b++) {
+            const struct sel_search_bucket* bk = &e->search_bucket[b];
+
+            if (bk->land > prev && search_bucket_shown(bk) > 0u && (best == e->search_buckets || bk->land < e->search_bucket[best].land)) best = b;
+        }
+        if (best == e->search_buckets) return NULL;
+        n = search_bucket_shown(&e->search_bucket[best]);
         if (idx < n) {
-            if (source != NULL) *source = e->search_bucket[b].id;
-            return &e->search_bucket[b].hit[idx];
+            if (source != NULL) *source = e->search_bucket[best].id;
+            return &e->search_bucket[best].hit[idx];
         }
         idx -= n;
+        prev = e->search_bucket[best].land;
     }
-    return NULL;
 }
 
 /* 1 while a search is rewriting the hit table behind the UI. Serial build: the worker fills the table in place. Threaded build:
@@ -3967,13 +4043,19 @@ static int search_table_busy(const sel_engine* e) {
 }
 
 static const sel_search_hit* search_find(sel_engine* e, const char* key, const char** source) {
-    uint32_t i, total = search_total(e);
+    uint32_t b, i;
 
     if (e->lib == NULL || search_table_busy(e) || key == NULL) return NULL;
-    for (i = 0; i < total; i++) {
-        const sel_search_hit* hit = search_hit_at(e, i, source);
+    for (b = 0; b < e->search_buckets; b++) { /* order does not matter here: walk the table, not the land-ordered list */
+        const struct sel_search_bucket* bk = &e->search_bucket[b];
+        uint32_t n = search_bucket_shown(bk);
 
-        if (strcmp(hit->key, key) == 0) return hit;
+        for (i = 0; i < n; i++) {
+            if (strcmp(bk->hit[i].key, key) == 0) {
+                if (source != NULL) *source = bk->id;
+                return &bk->hit[i];
+            }
+        }
     }
     return NULL;
 }
@@ -4014,59 +4096,106 @@ static int expand_hit(sel_engine* e, const char* key, int start) {
 
 /* I285z2b: opens the pipe of a streams source's song early (YouTube: its resolve takes 4-19 s), so a later OPEN of the same song adopts it.
  * Called where a search hit is selected into the queue and for the next queue entry; sel_live_prewarm dedups by pipe command. */
-static void stream_prewarm(sel_engine* e, const char* key) {
+static void pw_run(sel_engine* e) {
     sel_net_read r;
 
-    memset(&r, 0, sizeof r);
-    net_station(e, key, &r, 0u);
-    if (!r.fail && r.station) sel_live_prewarm(e->host, r.path, e->host->clock_ms(e->host));
+    if (e->pw_job_cancel[0] != '\0') {
+        memset(&r, 0, sizeof r);
+        net_station(e, e->pw_job_cancel, &r, 0u);
+        if (!r.fail && r.station) sel_live_prewarm_cancel(r.path);
+    }
+    if (e->pw_job_want[0] != '\0') {
+        memset(&r, 0, sizeof r);
+        net_station(e, e->pw_job_want, &r, 0u);
+        if (!r.fail && r.station) sel_live_prewarm(e->host, r.path, e->host->clock_ms(e->host));
+    }
 }
 
-static int search_pin(sel_engine* e, const char* key) {
-    uint32_t i, total = search_total(e);
+/* I1549b: hands the pending keys to rd_pw when it is idle; the pump's take of rd_pw calls this again for keys that came meanwhile. */
+static void pw_post(sel_engine* e) {
+    if ((e->pw_want[0] == '\0' && e->pw_cancel[0] == '\0') || !lib_read_idle(&e->rd_pw)) return;
+    memcpy(e->pw_job_want, e->pw_want, sizeof e->pw_want);
+    memcpy(e->pw_job_cancel, e->pw_cancel, sizeof e->pw_cancel);
+    e->pw_want[0] = e->pw_cancel[0] = '\0';
+    lib_read_post(e, &e->rd_pw, pw_run);
+}
 
-    if (e->lib == NULL || search_table_busy(e) || key == NULL || total == 0) {
-        return 0;
+static void stream_prewarm(sel_engine* e, const char* key) {
+    snprintf(e->pw_want, sizeof e->pw_want, "%s", key);
+    pw_post(e);
+}
+
+/* One pin record (see wq_pin_run) of `hit` into w, or only its size when w is NULL. */
+static size_t pin_record(const sel_search_hit* hit, const char* source, const char* key, char* w) {
+    char ms[16];
+    const char* f[6];
+    size_t n = 0, l;
+    int k;
+
+    snprintf(ms, sizeof ms, "%u", (unsigned)(hit->duration * 1000u));
+    f[0] = source;
+    f[1] = key + strlen(source) + 1u;
+    f[2] = hit->title;
+    f[3] = hit->artist;
+    f[4] = hit->format;
+    f[5] = ms;
+    for (k = 0; k < 6; k++) {
+        l = strlen(f[k]) + 1u;
+        if (w != NULL) memcpy(w + n, f[k], l);
+        n += l;
     }
-    for (i = 0; i < total; i++) {
+    return n;
+}
+
+/* Pins the hits among keys[0..n-1] in ONE writer op (non-hits are skipped); returns the hits pinned. keys[0]'s length is kept for
+ * the song start (I285l: shortcut: one hit's length, the one that plays first). prewarm 0: the caller starts the song itself (OPEN)
+ * or adds many hits at once (a play context), where each prewarm would kill the last. */
+static uint32_t search_pin_keys(sel_engine* e, const char* const* keys, uint32_t n, int prewarm, const char* verb) {
+    uint32_t i, hits = 0;
+    size_t total = 0;
+    char* res;
+    sel_wq_op* op;
+
+    if (e->lib == NULL || search_table_busy(e) || search_total(e) == 0u) return 0u;
+    for (i = 0; i < n; i++) {
         const char* source = "";
-        const sel_search_hit* hit = search_hit_at(e, i, &source);
+        const sel_search_hit* hit = search_find(e, keys[i], &source);
 
-        if (strcmp(hit->key, key) == 0) {
-            if (hit->duration > 0u && strlen(key) < sizeof e->hit_len_key) { /* I285l: shortcut: the last hit only, a queue of hits keeps the newest */
-                memcpy(e->hit_len_key, key, strlen(key) + 1u);
-                e->hit_len_ms = hit->duration * 1000u;
-            }
-            const char* artist = hit->artist;
-            const char* format = hit->format;
-            char ms[16];
-            size_t an = strlen(artist) + 1u, fn = strlen(format) + 1u, mn;
-            char* res;
-
-            snprintf(ms, sizeof ms, "%u", (unsigned)(hit->duration * 1000u));
-            mn = strlen(ms) + 1u;
-            res = (char*)e->host->mem_alloc(e->host, an + fn + mn, SEL_MEM_FAST);
-            sel_wq_op* op = res != NULL ? wq_new(e, wq_pin_run, wq_pin_done, source, key + strlen(source) + 1u, hit->title) : NULL;
-
-            if (op == NULL) {
-                if (res != NULL) e->host->mem_free(e->host, res);
-                sel_engine_report_error(e, "library_busy", "SOURCE_PIN");
-            } else {
-                memcpy(res, artist, an);
-                memcpy(res + an, format, fn);
-                memcpy(res + an + fn, ms, mn);
-                op->res = res;
-                wq_submit(e);
-                stream_prewarm(e, key);
-            }
-            return 1;
+        if (hit == NULL) continue;
+        if (hits == 0u && hit->duration > 0u && strlen(keys[i]) < sizeof e->hit_len_key) {
+            memcpy(e->hit_len_key, keys[i], strlen(keys[i]) + 1u);
+            e->hit_len_ms = hit->duration * 1000u;
         }
+        total += pin_record(hit, source, keys[i], NULL);
+        hits++;
     }
-    return 0;
+    if (hits == 0u) return 0u;
+    res = (char*)e->host->mem_alloc(e->host, total, SEL_MEM_FAST);
+    op = res != NULL ? wq_new(e, wq_pin_run, wq_pin_done, NULL, NULL, NULL) : NULL;
+    if (op == NULL) {
+        if (res != NULL) e->host->mem_free(e->host, res);
+        sel_engine_report_error(e, "library_busy", verb);
+        return hits;
+    }
+    for (total = 0, i = 0; i < n; i++) {
+        const char* source = "";
+        const sel_search_hit* hit = search_find(e, keys[i], &source);
+
+        if (hit != NULL) total += pin_record(hit, source, keys[i], res + total);
+    }
+    op->res = res;
+    op->u2 = hits;
+    wq_submit(e);
+    if (prewarm) stream_prewarm(e, keys[0]);
+    return hits;
+}
+
+static int search_pin(sel_engine* e, const char* key, int prewarm) {
+    return key != NULL && search_pin_keys(e, &key, 1u, prewarm, "SOURCE_PIN") > 0u;
 }
 
 static void cmd_SOURCE_PIN(sel_engine* e, const sel_message* m) {
-    if (!search_pin(e, m->args[0].v.s)) {
+    if (!search_pin(e, m->args[0].v.s, 1)) {
         sel_engine_report_error(e, "not_a_hit", "SOURCE_PIN");
     }
 }
@@ -4289,7 +4418,7 @@ static void cmd_OPEN(sel_engine* e, const sel_message* m) {
     const char* arg = stream_key_of_url(m->args[0].v.s, url_key, sizeof url_key);
 
     if (expand_hit(e, arg, 1)) return; /* I285k step 2: a playlist hit imports and starts at track 1 */
-    search_pin(e, arg);
+    search_pin(e, arg, 0); /* I1549b: the OPEN starts the pipe itself */
     e->q_playing = 0;
     e->open_failed = !begin_song(e, SEL_BEGIN_OPEN, arg, SEL_SUBSONG_DEFAULT, 0);
 }
@@ -4919,10 +5048,9 @@ static void pw_sync(sel_engine* e, uint32_t next) {
     }
     want = next < e->queue.count ? sel_queue_path(&e->queue, next) : NULL;
     if (e->pw_key[0] != '\0' && (want == NULL || strcmp(e->pw_key, want) != 0)) {
-        sel_net_read r;
-        memset(&r, 0, sizeof r);
-        net_station(e, e->pw_key, &r, 0u);
-        if (!r.fail && r.station) sel_live_prewarm_cancel(r.path);
+        snprintf(e->pw_cancel, sizeof e->pw_cancel, "%s", e->pw_key); /* I1549b: on rd_pw */
+        if (strcmp(e->pw_want, e->pw_key) == 0) e->pw_want[0] = '\0';
+        pw_post(e);
         e->pw_key[0] = '\0';
     }
     if (want == NULL || e->pw_key[0] != '\0') {
@@ -5179,7 +5307,7 @@ static void queue_insert(sel_engine* e, uint32_t at, const char* path, const cha
         sel_engine_report_error(e, "queue_full", who);
         return;
     }
-    search_pin(e, path);
+    search_pin(e, path, 1);
     emit_queue_changed(e);
 }
 
@@ -6485,20 +6613,18 @@ static const char* save_ext(const char* path) {
     return "webm";
 }
 
-/* Writer thread: drains the pipe into the record file until yt-dlp ends (the loop of apps/selecta-cli/record.c).
- * shortcut: one long op holds other library writes back for the download time; move it to its own thread if saving a
- * long mix makes library edits lag. */
-static void wq_save_run(sel_library* lib, sel_wq_op* op) {
-    char part[1024], fin[1024];
+/* rd_save thread (I1540-HANG; was the writer thread, which held every library write back for the download time): drains the pipe into
+ * the record file until yt-dlp ends (the loop of apps/selecta-cli/record.c) and names the file after its magic. 1: saved as `fin`. */
+static int save_download(const char* pipe, const char* dir, const char* id, char* fin, size_t fin_n) {
+    char part[1024];
     sel_live* live;
     int failed;
     unsigned long bytes;
 
-    op->rc = 0;
-    (void)mkdir(op->s[1], 0755); /* one level: the parent ($HOME/Music) exists on a desktop */
-    snprintf(part, sizeof part, "%s/%s.part", op->s[1], op->s[2]);
-    live = sel_live_open_record(sel_host_default(), op->s[0], NULL, 0, part, 0);
-    if (live == NULL) return;
+    (void)mkdir(dir, 0755); /* one level: the parent ($HOME/Music) exists on a desktop */
+    snprintf(part, sizeof part, "%s/%s.part", dir, id);
+    live = sel_live_open_record(sel_host_default(), pipe, NULL, 0, part, 0);
+    if (live == NULL) return 0;
     for (;;) {
         sel_live_discard(live, 65536u); /* no decoder reads the ring: keep the pipe flowing */
         if (sel_live_finished(live)) break;
@@ -6509,17 +6635,59 @@ static void wq_save_run(sel_library* lib, sel_wq_op* op) {
     sel_live_close(live);
     if (failed || bytes == 0) {
         remove(part);
-        return;
+        return 0;
     }
-    snprintf(fin, sizeof fin, "%s/%s.%s", op->s[1], op->s[2], save_ext(part));
-    op->rc = rename(part, fin) == 0;
-    if (op->rc) {
-        char key[sizeof fin + 8];
-        snprintf(key, sizeof key, "local:%s", fin);
-        /* the persistent link (I285n2c): a sticker needs no songs row, so it is safe before the scan adds the file; a failed write only skips the merge */
-        (void)sel_library_sticker_set(lib, key, "origin", op->s[3]);
-        if (op->res != NULL && snprintf((char*)op->res, SEL_OPEN_PATH_MAX, "%s", key) >= (int)SEL_OPEN_PATH_MAX) ((char*)op->res)[0] = '\0'; /* a cut key names another file: return none */
+    snprintf(fin, fin_n, "%s/%s.%s", dir, id, save_ext(part));
+    return rename(part, fin) == 0;
+}
+
+/* rd_save thread: the job in save_*[0]. net_station builds the yt-dlp pipe (and starts the resolver) here, off the pump. */
+static void save_run(sel_engine* e) {
+    sel_net_read r;
+
+    memset(&r, 0, sizeof r);
+    e->save_fin[0] = '\0';
+    net_station(e, e->save_key[0], &r, 0u);
+    e->save_rc = r.fail || !r.station ? -1 : save_download(r.path, e->save_dir[0], e->save_id[0], e->save_fin, sizeof e->save_fin);
+}
+
+static void save_post(sel_engine* e) {
+    if (e->save_n > 0u && lib_read_idle(&e->rd_save)) lib_read_post(e, &e->rd_save, save_run);
+}
+
+/* Writer thread: the persistent link (I285n2c) of the saved file s[0] to its origin key s[3]. A sticker needs no songs row, so it is
+ * safe before the scan adds the file; a failed write only skips the merge. */
+static void wq_save_run(sel_library* lib, sel_wq_op* op) {
+    char key[1024 + 8];
+
+    snprintf(key, sizeof key, "local:%s", op->s[0]);
+    (void)sel_library_sticker_set(lib, key, "origin", op->s[3]);
+    op->rc = 1;
+    if (op->res != NULL && snprintf((char*)op->res, SEL_OPEN_PATH_MAX, "%s", key) >= (int)SEL_OPEN_PATH_MAX) ((char*)op->res)[0] = '\0'; /* a cut key names another file: return none */
+}
+
+static void wq_save_done(sel_engine* e, sel_wq_op* op);
+
+/* Pump: a finished download links through the writer (wq_save_done counts it and scans its folder); then the next queued save starts. */
+static void save_take(sel_engine* e) {
+    sel_wq_op* op;
+
+    if (e->save_rc < 0) {
+        sel_engine_report_error(e, "not_a_stream", "SOURCE_SAVE");
+    } else if (e->save_rc == 0) {
+        sel_engine_report_error(e, "save_failed", "SOURCE_SAVE");
+    } else if ((op = wq_new4(e, wq_save_run, wq_save_done, e->save_fin, e->save_dir[0], e->save_id[0], e->save_key[0])) == NULL) {
+        sel_engine_report_error(e, "library_busy", "SOURCE_SAVE"); /* the file is saved; the next scan of its folder still adds it */
+    } else {
+        op->res = e->host->mem_alloc(e->host, SEL_OPEN_PATH_MAX, SEL_MEM_FAST); /* run reports the final file key here */
+        if (op->res != NULL) ((char*)op->res)[0] = '\0';
+        wq_submit(e);
     }
+    e->save_n--;
+    memmove(e->save_key[0], e->save_key[1], (size_t)e->save_n * sizeof e->save_key[0]);
+    memmove(e->save_dir[0], e->save_dir[1], (size_t)e->save_n * sizeof e->save_dir[0]);
+    memmove(e->save_id[0], e->save_id[1], (size_t)e->save_n * sizeof e->save_id[0]);
+    save_post(e);
 }
 
 /* Pump: count the save and scan its folder so the file becomes a library row. */
@@ -6613,8 +6781,6 @@ static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
 #else
     const char* key = m->args[0].v.s;
     char dir[1024], id[64];
-    sel_net_read r;
-    sel_wq_op* op;
     size_t n = 0;
 
     if (e->lib == NULL || !origin_site_key(key)) { /* I285p sites save like YouTube (I285n2c) */
@@ -6626,9 +6792,7 @@ static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
         if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') id[n++] = c;
     }
     id[n] = '\0';
-    memset(&r, 0, sizeof r);
-    net_station(e, m->args[0].v.s, &r, 0u);
-    if (n == 0 || r.fail || !r.station) {
+    if (n == 0) {
         sel_engine_report_error(e, "not_a_stream", "SOURCE_SAVE");
         return;
     }
@@ -6637,14 +6801,15 @@ static void cmd_SOURCE_SAVE(sel_engine* e, const sel_message* m) {
     } else {
         snprintf(dir, sizeof dir, "%s/Music/Selecta", getenv("HOME") != NULL ? getenv("HOME") : ".");
     }
-    op = wq_new4(e, wq_save_run, wq_save_done, r.path, dir, id, m->args[0].v.s);
-    if (op == NULL) {
+    if (e->save_n >= 4u || strlen(m->args[0].v.s) >= sizeof e->save_key[0]) {
         sel_engine_report_error(e, "library_busy", "SOURCE_SAVE");
         return;
     }
-    op->res = e->host->mem_alloc(e->host, SEL_OPEN_PATH_MAX, SEL_MEM_FAST); /* run reports the final file key here */
-    if (op->res != NULL) ((char*)op->res)[0] = '\0';
-    wq_submit(e);
+    snprintf(e->save_key[e->save_n], sizeof e->save_key[0], "%s", m->args[0].v.s);
+    snprintf(e->save_dir[e->save_n], sizeof e->save_dir[0], "%s", dir);
+    snprintf(e->save_id[e->save_n], sizeof e->save_id[0], "%s", id);
+    e->save_n++;
+    save_post(e);
 #endif
 }
 
@@ -7275,6 +7440,8 @@ typedef struct sources_fill {
     uint32_t n;
 } sources_fill;
 
+static int sync_pending(const sel_engine* e, const char* id);
+
 static void sources_row(void* ctx, const char* id, const char* name, const char* home, int remote) {
     sources_fill* f = (sources_fill*)ctx;
     sel_engine* e = f->e;
@@ -7306,6 +7473,9 @@ static void sources_row(void* ctx, const char* id, const char* name, const char*
     snoozed = sel_source_snooze_at(e->prefs.value[SEL_PREF_LIBRARY_SYNC_SNOOZED], id); /* I582: per source, beside the global Not now */
     notice = strtoll(e->prefs.value[SEL_PREF_LIBRARY_SYNC_NOTICE_AT], NULL, 10);
     t[7].value = (remote && enabled && sel_source_find(id) != NULL && sel_source_find(id)->sync != NULL && /* I814: no sync hook, nothing to offer */ e->lib != NULL &&
+                  /* SYNC-AGAIN-D4F7: a source missing its credentials (Jamendo, no client id) fails every sync: not due */
+                  (sel_source_find(id)->search_ready == NULL || sel_source_find(id)->search_ready(&e->pl_host)) &&
+                  !sync_pending(e, id) && /* SYNC-SPEED-D4F7: a sync that runs or waits is not offered again (it stamps at its end) */
                   sel_source_sync_due(synced, snoozed > notice ? snoozed : notice, (int64_t)time(NULL),
                                       (uint32_t)strtoul(e->prefs.value[SEL_PREF_LIBRARY_SYNC_STALE_DAYS], NULL, 10)))
                      ? 1u : 0u;
@@ -8278,9 +8448,13 @@ static void formats_read_run(sel_engine* e) {
     composer_fill f;
     memset(&f, 0, sizeof f);
     f.host = e->host;
-    if (sel_library_format_list(e->lib, format_list_row, &f) < 0) {
+    e->rd_fmt_rc = sel_library_format_list(e->lib, format_list_row, &f);
+    if (e->rd_fmt_rc < 0) {
         composer_release(e->host, &f.buf);
+        e->rd_fmt_blk = NULL; /* I1556: a failed read keeps the last list (lib_reads_collect) instead of publishing an empty one */
+        return;
     }
+    e->rd_fmt_rc = 0;
     e->rd_fmt_blk = composer_take(&f);
 }
 
@@ -8559,21 +8733,11 @@ enum { STREAM_ADD_NOMEM = 1000 };
 
 static void wq_stream_add_run(sel_library* lib, sel_wq_op* op) {
     static const char list_name[] = "Streams";
-    sel_library_item* items;
-    uint32_t id = 0, n, i;
-    items = (sel_library_item*)malloc(256u * sizeof *items);
-    if (items == NULL) {
+    uint32_t id = 0;
+    if (sel_library_playlist_named(lib, list_name, &id) < 0) {
         op->rc = STREAM_ADD_NOMEM;
         return;
     }
-    n = (uint32_t)sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST), 0u, items, 256u, NULL);
-    for (i = 0; i < n; i++) {
-        if (strcmp(items[i].name, list_name) == 0) {
-            id = (uint32_t)strtoul(items[i].key, NULL, 10);
-            break;
-        }
-    }
-    free(items);
     op->rc = SEL_FOLDER_OK;
     if (id == 0u) op->rc = sel_library_playlist_add(lib, list_name, 0u, "", &id);
     if (op->rc == SEL_FOLDER_OK) op->rc = sel_library_playlist_add_song(lib, id, op->s[0]);
@@ -8619,7 +8783,7 @@ static void wq_playlist_add_song_done(sel_engine* e, sel_wq_op* op) {
     if (op->rc != SEL_FOLDER_OK) {
         folder_report(e, op->rc, "PLAYLIST_ADD_SONG");
     } else {
-        search_pin(e, op->s[0]);
+        search_pin(e, op->s[0], 1);
         folders_reload_posted(e);
     }
 }
@@ -9418,7 +9582,7 @@ static void drill_build(sel_engine* e, const char* key, coll_build* b) {
         for (f = 0; f < (uint32_t)SEL_PLATFORM_FAMILY_COUNT; f++) platforms += per[f] > 0ul;
         drill_query(e, source, SEL_DRILL_NEW, "", "", 0u, drill_count_row, &days);
         drill_put_group(b, "formats", formats);
-        drill_put_group(b, "platforms", platforms);
+        if (platforms > 1ul) drill_put_group(b, "platforms", platforms); /* HVSCFILTER-D4F7: one platform (HVSC: C64) is no choice; the row only repeated Formats */
         drill_query(e, source, SEL_DRILL_ARTIST_COUNT, "", "", 0u, drill_num_row, &artists);
         drill_put_group(b, "artists", artists);
         drill_put_group(b, "new", days);
@@ -10069,7 +10233,7 @@ static void sync_start_next(sel_engine* e) {
  * playable with OPEN), then one with SRC_KIND search_done and SRC_COUNT. The source is remembered as the pref
  * nothing is remembered (I1019a dropped search.last_source). Runs on the library job thread; source `*` fans out over every enabled
  * searchable source, one task per source (search_bucket). */
-static void search_hit_tags(sel_search_hit* h, const char* source) {
+static void search_hit_tags(sel_search_hit* h, const char* source, uint32_t idx) {
     sel_tag* t = h->tags;
 
     t[0].tag = SEL_SRC_KEY;
@@ -10088,8 +10252,10 @@ static void search_hit_tags(sel_search_hit* h, const char* source) {
     t[6].value = (uintptr_t)h->album;
     t[7].tag = SEL_SRC_DURATION;
     t[7].value = h->duration;
-    t[8].tag = SEL_TAG_END;
-    t[8].value = 0;
+    t[8].tag = SEL_SRC_HIT_INDEX; /* YT-IDS-D4F7: row 0 starts a landing, so a UI replaces the section's earlier (cached or held) rows */
+    t[8].value = idx;
+    t[9].tag = SEL_TAG_END;
+    t[9].value = 0;
 }
 
 /* I285u: a playlist hit is flagged by the format suffix " playlist"; the live row and the cached row both derive the flag here. */
@@ -10123,7 +10289,7 @@ static int search_row_ext(void* ctx, const char* path, const char* title, const 
     }
     h = &e->search_hit[i];
     search_hit_fill(h, e->search_source, path, title, artist, format, album, duration);
-    search_hit_tags(h, e->search_source);
+    search_hit_tags(h, e->search_source, 0u);
     e->search_n++;
     return 1;
 }
@@ -10264,13 +10430,14 @@ static void search_land_cached(sel_engine* e, uint32_t b, uint32_t n, const sel_
     e->search_serial++;
     for (i = 0; i < n; i++) {
         if (hit != bk->hit) bk->hit[i] = hit[i];
-        search_hit_tags(&bk->hit[i], bk->id);
+        search_hit_tags(&bk->hit[i], bk->id, i);
         evt_init(&r, SEL_EVT_LIBRARY_RESULT);
         evt_tags(&r, bk->hit[i].tags);
         emit(e, &r);
     }
     bk->n = n;
     bk->held = 1;
+    search_bucket_landed(e, bk);
     e->search_cache_hits++;
 }
 
@@ -10640,6 +10807,10 @@ static void search_jobs_end(sel_engine* e) {
     for (j = e->search_jobs; j != NULL; j = j->next) {
         j->cancel++;
     }
+    /* CTFIX-D4F7: the cancel does not reach a thread blocked in fread on a curl / yt-dlp pipe; killing the helper groups
+     * gives it EOF, so the join is bounded instead of waiting out the 20 s curl / 60 s yt-dlp limit. */
+    /* CTFIX-D4F7: unconditional, so the background yt-dlp resolver (ytr_start, own process group) also ends at quit. */
+    sel_net_kill_children();
     while (e->search_jobs != NULL) {
         j = e->search_jobs;
         e->search_jobs = j->next;
@@ -10649,12 +10820,33 @@ static void search_jobs_end(sel_engine* e) {
     e->search_running = 0;
 }
 #else
-/* One library task per source, one at a time: the first queued bucket of the current generation starts when the slot is free. */
+/* I1400f: speed class of a source's search. 0 = local or catalogue (answers from the db), 1 = network, 2 = a helper-backed slow
+ * search (SEL_SOURCE_SLOW_SEARCH). Unknown ids rank 1 so a missing plugin fails in its normal place. */
+static uint32_t search_speed_class(const char* id) {
+    const sel_source* s = sel_source_find(id);
+
+    if (s == NULL) return 1u;
+    if ((s->flags & SEL_SOURCE_SLOW_SEARCH) != 0u) return 2u;
+    if ((s->flags & SEL_SOURCE_CATALOGUE_SEARCH) != 0u || (s->flags & SEL_SOURCE_REMOTE) == 0u) return 0u;
+    return 1u;
+}
+
+/* One library task per source, one at a time. I1400f: the queued bucket with the lowest speed class starts first (registry order
+ * breaks ties), so local and catalogue sections land at once and a slow network source (modules.pl 8 s, Johan 2026-11-15) adds
+ * its section last instead of holding every source queued behind it. */
 static void search_start_next(sel_engine* e) {
-    uint32_t b;
+    uint32_t b, i, best_class, c;
 
     while (!e->scan_running && !e->sync_running && !e->search_running) {
-        for (b = 0; b < e->search_buckets && e->search_bucket[b].state != SEARCH_QUEUED; b++) {
+        b = e->search_buckets;
+        best_class = 3u;
+        for (i = 0; i < e->search_buckets; i++) {
+            if (e->search_bucket[i].state != SEARCH_QUEUED) continue;
+            c = search_speed_class(e->search_bucket[i].id);
+            if (c < best_class) {
+                best_class = c;
+                b = i;
+            }
         }
         if (b >= e->search_buckets) {
             return;
@@ -10735,6 +10927,7 @@ static void search_bucket_set(sel_engine* e, const char* id) {
     e->search_bucket[b].state = SEARCH_QUEUED;
     e->search_bucket[b].n = 0;
     e->search_bucket[b].held = 0;
+    e->search_bucket[b].land = 0;
     e->search_bucket[b].solo = 0;
     e->search_bucket[b].at_ms = 0;
 }
@@ -10866,13 +11059,14 @@ static void search_land_bucket(sel_engine* e, uint32_t b, const char* id, int rc
     }
     for (i = 0; i < n; i++) {
         e->search_bucket[b].hit[i] = hit[i];
-        search_hit_tags(&e->search_bucket[b].hit[i], e->search_bucket[b].id);
+        search_hit_tags(&e->search_bucket[b].hit[i], e->search_bucket[b].id, i);
         evt_init(&r, SEL_EVT_LIBRARY_RESULT);
         evt_tags(&r, e->search_bucket[b].hit[i].tags);
         emit(e, &r);
     }
     e->search_bucket[b].n = n;
     e->search_bucket[b].state = SEARCH_DONE;
+    search_bucket_landed(e, &e->search_bucket[b]);
     e->search_bucket[b].done_tags[0].tag = SEL_SRC_KEY;
     e->search_bucket[b].done_tags[0].value = (uintptr_t)e->search_bucket[b].id;
     e->search_bucket[b].done_tags[1].tag = SEL_SRC_KIND;
@@ -11015,13 +11209,14 @@ static void search_collect(sel_engine* e) {
             }
             for (i = 0; i < e->search_n; i++) {
                 e->search_bucket[b].hit[i] = e->search_hit[i];
-                search_hit_tags(&e->search_bucket[b].hit[i], e->search_bucket[b].id);
+                search_hit_tags(&e->search_bucket[b].hit[i], e->search_bucket[b].id, i);
                 evt_init(&r, SEL_EVT_LIBRARY_RESULT);
                 evt_tags(&r, e->search_bucket[b].hit[i].tags);
                 emit(e, &r);
             }
             e->search_bucket[b].n = e->search_n;
             e->search_bucket[b].state = SEARCH_DONE;
+            search_bucket_landed(e, &e->search_bucket[b]);
             e->search_done_tags[0].tag = SEL_SRC_KEY;
             e->search_done_tags[0].value = (uintptr_t)e->search_bucket[b].id;
             e->search_done_tags[1].tag = SEL_SRC_KIND;
@@ -11908,7 +12103,7 @@ static void lib_reads_flush(sel_engine* e) {
 #if defined(SEL_LI_THREAD)
     /* I1522-SHELVES: at the start and after the last change of a scan, never per scan batch. shortcut: threaded hosts only, an inline
      * host (Amiga) would run the whole-catalogue group query in the pump and has no TV client; drop the guard if one gets a TV shelf. */
-    if (!e->top_clean && e->lib != NULL && !e->scan_running) {
+    if (!e->top_clean && e->lib != NULL && !e->scan_running && !e->sync_running) { /* SYNC-SPEED-D4F7: a sync is a long batch writer too */
         e->top_clean = 1;
         lib_read_post(e, &e->rd_top, top_composers_read_run);
     }
@@ -11995,6 +12190,10 @@ static void lib_reads_collect(sel_engine* e) {
         e->lib_reads_applied++;
         vote_publish(e);
     }
+    if (lib_read_take(&e->rd_pw)) pw_post(e); /* I1549b: keys that came while the last prewarm ran */
+#if !defined(__amigaos__) && !defined(AMIGA)
+    if (lib_read_take(&e->rd_save)) save_take(e); /* I1540-HANG; on Amiga the save ran inline in save_post */
+#endif
     vote_post(e);
     if (lib_read_take(&e->rd_star)) {
         e->lib_reads_applied++;
@@ -12048,9 +12247,16 @@ static void lib_reads_collect(sel_engine* e) {
     }
     if (lib_read_take(&e->rd_formats)) {
         e->lib_reads_applied++;
-        composer_release(e->host, &e->formats);
-        e->formats = e->rd_fmt_blk;
-        e->rd_fmt_blk = NULL;
+        if (e->rd_fmt_blk != NULL) {
+            composer_release(e->host, &e->formats);
+            e->formats = e->rd_fmt_blk;
+            e->rd_fmt_blk = NULL;
+        } else { /* I1556: never silent; the Formats tiles keep the last good list (the shared empty one before any) */
+            char rc[16];
+            snprintf(rc, sizeof rc, "%d", -e->rd_fmt_rc);
+            emit_log(e, "formats_read_failed rc", rc);
+            if (e->formats == NULL) e->formats = k_composers_empty;
+        }
         if (e->rd_formats.again) lib_read_post(e, &e->rd_formats, formats_read_run);
     }
     if (lib_read_take(&e->rd_composers)) {
@@ -12104,6 +12310,9 @@ static void lib_reads_collect(sel_engine* e) {
  * a sync runs it is published at most every SEL_LIB_GEN_MIN_MS, and always when the task ends (lib_gen_flush). A change made only by pin batches
  * (I406b) also moves library_pins, so the Search page that listed those hits keeps its results (I1038). */
 #define SEL_LIB_GEN_MIN_MS 500u
+/* SYNC-SPEED-D4F7: each publish re-reads the open page, folders, formats, composers, stats and sources rows through the one library worker
+ * the sync batches queue on; on a 776k-song library that took most of every 500 ms window (AMP 25-50 rows/s in the app, 700 in the CLI). */
+#define SEL_LIB_GEN_SYNC_MS 5000u
 
 static void lib_gen_poll(sel_engine* e) {
     uint32_t g, p, t, now;
@@ -12126,7 +12335,8 @@ static void lib_gen_poll(sel_engine* e) {
     }
     if (!e->gen_pending) return;
     now = e->host->clock_ms(e->host);
-    if (!e->gen_flush && (e->scan_running || e->sync_running) && now - e->gen_pub_ms < SEL_LIB_GEN_MIN_MS) return;
+    if (!e->gen_flush && (e->scan_running || e->sync_running) &&
+        now - e->gen_pub_ms < (e->sync_running && !e->scan_running ? SEL_LIB_GEN_SYNC_MS : SEL_LIB_GEN_MIN_MS)) return;
     e->gen_pending = 0;
     e->gen_flush = 0;
     e->gen_pub_ms = now;
@@ -12223,8 +12433,16 @@ static void source_name_row(void* ctx, const char* id, const char* name, const c
     if (strcmp(id, c->id) == 0) snprintf(c->out, c->cap, "%s", name);
 }
 
+static uint32_t library_items_match(sel_engine* e, uint32_t kind_mask, uint32_t offset, sel_engine_library_item* out, uint32_t max,
+                                    uint32_t* total, const char* match);
+
 uint32_t sel_engine_library_items(sel_engine* e, uint32_t kind_mask, uint32_t offset, sel_engine_library_item* out, uint32_t max,
                                   uint32_t* total) {
+    return library_items_match(e, kind_mask, offset, out, max, total, NULL);
+}
+
+static uint32_t library_items_match(sel_engine* e, uint32_t kind_mask, uint32_t offset, sel_engine_library_item* out, uint32_t max,
+                                    uint32_t* total, const char* match) {
     sel_library_item* rows;
     uint32_t i, n;
     int got;
@@ -12232,7 +12450,7 @@ uint32_t sel_engine_library_items(sel_engine* e, uint32_t kind_mask, uint32_t of
     if (e->lib == NULL || max == 0u) return 0u;
     rows = (sel_library_item*)malloc((size_t)max * sizeof *rows);
     if (rows == NULL) return 0u;
-    got = sel_library_items(e->lib, kind_mask, offset, rows, max, total);
+    got = sel_library_items_match(e->lib, kind_mask, offset, rows, max, total, match);
     SEL_COUNT_ADD(&e->library_items_calls, 1u);
     n = got > 0 ? (uint32_t)got : 0u;
     for (i = 0; i < n; i++) {
@@ -12270,18 +12488,23 @@ uint32_t sel_engine_library_items(sel_engine* e, uint32_t kind_mask, uint32_t of
 static void* library_items_job(void* arg) {
     sel_engine* e = (sel_engine*)arg;
 
-    e->li_n = sel_engine_library_items(e, e->li_mask, 0u, e->li_rows, e->li_max, &e->li_total);
+    e->li_n = library_items_match(e, e->li_mask, 0u, e->li_rows, e->li_max, &e->li_total, e->li_match);
     __atomic_store_n(&e->li_state, 2, __ATOMIC_RELEASE);
     return NULL;
 }
 #endif
 
 int sel_engine_library_items_post(sel_engine* e, uint32_t kind_mask, uint32_t max) {
+    return sel_engine_library_items_post_match(e, kind_mask, max, NULL);
+}
+
+int sel_engine_library_items_post_match(sel_engine* e, uint32_t kind_mask, uint32_t max, const char* match) {
     if (e->lib == NULL || max == 0u || __atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) != 0) return 0;
     e->li_rows = (sel_engine_library_item*)malloc((size_t)max * sizeof *e->li_rows);
     if (e->li_rows == NULL) return 0;
     e->li_mask = kind_mask;
     e->li_max = max;
+    snprintf(e->li_match, sizeof e->li_match, "%s", match != NULL ? match : "");
     e->li_n = 0u;
     e->li_total = 0u;
 #if defined(SEL_LI_THREAD)
@@ -12289,7 +12512,7 @@ int sel_engine_library_items_post(sel_engine* e, uint32_t kind_mask, uint32_t ma
     if (pthread_create(&e->li_thread, NULL, library_items_job, e) == 0) return 1;
 #endif
     /* No thread (Amiga, or creation failed): answer in this call, the caller takes it at once. */
-    e->li_n = sel_engine_library_items(e, kind_mask, 0u, e->li_rows, max, &e->li_total);
+    e->li_n = library_items_match(e, kind_mask, 0u, e->li_rows, max, &e->li_total, e->li_match);
     __atomic_store_n(&e->li_state, 2, __ATOMIC_RELEASE);
     return 1;
 }
@@ -12956,14 +13179,15 @@ static void cmd_PLAY_CONTEXT(sel_engine* e, const sel_message* m) {
     }
     first = from;
     q->entries[first].flags |= SEL_QUEUE_FLAG_CONTEXT;
-    search_pin(e, s.plist[0]); /* I406b: a search hit that enters the queue is handed to the library, as queue_insert does */
     done = 1u;
     for (i = 1; i < s.pn; i++) {
         if (!engine_queue_insert(e, q, q->count, s.plist[i], &id)) break;
         q->entries[q->count - 1u].flags |= SEL_QUEUE_FLAG_CONTEXT;
-        search_pin(e, s.plist[i]);
         done++;
     }
+    /* I406b: the search hits that enter the queue are handed to the library, as queue_insert does; YT-IDS-D4F7: all of them in one
+     * writer op (I1549b's op per hit filled the ring, and the rows past the cap showed their youtube:<id> key). */
+    (void)search_pin_keys(e, (const char* const*)s.plist, done, 0, "PLAY_CONTEXT");
     dropped = s.pn - done;
     if (dropped > 0u) {
         sel_engine_report_error(e, "queue_full", verb);
@@ -13504,6 +13728,8 @@ sel_engine* sel_engine_create(const sel_host* host, const sel_engine_config* cfg
         sel_source_set_plugins(cfg->registry_count, cfg->registry_get, host);
         e->lib = cfg->library;
         if (e->lib != NULL) {
+            /* The Radios list is seeded by apps/selecta/main.c (every UI, skipped on scripted and --exec runs), not here: an engine
+             * seed ran for tests and CLI too and took playlist id 1 from their fixtures (CTFIX8-D4F7). */
             sel_library_set_registry(e->lib, cfg->registry_count, cfg->registry_get);
         }
         e->write_gen_seen = sel_library_write_gen(e->lib); /* I1077c: commits made before the engine existed (open, migrate) are not changes */
@@ -13618,6 +13844,8 @@ uint32_t sel_engine_quit_queue_dropped(void) {
 void sel_engine_destroy(sel_engine* e) {
     if (e) {
         SEL_THREAD_NOT_AUDIO(e);
+        lib_read_end(&e->rd_pw); /* I1549b: a prewarm in flight would park a pipe after the clear */
+        lib_read_end(&e->rd_save); /* I1540-HANG: a save in flight finishes its download (it ran on the writer before) */
         sel_live_prewarm_clear();
         uint32_t i;
         if (e->snap != NULL) {
@@ -13631,6 +13859,9 @@ void sel_engine_destroy(sel_engine* e) {
         SEL_ATOMIC_INC_REL(&e->cancel_gen); /* I285h: a live head wait (a silent yt-dlp pipe) polls cancel_gen, not open_cancel */
         SEL_ATOMIC_INC_REL(&e->open_cancel); /* I1415m: ends the read thread's in-flight song download; lib_read_end(&e->rd_play) below waits for it */
         video_stop(e); /* I285g-5 */
+#if defined(SEL_LI_THREAD)
+        while (__atomic_load_n(&e->vid_orphans, __ATOMIC_ACQUIRE) > 0) sched_yield(); /* I1540-HANG: orphaned lookups use pl_host */
+#endif
         sel_viz_tap_free(&e->viz);
         if (__atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) != 0) { /* I787: end the in-flight sidebar read */
 #if defined(SEL_LI_THREAD)
@@ -13914,6 +14145,7 @@ static void chapters_poll(sel_engine* e) {
         song_key(e->chap_for, key, sizeof key);
         if (key[0] != '\0' && (op = wq_new4(e, wq_meta_fill_run, wq_meta_fill_done, key, e->chap_ex.title, e->chap_ex.artist, "")) != NULL) {
             op->n1 = (int32_t)e->chap_ex.duration_ms;
+            op->u2 = (uint32_t)origin_site_key(key); /* D4F7: a played YouTube link with no library row gets one, so every list shows its title */
             wq_submit(e);
         }
     }
@@ -14197,7 +14429,7 @@ static int sources_pending_live(const sel_engine* e) {
 }
 
 int sel_engine_reads_pending(const sel_engine* e) {
-    return e->wq_head != e->wq_tail || !lib_read_idle(&e->rd_home) || !lib_read_idle(&e->rd_search) || !lib_read_idle(&e->rd_folders) || !lib_read_idle(&e->rd_formats) || !lib_read_idle(&e->rd_composers) || !lib_read_idle(&e->rd_stats) || !lib_read_idle(&e->rd_coll) || !lib_read_idle(&e->rd_panel) || !lib_read_idle(&e->rd_play) || !lib_read_idle(&e->rd_radio) || !lib_read_idle(&e->rd_flags) || !lib_read_idle(&e->rd_vote) || !lib_read_idle(&e->rd_star) || e->stars.want_n > 0u || !lib_read_idle(&e->rd_fetch) || e->vw_n > 0u || (e->deferred && (e->pm_wait || (e->op_active && e->op_phase == SEL_OPEN_STARTING))) || /* I1415: the Starting pump still owes the open */ (e->lib != NULL && e->cur != SEL_SLOT_NONE && e->slot[e->cur].rp_state != NULL && e->slot[e->cur].rp_state != e->panel_state) || !lib_read_idle(&e->rd_art) || !lib_read_idle(&e->rd_txt) || !lib_read_idle(&e->rd_grp) || (e->txt != NULL && e->txt->want_n > 0u) || !lib_read_idle(&e->rd_total) || e->art_want_n > 0u || e->rd_panel.again ||
+    return e->wq_head != e->wq_tail || !lib_read_idle(&e->rd_home) || !lib_read_idle(&e->rd_search) || !lib_read_idle(&e->rd_folders) || !lib_read_idle(&e->rd_formats) || !lib_read_idle(&e->rd_composers) || !lib_read_idle(&e->rd_stats) || !lib_read_idle(&e->rd_coll) || !lib_read_idle(&e->rd_panel) || !lib_read_idle(&e->rd_play) || !lib_read_idle(&e->rd_radio) || !lib_read_idle(&e->rd_flags) || !lib_read_idle(&e->rd_vote) || !lib_read_idle(&e->rd_pw) || !lib_read_idle(&e->rd_save) || e->save_n > 0u || !lib_read_idle(&e->rd_star) || e->stars.want_n > 0u || !lib_read_idle(&e->rd_fetch) || e->vw_n > 0u || (e->deferred && (e->pm_wait || (e->op_active && e->op_phase == SEL_OPEN_STARTING))) || /* I1415: the Starting pump still owes the open */ (e->lib != NULL && e->cur != SEL_SLOT_NONE && e->slot[e->cur].rp_state != NULL && e->slot[e->cur].rp_state != e->panel_state) || !lib_read_idle(&e->rd_art) || !lib_read_idle(&e->rd_txt) || !lib_read_idle(&e->rd_grp) || (e->txt != NULL && e->txt->want_n > 0u) || !lib_read_idle(&e->rd_total) || e->art_want_n > 0u || e->rd_panel.again ||
            e->rd_coll.again || e->rd_stats.again || e->rd_post_stats || e->rd_formats.again || e->rd_composers.again ||
            e->rd_search.again || e->rd_view[0] != '\0';
 }

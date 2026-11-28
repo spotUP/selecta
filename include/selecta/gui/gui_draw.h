@@ -184,9 +184,14 @@ void sel_gui_blit_mask(sel_gui_canvas* c, int32_t x, int32_t y, const uint8_t* m
 void sel_gui_blit_image(sel_gui_canvas* c, sel_gui_rect dst, const uint32_t* src, int32_t sw, int32_t sh,
                         int32_t sstride, int box);
 /* Nearest image blit with the corners rounded to `radius` (I477): edge pixels blend the source over the canvas by the
- * rounded rect's coverage, so a card behind the image shows through at the corners. */
+ * rounded rect's coverage, so a card behind the image shows through at the corners. I1473n: clear (alpha 0) rows and
+ * columns at the source's edges are trimmed first (the bars of sel_gui_image_fit_square), so a non-square cover draws at
+ * its own aspect inside dst, centred, with the corners on the picture; dst keeps the slot. */
 void sel_gui_blit_image_round(sel_gui_canvas* c, sel_gui_rect dst, const uint32_t* src, int32_t sw, int32_t sh,
                               int32_t sstride, int32_t radius);
+/* I1473n: the rect inside dst that sel_gui_blit_image_round fills for this source (dst for an opaque one, w = h = 0 when
+ * nothing is visible). Shadows and probes of a cover use it, so they follow the picture, not the slot. */
+sel_gui_rect sel_gui_image_drawn_rect(sel_gui_rect dst, const uint32_t* src, int32_t sw, int32_t sh, int32_t sstride);
 /* Scrim: a translucent fill (dim behind a modal). */
 void sel_gui_scrim(sel_gui_canvas* c, sel_gui_rect r, uint32_t rgb, uint32_t alpha);
 /* Scrim ramp (I1502b): r is cut into strips of strip_px rows (at least 1 strip); strip i (0 = top) gets alpha

@@ -98,6 +98,30 @@ int main(void) {
     EQ("hash char", one_row("Collection/Music", "a#b.mod"), -1);
     EQ("empty file", one_row("Collection/Music", ""), -1);
 
+    /* TURRAN-YEAR-D4F7: filelist.txt paths (real lines, fetched 2026-11-27); the year folder is never the artist */
+    {
+        static const char kwed[] = "Collection/Music/MP3_OGG_WAV/Remix.Kwed.Org - Complete Years/2007 - Complete Year/Second Half Year";
+        char artist[64], title[64];
+
+        EQ("underscore split", sel_turran_credit(kwed, "daXX_-_Budbrain_Kaosmodules_-_daXX_TechHouse_Mix.mp3", artist, sizeof artist, title, sizeof title), 1);
+        IS("underscore artist", artist, "daXX");
+        IS("underscore title", title, "Budbrain Kaosmodules - daXX TechHouse Mix");
+        EQ("space split", sel_turran_credit(kwed, "Pinozulpo - Lost Scrotum.mp3", artist, sizeof artist, title, sizeof title), 1);
+        IS("space artist", artist, "Pinozulpo");
+        IS("space title", title, "Lost Scrotum");
+        EQ("no split", sel_turran_credit(kwed, "Space Harrier (oj osc pump axion mix).mp3", artist, sizeof artist, title, sizeof title), 0);
+        IS("half-year folder is no artist", artist, "");
+        IS("no split title", title, "");
+        sel_turran_credit("Collection/Music/MP3_OGG_WAV/Scena/Ariden", "16-Valley_of_The_Mystery.mp3", artist, sizeof artist, title, sizeof title);
+        IS("artist folder", artist, "Ariden");
+        sel_turran_credit("Collection/Music/MP3_OGG_WAV/Scena/Unreal/2001", "a.mp3", artist, sizeof artist, title, sizeof title);
+        IS("year folder is no artist", artist, "");
+        sel_turran_credit("Collection/Music/Mod", "a.mod", artist, sizeof artist, title, sizeof title);
+        IS("category folder is no artist", artist, "");
+        sel_turran_credit("Collection/Music/Mod/X", " - a.mod", artist, sizeof artist, title, sizeof title);
+        IS("empty left side", artist, "X");
+    }
+
     if (g_fail == 0) {
         printf("turran_row_ok\n");
     }

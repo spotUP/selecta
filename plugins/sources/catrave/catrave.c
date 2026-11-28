@@ -117,8 +117,13 @@ static int read_set(FILE* f, set* s) {
     }
     if (!read_long(f, sel_json_skip_ws(f), &s->channel, &end) || end != ',' || !read_long(f, sel_json_skip_ws(f), &s->year, &end) ||
         end != ',' || !read_long(f, sel_json_skip_ws(f), &s->seconds, &end) || end != ',' ||
-        !read_long(f, sel_json_skip_ws(f), &ignore, &end) || end != ',' || !read_long(f, sel_json_skip_ws(f), &ignore, &end) ||
-        end != ',' || sel_json_skip_ws(f) != '[') {
+        !read_long(f, sel_json_skip_ws(f), &ignore, &end) || end != ',' || !read_long(f, sel_json_skip_ws(f), &ignore, &end)) {
+        return 0;
+    }
+    if (end == ']') { /* I1555: a set with no genre list (seven fields; set 4462 of the live file) */
+        return 1;
+    }
+    if (end != ',' || sel_json_skip_ws(f) != '[') {
         return 0;
     }
     while ((c = sel_json_skip_ws(f)) != ']') {

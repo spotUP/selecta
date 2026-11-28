@@ -1,4 +1,4 @@
-# I1388L d: l = library tree, Enter expands the group, Down onto a song, w = song menu, Down to Rate, Enter, Down to 3 Stars, Enter.
+# I1542 d: l = library tree, Enter expands the group, Down onto a song: the focused row shows its actions; L = Like sends RATE 5.
 wait 400
 l
 wait 800
@@ -6,25 +6,5 @@ Enter
 wait 500
 Down
 wait 300
-w
-wait 300
-Down
-wait 100
-Down
-wait 100
-Down
-wait 100
-Down
-wait 100
-Down
-wait 200
-Enter
-wait 300
-Down
-wait 100
-Down
-wait 100
-Down
-wait 200
-Enter
+L
 wait 500

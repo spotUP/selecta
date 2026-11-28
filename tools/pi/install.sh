@@ -24,12 +24,14 @@ curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /
 chmod 755 /usr/local/bin/yt-dlp
 
 id selecta-pi >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin selecta-pi
+# The unit adds these via SupplementaryGroups; the amiga_tv.py CLI (sudo -u selecta-pi) needs them too.
+usermod -aG audio,video selecta-pi
 mkdir -p /opt/selecta-pi
 cp "$HERE/selecta_pi.py" "$HERE/pi_routes.py" "$HERE/amiga_tv.py" /opt/selecta-pi/
-cp "$HERE/selecta-pi.service" /etc/systemd/system/
+cp "$HERE/selecta-pi.service" "$HERE/selecta-tv.service" /etc/systemd/system/
 # cp keeps the mode of files an earlier run made under umask 077, so set it explicitly.
 chmod 755 /opt/selecta-pi
-chmod 644 /opt/selecta-pi/*.py /etc/systemd/system/selecta-pi.service
+chmod 644 /opt/selecta-pi/*.py /etc/systemd/system/selecta-pi.service /etc/systemd/system/selecta-tv.service
 
 # Keep an existing config (and its key) unless --features was given.
 if [ -f "$CONF" ] && [ "$GIVEN" = 0 ]; then
@@ -44,14 +46,20 @@ else
             case $ans in y|Y|yes) FEATURES="${FEATURES:+$FEATURES,}$f" ;; esac
         done
     fi
-    (umask 077; printf 'name=%s\nkey=%s\nfeatures=%s\n' "$(hostname)" "$KEY" "$FEATURES" >"$CONF")
+    # Other settings (record_device, tv_dir, ...) survive a rerun with --features.
+    (umask 077; { printf 'name=%s\nkey=%s\nfeatures=%s\n' "$(hostname)" "$KEY" "$FEATURES"
+        [ -f "$CONF" ] && grep -v '^\(name\|key\|features\)=' "$CONF" || true; } >"$CONF.new")
+    mv "$CONF.new" "$CONF"
     chown selecta-pi "$CONF"
 fi
 
 # tv: pyatv gives atvremote (AirPlay play_url); pair once by hand: atvremote --id <atv> --protocol airplay pair
 case ",$(sed -n 's/^features=//p' "$CONF")," in *,tv,*)
     PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install pyatv || echo "pyatv install failed; tv needs it" >&2
-    chmod -R go+rX /opt/pipx 2>/dev/null || true ;;
+    # pyatv 0.18.0 pairing breaks on srptools 2.0 (SRPClientSession takes one positional argument there)
+    PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx inject --force pyatv 'srptools<2' || echo "srptools pin failed; pairing may break" >&2
+    chmod -R go+rX /opt/pipx 2>/dev/null || true
+    TV=1 ;;
 esac
 
 # sources (plan C1): the yt-dlp relay is selecta-cli ytrelay on port 8285 with the same shared key. It needs a
@@ -68,7 +76,23 @@ case ",$(sed -n 's/^features=//p' "$CONF")," in *,sources,*)
     fi ;;
 esac
 
+# catalogue (plan C2): /search reads /var/lib/selecta-pi/catalogue.db, built from a catalogue.tsv placed next to
+# this script (on the Mac: selecta-cli library export-catalogue --db library.db --out catalogue.tsv).
+case ",$(sed -n 's/^features=//p' "$CONF")," in *,catalogue,*)
+    if [ -f "$HERE/catalogue.tsv" ]; then
+        install -d -o selecta-pi -m 755 /var/lib/selecta-pi
+        python3 /opt/selecta-pi/pi_routes.py build-catalogue "$HERE/catalogue.tsv" /var/lib/selecta-pi/catalogue.db
+        chown selecta-pi /var/lib/selecta-pi/catalogue.db
+        chmod 644 /var/lib/selecta-pi/catalogue.db
+    else
+        echo "catalogue: copy a catalogue.tsv (selecta-cli library export-catalogue) next to install.sh, then rerun" >&2
+    fi ;;
+esac
+
 systemctl daemon-reload
 systemctl enable selecta-pi
 systemctl restart selecta-pi
-echo "selecta-pi running. Shared key (enter it in Selecta settings): $(sed -n 's/^key=//p' "$CONF")"
+# tv: HLS stream from the camserver feed (needs amiga-cam running); restart picks up a new amiga_tv.py.
+if [ "${TV:-0}" = 1 ]; then systemctl enable selecta-tv; systemctl restart selecta-tv; fi
+# Never print the key: install logs get pasted around. Read it with: sudo sed -n 's/^key=//p' /etc/selecta-pi.conf
+echo "selecta-pi running; key written to $CONF (root only)"

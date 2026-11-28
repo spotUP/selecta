@@ -2,6 +2,7 @@
  * lives, on both canvas formats. The wiring through the shell is proved by dui-draw's test card. */
 #include <selecta/gui/gui_draw.h>
 #include <selecta/gui/gui_icons.h>
+#include <selecta/gui/gui_image.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -186,6 +187,34 @@ static void test_line_mask_image(void) {
     CHECK(chan(sel_gui_pixel(c, 8, 12), 16) >= 127u && chan(sel_gui_pixel(c, 8, 12), 16) <= 128u);
     sel_gui_blit_image(c, R(10, 12, 1, 1), img, 2, 2, 2, 0); /* nearest picks the first source pixel */
     CHECK(sel_gui_pixel(c, 10, 12) == 0u);
+    drop(c);
+}
+
+/* I1473n: a 2:1 cover fitted into the square tile (sel_gui_image_fit_square) draws a 2:1 rect centred in its square slot, with clear
+ * bars (the slot background stays, no black) and the rounded corners on the picture, not on the slot. */
+static void test_blit_image_round_aspect(void) {
+    uint32_t wide[32 * 16], sq[16 * 16];
+    int32_t i, x0, y0, fw, fh;
+    sel_gui_rect d;
+    sel_gui_canvas* c = make(SEL_GUI_RGBA32, 40, 40);
+    for (i = 0; i < 32 * 16; i++) wide[i] = 0xFF00FF00u;
+    sel_gui_image_fit_rect(32, 16, 16, &x0, &y0, &fw, &fh);
+    CHECK(x0 == 0 && y0 == 4 && fw == 16 && fh == 8);
+    CHECK(sel_gui_image_fit_square(wide, 32, 16, sq, 16));
+    CHECK(sq[0] == 0u && sq[3 * 16 + 8] == 0u && sq[12 * 16 + 8] == 0u); /* bars are clear, not 0xFF000000 */
+    CHECK(sq[4 * 16 + 8] == 0xFF00FF00u && sq[11 * 16 + 8] == 0xFF00FF00u);
+    d = sel_gui_image_drawn_rect(R(4, 4, 32, 32), sq, 16, 16, 16);
+    CHECK(d.x == 4 && d.y == 12 && d.w == 32 && d.h == 16);            /* 2:1, centred in the 32 x 32 slot */
+    CHECK(d.w == 2 * d.h);
+    d = sel_gui_image_drawn_rect(R(4, 4, 32, 32), wide, 32, 16, 32);   /* an opaque source fills dst */
+    CHECK(d.x == 4 && d.y == 4 && d.w == 32 && d.h == 32);
+    sel_gui_fill_rect(c, R(0, 0, 40, 40), 0xFF102030u);
+    sel_gui_blit_image_round(c, R(4, 4, 32, 32), sq, 16, 16, 16, 6);
+    CHECK(sel_gui_pixel(c, 20, 8) == 0x102030u);                       /* the bar above shows the slot background */
+    CHECK(sel_gui_pixel(c, 20, 32) == 0x102030u);                      /* and the bar below */
+    CHECK(sel_gui_pixel(c, 20, 12) == 0x00FF00u && sel_gui_pixel(c, 20, 27) == 0x00FF00u); /* the picture fills rows 12..27 */
+    CHECK(sel_gui_pixel(c, 4, 12) == 0x102030u && sel_gui_pixel(c, 35, 27) == 0x102030u);   /* corners rounded on the picture */
+    CHECK(sel_gui_pixel(c, 4, 20) == 0x00FF00u);                       /* its straight left edge is solid */
     drop(c);
 }
 
@@ -710,6 +739,7 @@ int main(void) {
     test_gradient();
     test_line_mask_image();
     test_blit_image_round();
+    test_blit_image_round_aspect();
     test_scrim_shadow();
     test_scrim_ramp();
     test_shadow_round_card();

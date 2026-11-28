@@ -84,7 +84,11 @@ uint32_t sel_uim_library_item_subtitle(uint32_t kind, const char* sub, uint32_t 
     if (sub == NULL) sub = "";
     switch (kind) {
     case SEL_LIB_ITEM_PLAYLIST:
-        n = snprintf(out, cap, "%s", sub); /* the owner name ("You") */
+        if (strcmp(sub, "Radio") == 0) { /* RADIOLIST-D4F7: a radio list (items.c PART_RADIO) counts stations, not an owner */
+            n = snprintf(out, cap, "Radio" BULLET "%u %s", (unsigned)songs, songs == 1u ? "station" : "stations");
+        } else {
+            n = snprintf(out, cap, "%s", sub); /* the owner name ("You") */
+        }
         break;
     case SEL_LIB_ITEM_ALBUM:
         n = sub[0] != '\0' ? snprintf(out, cap, "Album" BULLET "%s", sub) : snprintf(out, cap, "Album");
@@ -155,14 +159,17 @@ uint32_t sel_uim_relative_time(int64_t now, uint32_t then, char* out, uint32_t c
 }
 
 /* I793: the Your Library sidebar texts and chips (declared in browse.h). */
-static const char* const g_side_chip_name[SEL_UIM_SIDE_CHIPS] = {"Playlists", "Albums", "Artists", "Composers", "Sources", "Local Files", "Formats"};
+static const char* const g_side_chip_name[SEL_UIM_SIDE_CHIPS] = {"Playlists", "Albums", "Artists", "Composers", "Sources", "Local Files", "Formats", "Radio"};
 static const uint32_t g_side_chip_mask[SEL_UIM_SIDE_CHIPS] = {
     SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST), SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM),  SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST),
     SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_COMPOSER), SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_SOURCE), SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_LOCAL),
-    SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_FORMAT)}; /* I1394: Formats is last, so the older chip indexes keep their meaning */
+    SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_FORMAT), /* I1394: Formats and then Radio come last, so the older chip indexes keep their meaning */
+    SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_RADIO)};
 static const char* const g_side_text[SEL_UIM_SIDE_TEXTS] = {
     "Your Library", "Create Playlist", "Expand Library", "Collapse Library", "All", "By You", "Nothing here yet.", "No playlists yet.",
     "Create your first playlist", "Name it, then add songs from your library", "Create playlist"};
+
+/* RADIO-CHIP-D4F7: the radio source; keep in step with PART_RADIO in src/library/db/items.c. */
 
 const char* sel_uim_side_col_name(uint32_t i) {
     static const char* const k_cols[4] = {"Title", "Type", "Date Added", "Played"};
@@ -241,13 +248,14 @@ static uint32_t drill_split(const char* path, char (*part)[96]) {
 }
 
 /* I1440s: the rule moved from the Mac drl_child (I790); the C64 SID kinds go through sel_uim_ds_child. SEL_DRILL_PAGE_ROOT is 1. */
-int sel_uim_drill_child(const char* drill_path, uint32_t drill_page, const char* name, char* out, size_t cap) {
+int sel_uim_drill_child(const char* source, const char* drill_path, uint32_t drill_page, const char* name, char* out, size_t cap) {
     char part[3][96];
     uint32_t np = drill_split(drill_path, part);
     out[0] = '\0';
     if (drill_page == 1u) {
         snprintf(out, cap, "%s", name);
-    } else if (np >= 1u && sel_uim_ds_child(part[0], name, out, cap)) {
+    } else if (np >= 1u && (strcmp(source, "deepsid") == 0 || strcmp(part[0], "year") != 0) && sel_uim_ds_child(part[0], name, out, cap)) {
+        /* DeepSID's compos year lists its events; elsewhere "year" is the I1521c facet (year -> artist), so only deepsid maps it */
     } else if (np == 1u && strcmp(part[0], "formats") == 0) {
         snprintf(out, cap, "format\x1f%s", name);
     } else if (np == 1u && strcmp(part[0], "artists") == 0) {

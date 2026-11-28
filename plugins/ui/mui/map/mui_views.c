@@ -194,6 +194,26 @@ void mui_rating_line(uint32_t cycle_index, char* out, size_t cap) {
     snprintf(out, cap, "RATE %u", (unsigned)(cycle_index > 5u ? 5u : cycle_index));
 }
 
+uint32_t mui_rate_key_line(uint32_t stars, const char* key, char* out, size_t cap) {
+    size_t o;
+    int n = snprintf(out, cap, "RATE %u \"", (unsigned)(stars > 5u ? 5u : stars));
+    if (n <= 0 || key == NULL || (size_t)n >= cap) {
+        return 0u;
+    }
+    for (o = (size_t)n; *key != '\0'; key++) {
+        if (o + 3u >= cap) {
+            return 0u; /* a cut key would rate another song */
+        }
+        if (*key == '"' || *key == '\\') {
+            out[o++] = '\\';
+        }
+        out[o++] = *key;
+    }
+    out[o++] = '"';
+    out[o] = '\0';
+    return (uint32_t)o;
+}
+
 const char* mui_like_line(void) {
     return "LIKE";
 }

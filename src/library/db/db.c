@@ -11,6 +11,7 @@
 #include "../../core/count.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void* g_heap;
@@ -928,6 +929,22 @@ int sel_library_playlist_add_song(sel_library* lib, uint32_t id, const char* key
     return folder_call(lib, &op, NULL);
 }
 
+int sel_library_playlist_named(sel_library* lib, const char* name, uint32_t* id) {
+    sel_library_item* items = (sel_library_item*)malloc(256u * sizeof *items);
+    uint32_t n, i;
+    int found = 0;
+    if (items == NULL) return -1;
+    n = (uint32_t)sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST) | SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_RADIO), 0u, items, 256u, NULL); /* I1558: Radios, Streams are radio rows */
+    for (i = 0; i < n && !found; i++) {
+        if (strcmp(items[i].name, name) == 0) {
+            *id = (uint32_t)strtoul(items[i].key, NULL, 10);
+            found = 1;
+        }
+    }
+    free(items);
+    return found;
+}
+
 int sel_library_playlist_remove_song(sel_library* lib, uint32_t id, uint32_t index) {
     sel_user_op op;
     memset(&op, 0, sizeof op);
@@ -1140,10 +1157,11 @@ int sel_library_history_add(sel_library* lib, const char* key, int64_t at, int s
 }
 
 int sel_library_song_meta_fill(sel_library* lib, const char* key, const char* title, const char* author, const char* album, int32_t year,
-                               int32_t duration_ms) {
+                               int32_t duration_ms, int create) {
     sel_user_op op;
     memset(&op, 0, sizeof op);
     op.op = SEL_USER_META_FILL;
+    op.to = create;
     op.key = key;
     op.name = title;
     op.value = author;

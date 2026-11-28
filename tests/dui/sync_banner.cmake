@@ -88,8 +88,9 @@ if(NOT o0 MATCHES "nagdlg opens 1 done 1\n")
   message(FATAL_ERROR "the dialog must open exactly once per launch:\n${o0}")
 endif()
 # The rows the dialog must list: every source the desktop marks syncable (I814), read from the dump rather than named
-# here, so a new sync source (Aminet, I405) joins the check instead of staying ticked.
-string(REGEX MATCHALL "source_sync [0-9]+ [^ ]+ due=[0-9]+ syncable=1\n" _syncable "${o0}")
+# here, so a new sync source (Aminet, I405) joins the check instead of staying ticked. Only due rows: a source missing its
+# credentials (Jamendo without a client id) stays syncable but is never offered (f7f9cf1d3, SYNC-AGAIN-D4F7).
+string(REGEX MATCHALL "source_sync [0-9]+ [^ ]+ due=1 syncable=1\n" _syncable "${o0}")
 set(want_keys "")
 foreach(line ${_syncable})
   string(REGEX REPLACE "source_sync [0-9]+ ([^ ]+) .*" "\\1" k "${line}")

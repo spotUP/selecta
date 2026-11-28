@@ -1,4 +1,4 @@
-# Source trees of the pinned submodules (third_party/nuade, third_party/libopenmpt).
+# Source trees of the pinned submodules (third_party/nuade, third_party/libopenmpt, third_party/up-mcc).
 #
 # A linked git worktree (agent worktrees under .claude/worktrees) checks out no
 # submodule contents: the directories exist but are empty. Checking the
@@ -33,6 +33,11 @@ function(_sel_submodule_dir VAR REL MARKER)
     endif()
   endif()
   set(${VAR} "${_dir}" CACHE PATH "Source tree of the ${REL} submodule")
+  # UPMCC-RESYNC: a -D${VAR}=<other tree> stays in the cache; once this tree has its own copy, build that one, never a stale outside tree.
+  if(EXISTS "${_own}/${MARKER}" AND NOT "${${VAR}}" STREQUAL "${_own}")
+    message(WARNING "${VAR} pointed at ${${VAR}}; ${REL} is populated here, so using ${_own}")
+    set(${VAR} "${_own}" CACHE PATH "Source tree of the ${REL} submodule" FORCE)
+  endif()
 endfunction()
 
 # Called where a submodule is used (not every build uses both).
@@ -45,3 +50,4 @@ endfunction()
 
 _sel_submodule_dir(SELECTA_NUADE_DIR third_party/nuade cmake/nuade_players.cmake)
 _sel_submodule_dir(SELECTA_OPENMPT_DIR third_party/libopenmpt Makefile)
+_sel_submodule_dir(SELECTA_UPMCC_DIR third_party/up-mcc src/class/mui_aacycle_class.c)

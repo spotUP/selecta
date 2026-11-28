@@ -11,6 +11,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The static player tables positionally set only their leading fields; trailing ones are 0 by design (0 = none), which
+ * -Wextra flags as missing-field-initializers under the m68k GCC 6 build. */
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+
 #ifdef __cplusplus
 extern "C" {
 #endif

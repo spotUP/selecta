@@ -107,6 +107,30 @@ class RoutesTest(unittest.TestCase):
         self.assertEqual(body.decode().split("\t")[0], "hvsc")
         self.assertEqual(pr.make_search({"catalogue_db": db})(Req(), q(q=" "))[0], 400)
 
+    def test_catalogue_file_non_utf8_line(self):
+        # A Latin-1 byte in one exported row (seen on amigrabber: 0xfc) must not lose that row or garble UTF-8 rows.
+        tsv = os.path.join(self.d, "catalogue.tsv")
+        with open(tsv, "wb") as f:
+            f.write(b"modland\tmodland:p/m\xfcller.mod\tm\xfcller\tx\nmodland\tmodland:p/\xc3\xa5.mod\t\xc3\xa5\ty\n")
+        db = os.path.join(self.d, "catalogue.db")
+        self.assertEqual(pr.build_catalogue_file(tsv, db), 2)
+        st, _, body = pr.make_search({"catalogue_db": db})(Req(), q(q="m\u00fcller"))
+        self.assertEqual((st, body.decode()), (200, "modland\tmodland:p/m\u00fcller.mod\tm\u00fcller\tx\n"))
+        self.assertEqual(pr.make_search({"catalogue_db": db})(Req(), q(q="\u00e5"))[0], 200)
+
+    def test_catalogue_file_from_export(self):
+        # The `selecta-cli library export-catalogue` format: source, path, title, author; empty tags stay as fields.
+        tsv = os.path.join(self.d, "catalogue.tsv")
+        with open(tsv, "w", encoding="utf-8") as f:
+            f.write("local\t/Music/x.mod\t\t\nmodland\tmodland:p/purple.xm\tpurple haze\tpurple\n")
+        db = os.path.join(self.d, "catalogue.db")
+        self.assertEqual(pr.build_catalogue_file(tsv, db), 2)
+        out = subprocess.run([sys.executable, pr.__file__, "build-catalogue", tsv, db], capture_output=True, text=True)
+        self.assertEqual((out.returncode, out.stdout), (0, "catalogue_rows=2\n"))
+        self.assertFalse(os.path.exists(db + ".new"))
+        st, _, body = pr.make_search({"catalogue_db": db})(Req(), q(q="purple"))
+        self.assertEqual((st, body), (200, b"modland\tmodland:p/purple.xm\tpurple haze\tpurple\n"))
+
     def test_parse_flattens_and_keeps_demozoo_key_on_pi(self):
         got = {}
         doc = {"results": [{"title": "A\tB", "author": {"name": "X"}}, {"title": "C"}]}
@@ -142,6 +166,7 @@ class RoutesTest(unittest.TestCase):
         start, stop = pr.make_record({"record_dir": self.d})
         start(Req(), q(artist="Jester/Sanity", title="Elysium"))
         self.assertTrue(procs[0].args[-1].endswith("Jester_Sanity - Elysium.flac"))
+        self.assertIn("hw:CARD=STK1160,DEV=0", procs[0].args)  # card name, not an index that moves
         start(Req(), q(artist="B", title="C"))
         self.assertFalse(procs[0].alive)  # a new track ends the last file
         self.assertEqual(stop(Req(), q())[2], b"saved B - C.flac\n")
@@ -199,11 +224,14 @@ class RoutesTest(unittest.TestCase):
 class TvTest(unittest.TestCase):
     def test_pipeline_and_airplay_args(self):
         import amiga_tv
-        args = amiga_tv.ffmpeg_args({"tv_dir": "/t", "tv_audio": "hw:2"})
+        args = amiga_tv.ffmpeg_args({"tv_dir": "/t", "tv_audio": "http://c/a.pcm"})
         self.assertEqual(args[-1], "/t/tv.m3u8")
         self.assertIn("h264_v4l2m2m", args)
-        self.assertEqual(args[args.index("alsa") + 6], "hw:2")
+        self.assertIn("http://127.0.0.1:8090/stream.mjpg", args)  # chains off camserver, never opens /dev/video0
+        self.assertEqual(args[args.index("s16le") + 6], "http://c/a.pcm")
+        self.assertEqual(args[args.index("-hls_segment_type") + 1], "fmp4")
         self.assertEqual(amiga_tv.atv_args({"tv_url": "http://p/tv/tv.m3u8"}, "Den")[-1], "play_url=http://p/tv/tv.m3u8")
+        self.assertIn("/var/lib/selecta-pi/pyatv.conf", amiga_tv.atv_args({"tv_url": "u"}, "Den"))
 
 
 if __name__ == "__main__":

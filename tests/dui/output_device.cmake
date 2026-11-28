@@ -82,3 +82,17 @@ set(KEEP_CFG OFF)
 math(EXPR fx "${bx} - 300")
 dev_run(miss "click ${fx} ${cy}\n")
 dev_expect("${miss}" 2 0 0 "")
+
+# AIRPLAY-MENU-D4F7 (Johan 2026-11-27: the menu drew under the footer and froze the app on the AirPlay button):
+# after the button click the device menu is open as one flat list (step 5, no second menu), and while it stays open
+# the playing song's footer widgets repaint under it each tick and the menu is drawn again on top of them.
+dev_run(held "click ${cx} ${cy}\nwait 2\n")
+if(NOT "${held}" MATCHES "devices menu open=([0-9]+) step=([0-9-]+) top_redraws=([0-9]+)")
+  message(FATAL_ERROR "no 'devices menu' line in:\n${held}")
+endif()
+if(NOT CMAKE_MATCH_1 EQUAL 1 OR NOT CMAKE_MATCH_2 EQUAL 5)
+  message(FATAL_ERROR "device menu open=${CMAKE_MATCH_1} step=${CMAKE_MATCH_2}, expected open=1 step=5 (one flat list) in:\n${held}")
+endif()
+if(CMAKE_MATCH_3 LESS 1)
+  message(FATAL_ERROR "the footer repainted under the open device menu but the menu was never drawn on top again (top_redraws=0) in:\n${held}")
+endif()

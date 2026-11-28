@@ -82,10 +82,10 @@ uint32_t sel_uim_relative_time(int64_t now, uint32_t then, char* out, uint32_t c
 /* I793: the Your Library sidebar texts and chips, one table for the desktop UI (side_lib_draw) and the MUI sidebar
  * (map/mui_sidebar.c). The chips are the kinds a library lists in Spotify's order (I610); each hands the library call a kind mask
  * (I678b). */
-#define SEL_UIM_SIDE_CHIPS 7u /* I1394: Formats added */
+#define SEL_UIM_SIDE_CHIPS 8u /* I1394: Formats added; RADIO-CHIP-D4F7: Radio */
 /* I1166b: the header of column i of the expanded Your Library table: "Title", "Type", "Date Added", "Played"; NULL past 3. */
 const char* sel_uim_side_col_name(uint32_t i);
-const char* sel_uim_side_chip_name(uint32_t i); /* "Playlists", "Albums", "Artists", "Composers", "Sources", "Local Files", "Formats"; NULL past the count */
+const char* sel_uim_side_chip_name(uint32_t i); /* "Playlists", "Albums", "Artists", "Composers", "Sources", "Local Files", "Formats", "Radio"; NULL past the count */
 uint32_t sel_uim_side_chip_mask(uint32_t i);    /* the SEL_LIB_ITEM_BIT mask of chip i, 0 past the count */
 typedef enum sel_uim_side_text {
     SEL_UIM_SIDE_TITLE = 0,  /* "Your Library" */
@@ -107,9 +107,9 @@ const char* sel_uim_side_empty(uint32_t chip, uint32_t n, int bitmap);
 /* I627, I678d: whether the "Create your first playlist" card shows: chip All or Playlists, no filter, no playlist row in the list, not the bitmap tier. */
 int sel_uim_side_card_shown(uint32_t chip, int filtered, uint32_t playlist_rows, int bitmap);
 
-/* I1440s: the drill path one click on drill group row `name` opens ("kind US name"), from the open page's drill path and SEL_DRILL_PAGE_* (the
- * rule the Mac drill page used, shared with the MUI). 1 and `out` set, 0 and "" when the row is a leaf. */
-int sel_uim_drill_child(const char* drill_path, uint32_t drill_page, const char* name, char* out, size_t cap);
+/* I1440s: the drill path one click on drill group row `name` opens ("kind US name"), from the page's source id, drill path and SEL_DRILL_PAGE_*
+ * (the rule the Mac drill page used, shared with the MUI). 1 and `out` set, 0 and "" when the row is a leaf. */
+int sel_uim_drill_child(const char* source, const char* drill_path, uint32_t drill_page, const char* name, char* out, size_t cap);
 /* I1440s: the text of a drill group row: a DeepSID folder path shows its leaf, the rest as given. */
 void sel_uim_drill_row_label(const char* drill_path, const char* name, char* out, size_t cap);
 

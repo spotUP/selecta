@@ -355,7 +355,7 @@ enum {
 };
 
 /* Schema version this build writes (PRAGMA user_version after migration). */
-#define SEL_LIB_SCHEMA_VERSION 30
+#define SEL_LIB_SCHEMA_VERSION 31
 /* I625a8e: file name of the prebuilt empty database (tools/library_template_bake.c). sel_library_open copies it, from the directory
  * of the database path, when that database does not exist, instead of running the 65 DDL statements of SCHEMA_FINAL. */
 #define SEL_LIBTEMPLATE_NAME "library-template.db"
@@ -417,9 +417,10 @@ unsigned sel_library_cache_trim(sel_library* lib, uint32_t budget, struct sel_ca
 int sel_library_history_add(sel_library* lib, const char* key, int64_t at, int skipped);
 /* I1314a: fills the empty title (name), author (artist) and duration_ms of the song's row from what its player reported when it
  * played (a scan that described the song by signature left them empty). Fields with a value stay. 2 = the row changed, 1 = nothing to
- * fill, 0 = failed. NULL, "" or 0 skips a field. I1443: album and year fill the same way (a SID file's group and release year). */
+ * fill, 0 = failed. NULL, "" or 0 skips a field. I1443: album and year fill the same way (a SID file's group and release year).
+ * create 1 (YTTITLE-D4F7, online site keys): a key with no songs row gets one first, so the title is kept for every list. */
 int sel_library_song_meta_fill(sel_library* lib, const char* key, const char* title, const char* author, const char* album, int32_t year,
-                               int32_t duration_ms);
+                               int32_t duration_ms, int create);
 int sel_library_like(sel_library* lib, const char* key, int64_t at);
 /* I306: takes the like back (1 on success, also when the song was not liked). sel_library_liked: 1 when `key` is liked. */
 int sel_library_unlike(sel_library* lib, const char* key, int64_t at);
@@ -558,6 +559,9 @@ void sel_library_ui_wait_check(const char* what, uint32_t id); /* id 0xFFFFFFFF:
 /* I829: 1 while a job or another caller holds the library (a request now would wait or, in nowait mode, be deferred). */
 int sel_library_busy(sel_library* lib);
 int sel_library_playlist_add(sel_library* lib, const char* name, uint32_t folder, const char* keys_nl, uint32_t* out_id);
+/* The id of the saved playlist named `name` among the first 256 Your Library playlists (STREAM_ADD's "Streams", the Radios
+ * list). 1 with *id set, 0 when there is none, -1 out of memory. */
+int sel_library_playlist_named(sel_library* lib, const char* name, uint32_t* id);
 int sel_library_folder_counts(sel_library* lib, uint32_t* folders, uint32_t* in_folders, uint32_t* playlists, uint32_t* entries);
 /* Fills `out` per the SEL_USER_FOLDER_PLAYLISTS / PLAYLIST_KEYS / FOLDER_TREE formats; *count = rows found. */
 int sel_library_folder_playlists(sel_library* lib, uint32_t folder, char* out, uint32_t cap, uint32_t* count);
@@ -812,6 +816,10 @@ int sel_library_composer_list(sel_library* lib, sel_composer_list_fn fn, void* c
  * (SEL_LIB_ITEM_BIT), ordered pinned first, then by kind and name. Fills out[0..max) from row `offset` and returns the rows
  * written (-1: failed); *total (when not NULL) is the row count of the whole list, so a caller pages with a window. */
 int sel_library_items(sel_library* lib, uint32_t kind_mask, uint32_t offset, sel_library_item* out, uint32_t max, uint32_t* total);
+/* I1551: the same list kept to the rows whose name holds `match` (ASCII case-insensitive; NULL or "" keeps every row) before the
+ * offset and the limit, so a filter finds a row past the first `max` of a big kind (36k artists); *total counts the matches. */
+int sel_library_items_match(sel_library* lib, uint32_t kind_mask, uint32_t offset, sel_library_item* out, uint32_t max, uint32_t* total,
+                            const char* match);
 
 /* I678f: one list of the collection page of item (kind, key) (SEL_COLL_*): calls `fn(ctx, f)` with the five column texts per row, valid
  * only during the call. Returns the rows, -1 on a library error. */
@@ -829,7 +837,7 @@ int sel_library_drill_random(sel_library* lib, const char* source, const char* f
                              uint32_t want, char* out, size_t cap);
 
 /* Every song format of the catalogue with its song count (I615c), most songs first: calls `fn(ctx, format, songs)` each. Returns the
- * number of formats, or -1 without a library. */
+ * number of formats; negative on failure: -1 without a library or reply, else minus the SQLite result code (I1556). */
 typedef void (*sel_format_list_fn)(void* ctx, const char* format, uint32_t songs);
 int sel_library_format_list(sel_library* lib, sel_format_list_fn fn, void* ctx);
 /* I1522-PARTY: the demo parties of the library (SEL_PARTY_LIST), at most `max` rows (0: all), most songs first; year "" when unknown. Rows streamed. */
@@ -885,6 +893,20 @@ int sel_library_similar(sel_library* lib, const char* song_key, sel_similar_row_
  * is a candidate. Writes the queue form of the pick (plain path for a local song, the key otherwise) to `out`.
  * Returns 1 with a pick, 0 when there is none. */
 int sel_library_radio_next(sel_library* lib, const char* seed, uint32_t draw, const char* avoid, char* out, size_t cap);
+
+/* Radio stations (I1397, radio.c): the one station table every UI lists under Radios, Modules.pl Radio first. A station is
+ * a name and its stream URL (a .pls / .m3u list URL stays as written and is resolved when it plays). */
+typedef struct sel_radio_station {
+    const char* name;
+    const char* url;
+} sel_radio_station;
+const sel_radio_station* sel_radio_stations(uint32_t* count);
+/* The title of a stream URL with no songs row: its station name, else the URL host; 0 when `url` is no stream URL (RADIOLIST-D4F7). */
+int sel_radio_stream_title(const char* url, char* out, size_t cap);
+/* Creates the saved playlist "Radios" holding every station URL of the table, in table order, when the library has no
+ * playlist of that name; an existing one is left as the user keeps it. Returns SEL_FOLDER_OK (also when it existed),
+ * a folder error, or -1 out of memory. */
+int sel_library_radios_seed(sel_library* lib);
 
 /* Duplicates (I184, T86): groups of songs with the same md5 across sources. Hashes the local songs that have no
  * md5 yet, then calls `fn` once per group with the md5, the member count and the best key (D-M3-14: local >
