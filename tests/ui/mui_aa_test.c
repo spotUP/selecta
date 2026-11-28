@@ -962,18 +962,18 @@ static void test_list_rows(void) {
           "row_at");
     { /* I1542: the row action strip; five icons right-aligned at 300, each icon owns half the gap on both sides */
         up_list_t s0;
-        mui_aa_list_act_t a, s0a;
+        mui_aa_list_act_t act, s0a;
         int x4, x0, half;
-        mui_aa_list_act_metrics(13, 256, &a);
-        x4 = mui_aa_list_act_x(&a, 300, 5, 4), x0 = mui_aa_list_act_x(&a, 300, 5, 0), half = a.gap / 2;
-        CHECK(a.px > 0 && a.h > 0 && a.h <= m.row_h - 2, "act box %dx%d in row %d", a.px, a.h, m.row_h);
-        CHECK(x4 == 300 - a.px && x0 == 300 - 5 * a.px - 4 * a.gap, "act x %d %d", x0, x4);
-        CHECK(mui_aa_list_act_at(&a, 300, 5, x0) == 0 && mui_aa_list_act_at(&a, 300, 5, x4 + a.px - 1) == 4 &&
-                  mui_aa_list_act_at(&a, 300, 5, mui_aa_list_act_x(&a, 300, 5, 2) + a.px / 2) == 2,
+        mui_aa_list_act_metrics(13, 256, &act);
+        x4 = mui_aa_list_act_x(&act, 300, 5, 4), x0 = mui_aa_list_act_x(&act, 300, 5, 0), half = act.gap / 2;
+        CHECK(act.px > 0 && act.h > 0 && act.h <= m.row_h - 2, "act box %dx%d in row %d", act.px, act.h, m.row_h);
+        CHECK(x4 == 300 - act.px && x0 == 300 - 5 * act.px - 4 * act.gap, "act x %d %d", x0, x4);
+        CHECK(mui_aa_list_act_at(&act, 300, 5, x0) == 0 && mui_aa_list_act_at(&act, 300, 5, x4 + act.px - 1) == 4 &&
+                  mui_aa_list_act_at(&act, 300, 5, mui_aa_list_act_x(&act, 300, 5, 2) + act.px / 2) == 2,
               "act at icons");
-        CHECK(mui_aa_list_act_at(&a, 300, 5, x0 - half - 1) == -1 && mui_aa_list_act_at(&a, 300, 5, 300 + half) == -1 && mui_aa_list_act_at(&a, 300, 0, 299) == -1,
+        CHECK(mui_aa_list_act_at(&act, 300, 5, x0 - half - 1) == -1 && mui_aa_list_act_at(&act, 300, 5, 300 + half) == -1 && mui_aa_list_act_at(&act, 300, 0, 299) == -1,
               "act at outside the strip");
-        CHECK(mui_aa_list_act_at(&a, 300, 5, mui_aa_list_act_x(&a, 300, 5, 1) - 1) == (half >= 1 ? 1 : 0), "gap left half goes to the next icon");
+        CHECK(mui_aa_list_act_at(&act, 300, 5, mui_aa_list_act_x(&act, 300, 5, 1) - 1) == (half >= 1 ? 1 : 0), "gap left half goes to the next icon");
         up_list_metrics(0, 256, &s0);
         mui_aa_list_act_metrics(0, 256, &s0a);
         CHECK(s0a.h <= s0.row_h - 2 && s0a.px > 0, "S tier act box %dx%d in row %d", s0a.px, s0a.h, s0.row_h);
