@@ -59,6 +59,60 @@ static int origin_owned(sqlite3* db, const char* online) {
     return owned;
 }
 
+/* I1443 (Johan 2026-11-27 "Copy credits over"): an HVSC song also lives as the Modland mirror row
+ * modland:pub/modules/HVSC/<path>. The credits an HVSC sync fills (artist, album = releasing group, year; sync_services.c fill_row)
+ * are copied onto that mirror row, and a Modland row written later takes them from its hvsc twin, so the order of the two syncs
+ * does not matter. Only empty fields are filled; a value the mirror row already has stays. Returns the SQLite code; *st is
+ * prepared on first use (2 MB tier heap, I577). */
+#define SEL_MODLAND_HVSC "pub/modules/HVSC/"
+static int copy_hvsc_credits(sqlite3* db, sqlite3_stmt** st, const sel_scan_row* r) {
+    char dst[1200];
+    char src[1200];
+    int rc;
+
+    if (strcmp(r->source, "hvsc") == 0) {
+        snprintf(dst, sizeof dst, "modland:" SEL_MODLAND_HVSC "%s", r->path);
+        snprintf(src, sizeof src, "hvsc:%s", r->path);
+    } else if (strcmp(r->source, "modland") == 0 && strncmp(r->path, SEL_MODLAND_HVSC, sizeof SEL_MODLAND_HVSC - 1u) == 0) {
+        snprintf(dst, sizeof dst, "modland:%s", r->path);
+        snprintf(src, sizeof src, "hvsc:%s", r->path + sizeof SEL_MODLAND_HVSC - 1u);
+    } else {
+        return SQLITE_OK;
+    }
+    if (*st == NULL) {
+        rc = sqlite3_prepare_v2(db,
+                                "UPDATE songs SET"
+                                " artist=COALESCE(NULLIF(artist, ''), (SELECT NULLIF(artist, '') FROM songs WHERE key=?2)),"
+                                " album=COALESCE(NULLIF(album, ''), (SELECT NULLIF(album, '') FROM songs WHERE key=?2)),"
+                                " year=COALESCE(NULLIF(year, 0), (SELECT NULLIF(year, 0) FROM songs WHERE key=?2))"
+                                " WHERE key=?1 AND (COALESCE(artist, '') = '' OR COALESCE(album, '') = '' OR COALESCE(year, 0) = 0)"
+                                " AND EXISTS (SELECT 1 FROM songs WHERE key=?2)",
+                                -1, st, NULL);
+        if (rc != SQLITE_OK) return rc;
+    }
+    sqlite3_reset(*st);
+    sqlite3_bind_text(*st, 1, dst, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(*st, 2, src, -1, SQLITE_TRANSIENT);
+    rc = sqlite3_step(*st);
+    if (rc != SQLITE_DONE) return rc;
+    if (strcmp(r->source, "hvsc") == 0 && sqlite3_changes(db) > 0) {
+        /* the mirror row's composer row follows its (maybe just filled) artist; a modland row is tagged by the caller */
+        sqlite3_stmt* sa = NULL;
+        char artist[512];
+
+        artist[0] = '\0';
+        rc = sqlite3_prepare_v2(db, "SELECT artist FROM songs WHERE key=?1", -1, &sa, NULL);
+        if (rc != SQLITE_OK) return rc;
+        sqlite3_bind_text(sa, 1, dst, -1, SQLITE_STATIC);
+        if (sqlite3_step(sa) == SQLITE_ROW && sqlite3_column_type(sa, 0) == SQLITE_TEXT) {
+            snprintf(artist, sizeof artist, "%s", (const char*)sqlite3_column_text(sa, 0));
+        }
+        sqlite3_finalize(sa);
+        return sel_library_tag_composer(db, dst, artist);
+    }
+    return SQLITE_OK;
+}
+
 void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_message* reply) {
     sqlite3_stmt* sf = NULL;
     sqlite3_stmt* ss = NULL;
@@ -66,6 +120,7 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
     sqlite3_stmt* sd = NULL; /* drops the artwork of the album a retag emptied */
     sqlite3_stmt* sd2 = NULL; /* then the albums row itself (second statement of SEL_SQL_ALBUM_DROP) */
     sqlite3_stmt* sc = NULL; /* drops the row's chip.* stickers (I1521a-CHIPSTALE) */
+    sqlite3_stmt* sh = NULL; /* I1443: HVSC credits onto the Modland mirror row (copy_hvsc_credits) */
     const char* drop_tail = NULL;
     sel_dup_stmts dup = {0}; /* I1094b: prepared once for the whole batch */
     int rc;
@@ -150,6 +205,10 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
         if (rc != SQLITE_DONE) {
             break;
         }
+        rc = copy_hvsc_credits(lib->db, &sh, r);
+        if (rc != SQLITE_OK) {
+            break;
+        }
         if (had_album && (strcmp(old_album, r->album ? r->album : "") != 0 ||
                           strcmp(old_artist, r->artist ? r->artist : "") != 0)) {
             /* The song moved off its album (a retag): drop the albums row it emptied, with its artwork. The drop statements are
@@ -209,6 +268,7 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
     sqlite3_finalize(ss);
     sqlite3_finalize(so);
     sqlite3_finalize(sc);
+    sqlite3_finalize(sh);
     sel_dup_stmts_close(&dup);
     sqlite3_finalize(sd);
     sqlite3_finalize(sd2);

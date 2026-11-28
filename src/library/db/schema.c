@@ -366,11 +366,16 @@ static const char SCHEMA_V30[] = "DROP INDEX IF EXISTS songs_source_chip;"
                                  "ALTER TABLE songs DROP COLUMN chip;"
                                  "CREATE INDEX IF NOT EXISTS stickers_name ON stickers(name);";
 
+/* I1443: the HVSC sync writes C64 artist, group and year from the server credits file (I1443b) only when it runs, and a library synced before
+ * that waits library.sync_stale_days (30) for the next offer, so its DEMOS songs stay Unknown. Forget the last HVSC sync time once so the
+ * sync is offered on the next launch. Data only: SCHEMA_FINAL is unchanged. */
+static const char SCHEMA_V31[] = "DELETE FROM meta WHERE key = 'sync.hvsc';";
+
 /* DRIFT GUARD: every entry added here must be mirrored in SCHEMA_FINAL (below); ctest library-schema-final fails otherwise. */
 static const char* const g_migrations[] = {SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6,
                                            SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
                                            SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18,
-                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30};
+                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31};
 
 #define MIGRATION_COUNT ((int)(sizeof g_migrations / sizeof g_migrations[0]))
 
