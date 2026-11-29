@@ -115,6 +115,30 @@ int main(int argc, char** argv) {
     check(scalar(db, "SELECT count(*) FROM meta WHERE key = 'sync.hvsc'") == 0, "v31: HVSC sync time forgotten");
     check(scalar(db, "SELECT count(*) FROM meta WHERE key = 'sync.modland'") == 1, "v31: other sync times stay");
 
+    /* I1389-8C4F: playlist rows titled "ftp.modland.com" instead of song and author. v32 re-keys entries a pre-I1300 import left as
+     * raw known-host URLs, so they join their songs rows again; other entries keep their key. */
+    check(sqlite3_exec(db,
+                       "INSERT INTO playlists(id, name) VALUES(77, 'Anathema - Hilargo');"
+                       "INSERT INTO songs(key, source, path, name, artist) VALUES"
+                       "('modland:pub/modules/Protracker/M-Litz/chakraverity.mod','modland','pub/modules/Protracker/M-Litz/chakraverity.mod','chakraverity','M-Litz');"
+                       "INSERT INTO playlist_entries(playlist_id, pos, key) VALUES"
+                       "(77,0,'http://ftp.modland.com/pub/modules/Protracker/M-Litz/chakraverity.mod'),"
+                       "(77,1,'http://hvsc.c64.org/download/C64Music/MUSICIANS/L/LMan/Deep%20Kiss.sid'),"
+                       "(77,2,'https://www.modules.pl/modules/xtd/XTD_-_Reassurance.zip'),"
+                       "(77,3,'local:/music/a.mod');"
+                       "PRAGMA user_version=31;",
+                       NULL, NULL, NULL) == SQLITE_OK,
+          "seed v31 playlist with URL entries");
+    check(sel_schema_migrate(db, host) == 1, "v31 migrate succeeds");
+    check(scalar(db, "SELECT count(*) FROM playlist_entries pe JOIN songs s ON s.key = pe.key"
+                     " WHERE pe.playlist_id = 77 AND pe.pos = 0 AND s.name = 'chakraverity' AND s.artist = 'M-Litz'") == 1,
+          "v32: modland URL entry joins its song (title + author)");
+    check(scalar(db, "SELECT count(*) FROM playlist_entries WHERE playlist_id = 77 AND pos = 1"
+                     " AND key = 'hvsc:MUSICIANS/L/LMan/Deep Kiss.sid'") == 1, "v32: HVSC URL entry gets its hvsc key, percent decoded");
+    check(scalar(db, "SELECT count(*) FROM playlist_entries WHERE playlist_id = 77 AND key IN"
+                     " ('https://www.modules.pl/modules/xtd/XTD_-_Reassurance.zip','local:/music/a.mod')") == 2,
+          "v32: unknown-host URL and local entries keep their key");
+
     sqlite3_close(db);
     remove(path);
     if (fails == 0) {

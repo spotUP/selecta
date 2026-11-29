@@ -5,11 +5,13 @@
  * (user_version 0) is created from SCHEMA_FINAL alone (I625a8c), and the ctest library-schema-final fails when the two differ. */
 #include "schema.h"
 #include "db_internal.h"
+#include "../song_key.h"
 
 #include <sqlite3.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 static const char SCHEMA_V1[] =
     "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;"
@@ -371,11 +373,18 @@ static const char SCHEMA_V30[] = "DROP INDEX IF EXISTS songs_source_chip;"
  * sync is offered on the next launch. Data only: SCHEMA_FINAL is unchanged. */
 static const char SCHEMA_V31[] = "DELETE FROM meta WHERE key = 'sync.hvsc';";
 
+/* I1389-8C4F: playlist entries written before I1300 (fa0f01639, 2026-11-10: Hippo .prg sync, lazy open, PLAYLIST_IMPORT) kept the raw
+ * URL (`http://ftp.modland.com/pub/modules/...`, `http://hvsc.c64.org/download/C64Music/...`). Such a key joins no songs row, so every
+ * UI titled the row with the URL host ("ftp.modland.com", sel_radio_stream_title) instead of song and author, and a filled Hippo
+ * playlist is never refilled. The step is C (rekey_url_entries, run by migration_apply): the URL is mapped by the one mapper,
+ * sel_song_key_of_url, percent decoding included. Data only: SCHEMA_FINAL is unchanged. */
+static const char SCHEMA_V32[] = "";
+
 /* DRIFT GUARD: every entry added here must be mirrored in SCHEMA_FINAL (below); ctest library-schema-final fails otherwise. */
 static const char* const g_migrations[] = {SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6,
                                            SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
                                            SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18,
-                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31};
+                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32};
 
 #define MIGRATION_COUNT ((int)(sizeof g_migrations / sizeof g_migrations[0]))
 
@@ -436,7 +445,34 @@ static int has_dup_columns(sqlite3* db) {
 }
 
 /* One migration's statements (v18 also recomputes the duplicate groups); the caller owns the transaction. */
+/* V32: every playlist entry keyed by a known-host URL gets its source key (SCHEMA_V32). */
+static int rekey_url_entries(sqlite3* db) {
+    sqlite3_stmt* sel = NULL;
+    sqlite3_stmt* upd = NULL;
+    int rc = sqlite3_prepare_v2(db,
+                                "SELECT playlist_id, pos, key FROM playlist_entries WHERE key LIKE 'http%://ftp.modland.com/%'"
+                                " OR key LIKE 'ftp://ftp.modland.com/%' OR key LIKE 'http%://hvsc.c64.org/download/C64Music/%'",
+                                -1, &sel, NULL);
+
+    if (rc == SQLITE_OK) rc = sqlite3_prepare_v2(db, "UPDATE playlist_entries SET key=?3 WHERE playlist_id=?1 AND pos=?2", -1, &upd, NULL);
+    while (rc == SQLITE_OK && sqlite3_step(sel) == SQLITE_ROW) {
+        char key[SEL_SONG_KEY_MAX];
+        const char* url = (const char*)sqlite3_column_text(sel, 2);
+
+        if (url == NULL || !sel_song_key_of_url(url, key, sizeof key) || strcmp(key, url) == 0) continue;
+        sqlite3_reset(upd);
+        sqlite3_bind_int64(upd, 1, sqlite3_column_int64(sel, 0));
+        sqlite3_bind_int64(upd, 2, sqlite3_column_int64(sel, 1));
+        sqlite3_bind_text(upd, 3, key, -1, SQLITE_TRANSIENT);
+        if (sqlite3_step(upd) != SQLITE_DONE) rc = SQLITE_ERROR;
+    }
+    sqlite3_finalize(sel);
+    sqlite3_finalize(upd);
+    return rc == SQLITE_OK;
+}
+
 static int migration_apply(sqlite3* db, int index) {
+    if (index + 1 == 32) return rekey_url_entries(db);
     if (index + 1 == 18 && !has_dup_columns(db) && sqlite3_exec(db, SCHEMA_V18_COLUMNS, NULL, NULL, NULL) != SQLITE_OK) return 0;
     return sqlite3_exec(db, g_migrations[index], NULL, NULL, NULL) == SQLITE_OK && (index + 1 != 18 || sel_dup_rebuild(db) == SQLITE_OK);
 }
