@@ -200,6 +200,7 @@ static int mx_search(const sel_host* host, const char* query, sel_search_sink* o
         (body = curlsite_get(url, BODY_MAX)) == NULL) {
         return -1;
     }
+    curlsite_json_compact(body); /* 2026-11-30: the API answers pretty-printed JSON (`"key": "`) */
     rows = mx_rows(body, out);
     free(body);
     return rows;

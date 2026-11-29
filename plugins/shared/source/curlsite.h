@@ -13,6 +13,8 @@ char* curlsite_get(const char* url, size_t cap);
 int curlsite_pct(const char* s, char* out, size_t n);
 /* JSON string at s (after the opening quote) into dst; decodes \uXXXX (BMP) to UTF-8, \/ and \" . Returns the pointer past the closing quote. */
 const char* curlsite_json_text(const char* s, char* dst, size_t n);
+/* In place: drops whitespace outside JSON strings, so strstr scans for `"key":"` match pretty-printed answers too. */
+void curlsite_json_compact(char* s);
 /* In place: HTML entities (&amp; &lt; &gt; &quot; &#39; &#NN; &#xNN;) decoded to UTF-8, control characters to spaces, ends trimmed. */
 void curlsite_html_text(char* s);
 #endif
