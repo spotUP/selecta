@@ -9,7 +9,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef SEL_PLUGIN_MANIFEST
+/* The Amiga manifest has no engine to walk the song tables with: it decides on the magic and gt_engine.cpp's size
+ * bounds (4 + 3 * MAX_STR(32) + 8 .. 1 MiB); the module's open() validates the rest. */
+static int gtsong_probe(const uint8_t* d, size_t n) {
+    if (n < 4u + 3u * 32u + 8u || n > (size_t)1u << 20) {
+        return 0;
+    }
+    return memcmp(d, "GTS!", 4) == 0 || memcmp(d, "GTS2", 4) == 0 || memcmp(d, "GTS3", 4) == 0 ||
+           memcmp(d, "GTS4", 4) == 0 || memcmp(d, "GTS5", 4) == 0;
+}
+#else
 int gtsong_probe(const uint8_t* data, size_t size);
+#endif
 
 int goattracker_probe(const uint8_t* data, size_t size, const char* name) {
     (void)name;

@@ -34,7 +34,8 @@ struct mxtxr {
   uint32_t ms = 0;
 };
 
-int mxtxr_probe(const uint8_t* d, uint32_t n) { return n >= 10 && std::memcmp(d, "MXTX", 4) == 0; }
+/* defined in probe.c: the Amiga manifest links only probe.c, so the signature check lives there */
+int mxtxr_probe(const uint8_t* d, uint32_t n);
 
 struct mxtxr* mxtxr_open(const uint8_t* data, uint32_t size, const char* path) {
   if (!mxtxr_probe(data, size)) return nullptr;

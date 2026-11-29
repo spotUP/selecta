@@ -15,13 +15,8 @@ struct spu {
 };
 
 // 1 when the head of the file looks like an SPU log (the engine's open() checks the rest).
-int spu_probe(const uint8_t* d, uint32_t n) {
-  const size_t log = 0x80000 + 0x200;
-  if (n < log + 8 + 12) return 0;
-  const uint32_t a = le32(d + log), b = le32(d + log + 4);
-  if (a == 44100) return b > 0 && log + 8 + static_cast<uint64_t>(b) * 12 <= n;
-  return b <= a && a <= 4u * 3600 * 44100;
-}
+/* defined in probe.c: the Amiga manifest links only probe.c, so the signature check lives there */
+int spu_probe(const uint8_t* d, uint32_t n);
 
 struct spu* spu_open(const uint8_t* data, uint32_t size) {
   if (!spu_probe(data, size)) return nullptr;

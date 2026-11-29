@@ -28,9 +28,8 @@ struct wsrr {
 
 static const uint32_t kScanRate = 44100;
 
-int wsrr_probe(const uint8_t* data, uint32_t size) {
-  return size >= 0x10000u && (size & 0xFFFFu) == 0 && size <= (64u << 20) && memcmp(data + size - 0x20, "WSRF", 4) == 0;
-}
+/* defined in probe.c: the Amiga manifest links only probe.c, so the signature check lives there */
+int wsrr_probe(const uint8_t* data, uint32_t size);
 
 static std::vector<uint8_t> g_file;
 

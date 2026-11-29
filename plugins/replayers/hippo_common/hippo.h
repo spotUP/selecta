@@ -65,8 +65,22 @@ typedef struct hp_player {
     uint8_t d[4];          /* HP_ARG_* for d1..d4 */
 } hp_player;
 
-/* Static manifest tags (NAME..MEMORY); returns how many were written. Shared by the manifest unit and the adapter. */
-size_t hp_static_hooks(const hp_player* p, sel_tag* t);
+/* Static manifest tags (NAME..MEMORY); returns how many were written. Shared by the manifest unit and the adapter.
+ * static inline (the hn_probe.h pattern): the Amiga manifest links only probe.c, hippo.c lives in the LoadSeg module. */
+static inline size_t hp_static_hooks(const hp_player* p, sel_tag* t) {
+    static const uint32_t tags[8] = {SEL_RP_NAME, SEL_RP_VERSION, SEL_RP_KIND, SEL_RP_EXTENSIONS,
+                                     SEL_RP_PROBE, SEL_RP_MIN_CPU, SEL_RP_PRIORITY, SEL_RP_MEMORY};
+    const uintptr_t values[8] = {(uintptr_t)p->id, 0x00010000, SEL_RP_KIND_HW, (uintptr_t)p->extensions,
+                                 SEL_TAG_FN(p->probe), 68000,
+                                 10, /* the native player outranks nuade on Amiga (design section 3) */
+                                 p->memory};
+    size_t i;
+    for (i = 0; i < 8u; i++) {
+        t[i].tag = tags[i];
+        t[i].value = values[i];
+    }
+    return 8u;
+}
 /* The module-side plugin entry: `code` is the assembled replayer blob. */
 const sel_tag* hp_entry(const hp_player* p, uint8_t* code, uint32_t code_size);
 
