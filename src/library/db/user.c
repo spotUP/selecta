@@ -1064,7 +1064,9 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
                     const char* origin = (const char*)sqlite3_column_text(st, 9);
                     char url[1024];
                     /* I1553: a song with no origin sticker (played straight from its source) links its own page */
-                    if ((origin != NULL && sel_song_url_of_key(origin, url, sizeof url)) || sel_song_url_of_key(op->key, url, sizeof url)) {
+                    /* a local song's url is its file path, never an Online Link: public http(s) pages only */
+                    if (((origin != NULL && sel_song_url_of_key(origin, url, sizeof url)) || sel_song_url_of_key(op->key, url, sizeof url)) &&
+                        strncmp(url, "http", 4) == 0) {
                         rows += (int64_t)panel_put(op->out, op->out_cap, &used, "Online Link", url);
                     }
                 }
