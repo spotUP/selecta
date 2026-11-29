@@ -2736,6 +2736,21 @@ static int find_free_slot(const sel_engine* e, uint32_t* idx) {
     return 0;
 }
 
+/* 8c4f: guarded replayer calls live in their own small frames, so the
+ * setjmp in SEL_SEG_GUARDED never shares a frame with a big function's
+ * locals (gcc -Wclobbered on m68k). Results go through memory, not locals. */
+static void seg_render(sel_rp_render_fn fn, void* st, int16_t* out, uint32_t frames, uint32_t* got) {
+    SEL_SEG_GUARDED(*got = fn(st, out, frames), *got = 0); /* abort() ends the song */
+}
+static int seg_tick(sel_rp_tick_fn fn, void* st, sel_tick_result* r) {
+    volatile int ok = 1;
+    SEL_SEG_GUARDED(fn(st, r), (memset(r, 0, sizeof *r), r->flags = SEL_TICK_ENDED, ok = 0));
+    return ok;
+}
+static void seg_open(sel_rp_open_fn fn, const sel_song_source* src, const sel_host* host, sel_rp_info* info, void** st) {
+    SEL_SEG_GUARDED(*st = fn(src, host, info), *st = NULL); /* abort() fails the open */
+}
+
 /* Restart-and-skip (design: Seek): the fresh instance runs its ticks through the
  * scheduler without mixing until `target` frames have passed. The voice path is
  * deterministic, so the voices end up where a full render would have left them.
@@ -2751,7 +2766,7 @@ static uint32_t skip_frames(sel_slot* sl, uint32_t target) {
         while (sl->song_frames < target && !sl->ended) {
             uint32_t want = target - sl->song_frames < 512u ? target - sl->song_frames : 512u;
             uint32_t got;
-            SEL_SEG_GUARDED(got = sl->rp_render(sl->rp_state, scratch, want), got = 0); /* 8c4f: abort() ends the song */
+            seg_render(sl->rp_render, sl->rp_state, scratch, want, &got);
             sl->song_frames += got;
             if (got < want) {
                 sl->ended = 1;
@@ -2763,7 +2778,7 @@ static uint32_t skip_frames(sel_slot* sl, uint32_t target) {
         uint32_t n;
         if (sl->frames_left == 0) {
             sel_tick_result r;
-            SEL_SEG_GUARDED(sl->rp_tick(sl->rp_state, &r), (memset(&r, 0, sizeof r), r.flags = SEL_TICK_ENDED, sl->ended = 1)); /* 8c4f */
+            if (!seg_tick(sl->rp_tick, sl->rp_state, &r)) sl->ended = 1; /* 8c4f */
             sl->ticks++;
             sl->frames_left = sel_scheduler_frames(&sl->sched, r.length);
             if (r.flags & (SEL_TICK_ENDED | SEL_TICK_LOOPED)) {
@@ -3592,7 +3607,7 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
     memset(&sl->rp_info, 0, sizeof sl->rp_info);
     {
         uint32_t t0 = e->host->clock_ms(e->host);
-        SEL_SEG_GUARDED(sl->rp_state = open(&src, &e->rp_host, &sl->rp_info), sl->rp_state = NULL); /* 8c4f: abort() fails the open */
+        seg_open(open, &src, &e->rp_host, &sl->rp_info, &sl->rp_state); /* 8c4f */
         t0 = e->host->clock_ms(e->host) - t0;
         if (t0 > e->open_rp_ms_max) e->open_rp_ms_max = t0;
     }
@@ -15279,7 +15294,7 @@ static uint32_t render_slot(sel_engine* e, sel_slot* sl, int16_t* stereo, uint32
         while (sl->rp_render != NULL && done < frames && !sl->ended) {
             uint32_t want = frames - done;
             uint32_t got;
-            SEL_SEG_GUARDED(got = sl->rp_render(sl->rp_state, stereo + (size_t)done * 2u, want), got = 0); /* 8c4f: abort() ends the song */
+            seg_render(sl->rp_render, sl->rp_state, stereo + (size_t)done * 2u, want, &got);
             sl->rp_render_calls++;
             sl->rendered_frames += got;
             sl->song_frames += got;
@@ -15299,7 +15314,7 @@ static uint32_t render_slot(sel_engine* e, sel_slot* sl, int16_t* stereo, uint32
             uint32_t n;
             if (sl->frames_left == 0) {
                 sel_tick_result r;
-                SEL_SEG_GUARDED(sl->rp_tick(sl->rp_state, &r), (memset(&r, 0, sizeof r), r.flags = SEL_TICK_ENDED, sl->ended = 1)); /* 8c4f */
+                if (!seg_tick(sl->rp_tick, sl->rp_state, &r)) sl->ended = 1; /* 8c4f */
                 sl->ticks++;
                 sample_position(sl); /* a voice replayer's order and row, once per tick (I282) */
                 sl->frames_left = sel_scheduler_frames(&sl->sched, r.length);
