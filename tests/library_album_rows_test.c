@@ -149,10 +149,13 @@ int main(void) {
 
     /* Migration: an old v9 database (no trigger, no history.format) with tagged songs gets its albums backfilled. */
     /* Every migration above v9 that is not idempotent has to be undone too, or its replay fails: v18 adds the dup_of and
-     * dup_members columns (same step-back as tests/library/schema_tx_test.c). */
+     * dup_members columns (same step-back as tests/library/schema_tx_test.c), v24 adds uade_key, channels and publisher (publisher's
+     * v28 index goes first; DROP COLUMN refuses an indexed column) and v25 creates song_strings (as tests/library_migrate_big_test.c). */
     sql(db, "DROP TRIGGER songs_album_ai;DROP TRIGGER songs_album_au;DROP TRIGGER songs_album_ad;DROP INDEX songs_album; DROP INDEX songs_artist_added;"
             "ALTER TABLE history DROP COLUMN format;"
             "DROP INDEX songs_dup_of; DROP TABLE dup_pick; ALTER TABLE songs DROP COLUMN dup_of; ALTER TABLE songs DROP COLUMN dup_members;"
+            "DROP INDEX songs_source_publisher; DROP TABLE song_strings; ALTER TABLE songs DROP COLUMN uade_key;"
+            "ALTER TABLE songs DROP COLUMN channels; ALTER TABLE songs DROP COLUMN publisher;"
             "PRAGMA user_version=9;"
             "DELETE FROM albums;"
             "INSERT INTO songs(key, source, path, name, artist, album) VALUES('local:m1','local','m1','m','Moe','Old'),"

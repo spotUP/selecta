@@ -47,7 +47,7 @@ int main(void) {
     if (mkdtemp(dir) == NULL) return 2;
     snprintf(path, sizeof path, "%s/lib.db", dir);
     machine[0].tag = SEL_MACHINE_FAST_RAM;
-    machine[0].value = 16u * 1024u * 1024u;
+    machine[0].value = 256u * 1024u * 1024u; /* seed on the 32 MB heap tier: the seeding itself is not under test */
     machine[1].tag = SEL_TAG_END;
     machine[1].value = 0;
     lib = sel_library_open(host, machine, 0, path);
@@ -65,14 +65,19 @@ int main(void) {
         sql(lib->db, gen);
     }
     sql(lib->db, "DROP INDEX albums_load");
+    sel_library_close(lib); /* the last close shuts SQLite down, so the reopen takes the 16 MB machine's 2 MB heap */
+    machine[0].value = 16u * 1024u * 1024u;
+    lib = sel_library_open(host, machine, 0, path);
+    check(lib != NULL && lib->heap_bytes == 2u * 1024u * 1024u, "reopen on the 2 MB heap");
+    if (lib == NULL) return 1;
     total = 0;
     n = sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM), 0, rows, 64u, &total);
     printf("items_small_heap albums n=%d total=%u\n", n, (unsigned)total);
-    check(n > 0 && total == ALBUMS, "albums chip lists every album on the 2 MB heap");
+    check(n > 0 && total == 2u * ALBUMS, "albums chip lists every album on the 2 MB heap"); /* one albums row per name and artist */
     total = 0;
     n = sel_library_items(lib, SEL_LIB_ITEM_ALL, 0, rows, 64u, &total);
     printf("items_small_heap all n=%d total=%u\n", n, (unsigned)total);
-    check(n > 0 && total >= ALBUMS, "all chip lists the albums on the 2 MB heap");
+    check(n > 0 && total >= 2u * ALBUMS, "all chip lists the albums on the 2 MB heap");
     sel_library_close(lib);
     unlink(path);
     rmdir(dir);
