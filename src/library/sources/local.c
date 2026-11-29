@@ -4,6 +4,7 @@
 #include "local_source.h"
 
 #include "../../engine/claims.h"
+#include "../../engine/seg_guard.h"
 
 #include "../composer.h"
 #include "../vgm_chips.h"
@@ -278,6 +279,7 @@ static int scan_blob_ex(scan_state* s, const uint8_t* data, size_t size, const s
     sel_rp_open_fn open_fn;
     sel_rp_close_fn close_fn;
     sel_rp_metadata_fn meta_fn;
+    const sel_tag* meta;
     sel_rp_scan_meta_fn scan_meta_fn;
     sel_rp_info info;
     sel_song_source src;
@@ -325,16 +327,17 @@ static int scan_blob_ex(scan_state* s, const uint8_t* data, size_t size, const s
     src.path = probe_path;
     src.stream = stream;
     memset(&info, 0, sizeof info);
-    state = open_fn != NULL ? open_fn(&src, s->cfg->host, &info) : NULL;
+    SEL_SEG_GUARDED(state = open_fn != NULL ? open_fn(&src, s->cfg->host, &info) : NULL, state = NULL); /* 8c4f: abort() = not a song */
     if (state == NULL) {
         /* A probe only says the file might be this format. When the replayer cannot open it, it is
          * not a song: no row (a row without format would also be unplayable). */
         s->stats->skipped_files++;
         return 0;
     }
-    fill_row_meta(t, r, meta_fn != NULL ? meta_fn(state) : NULL);
+    SEL_SEG_GUARDED(meta = meta_fn != NULL ? meta_fn(state) : NULL, meta = NULL);
+    fill_row_meta(t, r, meta);
     if (close_fn != NULL) {
-        close_fn(state);
+        SEL_SEG_GUARDED(close_fn(state), (void)0);
     }
 queue_row:
     scan_cover(s, data, size, t);

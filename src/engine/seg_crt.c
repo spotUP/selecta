@@ -15,8 +15,13 @@
  *                               before init; the generated thunks (cmake/amiga_seg_imports.cmake) jump through it
  *   +28 SEL_SEG_IMPORT_COUNT    v2: length of cmake/amiga_seg_imports.txt this module was built from (0 = no imports);
  *                               the loader rejects the module when it exceeds the host's table
+ *   +32 _sel_seg_exit_hook      v3 (8c4f): writable slot the loader fills with the host's sel_seg_exit (seg_guard.h)
  *
- * exit() inside init or fini unwinds to the saved stack pointer and returns 0. callfuncs is libnix's own
+ * exit() inside init or fini unwinds to the saved stack pointer and returns 0; ___SaveSP is 0 outside them. exit()
+ * or abort() at play time (any hook call, ___SaveSP 0) jumps to the exit hook, which longjmps to the host's guard
+ * around that hook call, so the call fails instead of rts-ing through a stale stack pointer (Illegal instruction,
+ * reset). No hook (no loader, no guard): the task Waits forever instead. EXIT_LIST does not run there: the module
+ * stays loaded and fini runs at its normal unload. callfuncs is libnix's own
  * priority walk, copied from ncrt0.o (pairs of function, priority; NULL ends the list). */
 
 #ifndef SEL_SEG_IMPORT_COUNT
@@ -32,7 +37,7 @@ __asm__(
     "	moveq	#-1,d0\n"
     "	rts\n"
     "	.long	0x53454c50\n"
-    "	.long	2\n"
+    "	.long	3\n"
     "	.long	_sel_seg_init\n"
     "	.long	_sel_seg_fini\n"
     "	.long	_sel_plugin_entry\n"
@@ -40,11 +45,14 @@ __asm__(
     "_sel_seg_imp:\n"
     "	.long	0\n"
     "	.long	" SEL_SEG_STR(SEL_SEG_IMPORT_COUNT) "\n"
+    "_sel_seg_exit_hook:\n"
+    "	.long	0\n"
     "_sel_seg_init:\n"
     "	moveml	d2-d7/a2-a6,sp@-\n"
     "	movel	4:w,_SysBase\n"
     "	clrl	sel_seg_ok\n"
     "	bsrs	1f\n"
+    "	clrl	___SaveSP\n"
     "	movel	sel_seg_ok,d0\n"
     "	moveml	sp@+,d2-d7/a2-a6\n"
     "	rts\n"
@@ -58,6 +66,7 @@ __asm__(
     "_sel_seg_fini:\n"
     "	moveml	d2-d7/a2-a6,sp@-\n"
     "	bsrs	2f\n"
+    "	clrl	___SaveSP\n"
     "	moveml	sp@+,d2-d7/a2-a6\n"
     "	rts\n"
     "2:	movel	sp,___SaveSP\n"
@@ -77,6 +86,8 @@ __asm__(
     "	movel	sp,sp@-\n"
     "	jsr	_sel_seg_trace_exit\n"
 #endif
+    "	tstl	___SaveSP\n"
+    "	jeq	sel_seg_play_exit\n"
     "	movel	___SaveSP,sp\n"
     "	lea	___EXIT_LIST__+4,a2\n"
     "	moveq	#0,d2\n"
@@ -108,6 +119,15 @@ __asm__(
     "	cmpl	d2,d3\n"
     "	bnes	sel_seg_callfuncs\n"
     "	rts\n"
+    "sel_seg_play_exit:\n" /* exit()/abort() at play time: the host's sel_seg_exit never returns */
+    "	movel	_sel_seg_exit_hook,d0\n"
+    "	jeq	6f\n"
+    "	moveal	d0,a0\n"
+    "	jmp	a0@\n"
+    "6:	moveal	_SysBase,a6\n"
+    "	moveq	#0,d0\n"
+    "	jsr	a6@(-318)\n" /* Wait(0): sleep, never jump to a stale stack pointer */
+    "	jra	6b\n"
     "	.globl	___main\n"
     "___main:\n"
     "	rts\n"
