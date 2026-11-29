@@ -23,7 +23,7 @@
 #define SEL_VIEW_TEXT_MAX 160u /* one formatted row, NUL included */
 #define SEL_VIEW_KEY_MAX ((unsigned)SEL_SONG_KEY_MAX) /* longest song key a home row carries, NUL included: the library song key limit (I263); an album name is bound by SEL_QUERY_TEXT_MAX (I191c) */
 #define SEL_VIEW_HOME_TEXT_MAX 16384u /* the home text the library writes and the pool its row keys are packed into (I263) */
-#define SEL_VIEW_FOLDER_ROWS 256u /* rows of the folders source (the playlist folder tree, I179) */
+#define SEL_VIEW_FOLDER_ROWS 1024u /* rows of the folders source (the playlist folder tree, I179); was 256 (MAC-SIDEBAR-PLAYLISTS-MISSING) */
 #define SEL_VIEW_FOLDER_NAME 64u
 
 /* The data the view lists; read-only here. */

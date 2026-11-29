@@ -377,7 +377,9 @@ typedef struct sel_wq_op {
 } sel_wq_op;
 
 enum { SEL_WQ_N = 64 };
-enum { SEL_RD_QUERY_MAX = 512, SEL_RD_FOLDERS_MAX = 4096 };
+/* MAC-SIDEBAR-PLAYLISTS-MISSING: the folder tree text holds every row the view can list (about 96 bytes a line: indent,
+ * kind, id, name); a fixed 4096 dropped every playlist past the first 4 KB, so the Playlists page showed a few. */
+enum { SEL_RD_QUERY_MAX = 512, SEL_RD_FOLDERS_MAX = (int)(SEL_VIEW_FOLDER_ROWS * 96u) };
 enum { SEL_MERGE_REKEY_MAX = 4096 }; /* I285n2j3: re-key pairs of one merge pass; more re-keys than fit keep playing via the OPEN fallback */
 static void art_changed(sel_engine* e);
 static void txt_changed(sel_engine* e);
