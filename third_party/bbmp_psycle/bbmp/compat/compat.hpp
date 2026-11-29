@@ -234,9 +234,36 @@ const GUID KSDATAFORMAT_SUBTYPE_PCM = {1, 0, 0x10, {0x80, 0, 0, 0xaa, 0, 0x38, 0
 const GUID KSDATAFORMAT_SUBTYPE_IEEE_FLOAT = {3, 0, 0x10, {0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71}};
 // libraries
 #ifdef SEL_AMIGA
-// I1503A: no dlopen on AmigaOS; native machines are not loadable yet (follow-up: per-plugin LoadSeg modules), so every one counts as missing.
-inline HMODULE LoadLibrary(const char*) { return nullptr; }
-inline void* GetProcAddress(HMODULE, const char*) { return nullptr; }
+// No dlopen on AmigaOS: the native machines are linked into the psycle module (build_plugins.py, Amiga mode) and found
+// in its table by the library path the host makes, "<dir>/<name>.so" or "<dir>/before-2010/<name>.so" (host.cpp).
+#include <cstring>
+extern "C" {
+struct bbpsy_machine { const char* name; void* get_info; void* create_machine; void* delete_machine; };
+extern const bbpsy_machine bbpsy_machines[];   // ends with a null name
+}
+inline const bbpsy_machine* bbpsy_find(const char* path) {
+  const char* name = std::strrchr(path, '/');
+  name = name ? name + 1 : path;
+  size_t n = std::strlen(name);
+  if (n > 3 && std::strcmp(name + n - 3, ".so") == 0) n -= 3;
+  const bool before = name - path >= 12 && std::strncmp(name - 12, "before-2010/", 12) == 0;
+  for (const bbpsy_machine* m = bbpsy_machines; m->name; ++m) {
+    const char* key = m->name;
+    if (before != (std::strncmp(key, "before-2010/", 12) == 0)) continue;
+    if (before) key += 12;
+    if (std::strlen(key) == n && std::strncmp(key, name, n) == 0) return m;
+  }
+  return nullptr;
+}
+inline HMODULE LoadLibrary(const char* path) { return const_cast<bbpsy_machine*>(bbpsy_find(path)); }
+inline void* GetProcAddress(HMODULE lib, const char* name) {
+  const bbpsy_machine* m = static_cast<const bbpsy_machine*>(lib);
+  if (!m) return nullptr;
+  if (std::strcmp(name, "GetInfo") == 0) return m->get_info;
+  if (std::strcmp(name, "CreateMachine") == 0) return m->create_machine;
+  if (std::strcmp(name, "DeleteMachine") == 0) return m->delete_machine;
+  return nullptr;
+}
 inline BOOL FreeLibrary(HMODULE) { return TRUE; }
 #else
 #include <dlfcn.h>

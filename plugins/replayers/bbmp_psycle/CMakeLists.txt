@@ -29,14 +29,24 @@ if(SEL_AMIGA)
     ${BBPSY_U}/stdlib/exception.stdlib.cpp "${BBPSY_DIR}/bbmp/host.cpp" "${BBPSY_DIR}/bbmp/bbmp-psycle.cpp")
   set(BBPSY_INC "${BBPSY_DIR}/bbmp/compat" "${BBPSY_DIR}/bbmp/compat/host" "${BBPSY_DIR}/bbmp" "${BBPSY_WORK}/psycle/src" "${BBPSY_WORK}/psycle-helpers/src"
     "${BBPSY_WORK}/universalis/src" "${BBPSY_WORK}/diversalis/src" "${BBPSY_WORK}/psycle-plugins/src")
-  sel_add_plugin(bbmp_psycle 1 adapter.c probe.c ${BBPSY_ENGINE} AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES ${BBPSY_INC})
+  # The native machines (no dlopen here): build_plugins.py compiles the same plugin list as the host build, renames each
+  # plugin's globals apart and writes libbbpsy_machines.a + the name->entry table that compat.hpp's LoadLibrary reads.
+  set(BBPSY_MACH "${CMAKE_CURRENT_BINARY_DIR}/machines")
+  string(TOUPPER "${CMAKE_BUILD_TYPE}" BBPSY_BT)
+  set(BBPSY_CXX "${CMAKE_CXX_COMPILER} ${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${BBPSY_BT}} -fexceptions -frtti -include ${PROJECT_SOURCE_DIR}/plugins/shared/sel_amiga_cxx_compat.h")
+  add_custom_command(OUTPUT "${BBPSY_MACH}/bbpsy_machines.cpp" "${BBPSY_MACH}/libbbpsy_machines.a"
+    COMMAND ${CMAKE_COMMAND} -E env "BBMP_PSYCLE_AMIGA=${AMIGA_GCC_ROOT}/bin/m68k-amigaos-" "BBMP_PSYCLE_CXX=${BBPSY_CXX}" JOBS=2
+      python3 "${BBPSY_DIR}/bbmp/build_plugins.py" "${BBPSY_WORK}" "${BBPSY_MACH}" "${BBPSY_DIR}/bbmp/compat"
+    DEPENDS "${BBPSY_DIR}/bbmp/build_plugins.py" "${BBPSY_DIR}/bbmp/compat/plugin.hpp"
+    COMMENT "bbmp_psycle: building the native Psycle machines into the Amiga module (several minutes)" VERBATIM)
+  sel_add_plugin(bbmp_psycle 1 adapter.c probe.c ${BBPSY_ENGINE} "${BBPSY_MACH}/bbpsy_machines.cpp" AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES ${BBPSY_INC})
   # SEL_AMIGA for C too: adapter.c guards dladdr with it. SHELL: keeps CMake from de-duplicating the second -include.
   target_compile_definitions(sel_seg_bbmp_psycle PRIVATE SEL_AMIGA)
   target_compile_options(sel_seg_bbmp_psycle PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w -fpermissive -fexceptions -frtti -DWINAMP_PLUGIN>
     "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${BBPSY_DIR}/bbmp/compat/amiga.hpp>"
     "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${BBPSY_DIR}/bbmp/compat/compat.hpp>")
   set_target_properties(sel_seg_bbmp_psycle PROPERTIES CXX_STANDARD 14)
-  target_link_libraries(sel_seg_bbmp_psycle PRIVATE stdc++)
+  target_link_libraries(sel_seg_bbmp_psycle PRIVATE "${BBPSY_MACH}/libbbpsy_machines.a" stdc++)
 else()
   set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
   set(BBPSY_STAGE "${SEL_MODULE_OUTPUT_DIR}/bbmp_psycle")

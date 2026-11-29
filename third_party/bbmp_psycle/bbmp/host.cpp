@@ -100,17 +100,20 @@ std::string PluginDir::Key(const std::string& name) {
 bool PluginDir::lookupDllName(const std::string& name, std::string& result, MachineType type, int& shellIdx) {
 	shellIdx = 0;
 	if (type != MACH_PLUGIN) return false;
-	struct stat st;
 	std::string path = dir_ + "/before-2010/" + Key(name) + ".so";
-	if (!before2010_ || ::stat(path.c_str(), &st) != 0) path = dir_ + "/" + Key(name) + ".so";
-	if (::stat(path.c_str(), &st) != 0) return false;
+	if (!before2010_ || !TestFilename(path, 0)) path = dir_ + "/" + Key(name) + ".so";
+	if (!TestFilename(path, 0)) return false;
 	result = path;
 	return true;
 }
 
 bool PluginDir::TestFilename(const std::string& name, const int) {
+#ifdef SEL_AMIGA
+	return bbpsy_find(name.c_str()) != nullptr;   // the machines linked into the module (compat.hpp)
+#else
 	struct stat st;
 	return ::stat(name.c_str(), &st) == 0;
+#endif
 }
 
 // ---- the objects, in the order in which Psycle makes them ----

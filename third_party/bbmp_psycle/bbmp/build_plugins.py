@@ -14,6 +14,15 @@ as <name>.so, the name in lower case.
 Plugins that can't be built are told on stderr and left out; the helper then treats
 them as it treats a plugin that doesn't exist. The exit status is 0 when at least
 the plugins in REQUIRED were built.
+
+Amiga (BBMP_PSYCLE_AMIGA=<binutils prefix>, BBMP_PSYCLE_CXX=<cross compiler and its flags>):
+AmigaOS has no shared libraries and its hunk objects cannot be partially linked, so the
+plugins are linked into the psycle module instead. Every global a plugin's objects define
+is renamed with objcopy to bbpsy<n>_<name>, the same in all of that plugin's objects, so
+that the 64 plugins (each with its GetInfo, its class mi, its copy of STK) don't collide;
+what they use from outside (libstdc++, the helpers in the module) is left as it is. The
+objects go to <out>/libbbpsy_machines.a and the table of their entries, by the name of
+the library a song asks for, to <out>/bbpsy_machines.cpp (compat.hpp's LoadLibrary).
 """
 
 import os
@@ -32,6 +41,8 @@ REQUIRED = {"arguru-synth-2f", "blitz12", "jmdrum", "pooplog-fm-laboratory"}
 # plugins in 2010, for the songs of before: <folder>/<name>.so, from the project
 # <name> with a definition more.
 BEFORE = {"before-2010/eq3": ("eq3", "BBMP_EQ3_BEFORE_2010")}
+# What a plugin exports (plugin_interface.hpp PSYCLE__PLUGIN__INSTANTIATOR); on Amiga, the entries of the table.
+ENTRIES = ("GetInfo", "CreateMachine", "DeleteMachine")
 
 
 def project(path):
@@ -72,6 +83,13 @@ def main():
         flags.remove("-fno-gnu-unique")
         flags += ["-Wno-c++11-narrowing", "-include", os.path.join(compat, "darwin.h")]
     flags += os.environ.get("BBMP_PSYCLE_CXXFLAGS", "").split()
+    amiga = os.environ.get("BBMP_PSYCLE_AMIGA")
+    cxx = ["g++"]
+    if amiga:   # big endian, no PIC, no GNU unique, not Apple
+        cxx = os.environ["BBMP_PSYCLE_CXX"].split()
+        flags = [f for f in flags if f not in ("-fPIC", "-fno-gnu-unique", "-D__LITTLE_ENDIAN__", "-Wno-c++11-narrowing")]
+        if os.path.join(compat, "darwin.h") in flags:
+            flags.remove(os.path.join(compat, "darwin.h")); flags.remove("-include")
     # <stk/Stk.h> is what the plugins include
     os.makedirs(os.path.join(stk, "modland"), exist_ok=True)
     link = os.path.join(stk, "modland", "stk")
@@ -116,12 +134,14 @@ def main():
                 continue
             seen.add(path)
             o = os.path.join(where, re.sub(r"[^A-Za-z0-9]+", "_", os.path.relpath(path, root)) + ".o")
-            done = subprocess.run(["g++", *flags, *("-D" + d for d in defines), "-c", path, "-o", o],
+            done = subprocess.run([*cxx, *flags, *("-D" + d for d in defines), "-c", path, "-o", o],
                                   capture_output=True, text=True, errors="replace")
             if done.returncode:
                 errors = [l for l in done.stderr.splitlines() if "error" in l][:3]
                 return name, "\n    ".join([os.path.relpath(path, root)] + errors)
             objects.append(o)
+        if amiga:
+            return name, rename(name, objects)
         target = os.path.join(out, name + ".so")
         own = [] if sys.platform == "darwin" else ["-Wl,-Bsymbolic", "-Wl,--no-undefined"]
         done = subprocess.run(["g++", "-shared", "-o", target, *objects, helpers,
@@ -132,6 +152,28 @@ def main():
             return name, "\n    ".join(["linking"] + errors)
         return name, ""
 
+    def rename(name, objects):
+        # every global the plugin defines, in all its objects (hunk names have a leading _)
+        prefix = "bbpsy%d_" % names.index(name)
+        defined = set()
+        for o in objects:
+            listed = subprocess.run([amiga + "nm", o], capture_output=True, text=True, errors="replace").stdout
+            for line in listed.splitlines():
+                f = line.split()
+                if len(f) == 3 and f[1].isupper() and f[1] != "U" and f[2].startswith("_"):
+                    defined.add(f[2])
+        for entry in ENTRIES:
+            if "_" + entry not in defined:
+                return "no " + entry
+        table = os.path.join(obj, name, "renames")
+        with open(table, "w") as t:
+            t.writelines("%s _%s%s\n" % (d, prefix, d[1:]) for d in sorted(defined))
+        for o in objects:
+            done = subprocess.run([amiga + "objcopy", "--redefine-syms=" + table, o], capture_output=True, text=True, errors="replace")
+            if done.returncode:
+                return "objcopy: " + done.stderr.strip()[:200]
+        return ""
+
     names = [n for n in projects if n not in SKIP]
     # at most JOBS compilers at once (default 4; one per core filled the memory once)
     with ThreadPoolExecutor(max_workers=int(os.environ.get("JOBS") or 4)) as pool:
@@ -141,6 +183,22 @@ def main():
         if why:
             print(f"not built: {n}: {why}", file=sys.stderr)
     print(f"{len(built)} of {len(names)} plugins built", file=sys.stderr)
+    if amiga:
+        lib = os.path.join(out, "libbbpsy_machines.a")
+        if os.path.exists(lib):
+            os.remove(lib)
+        objects = sorted(os.path.join(dp, f) for n in built for dp, _, fs in os.walk(os.path.join(obj, n)) for f in fs if f.endswith(".o"))
+        subprocess.run([amiga + "ar", "rcs", lib, *objects], check=True)
+        with open(os.path.join(out, "bbpsy_machines.cpp"), "w") as c:
+            c.write("// Generated by build_plugins.py: the plugins linked into the Amiga psycle module.\n")
+            c.write('#include "compat.hpp"\nextern "C" {\n')
+            for n in built:
+                c.writelines("void bbpsy%d_%s();\n" % (names.index(n), e) for e in ENTRIES)
+            c.write("const bbpsy_machine bbpsy_machines[] = {\n")
+            for n in built:
+                i = names.index(n)
+                c.write('  {"%s", (void*)&bbpsy%d_%s, (void*)&bbpsy%d_%s, (void*)&bbpsy%d_%s},\n' % (n, i, ENTRIES[0], i, ENTRIES[1], i, ENTRIES[2]))
+            c.write("  {nullptr, nullptr, nullptr, nullptr}};\n}\n")
     return 0 if REQUIRED <= set(built) else 1
 
 
