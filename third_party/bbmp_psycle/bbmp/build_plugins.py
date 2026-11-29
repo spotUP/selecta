@@ -89,7 +89,8 @@ def main():
         cxx = os.environ["BBMP_PSYCLE_CXX"].split()
         flags = [f for f in flags if f not in ("-fPIC", "-fno-gnu-unique", "-D__LITTLE_ENDIAN__", "-Wno-c++11-narrowing")]
         if os.path.join(compat, "darwin.h") in flags:
-            flags.remove(os.path.join(compat, "darwin.h")); flags.remove("-include")
+            at = flags.index(os.path.join(compat, "darwin.h"))
+            del flags[at - 1:at + 1]    # the pair, not the first -include (plugin.hpp's)
     # <stk/Stk.h> is what the plugins include
     os.makedirs(os.path.join(stk, "modland"), exist_ok=True)
     link = os.path.join(stk, "modland", "stk")
