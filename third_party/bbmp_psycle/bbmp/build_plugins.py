@@ -172,10 +172,44 @@ def main():
         with open(table, "w") as t:
             t.writelines("%s _%s%s\n" % (d, prefix, d[1:]) for d in sorted(defined))
         for o in objects:
-            done = subprocess.run([amiga + "objcopy", "--redefine-syms=" + table, o], capture_output=True, text=True, errors="replace")
+            # The hunk section of an inline function or vtable is named after its symbol
+            # (.text._ZN2mi4WorkEPfS0_ii, .rodata._ZTV2mi), and the Amiga ld keeps only the
+            # first section of a name, whatever its symbols are called. Renaming the symbol
+            # alone left every plugin's class mi on one plugin's vtable (PSY-AMIGA-SILENCE),
+            # so the sections get the plugin's prefix too.
+            sections = section_renames(o, prefix, defined)
+            done = subprocess.run([amiga + "objcopy", "--redefine-syms=" + table, *sections, o],
+                                  capture_output=True, text=True, errors="replace")
             if done.returncode:
                 return "objcopy: " + done.stderr.strip()[:200]
         return ""
+
+    def sections_of(o):
+        listed = subprocess.run([amiga + "objdump", "-h", o], capture_output=True, text=True, errors="replace").stdout
+        return [f[1] for f in (l.split() for l in listed.splitlines()) if len(f) >= 7 and f[0].isdigit()]
+
+    def section_renames(o, prefix, defined):
+        out = []
+        for sec in sections_of(o):
+            kind, dot, sym = sec[1:].partition(".")
+            if dot and "_" + sym in defined:
+                out.append("--rename-section=%s=.%s.%s%s" % (sec, kind, prefix, sym))
+        return out
+
+    def shared_sections(built):
+        # a named section (.kind.symbol) in the objects of two plugins is merged by the linker;
+        # not the per-object exception frame list, nor gcc's local clones (.isra., .constprop.,
+        # .part.), which ld keeps apart (no "duplicate section" warning for them)
+        local = re.compile(r"__EH_FRAME_OBJECT__|\.(isra|constprop|part|cold)\.?")
+        owners = {}
+        for n in built:
+            for dp, _, fs in os.walk(os.path.join(obj, n)):
+                for f in fs:
+                    if f.endswith(".o"):
+                        for sec in sections_of(os.path.join(dp, f)):
+                            if sec.count(".") >= 2 and not local.search(sec):
+                                owners.setdefault(sec, set()).add(n)
+        return sorted(s for s, o in owners.items() if len(o) > 1)
 
     names = [n for n in projects if n not in SKIP]
     # at most JOBS compilers at once (default 4; one per core filled the memory once)
@@ -187,6 +221,10 @@ def main():
             print(f"not built: {n}: {why}", file=sys.stderr)
     print(f"{len(built)} of {len(names)} plugins built", file=sys.stderr)
     if amiga:
+        shared = shared_sections(built)
+        if shared:
+            print("%d sections shared by plugins, the linker would merge them: %s" % (len(shared), ", ".join(shared[:5])), file=sys.stderr)
+            sys.exit(1)
         lib = os.path.join(out, "libbbpsy_machines.a")
         if os.path.exists(lib):
             os.remove(lib)
