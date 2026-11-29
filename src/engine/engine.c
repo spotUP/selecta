@@ -31,6 +31,7 @@
 
 #include "mixer.h"
 #include "claims.h"
+#include "seg_guard.h"
 #include "collorder.h"
 #include "stage.h"
 #include "loudness_gain.h"
@@ -2036,7 +2037,7 @@ static void close_slot(sel_engine* e, sel_slot* sl) {
     leveler_writeback(e, sl);
     sl->lev_on = 0;
     if (sl->rp_state != NULL) {
-        sl->rp_close(sl->rp_state);
+        SEL_SEG_GUARDED(sl->rp_close(sl->rp_state), (void)0); /* 8c4f: a module abort() in close is dropped */
         sl->rp_state = NULL;
         sel_plugin_hold(sl->rp_hooks, 0);
         sl->rp_hooks = NULL;
@@ -2249,6 +2250,7 @@ static void hw_length_apply(sel_engine* e, sel_slot* sl) {
 }
 
 static int start_subsong(sel_engine* e, sel_slot* sl, uint32_t subsong) {
+    int rc;
     sl->rp_render_calls = 0;
     sl->rendered_frames = 0;
     {
@@ -2258,7 +2260,6 @@ static int start_subsong(sel_engine* e, sel_slot* sl, uint32_t subsong) {
         follow_route(e, route);
     }
     if (sl->hw) { /* the replayer plays through the hardware on its own clock; the engine only counts time */
-        int rc;
         sl->frames_left = 0;
         sl->ticks = 0;
         sl->song_frames = 0;
@@ -2271,7 +2272,7 @@ static int start_subsong(sel_engine* e, sel_slot* sl, uint32_t subsong) {
         memset(&sl->pol, 0, sizeof sl->pol);
         sl->subsong = subsong;
         e->route_direct = 0;
-        rc = sl->rp_start(sl->rp_state, subsong, e->rate, NULL);
+        SEL_SEG_GUARDED(rc = sl->rp_start(sl->rp_state, subsong, e->rate, NULL), rc = 0);
         if (rc) {
             e->hw_starts++;
             hw_length_apply(e, sl);
@@ -2291,7 +2292,8 @@ static int start_subsong(sel_engine* e, sel_slot* sl, uint32_t subsong) {
         sl->last_tick = 0;
         memset(&sl->pol, 0, sizeof sl->pol);
         sl->subsong = subsong;
-        return sl->rp_start(sl->rp_state, subsong, e->rate, NULL);
+        SEL_SEG_GUARDED(rc = sl->rp_start(sl->rp_state, subsong, e->rate, NULL), rc = 0);
+        return rc;
     }
     sel_mixer_init(&sl->mixer, e->rate, sl->rp_info.voice_count, e->resampler);
     sel_scheduler_init(&sl->sched, sl->rp_info.timebase_hz, e->rate);
@@ -2306,7 +2308,9 @@ static int start_subsong(sel_engine* e, sel_slot* sl, uint32_t subsong) {
     memset(&sl->pol, 0, sizeof sl->pol);
     sl->subsong = subsong;
     e->route_direct = sel_engine_voice_route(sl->rp_info.voice_count, e->voice_sink != NULL, e->voice_max) == SEL_ROUTE_DIRECT;
-    return sl->rp_start(sl->rp_state, subsong, e->rate, e->route_direct ? e->voice_sink : sel_mixer_voices(&sl->mixer));
+    SEL_SEG_GUARDED(rc = sl->rp_start(sl->rp_state, subsong, e->rate, e->route_direct ? e->voice_sink : sel_mixer_voices(&sl->mixer)),
+                    rc = 0);
+    return rc;
 }
 
 /* Reads the whole file into host memory; NULL when it cannot be read. */
@@ -2746,7 +2750,8 @@ static uint32_t skip_frames(sel_slot* sl, uint32_t target) {
         int16_t scratch[512u * 2u];
         while (sl->song_frames < target && !sl->ended) {
             uint32_t want = target - sl->song_frames < 512u ? target - sl->song_frames : 512u;
-            uint32_t got = sl->rp_render(sl->rp_state, scratch, want);
+            uint32_t got;
+            SEL_SEG_GUARDED(got = sl->rp_render(sl->rp_state, scratch, want), got = 0); /* 8c4f: abort() ends the song */
             sl->song_frames += got;
             if (got < want) {
                 sl->ended = 1;
@@ -2758,7 +2763,7 @@ static uint32_t skip_frames(sel_slot* sl, uint32_t target) {
         uint32_t n;
         if (sl->frames_left == 0) {
             sel_tick_result r;
-            sl->rp_tick(sl->rp_state, &r);
+            SEL_SEG_GUARDED(sl->rp_tick(sl->rp_state, &r), (memset(&r, 0, sizeof r), r.flags = SEL_TICK_ENDED, sl->ended = 1)); /* 8c4f */
             sl->ticks++;
             sl->frames_left = sel_scheduler_frames(&sl->sched, r.length);
             if (r.flags & (SEL_TICK_ENDED | SEL_TICK_LOOPED)) {
@@ -3587,7 +3592,7 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
     memset(&sl->rp_info, 0, sizeof sl->rp_info);
     {
         uint32_t t0 = e->host->clock_ms(e->host);
-        sl->rp_state = open(&src, &e->rp_host, &sl->rp_info);
+        SEL_SEG_GUARDED(sl->rp_state = open(&src, &e->rp_host, &sl->rp_info), sl->rp_state = NULL); /* 8c4f: abort() fails the open */
         t0 = e->host->clock_ms(e->host) - t0;
         if (t0 > e->open_rp_ms_max) e->open_rp_ms_max = t0;
     }
@@ -15273,7 +15278,8 @@ static uint32_t render_slot(sel_engine* e, sel_slot* sl, int16_t* stereo, uint32
         }
         while (sl->rp_render != NULL && done < frames && !sl->ended) {
             uint32_t want = frames - done;
-            uint32_t got = sl->rp_render(sl->rp_state, stereo + (size_t)done * 2u, want);
+            uint32_t got;
+            SEL_SEG_GUARDED(got = sl->rp_render(sl->rp_state, stereo + (size_t)done * 2u, want), got = 0); /* 8c4f: abort() ends the song */
             sl->rp_render_calls++;
             sl->rendered_frames += got;
             sl->song_frames += got;
@@ -15293,7 +15299,7 @@ static uint32_t render_slot(sel_engine* e, sel_slot* sl, int16_t* stereo, uint32
             uint32_t n;
             if (sl->frames_left == 0) {
                 sel_tick_result r;
-                sl->rp_tick(sl->rp_state, &r);
+                SEL_SEG_GUARDED(sl->rp_tick(sl->rp_state, &r), (memset(&r, 0, sizeof r), r.flags = SEL_TICK_ENDED, sl->ended = 1)); /* 8c4f */
                 sl->ticks++;
                 sample_position(sl); /* a voice replayer's order and row, once per tick (I282) */
                 sl->frames_left = sel_scheduler_frames(&sl->sched, r.length);

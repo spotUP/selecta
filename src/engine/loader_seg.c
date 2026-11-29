@@ -8,6 +8,7 @@
  * the scan end unloads them unless a song holds them, and the next resolve loads them again (I1314b). Search path:
  * $SELECTA_PLUGIN_PATH (one directory), then PROGDIR:Players/. Feeds the same registry as loader_dl.c. */
 #include "loader.h"
+#include "seg_guard.h"
 
 #include <selecta/plugin.h>
 #include <selecta/registry.h>
@@ -41,6 +42,45 @@ typedef struct seg_module {
 } seg_module;
 
 static seg_module g_mod[kMaxModules];
+static sel_seg_guard* g_guards; /* armed exit guards of every task, innermost first (seg_guard.h) */
+
+void sel_seg_guard_push(sel_seg_guard* g) {
+    g->task = FindTask(NULL);
+    Forbid();
+    g->prev = g_guards;
+    g_guards = g;
+    Permit();
+}
+
+void sel_seg_guard_pop(sel_seg_guard* g) {
+    sel_seg_guard** p;
+    Forbid();
+    for (p = &g_guards; *p != NULL; p = &(*p)->prev) {
+        if (*p == g) {
+            *p = g->prev;
+            break;
+        }
+    }
+    Permit();
+}
+
+/* seg_crt.c `_exit` outside init/fini (SELP v3 slot +32): unwind to this task's innermost guard, which is the
+ * first of its guards in the list (each task pushes and pops LIFO). */
+void sel_seg_exit(void) {
+    void* me = FindTask(NULL);
+    sel_seg_guard* g;
+    Forbid();
+    for (g = g_guards; g != NULL && g->task != me; g = g->prev) {
+    }
+    Permit();
+    if (g != NULL) {
+        sel_seg_guard_pop(g);
+        longjmp(g->jb, 1);
+    }
+    for (;;) {
+        Wait(0); /* no guard: this task sleeps instead of resetting the machine */
+    }
+}
 static unsigned g_mod_n;
 static int g_atexit;
 static uint32_t g_load_seq;
@@ -112,12 +152,12 @@ static const sel_tag* load_module(seg_module* m, const char* id, const char* fil
         return NULL;
     }
     hdr = (ULONG*)((UBYTE*)BADDR(seg) + 4);
-    if (hdr[1] != kSegMagic || (hdr[2] != 1u && hdr[2] != 2u)) {
+    if (hdr[1] != kSegMagic || hdr[2] < 1u || hdr[2] > 3u) {
         UnLoadSeg(seg);
         sel_registry_note_rejected(file, "not a Selecta module (no SELP header)");
         return NULL;
     }
-    if (hdr[2] == 2u) { /* v2: imports slot +24, import count +28 (seg_crt.c) */
+    if (hdr[2] >= 2u) { /* v2: imports slot +24, import count +28 (seg_crt.c) */
         if (hdr[7] > sel_seg_imports_n) {
             UnLoadSeg(seg);
             sel_registry_note_rejected(file, "module needs more imports than this Selecta has (built for a newer one)");
@@ -125,12 +165,15 @@ static const sel_tag* load_module(seg_module* m, const char* id, const char* fil
         }
         hdr[6] = (ULONG)sel_seg_imports; /* before init: constructors may already call an import */
     }
+    if (hdr[2] >= 3u) { /* v3: exit hook +32, where `_exit` goes outside init/fini (seg_guard.h) */
+        hdr[8] = (ULONG)sel_seg_exit;
+    }
     if (!((seg_init_fn)hdr[3])()) {
         UnLoadSeg(seg);
         sel_registry_note_rejected(file, "module init failed");
         return NULL;
     }
-    desc = ((sel_plugin_entry_fn)hdr[5])(1u);
+    SEL_SEG_GUARDED(desc = ((sel_plugin_entry_fn)hdr[5])(1u), desc = NULL);
     hooks = desc != NULL ? (const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0) : NULL;
     real_id = desc != NULL ? (const char*)sel_tag_find(desc, SEL_PLUGIN_ID, 0) : NULL;
     if (hooks == NULL || real_id == NULL || id == NULL || strcmp(real_id, id) != 0) {
