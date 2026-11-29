@@ -79,6 +79,27 @@ static void put_utf8(char* dst, size_t* o, size_t n, unsigned cp) {
     }
 }
 
+void curlsite_json_compact(char* s) {
+    char* o = s;
+    int in_str = 0;
+
+    for (; *s != '\0'; s++) {
+        if (in_str) {
+            if (*s == '\\' && s[1] != '\0') {
+                *o++ = *s++;
+            } else if (*s == '"') {
+                in_str = 0;
+            }
+        } else if (*s == '"') {
+            in_str = 1;
+        } else if (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') {
+            continue;
+        }
+        *o++ = *s;
+    }
+    *o = '\0';
+}
+
 /* shortcut: the same decoder as json_text in plugins/sources/youtube/youtube.c (left there so this row stays out of the YouTube
  * plugin); fold youtube.c onto this one when that file is next edited. */
 const char* curlsite_json_text(const char* s, char* dst, size_t n) {

@@ -25,10 +25,11 @@ by Chip Dude
 <div class=\"subhead\">by Nobody</div></li>
 </ul></html>")
 
+# The fixture is pretty-printed ("key": "...") like the live API since 2026-11-30 (MAC-MIXCLOUD-JAMENDO).
 file(WRITE "${dir}/mixcloud.json" "{\"data\":[
-{\"key\":\"/dj_one/deep-house-mix/\",\"name\":\"Deep \\\"House\\\" Mix \\u00e5\",\"user\":{\"key\":\"/dj_one/\",\"name\":\"DJ One\"},\"audio_length\":3600},
-{\"key\":\"/dj_one/\",\"name\":\"DJ One\"},
-{\"key\":\"/dj-two/second-show/\",\"name\":\"Second Show\",\"user\":{\"key\":\"/dj-two/\",\"name\":\"DJ Two\"},\"audio_length\":120}
+{\"key\": \"/dj_one/deep-house-mix/\",\"name\": \"Deep \\\"House\\\" Mix \\u00e5\",\"user\": {\"key\": \"/dj_one/\",\"name\": \"DJ One\"},\"audio_length\": 3600},
+{\"key\": \"/dj_one/\",\"name\": \"DJ One\"},
+{\"key\": \"/dj-two/second-show/\",\"name\": \"Second Show\",\"user\": {\"key\": \"/dj-two/\",\"name\": \"DJ Two\"},\"audio_length\": 120}
 ]}")
 
 # curl: log argv, answer by URL, exit 22 for any other (and for everything while ${dir}/fail exists).
