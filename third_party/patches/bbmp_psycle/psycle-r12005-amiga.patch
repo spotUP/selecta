@@ -13,7 +13,56 @@ diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=p
 diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=psycle-plugins w0/psycle/src/psycle/host/FileIO.hpp w/psycle/src/psycle/host/FileIO.hpp
 --- w0/psycle/src/psycle/host/FileIO.hpp	2026-11-24 17:07:13
 +++ w/psycle/src/psycle/host/FileIO.hpp	2026-11-24 17:08:38
-@@ -172,6 +172,12 @@
+@@ -32,6 +32,8 @@
+ #include <cstddef>
+ #include <string>
+ #include <stdexcept>
++#include <type_traits>
++#include <utility>
+ namespace psycle
+ {
+ 	namespace host
+@@ -55,6 +57,13 @@
+ 			uint32_t _size;
+ 		};
+ 
++#if defined __BYTE_ORDER__ && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++		/// Selecta (8c4f): the bytes one number of T (or of an array of T) has in a raw Read(T*, n); 0 when T is not a number (bytes, structs, void).
++		template<typename E, bool Number = std::is_arithmetic<E>::value || std::is_enum<E>::value> struct RiffSwapUnitOf { static const std::size_t value = 0; };
++		template<typename E> struct RiffSwapUnitOf<E, true> { static const std::size_t value = sizeof(E); };
++		template<typename T> struct RiffSwapUnit : RiffSwapUnitOf<typename std::remove_all_extents<T>::type> {};
++#endif
++
+ 		/// riff file format.
+ 		/// RIFF has a counterpart, RIFX, that is used to define RIFF file formats
+ 		/// that use the Motorola integer byte-ordering format rather than the Intel format.
+@@ -87,8 +96,25 @@
+ 				unsigned char * const p = reinterpret_cast<unsigned char *>(pData);
+ 				const bool ok = ReadInternal(p, numBytes);
+ 				for (std::size_t i = 0; i < numBytes; ++i) p[i] = p[i] != 0;
++				return ok;
++			}
++#if defined __BYTE_ORDER__ && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++			/// Selecta (8c4f): the file is little-endian; a raw read into numbers (int, short, float, enum, arrays of them) swaps each one
++			/// on a big-endian host, so the call sites Read(&x, sizeof x) stay as they are. Bytes (void*, char, bool) stay raw.
++			template<typename T> typename std::enable_if<(RiffSwapUnit<T>::value > 1), bool>::type Read(T * pData, std::size_t numBytes) {
++				const bool ok = ReadInternal(pData, numBytes);
++				unsigned char * const p = reinterpret_cast<unsigned char *>(pData);
++				const std::size_t unit = RiffSwapUnit<T>::value;
++				for (std::size_t i = 0; i + unit <= numBytes; i += unit)
++					for (std::size_t j = 0; j < unit / 2; ++j) std::swap(p[i + j], p[i + unit - 1 - j]);
+ 				return ok;
+ 			}
++			/// the machine positions (compat.hpp CPoint, two 32-bit LONGs, as in the Windows file) are read as an array.
++			bool Read(CPoint * pData, std::size_t numBytes) {
++				static_assert(sizeof(CPoint) == 2 * sizeof(int32_t), "CPoint is two 32-bit numbers");
++				return Read(reinterpret_cast<int32_t *>(pData), numBytes);
++			}
++#endif
+ 			inline bool Write(void const * pData, std::size_t numBytes) { return WriteInternal(pData, numBytes); }
+ 		private:
+ 			template<typename T> void WriteRaw(T const & t) { Write(&t, sizeof t); }
+@@ -172,6 +198,12 @@
  			}
  
  			bool Read(int32_t & x) { return Read(reinterpret_cast<uint32_t&>(x)); }
@@ -26,7 +75,7 @@ diff -ruN -x *.o -x *.orig --exclude=external-packages --exclude=obj --exclude=p
  
  			bool ReadBE(uint32_t & x) {
  				uint8_t data[4];
-@@ -188,6 +194,10 @@
+@@ -188,6 +220,10 @@
  			}
  
  			bool Write(int32_t x) { return Write(reinterpret_cast<uint32_t&>(x)); }
