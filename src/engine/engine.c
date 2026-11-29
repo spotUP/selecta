@@ -558,6 +558,7 @@ struct sel_engine {
     uint32_t songs_counted_at;                 /* DUI-P4-18: library_changes + 1 when state.library_songs was counted */
     uint32_t library_changes;                  /* I348, I1077c: library_serial; moves in lib_gen_poll only, once per published batch of commits */
     uint32_t panel_rows, panel_loads;          /* rows in `panel` / library lookups made for it (I185 sentinel) */
+    uint32_t panel_clears;                     /* I1388 sentinel: times the shown panel rows were blanked (once per opened song) */
     const void* panel_state;                   /* replayer state the panel was loaded for (reload on a new song) */
     int panel_stale;                           /* I1388: a library write changed the open song's panel; read again, keep the shown rows */
     sel_lrc lyr;                               /* synced lyrics of the open song (I193), lyr.count 0: none */
@@ -14259,6 +14260,7 @@ static void refresh_snapshot(sel_engine* e) {
     } else if (sl->rp_state != e->panel_state || e->panel_stale) {
         /* I185: the catalogue rows of a newly opened song come from the library, on this (pump) thread only. */
         if (sl->rp_state != e->panel_state) { /* I1388: a same-song re-read keeps the shown rows until the new read lands */
+            e->panel_clears++;
             e->panel_rows = 0;
             e->si_have = 0;
             e->panel[0] = '\0';
@@ -14995,6 +14997,7 @@ static void stats_get_live(const sel_engine* e, sel_engine_stats* out) {
     out->hidden_read_drops = e->hidden_read_drops;
     out->lists_syncs = e->lists_syncs;
     out->panel_loads = e->panel_loads;
+    out->panel_clears = e->panel_clears;
     out->panel_reads = e->panel_reads;
     out->play_meta_reads = e->play_meta_reads;
     out->open_fetch_ms_max = e->open_fetch_ms_max;

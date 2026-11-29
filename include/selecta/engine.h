@@ -651,6 +651,7 @@ typedef struct sel_engine_stats {
     uint32_t lib_writes_done;     /* I906f: queued library writes whose done callback the pump ran (sentinel that the write queue ran) */
     uint32_t stats_queries;       /* STATS_SHOW queries run against the stats views (I192 sentinel) */
     uint32_t panel_loads;         /* module info panel lookups made in the library (I185 sentinel) */
+    uint32_t panel_clears;        /* I1388 sentinel: shown panel rows blanked, once per opened song */
     uint32_t panel_reads;         /* panel reads that landed and were published (I906d sentinel) */
     uint32_t vote_reads;          /* view vote count reads that landed (I906g sentinel) */
     uint32_t play_meta_reads;     /* song-start reads (best source, config, loudness) that landed (I906g sentinel) */
