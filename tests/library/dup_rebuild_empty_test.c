@@ -24,9 +24,10 @@
 /* I1465c: v27 (SID stills purge): BEGIN, the DELETE, the user_version write, COMMIT = 4 more. */
 /* I1521: v28 (chip column, 4 browse indexes): BEGIN, the ALTER, 4 indexes, the user_version write, COMMIT = 8 more. */
 /* I285n2a: v29 (stickers_origin): BEGIN, the index, the user_version write, COMMIT = 4 more. */
-/* I1521a: v30 (chip column out): BEGIN, the DROP INDEX, the ALTER, stickers_name, the user_version write, COMMIT = 6 more. */
+/* I1521a: v30 (chip column out): BEGIN, the DROP INDEX, the ALTER, stickers_name, the user_version write, COMMIT = 6, plus 2 fts5
+ * config reads (SELECT k, v FROM song_fts_config) SQLite runs when DROP COLUMN reloads the schema (measured 89 total) = 8 more. */
 /* I1443: v31 (forget the HVSC sync time): BEGIN, the DELETE, the user_version write, COMMIT = 4 more. */
-#define MAX_STMTS_EMPTY (14 + 6 + 4 + 4 + 5 + 5 + 6 + 4 + 9 + 4 + 4 + 8 + 4 + 6 + 4)
+#define MAX_STMTS_EMPTY (14 + 6 + 4 + 4 + 5 + 5 + 6 + 4 + 9 + 4 + 4 + 8 + 4 + 8 + 4)
 
 static int g_fail;
 static int g_stmts;
