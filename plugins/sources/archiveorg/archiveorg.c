@@ -12,10 +12,12 @@
  * dir except the small JSON of one API call, removed at once); every row names the creator, "Internet Archive" and the
  * licence (format column "Internet Archive - CC BY 4.0"); the url hook gives the item page https://archive.org/details/<id>.
  *
- * A "sync" is one advancedsearch page (default: 25 items by downloads, licence filter in the query and again on every
+ * A "sync" is one advancedsearch page (default: 100 items by downloads, licence filter in the query and again on every
  * hit) followed by one metadata request per hit. The argument is `<base url>[?<parameters>]`: limit, page,
  * collection (items of that collection only). The Sources page Sync button sends the web site home = the default
- * listing. Each item yields one row per MP3 file (Ogg Vorbis files when the item has no MP3), at most 40. A song key
+ * listing. With no page parameter a sync continues from the page after the last one it read (catalogue state
+ * archiveorg.next_page; an empty page starts over at 1), so repeated syncs grow the listing past one page.
+ * Each item yields one row per MP3 file (Ogg Vorbis files when the item has no MP3), at most 40. A song key
  * is `<identifier>/<creator>/<track title>`. Playing it asks /metadata/<identifier> for the file with that title and
  * returns https://archive.org/download/<identifier>/<file> so no file name is stored. HTTPS only: not playable on the
  * Amiga until I725i. SELECTA_ARCHIVEORG_BASE replaces the base (default https://archive.org; tests point it at a
@@ -46,6 +48,8 @@
 #define SEARCH_CAP (256u * 1024u)
 #define META_CAP (2u * 1024u * 1024u)
 #define FILES_PER_ITEM 40u
+#define DEFAULT_ROWS "100"
+#define NEXT_PAGE_STATE "archiveorg.next_page"
 /* A search lists at most this many hits and asks /metadata for each (one request, PAUSE_MS apart, per hit) to get the
  * track rows. 8 hits bound a search to 1 + 8 requests and ~4 s of pauses, which the user waits for while typing; the
  * rest of the 25 hits advancedsearch returns would add up to 12 s more for rows the result list cannot show anyway. */
@@ -504,7 +508,7 @@ static int ao_sync(const sel_host* host, const char* arg, int64_t now, sel_tag* 
     unsigned long got = 0;
     run r;
     FILE* f;
-    int ok = 0;
+    int ok = 0, auto_page = 0;
 
     (void)now;
     memset(&r, 0, sizeof r);
@@ -528,13 +532,22 @@ static int ao_sync(const sel_host* host, const char* arg, int64_t now, sel_tag* 
     param_of(q, "limit", limit, sizeof limit);
     param_of(q, "page", page, sizeof page);
     param_of(q, "collection", coll, sizeof coll);
+    if (page[0] == '\0') {
+        /* No explicit page: continue where the last sync stopped, so repeated syncs walk the whole result set. */
+        uint32_t len = 0;
+        if (!r.cat->state_get(host, NEXT_PAGE_STATE, page, sizeof page - 1u, &len) || len == 0 || len >= sizeof page) {
+            len = 0;
+        }
+        page[len] = '\0';
+        auto_page = 1;
+    }
     /* mediatype:audio, a licence that names Creative Commons or the public domain, optionally one collection. */
     snprintf(path, sizeof path, "%s/search.json", r.dir);
     if (snprintf(url, sizeof url,
              "%s/advancedsearch.php?q=mediatype%%3Aaudio%%20AND%%20%%28licenseurl%%3A%%2Acreativecommons.org%%2A"
              "%%20OR%%20licenseurl%%3A%%2Apublicdomain%%2A%%29%s%s&fl%%5B%%5D=identifier&fl%%5B%%5D=title"
              "&fl%%5B%%5D=creator&fl%%5B%%5D=licenseurl&sort%%5B%%5D=downloads%%20desc&rows=%s&page=%s&output=json",
-             r.base, coll[0] != '\0' ? "%20AND%20collection%3A" : "", coll, limit[0] != '\0' ? limit : "25",
+             r.base, coll[0] != '\0' ? "%20AND%20collection%3A" : "", coll, limit[0] != '\0' ? limit : DEFAULT_ROWS,
              page[0] != '\0' ? page : "1") < (int)sizeof url &&
         fetch(host, r.net, url, path, SEARCH_CAP, &rq, &got) == 200 && (f = fopen(path, "rb")) != NULL) {
         r.requests = rq;
@@ -542,6 +555,12 @@ static int ao_sync(const sel_host* host, const char* arg, int64_t now, sel_tag* 
         read_array(f, "response", "docs", take_hit, &r);
         fclose(f);
         ok = 1;
+        if (auto_page) {
+            /* An empty page means the end of the result set: start over from page 1 next time. */
+            char next[16];
+            snprintf(next, sizeof next, "%ld", r.rows + r.skipped > 0 ? (page[0] != '\0' ? strtol(page, NULL, 10) : 1L) + 1L : 1L);
+            r.cat->state_set(host, NEXT_PAGE_STATE, next, (uint32_t)strlen(next));
+        }
     }
     remove(path);
     if (ok) {

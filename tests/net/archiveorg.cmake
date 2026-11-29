@@ -101,7 +101,16 @@ if(NOT hex MATCHES "[1-9a-f]")
   message(FATAL_ERROR "I725d: the render is silent")
 endif()
 
-# 5. No file left in the cache dir.
+# 5. MAC-ARCHIVE-177: a sync without a page parameter continues from the stored next page (the first read page 1),
+#    so repeated Sync presses grow the listing instead of re-reading the same 25 items.
+execute_process(COMMAND "${CLI}" library sync --db "${DB}" --now 3000 archiveorg "https://archive.org/"
+  OUTPUT_VARIABLE so2 ERROR_VARIABLE se2 RESULT_VARIABLE src2 TIMEOUT 40)
+file(READ "${PORT}.requests" rq)
+if(NOT src2 EQUAL 0 OR NOT rq MATCHES "ia_search=1 ia_page=1\n" OR NOT rq MATCHES "ia_search=1 ia_page=2\n")
+  message(FATAL_ERROR "MAC-ARCHIVE-177: the second sync did not ask page 2 (rc=${src2})\n${rq}${so2}${se2}")
+endif()
+
+# 6. No file left in the cache dir.
 file(GLOB_RECURSE left "${ICACHE}/*")
 if(left)
   message(FATAL_ERROR "I725d: files left in the cache dir: ${left}")
