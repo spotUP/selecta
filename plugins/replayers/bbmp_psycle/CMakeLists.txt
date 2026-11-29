@@ -37,7 +37,7 @@ if(SEL_AMIGA)
   add_custom_command(OUTPUT "${BBPSY_MACH}/bbpsy_machines.cpp" "${BBPSY_MACH}/libbbpsy_machines.a"
     COMMAND ${CMAKE_COMMAND} -E env "BBMP_PSYCLE_AMIGA=${AMIGA_GCC_ROOT}/bin/m68k-amigaos-" "BBMP_PSYCLE_CXX=${BBPSY_CXX}" JOBS=2
       python3 "${BBPSY_DIR}/bbmp/build_plugins.py" "${BBPSY_WORK}" "${BBPSY_MACH}" "${BBPSY_DIR}/bbmp/compat"
-    DEPENDS "${BBPSY_DIR}/bbmp/build_plugins.py" "${BBPSY_DIR}/bbmp/compat/plugin.hpp"
+    DEPENDS "${BBPSY_DIR}/bbmp/build_plugins.py" "${BBPSY_DIR}/bbmp/compat/plugin.hpp" "${BBPSY_DIR}/bbmp/compat/amiga.hpp"
     COMMENT "bbmp_psycle: building the native Psycle machines into the Amiga module (several minutes)" VERBATIM)
   sel_add_plugin(bbmp_psycle 1 adapter.c probe.c ${BBPSY_ENGINE} "${BBPSY_MACH}/bbpsy_machines.cpp" AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES ${BBPSY_INC})
   # SEL_AMIGA for C too: adapter.c guards dladdr with it. SHELL: keeps CMake from de-duplicating the second -include.

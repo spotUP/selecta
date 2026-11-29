@@ -91,6 +91,8 @@ def main():
         if os.path.join(compat, "darwin.h") in flags:
             at = flags.index(os.path.join(compat, "darwin.h"))
             del flags[at - 1:at + 1]    # the pair, not the first -include (plugin.hpp's)
+        # diversalis can't detect AmigaOS: the same prelude the engine gets (CMakeLists.txt), before plugin.hpp
+        flags = ["-include", os.path.join(compat, "amiga.hpp")] + flags
     # <stk/Stk.h> is what the plugins include
     os.makedirs(os.path.join(stk, "modland"), exist_ok=True)
     link = os.path.join(stk, "modland", "stk")
