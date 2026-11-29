@@ -6912,6 +6912,7 @@ static void drl_open_q(desk* d, const char* path, uint32_t skip, const char* q) 
     d->col_ready = 0;
     d->held_n = 0u;
     d->pls_scroll = 0u;
+    d->col_focus = -1; /* a new drill level starts with no keyboard focus, like a new page */
     d->drl_skip = skip;
     if (q[0] == '\0') {
         d->col_q[0] = '\0'; /* I1235: a new drill level starts with an empty find field */
@@ -6931,6 +6932,20 @@ static int drl_child(const desk* d, const char* name, char* out, size_t cap) {
     char src[64];
     snprintf(src, sizeof src, "%.*s", (int)strcspn(d->col_key, "\x1f\x1e"), d->col_key); /* the page key starts with its source id */
     return sel_uim_drill_child(src, d->drl_path, d->drl_page, name, out, cap); /* I1440s: the shared rule */
+}
+
+/* Activates drill row `v` (a click or Enter, MAC-ARTIST-ENTER): Previous and Next walk the window, a group row opens its level. */
+static int drl_activate(desk* d, uint32_t v) {
+    uint32_t di = v - (d->drl_skip > 0u ? 1u : 0u);
+    char child[200];
+    if (d->drl_skip > 0u && v == 0u) {
+        drl_open_q(d, d->drl_path, d->drl_skip > (uint32_t)SEL_DRILL_WINDOW ? d->drl_skip - (uint32_t)SEL_DRILL_WINDOW : 0u, d->drl_q);
+    } else if (di >= d->drl_vn) {
+        drl_open_q(d, d->drl_path, d->drl_skip + (uint32_t)SEL_DRILL_WINDOW, d->drl_q);
+    } else if (drl_child(d, d->drl_name[d->drl_ord[di]], child, sizeof child)) {
+        drl_open(d, child, 0u);
+    }
+    return 1;
 }
 
 static uint32_t drl_crumbs(const desk* d, char (*label)[96], char (*path)[160]) {
@@ -7726,7 +7741,7 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
     for (slot = 0; d->drl_n > 0u && d->pls_scroll + slot < drl_rows(d) && pls_row_visible(d, mn, slot); slot++) { /* I790: the drill level rows */
         uint32_t v = d->pls_scroll + slot, di = v - (d->drl_skip > 0u ? 1u : 0u);
         sel_gui_rect r = pls_row_rect(d, mn, slot);
-        uint32_t fill = list_row_fill(d, r, 0);
+        uint32_t fill = list_row_fill(d, r, (int32_t)v == d->col_focus);
         char lab[96], cnt[40];
         if (fill != 0u) {
             sel_gui_round_rect(d->canvas, r, rad, fill);
@@ -8011,19 +8026,11 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
             }
         }
         for (slot = 0; d->drl_n > 0u && d->pls_scroll + slot < drl_rows(d) && pls_row_visible(d, mn, slot); slot++) {
-            uint32_t v = d->pls_scroll + slot, di = v - (d->drl_skip > 0u ? 1u : 0u);
-            char child[200];
+            uint32_t v = d->pls_scroll + slot;
             if (!in_rect(pls_row_rect(d, mn, slot), ev->x, ev->y)) {
                 continue;
             }
-            if (d->drl_skip > 0u && v == 0u) {
-                drl_open_q(d, d->drl_path, d->drl_skip > (uint32_t)SEL_DRILL_WINDOW ? d->drl_skip - (uint32_t)SEL_DRILL_WINDOW : 0u, d->drl_q);
-            } else if (di >= d->drl_vn) {
-                drl_open_q(d, d->drl_path, d->drl_skip + (uint32_t)SEL_DRILL_WINDOW, d->drl_q);
-            } else if (drl_child(d, d->drl_name[d->drl_ord[di]], child, sizeof child)) {
-                drl_open(d, child, 0u);
-            }
-            return 1;
+            return drl_activate(d, v);
         }
     }
     for (slot = 0; d->pls_scroll + slot < col_song_rows(d) && pls_row_visible(d, mn, slot); slot++) {
@@ -18376,7 +18383,8 @@ static int pl_list_key(desk* d, const sel_gui_input* ev) {
  * The row scrolls into view (pls_scroll is a slot index). Returns 1 when the key was a list key. */
 static int col_list_key(desk* d, const sel_gui_input* ev) {
     sel_gui_rect mn = region_rect(d, "main");
-    int32_t n = (int32_t)col_song_rows(d), to, vis = 0;
+    int drill = d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE && d->drl_page != 0u && d->drl_n > 0u; /* MAC-ARTIST-ENTER: a group level's rows */
+    int32_t n = drill ? (int32_t)drl_rows(d) : (int32_t)col_song_rows(d), to, vis = 0;
     if (ev->mods != 0u || d->pls_id == 0u || d->pl_edit || d->dlg_open || d->col_search) {
         return 0;
     }
@@ -18393,7 +18401,7 @@ static int col_list_key(desk* d, const sel_gui_input* ev) {
             return 0;
         }
         d->kb_activates++;
-        return pls_play_pos(d, (uint32_t)d->col_focus);
+        return drill ? drl_activate(d, (uint32_t)d->col_focus) : pls_play_pos(d, (uint32_t)d->col_focus); /* Enter = click on a group row, double click on a song */
     }
     to = list_nav(d, ev->code, d->col_focus, n, vis > 1 ? vis - 1 : 1);
     if (to == LIST_NAV_NONE) {
