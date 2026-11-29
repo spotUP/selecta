@@ -49,7 +49,7 @@ const uint8_t* mui_icon_body(int icon, int px);
 /* The body of exactly w x h (mui_icon_sizes / mui_icon_heights), NULL when no set has that shape. mui_icon_body(icon, px) is w = h = px. */
 const uint8_t* mui_icon_body_wh(int icon, int w, int h);
 uint32_t mui_icon_body_lookups_wh(int w, int h);
-/* Icon edge the width and height models assume on a screen of aspect_q8: the tier M size (mui_aa_metrics), the tier of the laced 640x512 screen. */
+/* Icon edge the width and height models assume on a screen of aspect_q8: the tier M size (up_metrics), the tier of the laced 640x512 screen. */
 int mui_model_icon_px(int aspect_q8);
 /* Its height in rows on the open screen (aspect_q8): equal to the edge on square pixels, half on a tall-pixel screen. */
 int mui_model_icon_h(int aspect_q8);
@@ -59,6 +59,11 @@ uint32_t mui_icon_body_lookups(int px);
  * at the button face (SURFACE_RAISED), pen 3 is the TEXT token; unthemed: MUI's grey face 0xAAAAAA and black. Pens 1 and 2
  * are one third and two thirds of the way. tokens is the SEL_GUI_TOKEN_COUNT array of a txt_theme. */
 void mui_icon_palette(const uint32_t* tokens, int themed, uint32_t out[12]);
+
+/* I1491a: the body the button draws for icon at w x h: exact w x h, else size w (height w), else the largest set. *bp, *bh get the
+ * body's width and height (the button's raster step); NULL when the icon has no body. One copy for the class libraries (through
+ * UP_IconBody) and the static build. */
+const uint8_t* mui_icon_pick(int icon, int w, int h, int* bp, int* bh);
 
 #ifdef __cplusplus
 }
