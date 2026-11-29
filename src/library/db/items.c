@@ -323,8 +323,14 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
      * part (SQLITE_NOMEM: Albums and All showed no rows). Temp files, as the drill levels and schema.c's index builds (I787a): the temp
      * pager then recycles its cache under the soft heap limit, on the Amiga's small heaps too. */
     sqlite3_exec(lib->db, "PRAGMA temp_store=FILE", NULL, NULL, NULL);
+    /* MAC-ALBUMS-SLOW: each shown row stores its format in item_formats, and the songs generation in its stamp moves on every sync, so
+     * a list read after a sync writes every row again. Outside a transaction each INSERT was its own commit: two fsyncs under the
+     * TRUNCATE journal, about 17 ms each on the Mac, 1.1 s for a 64-tile Albums page behind its skeletons. One savepoint makes it one
+     * commit per read (nested inside a caller's transaction it only marks a point). */
+    sqlite3_exec(lib->db, "SAVEPOINT items_fmt", NULL, NULL, NULL);
     rc = sqlite3_prepare_v2(lib->db, sql, -1, &st, NULL);
     if (rc != SQLITE_OK) {
+        sqlite3_exec(lib->db, "RELEASE items_fmt", NULL, NULL, NULL);
         sqlite3_exec(lib->db, "PRAGMA temp_store=DEFAULT", NULL, NULL, NULL);
         sel_library_trace(lib->host, "library items prepare failed, rc", rc);
         return rc;
@@ -363,6 +369,7 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
         total++;
     }
     sqlite3_finalize(st);
+    sqlite3_exec(lib->db, "RELEASE items_fmt", NULL, NULL, NULL); /* the stored formats are a cache: kept on a failed read too */
     sqlite3_exec(lib->db, "PRAGMA temp_store=DEFAULT", NULL, NULL, NULL);
     if (rc != SQLITE_DONE) {
         sel_library_trace(lib->host, "library items step failed, rc", rc); /* I1560: a failed read is not an empty library */
@@ -814,8 +821,12 @@ int sel_library_collection_op(sel_library* lib, const sel_genre_op* op, int* fou
         *found = 1;
         return SQLITE_OK;
     }
+    sqlite3_exec(lib->db, "SAVEPOINT coll_fmt", NULL, NULL, NULL); /* MAC-ALBUMS-SLOW: the album rows' item_formats writes, one commit */
     rc = sqlite3_prepare_v2(lib->db, sql, -1, &st, NULL);
-    if (rc != SQLITE_OK) return rc;
+    if (rc != SQLITE_OK) {
+        sqlite3_exec(lib->db, "RELEASE coll_fmt", NULL, NULL, NULL);
+        return rc;
+    }
     sqlite3_bind_text(st, 1, op->key, -1, SQLITE_TRANSIENT);
     /* I1094c: ?9 = 1 shows every copy; a source page holds what the source holds (a statement without ?9 ignores the range error) */
     sqlite3_bind_int(st, 9, lib->hide_dups && op->offset != SEL_LIB_ITEM_SOURCE ? 0 : 1);
@@ -845,6 +856,7 @@ int sel_library_collection_op(sel_library* lib, const sel_genre_op* op, int* fou
         (void)op->row(op->row_ctx, f);
     }
     sqlite3_finalize(st);
+    sqlite3_exec(lib->db, "RELEASE coll_fmt", NULL, NULL, NULL);
     if (rc != SQLITE_DONE) return rc;
     *id = total;
     *found = 1;

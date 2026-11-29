@@ -42,6 +42,14 @@ static void sql(sqlite3* db, const char* text) {
     }
 }
 
+static unsigned commits;
+
+static int count_commit(void* ctx) {
+    (void)ctx;
+    commits++;
+    return 0;
+}
+
 static double now_ms(void) {
     struct timespec t;
 
@@ -87,18 +95,28 @@ int main(void) {
     sql(lib->db, "DROP INDEX albums_load");
     sql(lib->db, "ANALYZE");
     sql(lib->db, "PRAGMA optimize");
+    /* MAC-ALBUMS-SLOW: the timed reads run with the shipped durability (synchronous FULL, the open default), so the commits a list read
+     * makes cost their real fsyncs; OFF above only speeds the bulk load. */
+    sql(lib->db, "PRAGMA synchronous=FULL");
+    sqlite3_commit_hook(lib->db, count_commit, NULL);
 
     for (k = 0; k < sizeof cat / sizeof cat[0]; k++) {
         double t[2];
+        unsigned cold_commits = 0;
 
         for (i = 0; i < 2; i++) {
             double t0 = now_ms();
 
             total = 0;
+            commits = 0;
             n = sel_library_items(lib, SEL_LIB_ITEM_BIT(cat[k].kind), 0, rows, 64u, &total);
             t[i] = now_ms() - t0;
+            if (i == 0) cold_commits = commits;
         }
-        printf("items_budget %s rows=%u cold=%.0f ms warm=%.0f ms\n", cat[k].name, (unsigned)total, t[0], t[1]);
+        printf("items_budget %s rows=%u cold=%.0f ms warm=%.0f ms cold commits=%u\n", cat[k].name, (unsigned)total, t[0], t[1], cold_commits);
+        /* MAC-ALBUMS-SLOW: the cold read stores 64 tile formats; one commit per row (64 fsync pairs, 1.1 s) kept the Albums skeletons up */
+        check(cold_commits <= 1u, "a list read stores its formats in one commit");
+        check(t[0] < 10.0 * SEL_BUDGET_MS, "cold read under budget");
         if (t[1] > worst) worst = t[1];
         check(t[1] < SEL_BUDGET_MS, cat[k].name);
         check(n > 0 || cat[k].kind == SEL_LIB_ITEM_PLAYLIST, "rows returned");

@@ -854,7 +854,9 @@ void sel_library_user(sel_library* lib, const sel_user_op* in, sel_message* repl
         have_counts = 1;
         rc = SQLITE_OK;
     } else if (op->op == SEL_USER_HOME && op->out != NULL && op->out_cap > 0) {
+        sqlite3_exec(lib->db, "SAVEPOINT home_fmt", NULL, NULL, NULL); /* MAC-ALBUMS-SLOW: the tiles' item_formats writes, one commit (items.c) */
         rc = home_text(lib->db, op, &rows);
+        sqlite3_exec(lib->db, "RELEASE home_fmt", NULL, NULL, NULL);
     } else if (op->op == SEL_USER_RATING_PENDING && op->out != NULL && op->out_cap > 0) {
         rc = rating_pending(lib->db, op, &rows);
     } else if (op->op == SEL_USER_FLAG_EXPORT && op->name != NULL) {
