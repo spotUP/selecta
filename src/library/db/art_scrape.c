@@ -14,6 +14,7 @@
 #include "db_internal.h"
 
 #include "../net/http.h"
+#include "../net/backoff.h"
 #include "../net/net.h"
 #include "../../core/pal.h"
 #include "../dir.h"
@@ -55,6 +56,8 @@ static int buf_sink(void* ctx, const void* data, size_t len) {
     return 1;
 }
 
+static void buf_rewind(void* ctx) { ((scrape_buf*)ctx)->len = 0; }
+
 /* I1459: 1 while a scrape GET is on the wire (from request start to the body in hand); the UI cover spinner reads it via sel_library_cover_fetching.
  * One job thread runs every scrape GET, so a plain store is enough. SELECTA_SCRAPE_HOLD_MS (test knob) keeps the flag up that long per GET. */
 static int g_fetching;
@@ -64,7 +67,8 @@ int sel_library_cover_fetching(sel_library* lib) {
 }
 
 /* One GET into `b`. 1 = 200 with a body, 0 = a definite no (404 and other 4xx but 429), -1 = try again later
- * (no connection, 429, 5xx). */
+ * (no connection, 429, 5xx). A busy answer (429/503) is retried twice per Retry-After first: MusicBrainz answers most searches with
+ * 503 "x-ratelimit-zone: global" (Retry-After: 1) whatever our own pace (measured 2026-11-29, MAC-COVER-SCRAPER). */
 static int scrape_get(const char* url, scrape_buf* b, sel_scrape_stats* st) {
     sel_http_req req;
     sel_http_res res;
@@ -80,7 +84,7 @@ static int scrape_get(const char* url, scrape_buf* b, sel_scrape_stats* st) {
 #if !defined(__amigaos__) && !defined(AMIGA)
     if (getenv("SELECTA_SCRAPE_HOLD_MS") != NULL) usleep((useconds_t)atol(getenv("SELECTA_SCRAPE_HOLD_MS")) * 1000u);
 #endif
-    e = sel_http_request(&req, buf_sink, b, &res);
+    e = sel_http_request_retry(&req, buf_sink, b, &res, 2u, buf_rewind, NULL);
     __atomic_store_n(&g_fetching, 0, __ATOMIC_RELAXED);
     if (e != SEL_HTTP_OK) return -1;
     if (res.status == 200 && b->len > 0) return 1;
@@ -268,7 +272,19 @@ static int scrape_step(sel_library* lib, int64_t* after, sel_scrape_stats* st) {
     }
     st->albums++;
     r = from_musicbrainz(lib, album, artist, &js, &img, st);
-    if (r == 0) r = from_itunes(album, artist, &js, &img, st);
+    if (r <= 0) {
+        /* A busy MusicBrainz must not end the pass nor skip iTunes (MAC-COVER-SCRAPER); with MusicBrainz unanswered an iTunes no
+         * is not a definite miss, so nothing is recorded and the next pass asks again. Only both unreachable ends the pass. */
+        int mb = r;
+
+        r = from_itunes(album, artist, &js, &img, st);
+        if (mb < 0 && r == 0) {
+            st->errors++;
+            free(js.data);
+            free(img.data);
+            return 1;
+        }
+    }
     if (r == 1) {
         memset(&op, 0, sizeof op);
         op.op = SEL_ART_PUT;

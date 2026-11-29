@@ -1,7 +1,8 @@
 # Row I1003a: the online cover scraper, driven through selecta-cli library scan --scrape against local MusicBrainz, Cover Art
 # Archive and iTunes fixtures (design 2026-11-09-artwork-scraper-design.md).
 #  1. scan three tagged mp3 files with no cover: "Scrape Hit" (MusicBrainz release + Cover Art Archive front image),
-#     "Scrape Itunes" (MusicBrainz empty, iTunes album hit, 600x600 image) and "Scrape Miss" (nothing anywhere);
+#     "Scrape Itunes" (MusicBrainz always 503 busy as the live global rate limit answers, iTunes album hit, 600x600 image;
+#     MAC-COVER-SCRAPER: a busy MusicBrainz once ended the whole pass, so this and every later album got no cover) and "Scrape Miss" (nothing anywhere);
 #  2. artwork_scraped=2, an art=...|cover| row for the first two, an art=...|scrape_miss| row for the third;
 #  3. sentinel: scrape_requests > 0 and the fixture log holds the MusicBrainz search for each album, the front-500 request and the
 #     iTunes search; the User-Agent is Selecta/... with no email address;
@@ -74,8 +75,9 @@ fixture_log(log1)
 count_host("${log1}" "musicbrainz.test" mb1)
 count_host("${log1}" "coverartarchive.test" caa1)
 count_host("${log1}" "itunes.test" it1)
-if(NOT mb1 EQUAL 3)
-  message(FATAL_ERROR "I1003a: want 3 MusicBrainz searches (one per album), got ${mb1}\n${log1}")
+# One search per album, plus two Retry-After retries of the busy "Scrape Itunes" search.
+if(NOT mb1 EQUAL 5)
+  message(FATAL_ERROR "I1003a: want 5 MusicBrainz searches (one per album + 2 busy retries), got ${mb1}\n${log1}")
 endif()
 if(NOT caa1 EQUAL 1)
   message(FATAL_ERROR "I1003a: want 1 Cover Art Archive request (the hit), got ${caa1}\n${log1}")

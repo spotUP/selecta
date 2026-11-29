@@ -12,9 +12,11 @@
   }
  },
  "/ws/2/release/?query=release%3A%22Scrape%20Itunes%22%20AND%20artist%3A%22Scrape%20Artist%22&limit=1&fmt=json": {
-  "body": "{\"releases\":[]}",
+  "status": 503,
+  "body": "{\"error\": \"Your requests are exceeding the allowable rate limit.\"}",
   "headers": {
-   "Content-Type": "application/json"
+   "Content-Type": "application/json",
+   "Retry-After": "1"
   }
  }
 }
