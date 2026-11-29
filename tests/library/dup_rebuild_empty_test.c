@@ -27,7 +27,8 @@
 /* I1521a: v30 (chip column out): BEGIN, the DROP INDEX, the ALTER, stickers_name, the user_version write, COMMIT = 6, plus 2 fts5
  * config reads (SELECT k, v FROM song_fts_config) SQLite runs when DROP COLUMN reloads the schema (measured 89 total) = 8 more. */
 /* I1443: v31 (forget the HVSC sync time): BEGIN, the DELETE, the user_version write, COMMIT = 4 more. */
-#define MAX_STMTS_EMPTY (14 + 6 + 4 + 4 + 5 + 5 + 6 + 4 + 9 + 4 + 4 + 8 + 4 + 8 + 4)
+/* I1389: v32 (playlist_entries check): BEGIN, the SELECT on playlist_entries, the user_version write, COMMIT = 4 more. */
+#define MAX_STMTS_EMPTY (14 + 6 + 4 + 4 + 5 + 5 + 6 + 4 + 9 + 4 + 4 + 8 + 4 + 8 + 4 + 4)
 
 static int g_fail;
 static int g_stmts;
