@@ -110,7 +110,8 @@ def serve(c):
         extra = ""
         if target.startswith("/advancedsearch.php"):
             with open(port_file + ".requests", "a") as rq:
-                rq.write("ia_search=1\n")
+                page = [kv.split("=", 1)[1] for kv in target.split("?", 1)[-1].split("&") if kv.startswith("page=")]
+                rq.write("ia_search=1 ia_page=%s\n" % (page[0] if page else "none"))
             body = json.dumps({"responseHeader": {"status": 0}, "response": {"numFound": len(docs), "start": 0, "docs": [
                 dict([("identifier", i), ("title", t), ("creator", [a] if i == "ia_pd" else a)] + ([("licenseurl", l)] if l else []))
                 for i, t, a, l in docs]}}).encode()
