@@ -13,6 +13,10 @@
 // posix_memalign (universalis aligned_alloc) is not in libnix.
 inline int posix_memalign(void** p, std::size_t, std::size_t n) { *p = std::malloc(n); return *p ? 0 : 12; }
 #define DIVERSALIS__OS__POSIX
+// thread_name.cpp names threads by pthread_self(); host gets <pthread.h> through other headers. One thread runs everything here,
+// so it has a fixed id and libpthread (a runtime for a threaded process) is not linked into the LoadSeg module.
+#include <pthread.h>
+extern "C" inline pthread_t pthread_self(void) { return 1; }
 namespace std {
 using ::lround;
 inline float log10f(float x) { return static_cast<float>(::log10(static_cast<double>(x))); } // C++17 name, not in gcc 6.5 libstdc++ (internal_machines.cpp)
