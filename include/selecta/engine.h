@@ -692,6 +692,7 @@ typedef struct sel_engine_stats {
     uint32_t links_parsed;        /* share links OPEN parsed (I180 sentinel) */
     uint32_t links_made;          /* share links SHARE wrote (I180 sentinel) */
     uint32_t sources_listed;      /* SOURCES rows the engine queued for the UI (I546 sentinel) */
+    uint32_t sources_rows;        /* rows of the last SOURCES reply; sources_listed sums every republish (I1077c) */
     uint32_t lib_touch_calls;   /* LIBRARY_TOUCH commands applied (I678c sentinel: Recents order has a written opened time) */
     uint32_t collection_opens;  /* COLLECTION_OPEN commands applied (I678e sentinel: a collection page was opened through the engine) */
     uint32_t drill_rows;        /* I790 sentinel: source drill rows emitted by the library over all pages built */

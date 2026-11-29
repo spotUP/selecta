@@ -810,6 +810,7 @@ struct sel_engine {
     uint32_t st_slot;                         /* STICKER answers: ring of 8, like lib_tags */
     sel_tag st_tags[8][5];
     uint32_t sources_listed;                  /* SOURCES rows answered (DUI-P4-3) */
+    uint32_t sources_rows;                    /* rows of the last SOURCES reply (one per registered source) */
     uint32_t models_followed;                 /* I1077c: sentinel, lib_models_follow passes (sel_engine_models_followed) */
     uint32_t lib_touch_calls;                 /* LIBRARY_TOUCH commands applied (I678c) */
     uint32_t collection_opens;                /* COLLECTION_OPEN commands applied (I678e) */
@@ -7507,6 +7508,7 @@ static void cmd_SOURCES(sel_engine* e, const sel_message* m) {
     f.e = e;
     f.n = 0;
     (void)sel_source_each(sources_row, &f); /* I961c: song counts and sync times come from the library's mirror, no worker request */
+    e->sources_rows = f.n;
 }
 
 static int sticker_ready(sel_engine* e, const char* who) {
@@ -14944,6 +14946,7 @@ static void stats_get_live(const sel_engine* e, sel_engine_stats* out) {
     out->links_parsed = e->links_parsed;
     out->links_made = e->links_made;
     out->sources_listed = e->sources_listed;
+    out->sources_rows = e->sources_rows;
     out->library_items_calls = SEL_COUNT_GET(&e->library_items_calls);
     out->lib_touch_calls = e->lib_touch_calls;
     out->collection_opens = e->collection_opens;

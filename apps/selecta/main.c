@@ -1269,7 +1269,7 @@ int main(int argc, char** argv)
     }
     printf("collection_orders=%u\n", (unsigned)est.collection_orders); /* I994d1: song list pages whose order the engine built */
     printf("links_parsed=%u links_made=%u\n", (unsigned)est.links_parsed, (unsigned)est.links_made);
-    printf("sources_listed=%u evt_dropped=%u\n", (unsigned)est.sources_listed, (unsigned)est.evt_dropped);
+    printf("sources_listed=%u evt_dropped=%u sources_rows=%u\n", (unsigned)est.sources_listed, (unsigned)est.evt_dropped, (unsigned)est.sources_rows);
 
     printf("cmdline_runs=%u palette_opens=%u bindings=%u playlist_entries=%u undo_depth=%u redo_depth=%u view_style=%s\n",
            (unsigned)sel_tag_find(ust, SEL_UI_STAT_CMDLINE_RUNS, 0), (unsigned)sel_tag_find(ust, SEL_UI_STAT_PALETTE_OPENS, 0),
