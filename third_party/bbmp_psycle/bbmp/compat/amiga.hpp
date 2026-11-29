@@ -9,6 +9,10 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cmath>
+// newlib hides sincos behind __GNU_VISIBLE and has no sincosl; libstdc++ leaves asinh out of std (universalis cmath.hpp needs all three)
+extern "C" { void sincos(double, double*, double*); void sincosf(float, float*, float*); }
+static inline void sincosl(long double x, long double* s, long double* c) { double a, b; sincos(double(x), &a, &b); *s = a; *c = b; }
+namespace std { using ::asinh; using ::asinhf; using ::acosh; using ::atanh; }
 #include <mutex>
 // posix_memalign (universalis aligned_alloc) is not in libnix.
 inline int posix_memalign(void** p, std::size_t, std::size_t n) { *p = std::malloc(n); return *p ? 0 : 12; }
