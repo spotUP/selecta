@@ -6,7 +6,7 @@
 static const sel_uim_door g_doors[SEL_UIM_DOOR_COUNT] = {
     {"Home", "home", NULL, "VIEW_SOURCE home", 0u, 1u},
     {"Search", "search", NULL, "VIEW_SOURCE search", 0u, 1u},
-    {"Browse Folders", "folders", "Folders", "VIEW_SHOW browse", 1u, 0u},
+    {"Browse Folders", "folders", "Folders", "VIEW_SHOW browse", 0u, 0u}, /* MAC-SIDEBAR-LIBRARY-LINK: a sidebar row, like the main search tile */
     {"Playlists", "playlists", NULL, "VIEW_SOURCE folders", 0u, 0u},
     {"Queue", "queue", NULL, "VIEW_SHOW queue", 0u, 0u},
     {"Now Playing", "nowplaying", NULL, NULL, 0u, 0u},
