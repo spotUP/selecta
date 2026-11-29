@@ -66,13 +66,14 @@ function(dui_offline_net network)
 endfunction()
 
 # I678m: Your Library lists every registered source but local, synced or not. dui_registered_sources(<out var> <stdout of a
-# --stats run>) returns that count, read from the registry through the launch SOURCES reply (sources_listed counts local too).
+# --stats run>) returns that count, read from the registry through the last SOURCES reply (sources_rows counts local too).
+# sources_listed is no count of sources: it sums every reply, and I1077c republishes SOURCES after each library write.
 function(dui_registered_sources outvar out)
-  if(NOT "${out}" MATCHES "sources_listed=([0-9]+) ")
-    message(FATAL_ERROR "no sources_listed line in:\n${out}")
+  if(NOT "${out}" MATCHES "sources_rows=([0-9]+)")
+    message(FATAL_ERROR "no sources_rows field in:\n${out}")
   endif()
   if(CMAKE_MATCH_1 LESS 2)
-    message(FATAL_ERROR "the launch SOURCES listed ${CMAKE_MATCH_1} sources, the registry holds local and modland at least")
+    message(FATAL_ERROR "the last SOURCES listed ${CMAKE_MATCH_1} sources, the registry holds local and modland at least")
   endif()
   math(EXPR n "${CMAKE_MATCH_1} - 1")
   set(${outvar} "${n}" PARENT_SCOPE)

@@ -22,8 +22,12 @@
 /* I774p: v25 (song_strings): BEGIN, the table, the user_version write, COMMIT = 4, plus 9 statements SQLite runs inside CREATE VIRTUAL TABLE fts5 (shadow tables _data _idx _content _docsize _config and their initial rows; measured 57 total). */
 /* I1465a: v26 (song_meta_key): BEGIN, the table, the user_version write, COMMIT = 4 more. */
 /* I1465c: v27 (SID stills purge): BEGIN, the DELETE, the user_version write, COMMIT = 4 more. */
+/* I1521: v28 (chip column, 4 browse indexes): BEGIN, the ALTER, 4 indexes, the user_version write, COMMIT = 8 more. */
+/* I285n2a: v29 (stickers_origin): BEGIN, the index, the user_version write, COMMIT = 4 more. */
+/* I1521a: v30 (chip column out): BEGIN, the DROP INDEX, the ALTER, stickers_name, the user_version write, COMMIT = 6, plus 2 fts5
+ * config reads (SELECT k, v FROM song_fts_config) SQLite runs when DROP COLUMN reloads the schema (measured 89 total) = 8 more. */
 /* I1443: v31 (forget the HVSC sync time): BEGIN, the DELETE, the user_version write, COMMIT = 4 more. */
-#define MAX_STMTS_EMPTY (14 + 6 + 4 + 4 + 5 + 5 + 6 + 4 + 9 + 4 + 4 + 4)
+#define MAX_STMTS_EMPTY (14 + 6 + 4 + 4 + 5 + 5 + 6 + 4 + 9 + 4 + 4 + 8 + 4 + 8 + 4)
 
 static int g_fail;
 static int g_stmts;
@@ -90,7 +94,7 @@ int main(int argc, char** argv) {
     run(db,
         "DROP TRIGGER IF EXISTS source_songs_state_ad; DROP TABLE source_state; DROP INDEX songs_dup_of; DROP TABLE dup_pick;"
         "ALTER TABLE songs DROP COLUMN dup_of; ALTER TABLE songs DROP COLUMN dup_members;"
-        "ALTER TABLE songs DROP COLUMN uade_key; ALTER TABLE songs DROP COLUMN channels; ALTER TABLE songs DROP COLUMN publisher; DROP TABLE song_strings; PRAGMA user_version=17;");
+        "ALTER TABLE songs DROP COLUMN uade_key; ALTER TABLE songs DROP COLUMN channels; DROP INDEX songs_source_publisher; ALTER TABLE songs DROP COLUMN publisher; DROP TABLE song_strings; PRAGMA user_version=17;");
     CHECK(sel_schema_version(db) == 17);
 
     /* v18 on an empty table. */
