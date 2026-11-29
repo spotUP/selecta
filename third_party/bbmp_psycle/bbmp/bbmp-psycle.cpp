@@ -328,7 +328,14 @@ int16_t clip(float v) {
 }
 
 // One render: the header line, then s16le stereo, through put(). Returns where main() or the in-process entry ends.
+#ifdef SEL_PSY_TRACE
+extern "C" void sel_psy_trace(const char* tag);
+#define PSYT(tag) sel_psy_trace(tag)
+#else
+#define PSYT(tag) ((void)0)
+#endif
 int run(const char* argv0, const char* path, int track, int rate, long long start_ms) {
+	PSYT("run");
 	if (rate < 8000 || rate > 192000) return fail("unsupported sample rate");
 	if (track != 0) return fail("a Psycle song has one track");
 
@@ -363,7 +370,9 @@ int run(const char* argv0, const char* path, int track, int rate, long long star
 	std::memcpy(&written, head + 8, 4);
 	psycle::host::PluginDir::Before2010(psy2 || written == 0);
 
+	PSYT("head-ok");
 	Host host(plugin_dir(argv0), rate);
+	PSYT("host-ok");
 	const char* newblitz = std::getenv("BBMP_PSYCLE_NEWBLITZ");
 	Global::configuration().LoadNewBlitz(newblitz && *newblitz == '1');
 	Song& song = Global::song();
@@ -374,7 +383,9 @@ int run(const char* argv0, const char* path, int track, int rate, long long star
 		OldPsyFile file;
 		if (!file.Open(path)) return fail("can't read the file");
 		CProgressDialog progress;
+		PSYT("load>");
 		loaded = song.Load(&file, progress, true);
+		PSYT("load<");
 		file.Close();
 	} catch (const std::exception& e) {
 		return fail(std::string("Psycle can't read this song: ") + e.what());
@@ -384,7 +395,9 @@ int run(const char* argv0, const char* path, int track, int rate, long long star
 	if (!loaded) return fail("Psycle can't read this song");
 	if (song.playLength <= 0) return fail("the song has no patterns to play");
 
+	PSYT("loaded");
 	const Census c = census(song);
+	PSYT("census-ok");
 	const char* info = std::getenv("BBMP_PSYCLE_INFO");
 	if (info) {
 		for (size_t i = 0; i < c.parts.size(); ++i) {
@@ -433,6 +446,7 @@ int run(const char* argv0, const char* path, int track, int rate, long long star
 	if (info && *info == 'x') return 0;          // the machines were the question
 	const std::string missing = joined(c.generators, c.effects);
 	const char* policy = std::getenv("BBMP_PSYCLE_MISSING");
+	PSYT("policy");
 	if (!minor(c) && !(policy && std::strcmp(policy, "play") == 0)) {
 		char share[64];
 		std::snprintf(share, sizeof share, "%.0f%%", c.notes ? 100.0 * c.lost / c.notes : 100.0);
@@ -446,6 +460,7 @@ int run(const char* argv0, const char* path, int track, int rate, long long star
 	int seq = -1, line = -1, ms = -1, lines = -1;
 	const long long length = player.CalcPosition(song, seq, line, ms, lines, false);
 	const long long duration_ms = length * 1000 / rate;
+	PSYT("calcpos-ok");
 
 	std::string names;
 	for (size_t i = 0; i < c.parts.size(); ++i) {
@@ -473,10 +488,13 @@ int run(const char* argv0, const char* path, int track, int rate, long long star
 	const std::string header = std::string("{\"tracks\":1,\"track\":0,\"title\":") + json(utf8(title)) +
 		",\"author\":" + json(utf8(author)) + ",\"type\":" + json(psy3 ? "Psycle (PSY3)" : "Psycle (PSY2)") + "," +
 		numbers + ",\"comment\":" + json(utf8(comment)) + ",\"names\":[" + names + "]}\n";
+	PSYT("header>");
 	if (!put(header.data(), header.size())) return 1;
+	PSYT("header<");
 
 	// ---- play ----
 	player.Start(0, 0);
+	PSYT("start-ok");
 	long long skip = start_ms * rate / 1000;
 	const int block = 1024;
 	std::vector<int16_t> pcm(block * 2);

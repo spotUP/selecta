@@ -31,6 +31,106 @@ extern char** environ;
 #include <string.h>
 
 int bbpsy_render(const char* path, int rate, unsigned char** pcm, size_t* bytes, char* header, size_t cap); /* bbmp-psycle.cpp */
+
+#ifdef SEL_PSY_TRACE /* debug only: one flushed line per step in DH1:psytrace.log, trap + exit catchers */
+#include <exec/execbase.h>
+#include <exec/tasks.h>
+#include <proto/dos.h>
+#include <proto/exec.h>
+extern char sel_seg_start;
+static char* psyt_hex(char* o, unsigned long v) {
+    int i;
+    for (i = 28; i >= 0; i -= 4) {
+        *o++ = "0123456789abcdef"[(v >> i) & 15u];
+    }
+    *o++ = ' ';
+    return o;
+}
+static void psyt_write(const char* buf, long n) {
+    struct Library* DOSBase = OpenLibrary((CONST_STRPTR) "dos.library", 36);
+    if (DOSBase != NULL) {
+        BPTR fh = Open((CONST_STRPTR) "DH1:psytrace.log", MODE_READWRITE);
+        if (fh != 0) {
+            Seek(fh, 0, OFFSET_END);
+            Write(fh, (APTR)buf, n);
+            Close(fh);
+        }
+        CloseLibrary(DOSBase);
+    }
+}
+void sel_psy_trace(const char* tag) {
+    char buf[160];
+    char* o = buf;
+    struct Task* t = FindTask(NULL);
+    unsigned long sp = (unsigned long)&buf[0];
+    while (*tag != '\0' && o < buf + 60) {
+        *o++ = *tag++;
+    }
+    *o++ = ' ';
+    o = psyt_hex(o, (unsigned long)&sel_seg_start);
+    o = psyt_hex(o, sp);
+    o = psyt_hex(o, (unsigned long)t->tc_SPLower);
+    o = psyt_hex(o, (unsigned long)t->tc_SPUpper);
+    o = psyt_hex(o, (unsigned long)t);
+    o = psyt_hex(o, (unsigned long)t->tc_Node.ln_Type);
+    *o++ = '\n';
+    if (t->tc_Node.ln_Type == NT_PROCESS) {
+        psyt_write(buf, (long)(o - buf));
+    }
+}
+static void psyt_dump(const char* tag, unsigned long a, unsigned long b, const unsigned long* sp, int n) {
+    static char buf[4096];
+    char* o = buf;
+    int i;
+    while (*tag != '\0') {
+        *o++ = *tag++;
+    }
+    *o++ = ' ';
+    o = psyt_hex(o, (unsigned long)&sel_seg_start);
+    o = psyt_hex(o, a);
+    o = psyt_hex(o, b);
+    o = psyt_hex(o, (unsigned long)sp);
+    *o++ = '\n';
+    for (i = 0; i < n; i++) {
+        o = psyt_hex(o, sp[i]);
+        if ((i & 7) == 7) {
+            *o++ = '\n';
+        }
+    }
+    psyt_write(buf, (long)(o - buf));
+}
+/* seg_crt's _exit calls this before it unwinds: who called exit/abort at play time */
+void sel_seg_trace_exit(const unsigned long* sp) {
+    psyt_dump("EXIT", 0, 0, sp, 96);
+    for (;;) {
+        Wait(0);
+    }
+}
+unsigned long psyt_trap_no, psyt_trap_pc, psyt_trap_usp;
+void psyt_trap_report(void) {
+    psyt_dump("TRAP", psyt_trap_no, psyt_trap_pc, (const unsigned long*)psyt_trap_usp, 96);
+    for (;;) {
+        Wait(0);
+    }
+}
+void psyt_trap(void);
+__asm__("	.text\n"
+        "	.globl	_psyt_trap\n"
+        "_psyt_trap:\n"
+        "	movel	sp@+,_psyt_trap_no\n"
+        "	movel	sp@(2),_psyt_trap_pc\n"
+        "	movel	a0,sp@-\n"
+        "	movel	usp,a0\n"
+        "	movel	a0,_psyt_trap_usp\n"
+        "	moveal	sp@+,a0\n"
+        "	movel	#_psyt_trap_user,sp@(2)\n"
+        "	rte\n"
+        "_psyt_trap_user:\n"
+        "	jsr	_psyt_trap_report\n");
+#define PSYT(tag) sel_psy_trace(tag)
+#else
+#define PSYT(tag) ((void)0)
+#endif
 #endif
 
 typedef struct bbpsy_state {
@@ -207,9 +307,15 @@ static void stop_child(bbpsy_state* s) {
 static int run_helper(bbpsy_state* s, uint32_t start_ms) {
     char line[8192];
     stop_child(s);
+    PSYT("run_helper");
+#ifdef SEL_PSY_TRACE
+    FindTask(NULL)->tc_TrapCode = (APTR)(unsigned long)psyt_trap;
+#endif
     if (!bbpsy_render(s->file, (int)s->rate, &s->pcm, &s->pcm_bytes, line, sizeof line)) {
+        PSYT("render-fail");
         return 0;
     }
+    PSYT("render-ok");
     s->pos = (size_t)((uint64_t)start_ms * s->rate / 1000u) * 4u;
     if (s->pos > s->pcm_bytes) {
         s->pos = s->pcm_bytes;

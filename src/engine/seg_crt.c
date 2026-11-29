@@ -73,6 +73,10 @@ __asm__(
     "__exit:\n"
     "____exit:\n"
     "__Exit:\n"
+#ifdef SEL_PSY_TRACE
+    "	movel	sp,sp@-\n"
+    "	jsr	_sel_seg_trace_exit\n"
+#endif
     "	movel	___SaveSP,sp\n"
     "	lea	___EXIT_LIST__+4,a2\n"
     "	moveq	#0,d2\n"
