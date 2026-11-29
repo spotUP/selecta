@@ -25,7 +25,7 @@ if(SEL_AMIGA)
   file(GLOB BBPSY_HELPERS "${BBPSY_WORK}/psycle-helpers/src/psycle/helpers/*.cpp")
   list(APPEND BBPSY_ENGINE ${BBPSY_HELPERS}
     ${BBPSY_U}/exception.cpp ${BBPSY_U}/compiler/exception.compiler.cpp ${BBPSY_U}/compiler/typenameof.cpp ${BBPSY_U}/cpu/exception.cpu.cpp
-    ${BBPSY_U}/os/clocks.cpp ${BBPSY_U}/os/exception.os.cpp ${BBPSY_U}/os/loggers.cpp ${BBPSY_U}/os/terminal.cpp
+    ${BBPSY_U}/os/clocks.cpp ${BBPSY_U}/os/exception.os.cpp ${BBPSY_U}/os/loggers.cpp ${BBPSY_U}/os/terminal.cpp ${BBPSY_U}/os/thread_name.cpp ${BBPSY_U}/os/sched.cpp
     ${BBPSY_U}/stdlib/exception.stdlib.cpp "${BBPSY_DIR}/bbmp/host.cpp" "${BBPSY_DIR}/bbmp/bbmp-psycle.cpp")
   set(BBPSY_INC "${BBPSY_DIR}/bbmp/compat" "${BBPSY_DIR}/bbmp/compat/host" "${BBPSY_DIR}/bbmp" "${BBPSY_WORK}/psycle/src" "${BBPSY_WORK}/psycle-helpers/src"
     "${BBPSY_WORK}/universalis/src" "${BBPSY_WORK}/diversalis/src" "${BBPSY_WORK}/psycle-plugins/src")
