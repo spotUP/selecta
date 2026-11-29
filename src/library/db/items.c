@@ -318,8 +318,17 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
         if (slow != NULL && atoi(slow) > 0) usleep((useconds_t)atoi(slow) * 1000u);
     }
 #endif
+    /* I1560: the album part materialises sa (one row per album+artist: 90 000 on Johan's 776 227 songs), its automatic index and the
+     * ORDER BY sorter in the temp database. In memory (SQLITE_TEMP_STORE=2) those pages can never be dropped and outgrew the memsys5 heap
+     * part (SQLITE_NOMEM: Albums and All showed no rows). Temp files, as the drill levels and schema.c's index builds (I787a): the temp
+     * pager then recycles its cache under the soft heap limit, on the Amiga's small heaps too. */
+    sqlite3_exec(lib->db, "PRAGMA temp_store=FILE", NULL, NULL, NULL);
     rc = sqlite3_prepare_v2(lib->db, sql, -1, &st, NULL);
-    if (rc != SQLITE_OK) return rc;
+    if (rc != SQLITE_OK) {
+        sqlite3_exec(lib->db, "PRAGMA temp_store=DEFAULT", NULL, NULL, NULL);
+        sel_library_trace(lib->host, "library items prepare failed, rc", rc);
+        return rc;
+    }
     while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         if (op->value != NULL && !name_holds(text(st, 2), op->value)) {
             continue; /* I1551: a filtered list skips the row before it counts toward the offset, the limit and the total; column 2 is the shown name, column 1 is the key (a playlist or album id) */
@@ -354,7 +363,11 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
         total++;
     }
     sqlite3_finalize(st);
-    if (rc != SQLITE_DONE) return rc;
+    sqlite3_exec(lib->db, "PRAGMA temp_store=DEFAULT", NULL, NULL, NULL);
+    if (rc != SQLITE_DONE) {
+        sel_library_trace(lib->host, "library items step failed, rc", rc); /* I1560: a failed read is not an empty library */
+        return rc;
+    }
     *id = total;
     *found = 1;
     return SQLITE_OK;
