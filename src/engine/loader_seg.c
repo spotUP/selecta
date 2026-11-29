@@ -137,6 +137,12 @@ static BPTR load_from(const char* dir, const char* file) {
 }
 
 /* Loads `file` and returns its descriptor's hooks, or NULL. */
+/* 8c4f: the guarded entry call gets its own frame, so its setjmp shares no
+ * locals with load_module (gcc -Wclobbered flags UnLoadSeg's register args). */
+static void seg_entry(sel_plugin_entry_fn entry, const sel_tag** desc) {
+    SEL_SEG_GUARDED(*desc = entry(1u), *desc = NULL);
+}
+
 static const sel_tag* load_module(seg_module* m, const char* id, const char* file) {
     const char* env = getenv("SELECTA_PLUGIN_PATH");
     ULONG* hdr;
@@ -173,7 +179,7 @@ static const sel_tag* load_module(seg_module* m, const char* id, const char* fil
         sel_registry_note_rejected(file, "module init failed");
         return NULL;
     }
-    SEL_SEG_GUARDED(desc = ((sel_plugin_entry_fn)hdr[5])(1u), desc = NULL);
+    seg_entry((sel_plugin_entry_fn)hdr[5], &desc);
     hooks = desc != NULL ? (const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0) : NULL;
     real_id = desc != NULL ? (const char*)sel_tag_find(desc, SEL_PLUGIN_ID, 0) : NULL;
     if (hooks == NULL || real_id == NULL || id == NULL || strcmp(real_id, id) != 0) {
