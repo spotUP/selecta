@@ -113,6 +113,9 @@ function(sel_add_seg seg name kind out_dir)
   endif()
   cmake_language(EVAL CODE "cmake_language(DEFER CALL target_link_libraries [[${seg}]] PRIVATE sel_amiga_libm_compat)")
   target_link_options(${seg} PRIVATE -nostartfiles) # seg_crt.c is the startup and sits at offset 0
+  # bebbo gcc pulls libnix cxxglue.o (___init_eh, registers the .eh_frame lists) only when the LINK line has -fexceptions
+  # (spec: %{fexceptions:-u___init_eh}). Without it no throw finds its catch: terminate, abort, reset.
+  target_link_options(${seg} PRIVATE "$<$<LINK_LANGUAGE:CXX>:-fexceptions>")
   set_target_properties(${seg} PROPERTIES OUTPUT_NAME "sel_${name}" RUNTIME_OUTPUT_DIRECTORY "${out_dir}")
 endfunction()
 
