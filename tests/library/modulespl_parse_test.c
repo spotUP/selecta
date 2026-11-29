@@ -161,6 +161,11 @@ int main(void) {
     IS("plain path", r.path[0], "a/b.zip");
     EQ("path with a second slash", one_row("a/b/c.zip", &r), 0);
     EQ("path escaping its directory", one_row("a/../b.zip", &r), 0);
+    EQ("author dir ..", one_row("../b.zip", &r), 0);
+    EQ("author dir .", one_row("./b.zip", &r), 0);
+    EQ("dots in the file name", one_row("aceman/AceMan_-_...and_yet..zip", &r), 1);
+    IS("dots path", r.path[0], "aceman/AceMan_-_...and_yet..zip");
+    EQ("dots in the author dir", one_row("a..b/c.zip", &r), 1);
     EQ("path that is not a zip", one_row("a/b.mod", &r), 0);
     EQ("path with a query", one_row("a/b.zip?x", &r), 0);
 
