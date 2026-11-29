@@ -81,8 +81,9 @@ static int path_ok(const char* path) {
     size_t n = strlen(path);
     const char* c;
 
+    /* MAC-MODULESPL-FEW: only a "." or ".." author dir escapes; 171 real files have ".." in the name ("...and_yet..zip") */
     if (slash == NULL || slash == path || strchr(slash + 1, '/') != NULL || slash[1] == '\0' || n < 5 ||
-        strcmp(path + n - 4, ".zip") != 0 || strstr(path, "..") != NULL) {
+        strcmp(path + n - 4, ".zip") != 0 || (slash - path <= 2 && strncmp(path, "..", (size_t)(slash - path)) == 0)) {
         return 0;
     }
     for (c = path; *c != '\0'; c++) {
