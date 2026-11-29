@@ -75,4 +75,18 @@ file(READ "${WORK}/esc.txt" esc_screen)
 if(esc_screen MATCHES "│ Information" OR NOT esc_screen MATCHES "selecta-test-mk.mod")
   message(FATAL_ERROR "i then Escape: want the list back, got:\n${esc_screen}")
 endif()
+# I1388: a rating of the open song re-reads its panel without blanking the shown rows (marks went dark after a click).
+execute_process(
+  COMMAND "${SELECTA}" --output null --size 80x25 --start-dir "${CWD}" --db "${db}"
+          --exec "OPEN selecta-test.mod" --exec "RATE 4"
+  WORKING_DIRECTORY "${CWD}" OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "selecta exited ${rc}\nstdout:\n${out}\nstderr:\n${err}")
+endif()
+if(NOT out MATCHES "meta_panel panel_loads=([0-9]+) meta_panel_rows=([0-9]+) panel_clears=1\n")
+  message(FATAL_ERROR "RATE 4 on the open song: want panel_clears=1 (rows kept while re-read) in:\n${out}")
+endif()
+if(CMAKE_MATCH_1 LESS 2 OR CMAKE_MATCH_2 LESS 9)
+  message(FATAL_ERROR "RATE 4: want the panel read again (panel_loads >= 2) with its rows (>= 9), got loads=${CMAKE_MATCH_1} rows=${CMAKE_MATCH_2}")
+endif()
 message(STATUS "meta_screen ok")

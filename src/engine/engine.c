@@ -560,7 +560,9 @@ struct sel_engine {
     uint32_t songs_counted_at;                 /* DUI-P4-18: library_changes + 1 when state.library_songs was counted */
     uint32_t library_changes;                  /* I348, I1077c: library_serial; moves in lib_gen_poll only, once per published batch of commits */
     uint32_t panel_rows, panel_loads;          /* rows in `panel` / library lookups made for it (I185 sentinel) */
+    uint32_t panel_clears;                     /* I1388 sentinel: times the shown panel rows were blanked (once per opened song) */
     const void* panel_state;                   /* replayer state the panel was loaded for (reload on a new song) */
+    int panel_stale;                           /* I1388: a library write changed the open song's panel; read again, keep the shown rows */
     sel_lrc lyr;                               /* synced lyrics of the open song (I193), lyr.count 0: none */
     char lyr_plain[SEL_LYRICS_TEXT_MAX];       /* unsynced lyrics (song message, or endpoint text without stamps) */
     char lyr_file[SEL_LRC_TEXT_MAX];           /* scratch: the .lrc file as read */
@@ -2935,7 +2937,7 @@ static void panel_publish(sel_engine* e) {
 /* A library write changed a field the Now Playing panel shows (rating, play count, a sticker): forget the loaded panel so
  * the next state publish reads it again (I288). The panel is otherwise loaded once per opened song. */
 static void panel_reload(sel_engine* e) {
-    e->panel_state = NULL;
+    e->panel_stale = 1; /* I1388: never blank the shown rows (rating marks went dark on every hvsc library write) */
 }
 
 /* History (I170): the song that was playing ended. skipped = 0: it reached its natural end (a play);
@@ -14254,14 +14256,19 @@ static void refresh_snapshot(sel_engine* e) {
     memset(song, 0, sizeof *song);
     if (sl == NULL || sl->rp_state == NULL) {
         e->panel_state = NULL;
+        e->panel_stale = 0;
         e->panel_rows = 0;
         e->si_have = 0;
-    } else if (sl->rp_state != e->panel_state) {
+    } else if (sl->rp_state != e->panel_state || e->panel_stale) {
         /* I185: the catalogue rows of a newly opened song come from the library, on this (pump) thread only. */
+        if (sl->rp_state != e->panel_state) { /* I1388: a same-song re-read keeps the shown rows until the new read lands */
+            e->panel_clears++;
+            e->panel_rows = 0;
+            e->si_have = 0;
+            e->panel[0] = '\0';
+        }
         e->panel_state = sl->rp_state;
-        e->panel_rows = 0;
-        e->si_have = 0;
-        e->panel[0] = '\0';
+        e->panel_stale = 0;
         if (e->lib != NULL && sl->path != NULL) {
             sel_library_demozoo_kick(e->lib, sl->path); /* I1303c: queued on the job thread, never a wait here */
             e->rdp_next_state = sl->rp_state; /* I906d: a posted read, never a wait on this thread */
@@ -14453,7 +14460,7 @@ static int sources_pending_live(const sel_engine* e) {
 }
 
 int sel_engine_reads_pending(const sel_engine* e) {
-    return e->wq_head != e->wq_tail || !lib_read_idle(&e->rd_home) || !lib_read_idle(&e->rd_search) || !lib_read_idle(&e->rd_folders) || !lib_read_idle(&e->rd_formats) || !lib_read_idle(&e->rd_composers) || !lib_read_idle(&e->rd_stats) || !lib_read_idle(&e->rd_coll) || !lib_read_idle(&e->rd_panel) || !lib_read_idle(&e->rd_play) || !lib_read_idle(&e->rd_radio) || !lib_read_idle(&e->rd_flags) || !lib_read_idle(&e->rd_vote) || !lib_read_idle(&e->rd_pw) || !lib_read_idle(&e->rd_save) || e->save_n > 0u || !lib_read_idle(&e->rd_star) || e->stars.want_n > 0u || !lib_read_idle(&e->rd_fetch) || e->vw_n > 0u || (e->deferred && (e->pm_wait || (e->op_active && e->op_phase == SEL_OPEN_STARTING))) || /* I1415: the Starting pump still owes the open */ (e->lib != NULL && e->cur != SEL_SLOT_NONE && e->slot[e->cur].rp_state != NULL && e->slot[e->cur].rp_state != e->panel_state) || !lib_read_idle(&e->rd_art) || !lib_read_idle(&e->rd_txt) || !lib_read_idle(&e->rd_grp) || (e->txt != NULL && e->txt->want_n > 0u) || !lib_read_idle(&e->rd_total) || e->art_want_n > 0u || e->rd_panel.again ||
+    return e->wq_head != e->wq_tail || !lib_read_idle(&e->rd_home) || !lib_read_idle(&e->rd_search) || !lib_read_idle(&e->rd_folders) || !lib_read_idle(&e->rd_formats) || !lib_read_idle(&e->rd_composers) || !lib_read_idle(&e->rd_stats) || !lib_read_idle(&e->rd_coll) || !lib_read_idle(&e->rd_panel) || !lib_read_idle(&e->rd_play) || !lib_read_idle(&e->rd_radio) || !lib_read_idle(&e->rd_flags) || !lib_read_idle(&e->rd_vote) || !lib_read_idle(&e->rd_pw) || !lib_read_idle(&e->rd_save) || e->save_n > 0u || !lib_read_idle(&e->rd_star) || e->stars.want_n > 0u || !lib_read_idle(&e->rd_fetch) || e->vw_n > 0u || (e->deferred && (e->pm_wait || (e->op_active && e->op_phase == SEL_OPEN_STARTING))) || /* I1415: the Starting pump still owes the open */ (e->lib != NULL && e->cur != SEL_SLOT_NONE && e->slot[e->cur].rp_state != NULL && (e->slot[e->cur].rp_state != e->panel_state || e->panel_stale)) || !lib_read_idle(&e->rd_art) || !lib_read_idle(&e->rd_txt) || !lib_read_idle(&e->rd_grp) || (e->txt != NULL && e->txt->want_n > 0u) || !lib_read_idle(&e->rd_total) || e->art_want_n > 0u || e->rd_panel.again ||
            e->rd_coll.again || e->rd_stats.again || e->rd_post_stats || e->rd_formats.again || e->rd_composers.again ||
            e->rd_search.again || e->rd_view[0] != '\0';
 }
@@ -14992,6 +14999,7 @@ static void stats_get_live(const sel_engine* e, sel_engine_stats* out) {
     out->hidden_read_drops = e->hidden_read_drops;
     out->lists_syncs = e->lists_syncs;
     out->panel_loads = e->panel_loads;
+    out->panel_clears = e->panel_clears;
     out->panel_reads = e->panel_reads;
     out->play_meta_reads = e->play_meta_reads;
     out->open_fetch_ms_max = e->open_fetch_ms_max;
