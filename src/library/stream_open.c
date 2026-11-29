@@ -17,6 +17,10 @@
 #define SEL_STREAM_MAX (256u * 1024u * 1024u)
 #endif
 
+/* first_byte_ms of song and stream requests: file hosts such as remix.kwed.org take 3-4 s to start a cold
+   file, past the 3 s HTTP default that suits API calls */
+#define SEL_STREAM_FIRST_BYTE_MS 15000u
+
 static uint32_t g_bytes, g_reads;
 static int g_status; /* HTTP status of the last sel_stream_read (0: no response) */
 
@@ -177,6 +181,7 @@ uint8_t* sel_stream_read(const sel_host* host, const char* path, size_t* size) {
         memset(&req, 0, sizeof req);
         memset(&res, 0, sizeof res);
         req.url = path;
+        req.first_byte_ms = SEL_STREAM_FIRST_BYTE_MS;
         b.res = &res;
         ok = sel_http_request(&req, sink, &b, &res) == SEL_HTTP_OK && res.status >= 200 && res.status < 300;
         g_status = res.status;
@@ -700,6 +705,7 @@ static void* download(void* arg) {
         req.range_to = -1;
     }
     req.total_ms = SEL_STREAM_FOREVER;
+    req.first_byte_ms = SEL_STREAM_FIRST_BYTE_MS;
     s->res = &res;
     ok = sel_http_request(&req, ring_sink, s, &res) == SEL_HTTP_OK && res.status >= 200 && res.status < 300;
     sel_net_set_cancel(NULL, 0u);
@@ -764,6 +770,7 @@ static unsigned long head_length(const char* url) {
     memset(&res, 0, sizeof res);
     req.method = "HEAD";
     req.url = url;
+    req.first_byte_ms = SEL_STREAM_FIRST_BYTE_MS;
     if (sel_http_request(&req, head_sink, NULL, &res) != SEL_HTTP_OK || res.status < 200 || res.status >= 300 ||
         res.content_length <= 0) {
         return 0;

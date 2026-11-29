@@ -4497,6 +4497,11 @@ set_tests_properties(library-items-small-heap PROPERTIES LABELS m3 TIMEOUT 300 P
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DSELECTA=$<TARGET_FILE:selecta>" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/stream_status.cmake")
   set_tests_properties(stream-status PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 60 PASS_REGULAR_EXPRESSION "stream_status_ok")
+  # MAC-RKO-PLAYFAIL: a song whose first byte takes 5 s still opens (song requests get the stream first-byte limit)
+  add_test(NAME stream-slow-first
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/stream_slow_first.cmake")
+  set_tests_properties(stream-slow-first PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 60 PASS_REGULAR_EXPRESSION "stream_slow_first_ok")
 
   # I195b: OPEN of an http URL plays while it downloads (server sends 60% of the file and stalls).
   add_test(NAME stream-live
