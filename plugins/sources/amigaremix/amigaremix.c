@@ -7,6 +7,7 @@
 #include <selecta/source.h>
 #include "source/descriptor.h"
 #include "source/uhc.h"
+#include "source/uhc_sync.h"
 #include "source/uhc_remix.h"
 
 #define SITE_HOME "https://amigaremix.com/"
@@ -24,6 +25,17 @@ static int search(const sel_host* host, const char* query, sel_search_sink* out)
     return sel_uhc_search(host, "amigaremix", "SELECTA_AMIGAREMIX_UHC", "amigaremixsearch", query, sel_uhc_remix_row, out);
 }
 
+/* MAC-AMIGAREMIX-FEW: the whole UHC index (amigaremixsearch, empty searchwords) into the catalogue, at most daily (the amp pattern); a
+ * search-only source held just the songs earlier searches left in the library. */
+static int sync(const sel_host* host, const char* arg, int64_t now, sel_tag* stats, uint32_t cap) {
+    sel_uhc_sync_stats st;
+    int ok = sel_uhc_sync(host, "amigaremix", "SELECTA_AMIGAREMIX_UHC", "amigaremixsearch", sel_uhc_remix_row, now, &st);
+
+    (void)arg;
+    sel_uhc_sync_report(stats, cap, &st);
+    return ok;
+}
+
 static int parse(const char* path, char* scratch, size_t n, sel_tag* out) {
     return sel_uhc_remix_parse(FORMAT_LABEL, path, scratch, n, out);
 }
@@ -39,9 +51,9 @@ static int play_url(const sel_host* host, const char* path, char* out, size_t n)
 
 static const sel_source g_src = {
     "amigaremix", "AmigaRemix", SITE_HOME,
-    "Remixes of Amiga game and chip music from AmigaRemix; found by searching the site and streamed as mp3.",
-    g_tags, parse, NULL, url_of, NULL, NULL, NULL, NULL, SEL_SOURCE_REMOTE | SEL_SOURCE_STREAMS,
-    NULL, play_url,
+    "Remixes of Amiga game and chip music from AmigaRemix; the index syncs daily, songs stream as mp3 and can be seeked.",
+    g_tags, parse, NULL, url_of, NULL, NULL, NULL, sync, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_STREAMS | SEL_SOURCE_SEEKABLE,
+    "https://uhc.megaburken.net", play_url,
     search,
     NULL, /* search_ready (I1037) */
     NULL, /* expand (I285k) */
