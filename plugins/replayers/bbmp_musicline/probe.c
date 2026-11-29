@@ -9,7 +9,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef SEL_PLUGIN_MANIFEST
+/* The Amiga manifest has no engine to trial-load with: it decides on the magic, the module's open() loads the rest. */
+static int mlr_probe(const uint8_t* data, uint32_t size) { return size >= 8u && memcmp(data, "MLEDMODL", 8) == 0; }
+#else
 int mlr_probe(const uint8_t* data, uint32_t size);
+#endif
 
 int bbmp_musicline_probe(const uint8_t* data, size_t size, const char* name) {
     (void)name;

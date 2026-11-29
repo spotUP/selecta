@@ -448,18 +448,6 @@ static void hp_set(sel_tag* t, uint32_t tag, uintptr_t value) {
     t->value = value;
 }
 
-size_t hp_static_hooks(const hp_player* p, sel_tag* t) {
-    hp_set(&t[0], SEL_RP_NAME, (uintptr_t)p->id);
-    hp_set(&t[1], SEL_RP_VERSION, 0x00010000);
-    hp_set(&t[2], SEL_RP_KIND, SEL_RP_KIND_HW);
-    hp_set(&t[3], SEL_RP_EXTENSIONS, (uintptr_t)p->extensions);
-    hp_set(&t[4], SEL_RP_PROBE, SEL_TAG_FN(p->probe));
-    hp_set(&t[5], SEL_RP_MIN_CPU, 68000);
-    hp_set(&t[6], SEL_RP_PRIORITY, 10); /* the native player outranks nuade on Amiga (design section 3) */
-    hp_set(&t[7], SEL_RP_MEMORY, p->memory);
-    return 8u;
-}
-
 static sel_tag g_hooks[20];
 static sel_tag g_desc[5];
 

@@ -9,7 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-int wsrr_probe(const uint8_t* data, uint32_t size);
+/* Also the engine's own check (shim.cpp); here so the Amiga manifest stays self-contained. */
+int wsrr_probe(const uint8_t* data, uint32_t size) {
+    return size >= 0x10000u && (size & 0xFFFFu) == 0 && size <= (64u << 20) && memcmp(data + size - 0x20, "WSRF", 4) == 0;
+}
 
 int bbmp_wsr_probe(const uint8_t* data, size_t size, const char* name) {
     (void)name;

@@ -9,7 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-int mxtxr_probe(const uint8_t* data, uint32_t size);
+/* Also the engine's own check (shim.cpp); here so the Amiga manifest stays self-contained. */
+int mxtxr_probe(const uint8_t* data, uint32_t size) { return size >= 10u && memcmp(data, "MXTX", 4) == 0; }
 
 int bbmp_maxtrax_probe(const uint8_t* data, size_t size, const char* name) {
     (void)name;

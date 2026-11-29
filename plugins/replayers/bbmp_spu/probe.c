@@ -11,7 +11,25 @@
 
 struct spu;
 
-int spu_probe(const uint8_t* data, uint32_t size);
+static uint32_t spu_le32(const uint8_t* p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+/* 1 when the head of the file looks like an SPU log (the engine's open() checks the rest). Here, not in shim.cpp, so the
+ * Amiga manifest stays self-contained. */
+int spu_probe(const uint8_t* d, uint32_t n) {
+    const uint32_t log = 0x80000u + 0x200u;
+    uint32_t a, b;
+    if (n < log + 8u + 12u) {
+        return 0;
+    }
+    a = spu_le32(d + log);
+    b = spu_le32(d + log + 4u);
+    if (a == 44100u) {
+        return b > 0u && (uint64_t)log + 8u + (uint64_t)b * 12u <= n;
+    }
+    return b <= a && a <= 4u * 3600u * 44100u;
+}
 
 int bbmp_spu_probe(const uint8_t* data, size_t size, const char* name) {
     size_t nl = name != NULL ? strlen(name) : 0u;
