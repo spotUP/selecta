@@ -168,7 +168,10 @@ enum { PT_CANVAS = 0, PT_SONG, PT_SIDEBAR, PT_MAIN, PT_TRANSPORT, PT_PROGRESS, P
        PT_OVERLAY, PT_VISUAL, PT_COUNT };
 
 enum { SIDE_CHIPS = SEL_UIM_SIDE_CHIPS }; /* I610, I678b: the kind chips of the Your Library sidebar (the shared table's count; I1394 added Formats) */
-#define SIDE_LIB_MAX 64u /* I608: playlists the sidebar list holds */
+#define SIDE_LIB_MAX 64u /* I608: rows of the first sidebar read; the list grows to the whole total (MAC-SIDEBAR-ALBUMS-MISSING) */
+/* shortcut: the list is read whole and sorted here, so a kind past this many rows still stops at it; upgrade to a windowed read
+ * with the sort in the library query when a library holds more. */
+#define SIDE_LIB_CEIL 16384u
 
 /* I678h3: the artist, album and album id of one collection page song, read from the db row once per reload (sel_engine_song_meta). */
 typedef struct pls_meta_row {
@@ -670,7 +673,8 @@ typedef struct desk {
     int32_t ink_in;          /* the weight hover_ink_of last used for the hovered box (stats line hover_ink) */
     uint32_t doors_drawn;    /* I615a: bit i set: sidebar door i got a row in the last frame (hidden doors stay clear) */
     uint32_t lit_doors;      /* bit i set: sidebar door i was drawn raised in the last frame (nav sentinel) */
-    sel_engine_library_item side_items[SIDE_LIB_MAX]; /* I608: the saved playlists listed under the doors */
+    sel_engine_library_item* side_items; /* I608: the Your Library rows listed under the doors, side_cap of them allocated */
+    uint32_t side_cap;
     uint32_t side_n, side_stale, side_draws, side_rows, side_opens, side_empty_draws, side_create_clicks; /* items held, reload wanted, frames drawn, rows drawn in the last one, rows opened */
     uint32_t side_touch_seen;   /* I678c: lib_touch_calls last seen; a change reloads the list */
     uint32_t side_item_calls; /* I678b: mixed-list reads */
@@ -15802,14 +15806,14 @@ static void side_lib_apply(desk* d, uint32_t got);
 /* I787: takes the finished read, if there is one. The list on screen stays until then. A result for a mask nobody wants any more
  * (the chip moved on) is dropped and the list is read again. Returns 1 when a list was applied. */
 static int side_lib_take(desk* d) {
-    uint32_t m = 0u, got = 0u;
+    uint32_t m = 0u, got = 0u, total = 0u;
     int fresh;
 
     if (!d->side_inflight) {
         return 0;
     }
-    fresh = d->side_post_mask == side_lib_want(d) && strcmp(d->side_post_text, d->lf_text) == 0; /* I1551: typed filter too */
-    if (!sel_engine_library_items_take(d->engine, &m, fresh ? d->side_items : NULL, SIDE_LIB_MAX, &got, NULL)) {
+    fresh = d->side_post_mask == side_lib_want(d) && strcmp(d->side_post_text, d->lf_text) == 0 && d->side_items != NULL; /* I1551: typed filter too */
+    if (!sel_engine_library_items_take(d->engine, &m, fresh ? d->side_items : NULL, d->side_cap, &got, &total)) {
         return 0;
     }
     d->side_inflight = 0u;
@@ -15817,6 +15821,17 @@ static int side_lib_take(desk* d) {
     if (!fresh) {
         d->side_stale = 1u;
         return 0;
+    }
+    if (total > d->side_cap && d->side_cap < SIDE_LIB_CEIL) {
+        /* MAC-SIDEBAR-ALBUMS-MISSING: the first read held only side_cap of `total` rows (a 64-row array showed 64 of 900 albums).
+         * Grow to the total and read again; the rows already read stay on screen meanwhile. */
+        uint32_t cap = total < SIDE_LIB_CEIL ? total : SIDE_LIB_CEIL;
+        sel_engine_library_item* grown = realloc(d->side_items, (size_t)cap * sizeof *grown);
+        if (grown != NULL) {
+            d->side_items = grown;
+            d->side_cap = cap;
+            d->side_stale = 1u;
+        }
     }
     side_lib_apply(d, got);
     return 1;
@@ -15830,11 +15845,15 @@ static void side_lib_reload(desk* d) {
     if (d->side_inflight || d->sm_inflight || sel_engine_library_items_busy(d->engine)) {
         return; /* side_stale stays set: the follow turn reads again once the shared items slot is free (I906e) */
     }
+    if (d->side_items == NULL) {
+        d->side_items = malloc((size_t)SIDE_LIB_MAX * sizeof *d->side_items);
+        d->side_cap = d->side_items != NULL ? SIDE_LIB_MAX : 0u;
+    }
     d->side_post_mask = side_lib_want(d);
     snprintf(d->side_post_text, sizeof d->side_post_text, "%s", d->lf_text);
     /* I1551: the typed filter goes into the query; the first SIDE_LIB_MAX rows of 36k artists rarely held the typed name, so a filter
      * on them alone showed "Nothing here yet." The local lfilter pass in side_lib_apply stays and keeps the same rows. */
-    if (!sel_engine_library_items_post_match(d->engine, d->side_post_mask, SIDE_LIB_MAX, d->side_post_text)) {
+    if (d->side_items == NULL || !sel_engine_library_items_post_match(d->engine, d->side_post_mask, d->side_cap, d->side_post_text)) {
         d->side_n = 0u; /* no library */
         d->side_loaded = 1u;
         d->side_stale = 0u;
@@ -20889,6 +20908,7 @@ static void desk_close(void* state) {
         free(d->tv_bd);
         free(d->tv_bd_old);
         free(d->tv_prev);
+        free(d->side_items);
         desk_free_icons(d);
         for (i = 0; i < 2 * DESK_SIZES; i++) {
             desk_atlas_free(d->atlas[i / DESK_SIZES][i % DESK_SIZES]);
