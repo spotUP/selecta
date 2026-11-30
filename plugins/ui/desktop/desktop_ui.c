@@ -9921,7 +9921,7 @@ static void draw_tvpage(desk* d) {
         tv_text(d, &L, tv_r(&L, 216, 872, 464, 30), buf, 0, 24, muted, 0);
     }
     if (st->song.path != NULL && tv_viz_real(d, 0u) < d->viz_n) { /* the voice strip: always a plugin effect, never the cover again */
-        uint32_t sv = tv_viz_real(d, 0u), i;
+        uint32_t sv = tv_viz_real(d, 0u);
         for (i = 0; i < d->viz_n; i++) { /* I1522-LOOK7, mockup #lanesc: Voice Lanes (its small form) when it loaded */
             sv = strcmp(d->viz_id[i], "viz_lanes") == 0 ? i : sv;
         }
