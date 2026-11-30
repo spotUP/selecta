@@ -230,6 +230,7 @@ static int fill_row(sel_cat_batch* b, sel_scan_row* r, const sel_catalogue_song*
     r->duration_ms = s->duration_ms;
     r->genre = s->genre != NULL && s->genre[0] != '\0' ? arena_copy(b, s->genre) : NULL;
     r->publisher = group != NULL && group[0] != '\0' ? arena_copy(b, group) : NULL;
+    r->genre = s->genre != NULL && s->genre[0] != '\0' ? arena_copy(b, s->genre) : NULL;
     return r->path && r->format && r->artist && r->album && r->name && r->md5 &&
            (group == NULL || group[0] == '\0' || r->publisher) && (s->genre == NULL || s->genre[0] == '\0' || r->genre);
 }

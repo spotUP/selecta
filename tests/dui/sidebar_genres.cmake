@@ -3,7 +3,7 @@
 # that genre (label Genre), whose songs are only the songs of that genre. Genres stay out of the All chip. With no genres the chip shows
 # the shared empty line that says the background job looks them up. Cloned from sidebar_formats.cmake (I1394).
 #   -DSELECTA -DSONGS -DWORK
-# Fixtures fixture_library.sql then fixture_genres.sql: Chiptune (3), Demoscene (2), one song with no genre.
+# Fixtures fixture_library.sql then fixture_genres.sql: Chiptune (3), Demoscene (2 songs + 1 radio station, I1392p), one song with no genre.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")

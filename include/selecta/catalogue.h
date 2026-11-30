@@ -26,7 +26,8 @@ typedef struct sel_catalogue_song {
     /* I1521a: the group or publisher (Browse by Group), NULL or "" = unknown. A SID credit's group fills group when the source
      * gives none. The sound chip is a chip.<Name> sticker (I1521a-CHIPCOL), not a catalogue field. */
     const char* group;
-    /* I1392k: the genre the source names (DLNA upnp:genre), NULL or "" = none; stored at rank 3 (a lookup never overwrites it). */
+    /* I1392k/p: the genre the source names (DLNA upnp:genre, a radio station's first tag), NULL or "" = none; stored at rank 3
+     * (a lookup never overwrites it). */
     const char* genre;
 } sel_catalogue_song;
 
