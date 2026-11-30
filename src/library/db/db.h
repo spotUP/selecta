@@ -64,6 +64,7 @@ enum {
     SEL_COLLECTION,     /* I678f: one list of the collection page of item kind `offset`, key `key`: shelf `mask` (SEL_COLL_*) streamed through `row`: key, name, artist, year, number, majority format (I691c), added, duration_ms (I994d1; "0" outside a SEL_COLL_SONGS list; decimal text except the format); reply [2] = row count */
     SEL_UADE_FILL,    /* I774m: fills the blanks of song key `key` from the UADE bake files beside library.db (D2: tags and catalogue win): format, year, album, channels, publisher, song_composers; `value` = its UADE key (NULL: songs.uade_key); reply [0] = 1 when the key is in the bake */
     SEL_SAME_TUNE,    /* I774o R13: the other songs of song key `key` that sit in its UADE same-tune group (uadegroups.bin beside library.db) streamed through `row`: key; reply [2] = row count */
+    SEL_GENRE_SOURCE, /* I1392l: songs.genre of song key `key` = `value` at rank 3 (a source tag, like a scan row's genre), unless the user edited the tag; reply [0] = 1 when written */
     SEL_PARTY_LIST    /* I1522-PARTY: the demo parties of the library's songs (sticker "party", year from "party.year"), most songs first, at most `limit`
                        * rows, streamed through `row`: party name, year (decimal, "" unknown), song count (decimal); reply [2] = row count */
 };
@@ -675,6 +676,8 @@ void sel_library_deepsid_kick(sel_library* lib, const char* ref);
  * empty label (the list keeps ending in one): tag groups (Genre tags, Production tags, Origin tags, Digi tags, Other tags), Player, Editor, Chip, Clock, Technical
  * (load, init and play address), Compo placings ("2nd at Assembly 1994, C64 music"), GB64 game. *rows grows by the rows added. Pure: no DB. Returns rows added. */
 uint32_t sel_deepsid_rows(const char* json, char* out, uint32_t cap, uint32_t* rows);
+/* I1392l: the first "genre" tag of a ds_file answer's tags[] (type contains "genre", any case) into out; returns its length, 0 when there is none. Pure: no DB. */
+uint32_t sel_deepsid_genre(const char* json, char* out, uint32_t cap);
 /* I1465b (design D5a): the YouTube link of a ds_file answer's youtube[]: the isDefault capture, else the first, restricted to `subtune` when > 0 (0 = any). Writes
  * https://www.youtube.com/watch?v=<id> to url; returns its length, 0 when none. Pure. The scraper stores it as 'dz_video' when Demozoo gave none; D5b lists every capture as "YouTube capture" rows of sel_deepsid_rows. */
 uint32_t sel_deepsid_youtube(const char* json, int subtune, char* url, uint32_t cap);

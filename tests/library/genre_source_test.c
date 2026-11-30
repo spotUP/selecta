@@ -62,6 +62,16 @@ static void lookup(sel_library* lib, const char* key, const char* genre) {
     check(sel_genre_call(lib, &op, NULL) >= 0, "genre apply");
 }
 
+static void source_genre(sel_library* lib, const char* key, const char* genre) {
+    sel_genre_op op;
+
+    memset(&op, 0, sizeof op);
+    op.op = SEL_GENRE_SOURCE;
+    op.key = key;
+    op.value = genre;
+    check(sel_genre_call(lib, &op, NULL) >= 0, "source genre apply");
+}
+
 static void genre_is(sel_library* lib, const char* key, const char* want, int prov, const char* what) {
     sqlite3_stmt* st = NULL;
     const char* got = NULL;
@@ -120,6 +130,14 @@ int main(void) {
     scan(lib, "hippo", "C64Music/b.sid", NULL);
     genre_is(lib, "hippo:C64Music/b.sid", "Demo", 3, "resync keeps the note genre");
 
+    /* I1392l: a DeepSID genre tag (SEL_GENRE_SOURCE) is rank 3: beats fallback and lookup, never a user edit */
+    scan(lib, "hvsc", "C64Music/d.sid", NULL);
+    genre_is(lib, "hvsc:C64Music/d.sid", "C64", 1, "SID fallback before DeepSID");
+    source_genre(lib, "hvsc:C64Music/d.sid", "Rock");
+    genre_is(lib, "hvsc:C64Music/d.sid", "Rock", 3, "DeepSID genre beats fallback");
+    lookup(lib, "hvsc:C64Music/d.sid", "Techno");
+    genre_is(lib, "hvsc:C64Music/d.sid", "Rock", 3, "lookup never replaces the DeepSID genre");
+
     /* the user edit outranks every writer */
     check(sqlite3_exec(lib->db, "INSERT INTO stickers(key, name, value) VALUES('hippo:C64Music/b.sid','tag.genre','Jazz');"
                                 "UPDATE songs SET genre='Jazz' WHERE key='hippo:C64Music/b.sid'",
@@ -128,7 +146,8 @@ int main(void) {
     scan(lib, "hippo", "C64Music/b.sid", "Rock");
     note(lib, "hippo", "C64Music/b.sid", "Pop");
     lookup(lib, "hippo:C64Music/b.sid", "Techno");
-    genre_is(lib, "hippo:C64Music/b.sid", "Jazz", 3, "user edit survives scan, note and lookup");
+    source_genre(lib, "hippo:C64Music/b.sid", "Metal");
+    genre_is(lib, "hippo:C64Music/b.sid", "Jazz", 3, "user edit survives scan, note, lookup and DeepSID");
 
     sel_library_close(lib);
     if (fails == 0) puts("library_genre_source_ok");

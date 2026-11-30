@@ -83,6 +83,30 @@ static void tags(const char* json, char* out, uint32_t cap, uint32_t* added) {
     for (g = 0; g < DS_TAG_GROUPS; g++) *added += (uint32_t)put(out, cap, label[g], list[g]);
 }
 
+/* I1392l: the first tag of type GENRE in the answer's tags[]; same object walk as tags(). */
+uint32_t sel_deepsid_genre(const char* json, char* out, uint32_t cap) {
+    const char *p = json != NULL ? strstr(json, "\"tags\"") : NULL, *end, *obj, *close;
+    char name[96], type[32], seg[256];
+    size_t n;
+
+    if (out == NULL || cap == 0) return 0;
+    out[0] = '\0';
+    p = p != NULL ? sel_json_value(p + 6) : NULL;
+    end = p != NULL && *p == '[' ? strchr(p, ']') : NULL;
+    while (end != NULL && (obj = strchr(p, '{')) != NULL && obj < end && (close = strchr(obj, '}')) != NULL) {
+        n = (size_t)(close - obj) < sizeof seg - 1u ? (size_t)(close - obj) : sizeof seg - 1u;
+        memcpy(seg, obj, n);
+        seg[n] = '\0';
+        p = close + 1;
+        type[0] = '\0';
+        sel_json_str(seg, "type", type, sizeof type);
+        if (sel_json_str(seg, "name", name, sizeof name) == NULL || name[0] == '\0' || !ci_has(type, "genre")) continue;
+        snprintf(out, cap, "%s", name);
+        return (uint32_t)strlen(out);
+    }
+    return 0;
+}
+
 static void placings(const char* json, char* out, uint32_t cap, uint32_t* added) {
     static const char* const ord[] = {"th", "st", "nd", "rd"};
     const char *p = strstr(json, "\"placings\""), *end, *ev, *next;

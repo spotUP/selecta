@@ -48,6 +48,14 @@ int main(void) {
     CHECK(strcmp(get(out, "Compo placing"), "2nd at Assembly 1994, C64 music") == 0);
     CHECK(strcmp(get(out, "GB64 game"), "Commando") == 0);
     CHECK(get(out, "Production tags") == NULL);
+    {
+        char g[32] = "x";
+        /* I1392l: the first GENRE tag wins, other tag types never count */
+        CHECK(sel_deepsid_genre(FULL, g, sizeof g) == 4 && strcmp(g, "Rock") == 0);
+        CHECK(sel_deepsid_genre("{\"tags\":[{\"name\":\"Cover\",\"type\":\"ORIGIN\"},{\"name\":\"Funk\",\"type\":\"genre\"}]}", g, sizeof g) == 4 && strcmp(g, "Funk") == 0);
+        CHECK(sel_deepsid_genre("{\"tags\":[{\"name\":\"Cover\",\"type\":\"ORIGIN\"}]}", g, sizeof g) == 0 && g[0] == '\0');
+        CHECK(sel_deepsid_genre("{\"tags\":[]}", g, sizeof g) == 0 && sel_deepsid_genre(NULL, g, sizeof g) == 0);
+    }
 
     {
         char c[1024] = "";
