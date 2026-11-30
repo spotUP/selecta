@@ -117,6 +117,9 @@ if(NOT "${s}" MATCHES "\nraterow 0 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) stars=0 k
 endif()
 math(EXPR rx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} * 7 / 10")
 math(EXPR ry "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+# 8c4f "Login for all": a logged-out vote opens the login and stores nothing, so this rating click runs logged in.
+file(WRITE "${WORK}/cfg/devilbox.token" "test-token\n")
+file(WRITE "${WORK}/cfg/devilbox.user" "tester\n")
 run(r "${songs}wait 200\nclick ${rx} ${ry}\nwait 1000\n")
 execute_process(COMMAND "${SQLITE3}" "${db}" "SELECT rating FROM ratings WHERE key = 'hvsc:1'" OUTPUT_VARIABLE stored OUTPUT_STRIP_TRAILING_WHITESPACE)
 if(NOT stored STREQUAL "4")

@@ -15,7 +15,8 @@ if(NOT SQLITE3)
   message(FATAL_ERROR "dui-key-highlight-live needs the sqlite3 command line tool to seed the library")
 endif()
 set(db "${WORK}/lib.db")
-set(canvas 1280x800)
+# 1280x1600: at 800 rows the Sources list puts the HVSC row (y 964) below the fold, as in dui-source-drill-enter.
+set(canvas 1280x1600)
 set(common --ui desktop --backend mem --view home --clock fixed --stats --db "${db}")
 dui_run(init ${common} --canvas ${canvas})
 # Same seed as dui-source-drill-enter: source "hvsc", three songs by two artists.
