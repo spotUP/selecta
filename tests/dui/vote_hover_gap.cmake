@@ -4,7 +4,7 @@
 include("${CMAKE_CURRENT_LIST_DIR}/dui_run.cmake")
 set(args --ui desktop --backend mem --view songs --canvas 1280x800 --clock fixed --stats
          --exec "QUEUE_ADD ${SONGS}/selecta-test.mod")
-set(row "raterow n=[1-9][0-9]* locked=([01]) stars=([0-9]+) mark (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) step ([0-9]+) hot=(-?[0-9]+) clicks=([0-9]+) login_opens=([0-9]+)")
+set(row "raterow n=[1-9][0-9]* locked=([01]) stars=([0-9]+) mark (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) step ([0-9]+) hot=(-?[0-9]+) clicks=([0-9]+) login_opens=[0-9]+") # CMake fills CMAKE_MATCH_0..9 only: login_opens is checked by a literal match
 
 file(WRITE "${WORK}/gap-0.txt" "wait 1\n")
 dui_run(o ${args} --input "${WORK}/gap-0.txt")
@@ -31,7 +31,7 @@ endif()
 
 file(WRITE "${WORK}/gap-2.txt" "wait 1\nmove ${gx} ${gy}\nclick ${gx} ${gy}\nwait 2\n")
 dui_run(o ${args} --input "${WORK}/gap-2.txt")
-if(NOT o MATCHES "${row}" OR NOT CMAKE_MATCH_9 STREQUAL "1" OR NOT CMAKE_MATCH_10 STREQUAL "0")
-  message(FATAL_ERROR "8c4f a click in the gap did not rate (clicks=${CMAKE_MATCH_9} login_opens=${CMAKE_MATCH_10})\n${o}")
+if(NOT o MATCHES "${row}" OR NOT CMAKE_MATCH_9 STREQUAL "1" OR NOT o MATCHES "raterow [^\n]* clicks=1 login_opens=0")
+  message(FATAL_ERROR "8c4f a click in the gap did not rate (clicks=${CMAKE_MATCH_9}, want login_opens=0)\n${o}")
 endif()
 message(STATUS "vote_hover_gap_ok")
