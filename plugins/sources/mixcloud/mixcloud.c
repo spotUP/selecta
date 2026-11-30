@@ -113,6 +113,9 @@ static char* next_item(char* p, char* path, size_t n) {
         if (u == 0u || p[u] != '/') {
             continue;
         }
+        if (u == 6u && memcmp(p, "genres", 6) == 0) {
+            continue; /* MAC-ONLINE-SEARCH-LIVE: a cloudcast's tags carry `"key":"/genres/<tag>/"`, the show shape; never a row */
+        }
         s = seg_len(p + u + 1u);
         if (s > 0u && p[u + 1u + s] == '/' && p[u + 2u + s] == '"' && u + 1u + s < n) {
             memcpy(path, p, u + 1u + s);

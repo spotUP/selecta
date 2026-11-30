@@ -27,7 +27,7 @@ by Chip Dude
 
 # The fixture is pretty-printed ("key": "...") like the live API since 2026-11-30 (MAC-MIXCLOUD-JAMENDO).
 file(WRITE "${dir}/mixcloud.json" "{\"data\":[
-{\"key\": \"/dj_one/deep-house-mix/\",\"name\": \"Deep \\\"House\\\" Mix \\u00e5\",\"user\": {\"key\": \"/dj_one/\",\"name\": \"DJ One\"},\"audio_length\": 3600},
+{\"key\": \"/dj_one/deep-house-mix/\",\"name\": \"Deep \\\"House\\\" Mix \\u00e5\",\"tags\": [{\"key\": \"/genres/deep-house/\",\"url\": \"https://www.mixcloud.com/genres/deep-house/\",\"name\": \"Deep House\"}],\"user\": {\"key\": \"/dj_one/\",\"name\": \"DJ One\"},\"audio_length\": 3600},
 {\"key\": \"/dj_one/\",\"name\": \"DJ One\"},
 {\"key\": \"/dj-two/second-show/\",\"name\": \"Second Show\",\"user\": {\"key\": \"/dj-two/\",\"name\": \"DJ Two\"},\"audio_length\": 120}
 ]}")
@@ -96,6 +96,9 @@ need("mixcloud row two" "${raw}" "mixcloud:dj-two/second-show")
 need("mixcloud title decoded" "${raw}" "Deep [^\n]*House[^\n]*Mix [^\n]*å")
 need("mixcloud artist" "${raw}" "DJ One")
 need("mixcloud duration" "${raw}" "SRC_DURATION=3600")
+if(raw MATCHES "mixcloud:genres/")
+  message(FATAL_ERROR "MAC-ONLINE-SEARCH-LIVE: a genre tag of a show became a row\n${raw}")
+endif()
 need("mixcloud done count" "${raw}" "search_done[^\n]*2")
 if(raw MATCHES "mixcloud:dj_one/ ")
   message(FATAL_ERROR "I285p-P3: the user object became a row\n${raw}")
