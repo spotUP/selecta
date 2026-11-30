@@ -10661,6 +10661,18 @@ static int tv_mode_key(desk* d, uint32_t code) {
         d->tv_scene = scene;
     } else if (k == SEL_TV_KEY_GRID) {
         d->tv_grid = !d->tv_grid;
+    } else if (k == SEL_TV_KEY_VIZ) { /* 8c4f: V steps the plugin effects (Krakatoa among them) and shows the Visualizer scene */
+        uint32_t cur = tv_viz_real(d, d->viz_sel), i;
+        for (i = 1u; i <= d->viz_n; i++) {
+            uint32_t n = (cur + i) % d->viz_n;
+            if (d->viz_fn[n] != NULL) {
+                char line[96];
+                snprintf(line, sizeof line, "PREF_SET ui.desktop.viz %s", d->viz_id[n]); /* the menu's path: viz_select, kept in prefs */
+                (void)desk_send(d, line);
+                break;
+            }
+        }
+        d->tv_scene = SEL_TV_VISUALIZER;
     }
     d->repaint = 1;
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;

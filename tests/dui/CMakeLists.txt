@@ -266,6 +266,14 @@ if(NOT SEL_AMIGA)
       "-DKRK_BUILT=${SEL_HAVE_KRAKATOA}" -P "${CMAKE_CURRENT_SOURCE_DIR}/krakatoa.cmake")
   set_tests_properties(viz-krakatoa-reach PROPERTIES LABELS viz TIMEOUT 120 ENVIRONMENT "TMPDIR=${tmpdir}"
     SKIP_REGULAR_EXPRESSION "SELECTA_SKIP")
+  # viz-krakatoa-tv (8c4f, TV design T8): V in TV mode reaches Krakatoa and the Visualizer scene draws it. Mac only.
+  set(tmpdir "${PROJECT_BINARY_DIR}/tests/viz-krakatoa-tv.tmp")
+  file(MAKE_DIRECTORY "${tmpdir}")
+  add_test(NAME viz-krakatoa-tv
+    COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>" "-DWORK=${PROJECT_BINARY_DIR}/tests/viz-krakatoa-tv"
+      "-DKRK_BUILT=${SEL_HAVE_KRAKATOA}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tv_krakatoa.cmake")
+  set_tests_properties(viz-krakatoa-tv PROPERTIES LABELS viz TIMEOUT 120 ENVIRONMENT "TMPDIR=${tmpdir}"
+    SKIP_REGULAR_EXPRESSION "SELECTA_SKIP")
 endif()
 
 # dui-settings (I799a): the Settings entry in the top bar, one drawn row per shared pref row, an enum click written to prefs.conf.

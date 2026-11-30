@@ -16,7 +16,7 @@
 #define SEL_TV_COLS 12
 
 enum { SEL_TV_NOW_PLAYING, SEL_TV_VISUALIZER, SEL_TV_QUEUE, SEL_TV_BROWSE, SEL_TV_SEARCH, SEL_TV_AMBIENT, SEL_TV_SCENES };
-enum { SEL_TV_KEY_NONE, SEL_TV_KEY_SCENE, SEL_TV_KEY_EXIT, SEL_TV_KEY_GRID };
+enum { SEL_TV_KEY_NONE, SEL_TV_KEY_SCENE, SEL_TV_KEY_EXIT, SEL_TV_KEY_GRID, SEL_TV_KEY_VIZ };
 
 static const char* const sel_tv_scene_name[SEL_TV_SCENES] = {"Now Playing", "Visualizer", "Queue", "Browse", "Search", "Ambient"};
 
@@ -139,7 +139,8 @@ static inline uint32_t sel_tv_meta_len_ms(const char* m, uint32_t cap) {
 #define SEL_TV_CODE_BACK_TAB 0x80000009u /* Shift-Tab: Tab (9) with the top bit, set by the callers, which know the modifiers */
 
 /* What a key does in the TV mode: 1-6 pick a scene (*scene gets 0-5), Tab steps from *scene to the next scene and
- * Shift-Tab to the previous one, both wrapping, Escape leaves, G toggles the grid. */
+ * Shift-Tab to the previous one, both wrapping, Escape leaves, G toggles the grid, V steps to the next visualizer (8c4f:
+ * the TV mode owns the keyboard, so without it the Visualizer scene showed only the effect picked before, never Krakatoa). */
 static inline int sel_tv_key(uint32_t code, int* scene) {
     if ((code == 9u || code == SEL_TV_CODE_BACK_TAB) && *scene >= 0 && *scene < SEL_TV_SCENES) {
         *scene = (*scene + (code == 9u ? 1 : SEL_TV_SCENES - 1)) % SEL_TV_SCENES;
@@ -154,6 +155,9 @@ static inline int sel_tv_key(uint32_t code, int* scene) {
     }
     if (code == 'g' || code == 'G') {
         return SEL_TV_KEY_GRID;
+    }
+    if (code == 'v' || code == 'V') {
+        return SEL_TV_KEY_VIZ;
     }
     return SEL_TV_KEY_NONE;
 }
