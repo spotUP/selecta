@@ -9,6 +9,7 @@
 
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
+#include <selecta/viz.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,7 @@ typedef struct sid_state {
     uint8_t kernal[8192], basic[8192],
         chargen[4096]; /* config-dir overrides, valid when the matching have_* is 1 */
     int have_kernal, have_basic, have_chargen;
+    uint8_t viz_gate[9]; /* gate bit of each voice at the last RP_VIZ_NOTES call (8c4f) */
 } sid_state;
 
 static const char* cfg(const sel_host* host, const char* key, const char* def) {
@@ -216,6 +218,28 @@ static uint32_t rp_viz_sid(void* state, uint8_t* regs, uint8_t* env, uint32_t ma
     return sid_shim_regs(s->shim, regs, chips);
 }
 
+/* RP_VIZ_NOTES (8c4f): the note lanes from the same register mirror: 3 voices per chip, Hz = freq * clock / 2^24,
+ * shown while the gate is on; a rising gate is a note start.
+ * shortcut: PAL clock for every tune (NTSC reads ~4% sharp, a lane offset of under a semitone); use the tune clock if it matters. */
+static uint32_t rp_viz_notes(void* state, uint32_t* pitch_q8, uint8_t* note_on, uint32_t max_voices) {
+    sid_state* s = (sid_state*)state;
+    uint8_t regs[3][SEL_VIZ_SID_REGS];
+    uint32_t chips = sid_shim_chips(s->shim), n, v;
+    if (chips > 3u) chips = 3u;
+    chips = sid_shim_regs(s->shim, &regs[0][0], chips);
+    n = chips * 3u;
+    if (n > max_voices) n = max_voices;
+    for (v = 0; v < n; v++) {
+        const uint8_t* r = &regs[v / 3u][(v % 3u) * 7u];
+        uint32_t freq = (uint32_t)r[0] | ((uint32_t)r[1] << 8);
+        uint8_t gate = (uint8_t)(r[4] & 1u);
+        pitch_q8[v] = gate ? (uint32_t)(((uint64_t)freq * 985248u) >> 16) : 0u;
+        note_on[v] = (uint8_t)(gate && !s->viz_gate[v]);
+        s->viz_gate[v] = gate;
+    }
+    return n;
+}
+
 static int rp_seek(void* state, uint32_t ms) {
     sid_state* s = (sid_state*)state;
     int16_t scratch[2u * SID_SKIP_FRAMES];
@@ -257,7 +281,7 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[18]; /* 8 static + 9 runtime hooks + END */
+static sel_tag g_hooks[19]; /* 8 static + 10 runtime hooks + END */
 static sel_tag g_desc[5];
 
 static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
@@ -280,6 +304,7 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     set(&g_hooks[n++], SEL_RP_CFG_APPLIED, SEL_TAG_FN(rp_cfg_applied));
     set(&g_hooks[n++], SEL_RP_MUTE, SEL_TAG_FN(rp_mute));
     set(&g_hooks[n++], SEL_RP_VIZ_SID, SEL_TAG_FN(rp_viz_sid));
+    set(&g_hooks[n++], SEL_RP_VIZ_NOTES, SEL_TAG_FN(rp_viz_notes));
     set(&g_hooks[n], SEL_TAG_END, 0);
 
     set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
