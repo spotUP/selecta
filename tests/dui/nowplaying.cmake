@@ -148,9 +148,13 @@ if(NOT s12500_hash STREQUAL want)
 endif()
 
 function(np_rate_run tag input)
+  set(view home)
+  if(ARGC GREATER 2)
+    set(view "${ARGV2}")
+  endif()
   file(REMOVE_RECURSE "${WORK}/cfg" "${WORK}/${tag}.db")
   file(WRITE "${WORK}/${tag}.txt" "${input}")
-  dui_run(o --db "${WORK}/${tag}.db" --ui desktop --backend mem --view home --canvas 1280x800 --clock fixed --stats
+  dui_run(o --db "${WORK}/${tag}.db" --ui desktop --backend mem --view ${view} --canvas 1280x800 --clock fixed --stats
     --exec "LIBRARY_SCAN ${fx}" --exec "OPEN ${fx}/ambient.mod" --exec "SEEK 1000" --input "${WORK}/${tag}.txt")
   if(NOT "${o}" MATCHES "rating (-?[0-9]+) liked ([01]) mark (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) step ([0-9]+)")
     message(FATAL_ERROR "no rating sentinel in:\n${o}")
@@ -172,6 +176,16 @@ math(EXPR cy "${ra_y} + ${ra_w} / 2")
 np_rate_run(rb "wait 30\nmove ${cx} ${cy}\nclick ${cx} ${cy}\nwait 30\n")
 if(NOT rb_rating EQUAL 4)
   message(FATAL_ERROR "after a click on the fourth rating mark at ${cx},${cy} the panel fills ${rb_rating} marks, want 4")
+endif()
+
+# RETEST8-RATE-8C4F: the panel marks take a click on every page, not only Home/Library. On Queue (and Playlists, collection,
+#    song list pages) the click returned before desk_click, so the marks were dead there ("i can still only rate in the middle column").
+np_rate_run(rq0 "wait 30\n" queue)
+math(EXPR qx "${rq0_x} + 3 * ${rq0_step} + ${rq0_w} / 2")
+math(EXPR qy "${rq0_y} + ${rq0_w} / 2")
+np_rate_run(rq "wait 30\nmove ${qx} ${qy}\nclick ${qx} ${qy}\nwait 30\n" queue)
+if(NOT rq_rating EQUAL 4)
+  message(FATAL_ERROR "on the Queue page a click on the fourth Now Playing rating mark at ${qx},${qy} fills ${rq_rating} marks, want 4")
 endif()
 
 # I306: a click on the mark of the stored rating sends RATE 0 and clears it; the heart click is LIKE, which toggles.

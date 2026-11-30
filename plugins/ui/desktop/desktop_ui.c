@@ -15381,16 +15381,6 @@ static int desk_click(desk* d, int32_t x, int32_t y, uint32_t clicks) {
         }
         return 1;
     }
-    if (d->np_draws > 0u && (i = rate_marks_hit(d->np_rate, x, y)) > 0u) {
-        if (d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, sel_engine_state(d->engine)->song.path)) {
-            acct_open(d, "Log in to send this rating to the DEViLBOX server."); /* I1469: the rating still lands locally */
-        }
-        char line[16];
-        /* The mark of the stored rating clicked again takes the rating back (I306). */
-        sel_uim_rate_line(d->np_rating > 0 ? (uint32_t)d->np_rating : 0u, i, line, sizeof line);
-        /* MAC-RATING-PANEL-CLICK: the song the panel shows, like a list row's marks; a bare RATE means the open song (hist_key), which is gone once it ended */
-        return st->song.path != NULL ? desk_send_path(d, line, st->song.path) : 0;
-    }
     if (!d->home || d->songs || d->open_tile > 0 || x < mn.x || y < mn.y || x >= mn.x + mn.w || y >= mn.y + mn.h) {
         return 0;
     }
@@ -19207,28 +19197,38 @@ static void select_sync(desk* d) {
 
 /* I1388L: a click on a list row's rating mark rates that song (the same mark again takes the rating back, I306) and stops there: the row is
  * neither selected nor played. */
+static int rate_click(desk* d, const sel_gui_input* ev, const char* key, uint32_t stars, uint32_t k, uint8_t* slot) {
+    char line[16];
+    if (ev->clicks >= 2u) { /* I1388L: a double click arrives as two clicks; the second must not toggle the first's rating off, nor play the row */
+        return 1;
+    }
+    if (d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, key)) {
+        acct_open(d, "Log in to send this rating to the DEViLBOX server."); /* I1469: the rating still lands locally */
+    }
+    sel_uim_rate_line(stars, k, line, sizeof line);
+    desk_send_path(d, line, key);
+    if (slot != NULL) {
+        *slot = (uint8_t)strtoul(line + 5, NULL, 10);
+    }
+    d->rate_clicks++;
+    draw_home(d);
+    return 1;
+}
+
 static int rate_row_pointer(desk* d, const sel_gui_input* ev) {
+    const char* np_key = sel_engine_state(d->engine)->song.path;
     uint32_t i, k;
     if (ev->kind != SEL_GUI_IN_CLICK || ev->button != 0u) {
         return 0;
     }
+    /* RETEST8-RATE-8C4F: the Now Playing panel's marks (MAC-RATING-PANEL-CLICK: the song the panel shows) take the same path as the list
+     * rows. They were tested in desk_click alone, which the Queue, Playlists, collection and song list pages never reach. */
+    if (d->np_draws > 0u && np_key != NULL && (k = rate_marks_hit(d->np_rate, ev->x, ev->y)) > 0u) {
+        return rate_click(d, ev, np_key, d->np_rating > 0 ? (uint32_t)d->np_rating : 0u, k, NULL);
+    }
     for (i = 0; i < d->rate_n; i++) {
         if ((k = rate_marks_hit(d->rate_rows[i].r, ev->x, ev->y)) > 0u) {
-            char line[16];
-            if (ev->clicks >= 2u) { /* I1388L: a double click arrives as two clicks; the second must not toggle the first's rating off, nor play the row */
-                return 1;
-            }
-            if (d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, d->rate_rows[i].key)) {
-                acct_open(d, "Log in to send this rating to the DEViLBOX server."); /* I1469: the rating still lands locally */
-            }
-            sel_uim_rate_line(d->rate_rows[i].stars, k, line, sizeof line);
-            desk_send_path(d, line, d->rate_rows[i].key);
-            if (d->rate_rows[i].slot != NULL) {
-                *d->rate_rows[i].slot = (uint8_t)strtoul(line + 5, NULL, 10);
-            }
-            d->rate_clicks++;
-            draw_home(d);
-            return 1;
+            return rate_click(d, ev, d->rate_rows[i].key, d->rate_rows[i].stars, k, d->rate_rows[i].slot);
         }
     }
     return 0;
