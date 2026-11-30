@@ -40,6 +40,9 @@ int main(void) {
     CHECK(is(SEL_LIB_ITEM_ARTIST, "", 9, "Artist"));
     CHECK(is(SEL_LIB_ITEM_COMPOSER, "", 2, "Composer \xe2\x80\xa2 2 songs"));
     CHECK(is(SEL_LIB_ITEM_SOURCE, "", 1, "Source \xe2\x80\xa2 1 song"));
+    /* MAC-MIXCLOUD-SIDEBAR-COUNT: a search-only source (Mixcloud) has no song count: never "0 songs"; a synced source keeps its count */
+    CHECK(is(SEL_LIB_ITEM_SOURCE, SEL_UIM_SUB_SEARCH_ONLY, 0, "Source \xe2\x80\xa2 Search only"));
+    CHECK(is(SEL_LIB_ITEM_SOURCE, "", 0, "Source \xe2\x80\xa2 0 songs"));
     /* A short buffer truncates with a NUL and still reports the full length. */
     CHECK(sel_uim_library_item_subtitle(SEL_LIB_ITEM_ARTIST, "", 0, tiny, 4u) == 6u && strcmp(tiny, "Art") == 0);
     if (g_fail != 0) return 1;
