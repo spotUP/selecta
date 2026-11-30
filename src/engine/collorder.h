@@ -15,6 +15,7 @@ typedef struct sel_coll_rec {
     int64_t added; /* songs.added, seconds */
     int64_t duration_ms;
     int stars;        /* I1388L: rating 0..5, 0 unrated (SEL_COLL_SORT_RATING) */
+    const char* genre; /* I1392g: songs.genre, NULL or "" when none */
     const char* tags; /* I1440n2: the song's DeepSID tags, names joined by ", "; NULL or "" when none is known */
 } sel_coll_rec;
 
@@ -23,10 +24,10 @@ typedef struct sel_coll_rec {
 const char* sel_coll_title(const sel_coll_rec* r);
 
 /* Writes into out[0..n) the stored indices of the rows that pass `filter` (case-insensitive substring of title, artist or
- * album; "" passes all), and carry DeepSID tag `tag` when it is not empty, ordered by `sort` (SEL_COLL_SORT_*) and `descending`. Ties keep the stored order in BOTH directions.
+ * album; "" passes all), and carry DeepSID tag `tag` when it is not empty, and whose genre equals `genre` (case-insensitive) when that is not empty (tag AND genre), ordered by `sort` (SEL_COLL_SORT_*) and `descending`. Ties keep the stored order in BOTH directions.
  * Custom Order keeps stored order (descending reverses it). Returns the shown count. */
 uint32_t sel_coll_order_build(const sel_coll_rec* rec, uint32_t n, uint32_t sort, uint32_t descending, const char* filter, const char* tag,
-                              uint32_t* out);
+                              const char* genre, uint32_t* out);
 
 /* I1440n2: 1 when the ", "-joined `tags` list names `tag` (whole name, case-insensitive). An empty `tag` matches everything. */
 int sel_coll_tag_has(const char* tags, const char* tag);

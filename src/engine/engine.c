@@ -187,7 +187,7 @@
     X(RATE) X(VOTE) X(ANALYSE) X(CUE_SET) X(CUE_GOTO) X(SHARE) X(RADIO) X(STICKER_SET) X(STICKER_GET) X(STICKER_DEL) X(STICKER_LIST) \
     X(FOLDER_ADD) X(FOLDER_MOVE) X(FOLDER_DEL) X(PLAYLIST_MOVE) X(PLAYLIST_CREATE) X(STREAM_ADD) X(PLAYLIST_ADD_SONG) X(PLAYLIST_IMPORT) X(PLAYLIST_ADD_FOLDER) X(PLAYLIST_REMOVE_SONG) X(PLAYLIST_PLAY) X(DRILL_RADIO) X(PLAYLIST_RENAME) X(PLAYLIST_DEL) X(LIBRARY_TOUCH) X(COLLECTION_OPEN) X(LIBRARY_REMOVE) X(LIBRARY_CLEAR) \
     X(SONGS_RANGES) X(SONGS_PLAY) X(SONGS_PLAY_NEXT) X(SONGS_QUEUE_ADD) X(PLAY_CONTEXT) X(SONGS_PLAYLIST_ADD) X(SONGS_REMOVE) \
-    X(STATS_SHOW) X(STATS_HIDE) X(COMPOSERS_SHOW) X(FORMATS_SHOW) X(COMPOSERS_HIDE) X(COMPOSERS_VIEW) X(COLLECTION_VIEW) X(COLLECTION_TAG) \
+    X(STATS_SHOW) X(STATS_HIDE) X(COMPOSERS_SHOW) X(FORMATS_SHOW) X(COMPOSERS_HIDE) X(COMPOSERS_VIEW) X(COLLECTION_VIEW) X(COLLECTION_TAG) X(COLLECTION_GENRE) \
     X(KEEP)                                                                                   \
     X(VIEW_SHOW)                                                                              \
     X(VIEW_CURSOR)                                                                            \
@@ -908,15 +908,15 @@ struct sel_engine {
     uint32_t collection_queries;              /* collection page lists that reached the library (I678f) */
     sel_collection_page coll;                 /* the page COLLECTION_OPEN built (I678f), published as state.collection */
     char* coll_rows;                          /* its song block, heap */
-    char* coll_titles;                        /* I994d1: per-row sort fields of the page (title, artist, album, added, duration_ms: 5 strings a row), for re-orders */
+    char* coll_titles;                        /* I994d1: per-row sort fields of the page (title, artist, album, added, duration_ms, genre: 6 strings a row), for re-orders */
     uint32_t* coll_ord;                       /* I994d1: the page order block (shown position -> stored row), heap; the page's `order` points here */
     uint32_t collection_orders;               /* I994d1 sentinel: page orders built */
     uint32_t collection_views;                /* I994d2 sentinel: COLLECTION_VIEW commands applied */
     uint32_t rdc_sort, rdc_desc;              /* I1082f: the view the running build uses, staged from coll_sort/coll_desc/coll_filter when the job is posted (the engine thread edits those while the read runs) */
-    char rdc_filter[64], rdc_tag[64];         /* I1440n2: rdc_tag stages coll_tag the same way */
+    char rdc_filter[64], rdc_tag[64], rdc_genre[64];         /* I1440n2: rdc_tag stages coll_tag the same way */
     int rdc_reorder, rdc_next_reorder;        /* I994d2: the read re-orders the published page under the new view (no rebuild) */
     uint32_t coll_sort, coll_desc;            /* I994d1: the engine-global collection view the next build uses (SEL_COLL_SORT_*, 0/1) */
-    char coll_filter[64], coll_tag[64];       /* I1440n2: the DeepSID tag filter of the collection view ("": none) */
+    char coll_filter[64], coll_tag[64], coll_genre[64];       /* I1440n2: the DeepSID tag filter of the collection view ("": none) */
     /* I910: COLLECTION_OPEN posts the page build to a read slot (design 2026-11-01-ui-thread-library-waits.md section 4). The thread builds
      * into rdc_pg / rdc_blk from rdc_kind / rdc_key; the pump publishes them as e->coll when the read lands. rdc_next_* is the newest ask. */
     sel_lib_read rd_coll;
@@ -9097,13 +9097,13 @@ static void cmd_LIBRARY_TOUCH(sel_engine* e, const sel_message* m) {
 /* ---- I678f: the page COLLECTION_OPEN builds for an album, artist or composer (design doc section 7/8) ---- */
 typedef struct coll_build {
     composer_fill rows;
-    composer_fill meta; /* I994d1: title, artist, album, added, duration_ms of every row, for the order build */
+    composer_fill meta; /* I994d1: title, artist, album, added, duration_ms, genre (I1392g) of every row, for the order build */
     uint32_t n;
 } coll_build;
 
-static void coll_song_row(void* ctx, const char* const* f) { /* key, name, artist, album, plays, format, added, duration_ms */
+static void coll_song_row(void* ctx, const char* const* f) { /* key, name, artist, album, plays, format, added, duration_ms, genre */
     coll_build* b = (coll_build*)ctx;
-    const char* parts[5];
+    const char* parts[6];
     parts[0] = f[0];
     parts[1] = f[4];
     composer_put(&b->rows, parts, 2);
@@ -9112,13 +9112,14 @@ static void coll_song_row(void* ctx, const char* const* f) { /* key, name, artis
     parts[2] = f[3];
     parts[3] = f[6];
     parts[4] = f[7];
-    composer_put(&b->meta, parts, 5);
+    parts[5] = f[8];
+    composer_put(&b->meta, parts, 6);
     b->n++;
 }
 
 static void coll_composer_row(void* ctx, const char* key, const char* name, const char* disp) {
     coll_build* b = (coll_build*)ctx;
-    const char* parts[5];
+    const char* parts[6];
     (void)disp;
     parts[0] = key;
     parts[1] = "0";
@@ -9131,7 +9132,8 @@ static void coll_composer_row(void* ctx, const char* key, const char* name, cons
     parts[2] = "";
     parts[3] = "0";
     parts[4] = "0";
-    composer_put(&b->meta, parts, 5);
+    parts[5] = "";
+    composer_put(&b->meta, parts, 6);
     b->n++;
 }
 
@@ -9730,6 +9732,8 @@ static void coll_order_make(sel_engine* e, sel_collection_page* pg, const char* 
         m += strlen(m) + 1u;
         rec[i].duration_ms = strtoll(m, NULL, 10);
         m += strlen(m) + 1u;
+        rec[i].genre = m; /* I1392g: the sixth sort field */
+        m += strlen(m) + 1u;
         rec[i].tags = NULL;
         rec[i].stars = 0;
     }
@@ -9809,7 +9813,7 @@ static void coll_order_make(sel_engine* e, sel_collection_page* pg, const char* 
     pg->descending = e->rdc_desc;
     snprintf(pg->filter, sizeof pg->filter, "%s", e->rdc_filter);
     snprintf(pg->tag, sizeof pg->tag, "%s", e->rdc_tag);
-    pg->shown = sel_coll_order_build(rec, pg->songs, pg->sort, pg->descending, pg->filter, pg->tag, ord);
+    pg->shown = sel_coll_order_build(rec, pg->songs, pg->sort, pg->descending, pg->filter, pg->tag, e->rdc_genre, ord);
     if (pool != NULL) e->host->mem_free(e->host, pool);
     SEL_COUNT_ADD(&e->collection_orders, 1u);
     e->host->mem_free(e->host, rec);
@@ -9830,7 +9834,7 @@ static size_t coll_block_span(const char* blk, uint32_t n, unsigned fields) {
  * only after this build is taken. */
 static int coll_same_as_published(sel_engine* e, const coll_build* b, const sel_collection_page* pg) {
     size_t r = coll_block_span(e->coll_rows != NULL ? e->coll_rows : "", b->n, 2u);
-    size_t m = b->meta.buf != NULL ? coll_block_span(b->meta.buf, b->n, 5u) : 0u;
+    size_t m = b->meta.buf != NULL ? coll_block_span(b->meta.buf, b->n, 6u) : 0u;
     if (e->coll.kind != e->rdc_pg.kind || strcmp(e->coll.key, e->rdc_pg.key) != 0 || strcmp(e->coll.title, e->rdc_pg.title) != 0) return 0;
     if (memcmp(e->coll.about, pg->about, sizeof pg->about) != 0) return 0; /* I1440j3: a landed DeepSID fetch changes only the header block */
     if (e->coll.songs != b->n || e->coll_rows == NULL || e->coll_titles == NULL || b->rows.buf == NULL || b->meta.buf == NULL) return b->n == 0u && e->coll.songs == 0u;
@@ -10024,6 +10028,7 @@ static void coll_post(sel_engine* e) {
         e->rdc_desc = e->coll_desc;
         snprintf(e->rdc_filter, sizeof e->rdc_filter, "%s", e->coll_filter);
         snprintf(e->rdc_tag, sizeof e->rdc_tag, "%s", e->coll_tag);
+        snprintf(e->rdc_genre, sizeof e->rdc_genre, "%s", e->coll_genre);
         e->rdc_next_follow = 0;
         e->rdc_next_page = 0;
         e->rdc_next_reorder = 0;
@@ -10038,6 +10043,16 @@ static void cmd_COLLECTION_VIEW(sel_engine* e, const sel_message* m) {
     snprintf(e->coll_filter, sizeof e->coll_filter, "%s", m->args[0].v.s);
     e->coll_sort = sort < (uint32_t)SEL_COLL_SORT_COUNT ? sort : (uint32_t)SEL_COLL_SORT_CUSTOM;
     e->coll_desc = m->argc > 2 && m->args[2].v.u != 0u ? 1u : 0u;
+    e->collection_views++;
+    if (e->coll_titles != NULL) {
+        e->rdc_next_reorder = 1;
+        coll_post(e);
+    }
+}
+
+/* COLLECTION_GENRE genre (I1392g): the genre filter of the open collection page ("" clears it); combines with the tag and text filters by AND. */
+static void cmd_COLLECTION_GENRE(sel_engine* e, const sel_message* m) {
+    snprintf(e->coll_genre, sizeof e->coll_genre, "%s", m->args[0].v.s);
     e->collection_views++;
     if (e->coll_titles != NULL) {
         e->rdc_next_reorder = 1;
@@ -10083,6 +10098,7 @@ static void cmd_COLLECTION_OPEN(sel_engine* e, const sel_message* m) {
         e->coll_desc = 0u;
         e->coll_filter[0] = '\0';
         e->coll_tag[0] = '\0';
+        e->coll_genre[0] = '\0';
     }
     e->collection_kind = kind;
     snprintf(e->collection_key, sizeof e->collection_key, "%s", m->args[1].v.s);
