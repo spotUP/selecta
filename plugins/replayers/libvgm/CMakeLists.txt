@@ -21,6 +21,10 @@ if(SEL_AMIGA)
   set(ZLIB_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/amiga_zlib" CACHE PATH "miniz zlib shim (Amiga)" FORCE)
   set(ZLIB_LIBRARY selecta_archive CACHE STRING "miniz zlib shim (Amiga)" FORCE)
   set(UTIL_THREADING OFF CACHE BOOL "" FORCE) # OSThread/OSMutex/OSSignal (pthread) are unused by emu and player
+  # AMIGA-GO-8C4F: newlib's iconv.h is in sys-include but no toolchain library defines iconv_open, and the toolchain's
+  # STATIC_LIBRARY try_compile makes FindIconv's built-in probe compile-only, so utils picked the iconv backend and the
+  # plugin failed to link. Skip utils' charset section; amiga_cpconv.c (added to vgm-utils below) implements CPConv_*.
+  set(UTIL_CHARSET_CONV OFF CACHE BOOL "" FORCE)
   set(CMAKE_POSITION_INDEPENDENT_CODE OFF)    # m68k gcc 6.5 ICEs on -fPIC
 else()
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -34,6 +38,8 @@ foreach(lib vgm-utils vgm-emu vgm-player)
 endforeach()
 
 if(SEL_AMIGA)
+  target_sources(vgm-utils PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/amiga_cpconv.c")
+  target_include_directories(vgm-utils PRIVATE "${PROJECT_SOURCE_DIR}/plugins/shared")
   sel_add_plugin(libvgm 1 adapter.c shim.cpp AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${LIBVGM_DIR}")
   target_include_directories(sel_seg_libvgm PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   target_compile_options(sel_seg_libvgm PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
