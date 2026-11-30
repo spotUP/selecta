@@ -3485,6 +3485,12 @@ if(NOT SEL_AMIGA)
             ${CMAKE_CURRENT_SOURCE_DIR}/library/fixtures)
   set_tests_properties(library-embedded-cover PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "embedded_cover_ok")
 
+  # I1392q: a local MP3's ID3v2 TCON and a FLAC's GENRE comment land in songs.genre at genre_prov 3 (file tag).
+  add_test(NAME library-scan-file-genre
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/scan_file_genre.sh $<TARGET_FILE:selecta-cli>
+            ${CMAKE_CURRENT_SOURCE_DIR}/library/fixtures)
+  set_tests_properties(library-scan-file-genre PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "scan_file_genre_ok")
+
   add_test(NAME source-modland-key
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/source_key.sh $<TARGET_FILE:selecta-cli>)
   set_tests_properties(source-modland-key PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "source_key_ok")

@@ -38,6 +38,7 @@ typedef struct scan_row_text {
     char name[TEXT_NAME];
     char artist[TEXT_NAME];
     char album[TEXT_NAME];
+    char genre[TEXT_NAME]; /* I1392q: ID3v2 TCON / FLAC GENRE, songs.genre at rank 3 */
     char format[TEXT_FORMAT];
 } scan_row_text;
 
@@ -225,7 +226,8 @@ static void fill_row_meta(scan_row_text* t, sel_scan_row* r, const sel_tag* meta
     }
 }
 
-/* I437: the embedded cover of an mp3 (ID3v2 APIC) or flac (PICTURE) file goes to the artwork table through
+/* I1392q: the genre tag (ID3v2 TCON, FLAC GENRE) is read here from the same file head, cover or not.
+ * I437: the embedded cover of an mp3 (ID3v2 APIC) or flac (PICTURE) file goes to the artwork table through
  * SEL_ART_STORE, under the album and artist the scan row carries (flac: the file's own comments when the replayer
  * gave none). The image is bounded by SEL_COVER_MAX; `data` is the file head the scan already holds. */
 static void scan_cover(scan_state* s, const uint8_t* data, size_t size, scan_row_text* t) {
@@ -237,8 +239,11 @@ static void scan_cover(scan_state* s, const uint8_t* data, size_t size, scan_row
 
     album[0] = artist[0] = '\0';
     if (size >= 4u && memcmp(data, "fLaC", 4) == 0) {
-        found = sel_flac_meta(data, size, SEL_COVER_MAX, &c, album, artist, TEXT_NAME);
+        found = sel_flac_meta_ex(data, size, SEL_COVER_MAX, &c, album, artist, t->genre, TEXT_NAME);
     } else if (size >= 10u && memcmp(data, "ID3", 3) == 0) {
+        sel_id3 tag;
+        sel_id3_read(data, size, &tag);
+        copy_text(t->genre, sizeof t->genre, tag.genre);
         found = sel_id3_cover(data, size, s->cover_work, s->cover_work_cap, SEL_COVER_MAX, &c);
         if (!found && c.work_need > 0u && c.work_need <= SEL_COVER_MAX + 16u && s->cover_work == NULL) {
             s->cover_work = s->cfg->host->mem_alloc(s->cfg->host, SEL_COVER_MAX + 16u, SEL_MEM_FAST);
@@ -313,6 +318,7 @@ static int scan_blob_ex(scan_state* s, const uint8_t* data, size_t size, const s
     copy_text(t->name, sizeof t->name, sel_browse_basename(probe_path));
     t->artist[0] = '\0';
     t->album[0] = '\0';
+    t->genre[0] = '\0';
     t->format[0] = '\0';
     if (cheap != NULL) {
         fill_row_meta(t, r, cheap);
@@ -349,6 +355,7 @@ queue_row:
     r->name = t->name;
     r->artist = t->artist;
     r->album = t->album;
+    r->genre = t->genre;
     r->format = t->format;
     r->md5 = "";
     r->size = stream != NULL ? (int64_t)total : (int64_t)size;

@@ -545,6 +545,17 @@ static void library_dump_local(const char* db_path) {
     }
     sqlite3_finalize(st);
     st = NULL;
+    /* I1392q: one `genre=<path>|<genre>|<genre_prov>` line per local song that has a genre. */
+    if (db != NULL &&
+        sqlite3_prepare_v2(db, "SELECT path, genre, genre_prov FROM songs WHERE source='local' AND genre<>'' ORDER BY path", -1,
+                           &st, NULL) == SQLITE_OK) {
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            printf("genre=%s|%s|%d\n", (const char*)sqlite3_column_text(st, 0), (const char*)sqlite3_column_text(st, 1),
+                   sqlite3_column_int(st, 2));
+        }
+    }
+    sqlite3_finalize(st);
+    st = NULL;
     /* I437: one `art=<album>|<artist>|<kind>|<bytes>|<w>x<h>` line per artwork row; w and h from the PNG IHDR (0x0: not a PNG). */
     if (db != NULL &&
         sqlite3_prepare_v2(db, "SELECT a.name, COALESCE(a.artist,''), w.kind, w.data FROM artwork w JOIN albums a ON a.id = w.album_id"

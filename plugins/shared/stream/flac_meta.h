@@ -32,7 +32,8 @@ static inline void sel_flac_comment(const uint8_t* s, size_t n, const char* key,
     dst[n] = '\0';
 }
 
-static inline void sel_flac_vorbis(const uint8_t* b, size_t n, char* album, char* artist, size_t cap) {
+/* `genre` may be NULL (I1392q: the library scan reads GENRE, the replayer does not). */
+static inline void sel_flac_vorbis(const uint8_t* b, size_t n, char* album, char* artist, char* genre, size_t cap) {
     size_t i, count, v;
     if (n < 8u) {
         return;
@@ -52,6 +53,9 @@ static inline void sel_flac_vorbis(const uint8_t* b, size_t n, char* album, char
         }
         sel_flac_comment(b + i, l, "ALBUM", album, cap);
         sel_flac_comment(b + i, l, "ARTIST", artist, cap);
+        if (genre != NULL) {
+            sel_flac_comment(b + i, l, "GENRE", genre, cap);
+        }
         i += l;
     }
 }
@@ -86,13 +90,17 @@ static inline void sel_flac_picture(const uint8_t* b, size_t n, size_t max, sel_
     }
 }
 
-/* Returns 1 when a picture was found. album/artist (cap bytes each) are filled when the file has the comments. */
-static inline int sel_flac_meta(const uint8_t* d, size_t size, size_t max, sel_cover* c, char* album, char* artist,
-                                size_t cap) {
+/* Returns 1 when a picture was found. album/artist (and genre when not NULL; cap bytes each) are filled when the
+ * file has the comments. */
+static inline int sel_flac_meta_ex(const uint8_t* d, size_t size, size_t max, sel_cover* c, char* album, char* artist,
+                                   char* genre, size_t cap) {
     size_t pos = 4u;
     int last = 0;
     memset(c, 0, sizeof *c);
     album[0] = artist[0] = '\0';
+    if (genre != NULL) {
+        genre[0] = '\0';
+    }
     if (size < 8u || memcmp(d, "fLaC", 4) != 0) {
         return 0;
     }
@@ -107,11 +115,16 @@ static inline int sel_flac_meta(const uint8_t* d, size_t size, size_t max, sel_c
         if (type == 6u) {
             sel_flac_picture(d + pos, len, max, c);
         } else if (type == 4u) {
-            sel_flac_vorbis(d + pos, len, album, artist, cap);
+            sel_flac_vorbis(d + pos, len, album, artist, genre, cap);
         }
         pos += len;
     }
     return c->data != NULL;
+}
+
+static inline int sel_flac_meta(const uint8_t* d, size_t size, size_t max, sel_cover* c, char* album, char* artist,
+                                size_t cap) {
+    return sel_flac_meta_ex(d, size, max, c, album, artist, NULL, cap);
 }
 
 #endif /* SELECTA_STREAM_FLAC_META_H */
