@@ -180,6 +180,18 @@ if(NOT rc_rating EQUAL 0)
   message(FATAL_ERROR "a second click on the fourth rating mark leaves ${rc_rating} marks filled, want 0 (RATE 0)")
 endif()
 
+# MAC-RATING-PANEL-CLICK: with no song in the panel there is nothing to rate, so no marks are drawn (they were drawn and took no click).
+file(REMOVE_RECURSE "${WORK}/cfg" "${WORK}/rn.db")
+file(WRITE "${WORK}/rn.txt" "wait 30\nclick ${cx} ${cy}\nwait 30\n")
+dui_run(rn_o --db "${WORK}/rn.db" --ui desktop --backend mem --view home --canvas 1280x800 --clock fixed --stats
+  --exec "LIBRARY_SCAN ${fx}" --input "${WORK}/rn.txt")
+if(NOT "${rn_o}" MATCHES "rating (-?[0-9]+) liked ([01]) mark (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) step")
+  message(FATAL_ERROR "no rating sentinel without a song in:\n${rn_o}")
+endif()
+if(NOT CMAKE_MATCH_5 EQUAL 0)
+  message(FATAL_ERROR "with no song the panel draws rating marks ${CMAKE_MATCH_5} wide, want none")
+endif()
+
 # I306: the heart shows the liked state of the playing song (`liked N` in the dump is what the last Now Playing draw showed).
 #    Not liked: 0. After a LIKE: 1 in the same run. I1432: LIKE rates 5 stars and no longer toggles, so a second LIKE keeps 1.
 if(NOT ra_liked EQUAL 0)
