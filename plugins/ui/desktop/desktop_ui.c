@@ -496,6 +496,7 @@ typedef struct desk {
     uint32_t np_msgpg, np_msgpg_pages, np_msgpg_until, np_msgpg_alpha; /* I1422: page shown of the widest cut-off message line, its page count, clock the paging keeps waking until, last page step drawn */
     int32_t np_liked;                 /* 1 when the last Now Playing draw showed the heart as liked (I306) */
     int32_t np_rating;                /* filled rating marks of the last Now Playing draw (I288) */
+    int np_rate_locked;               /* 8c4f: the playing song needs a login to vote; the marks draw disabled */
     uint32_t lib_searches;   /* LIBRARY_SEARCH lines sent for typed queries: STAT_LIBRARY_SEARCHES */
     uint32_t search_draws, search_rows;  /* search view frames drawn, result rows in the last one */
     int browse_filter;       /* I615c: the Search page shows a Browse tile's filter: its results draw as the tile grid whatever the view style */
@@ -620,8 +621,8 @@ typedef struct desk {
     uint32_t dlg_pl_id, dlg_pl_folder; /* the playlist or folder a Delete dialog names (I647) */
     song_ref sm_ref;         /* the song it was opened on */
     song_row sm_rows[SM_ROWS]; /* the song rows drawn in the main region this frame: the one registry every page feeds */
-    struct { sel_gui_rect r[5]; uint32_t stars; uint8_t* slot; char key[512]; } rate_rows[64]; /* I1388L: the rating marks drawn on list rows this frame */
-    uint32_t rate_n, rate_clicks;
+    struct { sel_gui_rect r[5]; uint32_t stars; uint8_t* slot; int locked; char key[512]; } rate_rows[64]; /* I1388L: the rating marks drawn on list rows this frame */
+    uint32_t rate_n, rate_clicks, rate_login_opens; /* 8c4f: clicks on locked marks that opened the login instead of rating */
     sel_engine_library_item sm_pls[8]; /* the song menu's Add to Playlist step: all playlists, not the sidebar's filtered list */
     uint32_t sm_pl_n, sm_want, sm_inflight, sm_posts, sm_takes; /* I906e: the Add to Playlist list is read on the engine's items slot, shared with the sidebar's (one at a time) */
     uint32_t sm_multi_n;    /* I632: songs the open song menu acts on when it was opened on a selected row of a multi-selection (0 = the one row, sm_ref) */
@@ -1403,25 +1404,47 @@ static void rate_marks_layout(desk* d, int32_t x, int32_t cy, sel_gui_rect out[5
     }
 }
 
-static void rate_marks_draw(desk* d, const sel_gui_rect r[5], int32_t rating) {
-    uint32_t accent = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]);
-    int32_t hot = -1, k;
+/* 8c4f: mark k's pointer cell. The cells tile the whole strip, split at the midpoints between marks, so the pointer
+ * in a gap stays on the nearest mark instead of dropping the hover preview back to the stored rating (the flicker). */
+static sel_gui_rect rate_cell(const sel_gui_rect r[5], int32_t k) {
+    int32_t x0 = k > 0 ? (r[k - 1].x + r[k - 1].w + r[k].x) / 2 : r[k].x;
+    int32_t x1 = k < 4 ? (r[k].x + r[k].w + r[k + 1].x) / 2 : r[k].x + r[k].w;
+    return rect_of(x0, r[k].y, x1 - x0, r[k].h);
+}
+
+/* The hovered mark (0..4), or -1. */
+static int32_t rate_marks_hot(const desk* d, const sel_gui_rect r[5]) {
+    int32_t k;
     for (k = 0; k < 5; k++) {
-        if (d->hover_box.w > 0 && rect_same(d->hover_box, r[k])) hot = k;
+        if (d->hover_box.w > 0 && rect_same(d->hover_box, rate_cell(r, k))) return k;
     }
+    return -1;
+}
+
+/* locked: the song needs a login to vote (sel_engine_account_wanted); the marks draw disabled, with no stored fill and no
+ * hover preview, so they never look usable while a click only opens the login (8c4f). */
+static void rate_marks_draw(desk* d, const sel_gui_rect r[5], int32_t rating, int locked) {
+    uint32_t accent = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]);
+    uint32_t off = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_DISABLED]);
+    int32_t hot = locked ? -1 : rate_marks_hot(d, r), k;
     for (k = 0; k < 5; k++) {
+        if (locked) {
+            sel_gui_round_rect(d->canvas, r[k], r[k].w / 2, off);
+            continue;
+        }
         /* A rating mark lights under the pointer (I357): a lit mark brightens like an accent fill, an empty one warms to muted. */
-        hover_reg(d, r[k]);
+        hover_reg(d, rate_cell(r, k));
         sel_gui_round_rect(d->canvas, r[k], r[k].w / 2,
-                           k <= hot ? hover_fill_of(d, r[hot], accent) : k < rating ? accent : ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]));
+                           k <= hot ? hover_fill_of(d, rate_cell(r, hot), accent) : k < rating ? accent : ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]));
     }
 }
 
-/* The mark (1..5) under x, y, or 0. */
+/* The mark (1..5) whose cell holds x, y, or 0. */
 static uint32_t rate_marks_hit(const sel_gui_rect r[5], int32_t x, int32_t y) {
-    uint32_t k;
-    for (k = 0; k < 5u; k++) {
-        if (r[k].w > 0 && x >= r[k].x && y >= r[k].y && x < r[k].x + r[k].w && y < r[k].y + r[k].h) return k + 1u;
+    int32_t k;
+    for (k = 0; k < 5; k++) {
+        sel_gui_rect c = rate_cell(r, k);
+        if (r[k].w > 0 && x >= c.x && y >= c.y && x < c.x + c.w && y < c.y + c.h) return (uint32_t)k + 1u;
     }
     return 0u;
 }
@@ -1430,12 +1453,14 @@ static uint32_t rate_marks_hit(const sel_gui_rect r[5], int32_t x, int32_t y) {
  * without selecting or playing the row (rate_row_pointer). slot, when not NULL, is the page's copy of the rating, set at once on a click. */
 static void rate_row_draw(desk* d, int32_t x, int32_t cy, const char* key, uint32_t stars, uint8_t* slot) {
     sel_gui_rect r[5];
+    int locked = key != NULL && d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, key);
     rate_marks_layout(d, x, cy, r);
-    rate_marks_draw(d, r, (int32_t)stars);
+    rate_marks_draw(d, r, (int32_t)stars, locked);
     if (d->rate_n < sizeof d->rate_rows / sizeof d->rate_rows[0] && key != NULL) {
         memcpy(d->rate_rows[d->rate_n].r, r, sizeof r);
         d->rate_rows[d->rate_n].stars = stars;
         d->rate_rows[d->rate_n].slot = slot;
+        d->rate_rows[d->rate_n].locked = locked;
         snprintf(d->rate_rows[d->rate_n].key, sizeof d->rate_rows[d->rate_n].key, "%s", key);
         d->rate_n++;
     }
@@ -11390,6 +11415,13 @@ static const char* library_dump_build(desk* d) {
         }
         o = dump_put(d, o, "rail %d %d %d %d\n", (int)rl.x, (int)rl.y, (int)rl.w, (int)rl.h);
     }
+    if (d->rate_n > 0u) { /* 8c4f: the first list row's marks, its lock, the hovered cell and the login opens */
+        o = dump_put(d, o, "raterow n=%u locked=%d stars=%u mark %d %d %d %d step %d hot=%d clicks=%u login_opens=%u\n", (unsigned)d->rate_n,
+                     d->rate_rows[0].locked, (unsigned)d->rate_rows[0].stars, (int)d->rate_rows[0].r[0].x, (int)d->rate_rows[0].r[0].y,
+                     (int)d->rate_rows[0].r[0].w, (int)d->rate_rows[0].r[0].h, (int)(d->rate_rows[0].r[1].x - d->rate_rows[0].r[0].x),
+                     (int)rate_marks_hot(d, d->rate_rows[0].r), (unsigned)d->rate_clicks, (unsigned)d->rate_login_opens);
+    }
+    o = dump_put(d, o, "np_rate locked=%d hot=%d login_opens=%u\n", d->np_rate_locked, (int)rate_marks_hot(d, d->np_rate), (unsigned)d->rate_login_opens);
     o = dump_put(d, o, "rating %d liked %d mark %d %d %d %d step %d\n", (int)d->np_rating, (int)d->np_liked,
                           (int)d->np_rate[0].x, (int)d->np_rate[0].y, (int)d->np_rate[0].w, (int)d->np_rate[0].h,
                           (int)(d->np_rate[1].x - d->np_rate[0].x));
@@ -17012,10 +17044,18 @@ static void draw_nowplaying(desk* d) {
     d->np_inset_r = pn.x + pn.w - (d->np_add.w > 0 ? d->np_add.x + d->np_add.w : d->np_title.x + d->np_title.w);
     d->np_liked = liked;
     memset(d->np_rate, 0, sizeof d->np_rate);
+    d->np_rate_locked = 0;
     if (st->song.path != NULL) { /* MAC-RATING-PANEL-CLICK: no song in the panel, nothing to like or rate: no dead marks */
         sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_HEART, d->np_like, ic, row_ink(d, d->np_like, liked ? accent : muted));
         rate_marks_layout(d, pn.x + sp + ic + lpx(d, 12), y + ic / 2, d->np_rate);
-        rate_marks_draw(d, d->np_rate, rating); /* I1388: hovering mark N previews the rating N */
+        d->np_rate_locked = d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, st->song.path);
+        rate_marks_draw(d, d->np_rate, rating, d->np_rate_locked); /* I1388: hovering mark N previews the rating N */
+        if (d->np_rate_locked) { /* 8c4f: say why the marks are off */
+            int32_t hx = d->np_rate[4].x + d->np_rate[4].w + lpx(d, 8);
+            if (hx < pn.x + pn.w - sp) {
+                draw_text(d, rect_of(hx, y, pn.x + pn.w - sp - hx, ic), "Log in to vote", 0, 12, muted);
+            }
+        }
     } else {
         d->np_like = rect_of(0, 0, 0, 0);
     }
@@ -19339,7 +19379,9 @@ static int rate_click(desk* d, const sel_gui_input* ev, const char* key, uint32_
         return 1;
     }
     if (d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, key)) {
-        acct_open(d, "Log in to send this rating to the DEViLBOX server."); /* I1469: the rating still lands locally */
+        d->rate_login_opens++;
+        acct_open(d, "Log in to vote."); /* 8c4f: logged out, a vote opens the login at once; no RATE, no optimistic star */
+        return 1;
     }
     sel_uim_rate_line(stars, k, line, sizeof line);
     desk_send_path(d, line, key);
@@ -19364,6 +19406,11 @@ static int rate_row_pointer(desk* d, const sel_gui_input* ev) {
     }
     for (i = 0; i < d->rate_n; i++) {
         if ((k = rate_marks_hit(d->rate_rows[i].r, ev->x, ev->y)) > 0u) {
+            if (d->rate_rows[i].locked) {
+                d->rate_login_opens++;
+                acct_open(d, "Log in to vote."); /* 8c4f: logged out, a vote opens the login at once; no RATE, no optimistic star */
+                return 1;
+            }
             return rate_click(d, ev, d->rate_rows[i].key, d->rate_rows[i].stars, k, d->rate_rows[i].slot);
         }
     }

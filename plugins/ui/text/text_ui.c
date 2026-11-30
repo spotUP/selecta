@@ -184,8 +184,24 @@ static int tui_loading(const tui* u, sel_open_progress* p);
 static void tui_acct_open(tui* u, const char* why);
 static void tui_send(tui* u, const char* line) {
     char pool[TUI_POOL_BYTES];
-    if (strncmp(line, "RATE ", 5) == 0 && u->cmd_mode == 0 && sel_engine_account_wanted(u->engine, sel_engine_state(u->engine)->song.path)) {
-        tui_acct_open(u, "Log in to send this rating to the DEViLBOX server."); /* I1469t: the rating still lands locally */
+    if (strncmp(line, "RATE ", 5) == 0) {
+        /* 8c4f: the rated song is the quoted key (song menu, row actions) or the playing song. Logged out, a vote on a
+         * song that needs a login opens the login at once and sends nothing: no queued, no optimistic rating. */
+        char key[512];
+        const char* q0 = strchr(line, '"');
+        const char* q1 = q0 != NULL ? strrchr(line, '"') : NULL;
+        const char* k = sel_engine_state(u->engine)->song.path;
+        if (q0 != NULL && q1 > q0 && (size_t)(q1 - q0 - 1) < sizeof key) {
+            memcpy(key, q0 + 1, (size_t)(q1 - q0 - 1));
+            key[q1 - q0 - 1] = '\0';
+            k = key;
+        }
+        if (sel_engine_account_wanted(u->engine, k)) {
+            if (u->cmd_mode == 0) {
+                tui_acct_open(u, "Log in to vote.");
+            }
+            return;
+        }
     }
     sel_engine_send_line(u->engine, line, pool, sizeof pool);
 }
@@ -758,6 +774,15 @@ static const char* tui_marks(uint32_t stars, char out[6]) {
     }
     out[5] = '\0';
     return out;
+}
+
+/* 8c4f: a row's marks when its song needs a login to vote: dashes, never a stored or queued rating. */
+static const char* tui_row_marks(const tui* u, const sel_view_row* r, char out[6]) {
+    if (r->key != NULL && sel_engine_account_wanted(u->engine, r->key)) {
+        memcpy(out, "-----", 6u);
+        return out;
+    }
+    return tui_marks(r->stars, out);
 }
 
 /* I1388L: the view rows the engine publishes a rating on (queue entries, song rows of search and Home). */
@@ -1360,7 +1385,7 @@ static void tui_search_draw(tui* u, const sel_state* s, uint32_t width) {
                 if (tui_row_rated(r) && width > 30u) { /* I1388L: the stars column at the right edge */
                     char mk[6];
                     tui_ptext(u, width - 7u, y, " ", 1u, st);
-                    tui_ptext(u, width - 6u, y, tui_marks(r->stars, mk), 5u, st);
+                    tui_ptext(u, width - 6u, y, tui_row_marks(u, r, mk), 5u, st);
                 }
             }
             y++;
@@ -2759,7 +2784,7 @@ static void tui_pane(tui* u, const sel_state* s, uint32_t width) {
         if (tui_row_rated(r) && width > 30u) { /* I1388L: the stars column at the right edge */
             char mk[6];
             tui_ptext(u, 1, y, buf, width - 8u, st);
-            tui_ptext(u, width - 6u, y, tui_marks(r->stars, mk), 5u, st);
+            tui_ptext(u, width - 6u, y, tui_row_marks(u, r, mk), 5u, st);
         } else {
             tui_ptext(u, 1, y, buf, width - 1u, st);
         }
@@ -3492,7 +3517,11 @@ static void tui_detail(tui* u, const sel_state* s, const sel_uim_region* r) {
             }
             break;
         case SEL_UIM_NP_LIKE:
-            snprintf(buf, sizeof buf, "Rating %d/5%s", (int)ln[i].rating, ln[i].liked ? "  Top Rated" : "");
+            if (sel_engine_state(u->engine)->song.path != NULL && sel_engine_account_wanted(u->engine, sel_engine_state(u->engine)->song.path)) {
+                snprintf(buf, sizeof buf, "Rating: Log in to vote%s", ln[i].liked ? "  Top Rated" : ""); /* 8c4f */
+            } else {
+                snprintf(buf, sizeof buf, "Rating %d/5%s", (int)ln[i].rating, ln[i].liked ? "  Top Rated" : "");
+            }
             txt_grid_text(&u->grid, x, y++, buf, w, dim);
             break;
         default:
