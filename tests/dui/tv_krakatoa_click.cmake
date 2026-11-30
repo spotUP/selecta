@@ -1,0 +1,47 @@
+# 8c4f: TV mode shows a visualizer picker (design section 5.2) and a click on
+# its Krakatoa chip makes Krakatoa draw. Johan: "there is no button that
+# activates krakatoa in tv mode". Run 1 finds the Krakatoa chip index from the
+# viz_btn stats line (proves the chip drew), run 2 clicks it.
+if(NOT KRK_BUILT)
+  message(STATUS "SELECTA_SKIP: viz_krakatoa not built")
+  return()
+endif()
+get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
+include("${HERE}/dui_run.cmake")
+file(REMOVE_RECURSE "${WORK}")
+file(MAKE_DIRECTORY "${WORK}/cfg")
+file(WRITE "${WORK}/cfg/prefs.conf" "library.sync_stale_days=0\nui.desktop.viz=viz_sidregs\n")
+
+function(run_once out script)
+  file(WRITE "${WORK}/in.txt" "${script}")
+  dui_run(o --db "${WORK}/k.db" --ui desktop --backend mem --view home --canvas 1280x800 --clock fixed --stats
+    --exec "OPEN ${HERE}/../m3/lyrics/ambient.mod" --ticks 12 --input "${WORK}/in.txt")
+  set(${out} "${o}" PARENT_SCOPE)
+endfunction()
+
+set(enter "wait 100\nkey ctrl+0\nwait 20\nkey 2\nwait 5\n")
+run_once(o1 "${enter}")
+if(NOT o1 MATCHES "tv mode=1 scene=1 visual=1")
+  message(FATAL_ERROR "not in the TV Visualizer scene\n${o1}")
+endif()
+if(NOT o1 MATCHES "viz_btn ([0-9]+) viz_krakatoa [0-9-]+ [0-9-]+ ([0-9]+) [0-9]+")
+  message(FATAL_ERROR "TV picker drew no Krakatoa chip\n${o1}")
+endif()
+set(idx "${CMAKE_MATCH_1}")
+if(CMAKE_MATCH_2 EQUAL 0)
+  message(FATAL_ERROR "Krakatoa chip has zero width\n${o1}")
+endif()
+
+run_once(o2 "${enter}viz ${idx}\nwait 20\n")
+foreach(want "tv mode=1 scene=1 visual=1" "plugin viz_krakatoa" "viz_switch clicks 1")
+  if(NOT o2 MATCHES "${want}")
+    message(FATAL_ERROR "missing '${want}' after clicking the TV Krakatoa chip\n${o2}")
+  endif()
+endforeach()
+if(NOT o2 MATCHES "viz_stats viz_krakatoa krakatoa grid [0-9x]+ jacobi [0-9]+ steps ([0-9]+) .* gpu ([01])")
+  message(FATAL_ERROR "no Krakatoa stats after the click\n${o2}")
+endif()
+if(CMAKE_MATCH_1 EQUAL 0 OR NOT CMAKE_MATCH_2 EQUAL 1)
+  message(FATAL_ERROR "Krakatoa did not draw (steps ${CMAKE_MATCH_1} gpu ${CMAKE_MATCH_2})\n${o2}")
+endif()
+message("tv krakatoa click ok: chip ${idx}")

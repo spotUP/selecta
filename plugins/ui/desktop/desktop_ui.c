@@ -10042,6 +10042,36 @@ static void tv_hairline(desk* d, const sel_tv_layout* L, int32_t y) {
     tv_bar(d, r, st->song.position_ms, st->song.duration_ms, desk_mix(bg, hi, 65536 * 14 / 100), desk_mix(bg, hi, 65536 * 70 / 100));
 }
 
+/* 8c4f (Johan: "there is no button that activates krakatoa in tv mode"): the 5.2 visualizer picker, one TV-size chip per
+ * plugin effect, right-aligned on the top line of the lower third, the drawn effect in the accent. The chips go into the
+ * Visualizer page's switch slot (viz_btn[1]), so a click runs viz_switch_click, the path the page's tabs and the menu take.
+ * shortcut: chips past the safe-area left edge are skipped; a picker with more effects than fit needs a "< name >" control. */
+static void tv_viz_picker(desk* d, const sel_tv_layout* L, uint32_t vi) {
+    const sel_gui_atlas* at = tv_font(d, L, 1, 26);
+    sel_gui_rect row = tv_r(L, 96, 784, 1728, 48);
+    int32_t pad = sel_tv_px(L, 20), gap = sel_tv_px(L, 12), x = row.x + row.w;
+    uint32_t k;
+    for (k = d->viz_n; k-- > 0u;) {
+        int on = k == vi;
+        int32_t w;
+        sel_gui_rect b;
+        if (d->viz_fn[k] == NULL || d->viz_name[k] == NULL || at == NULL) {
+            continue;
+        }
+        w = sel_gui_text_width(at, d->viz_name[k], strlen(d->viz_name[k])) + 2 * pad;
+        if (x - w < row.x) {
+            break;
+        }
+        x -= w;
+        b = rect_of(x, row.y, w, row.h);
+        x -= gap;
+        d->viz_btn[1][k] = b;
+        sel_gui_round_rect(d->canvas, b, b.h / 2, on ? ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]) : tv_glass(d, b, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]), 72));
+        tv_text(d, L, rect_of(b.x + pad, b.y, b.w - 2 * pad, b.h), d->viz_name[k], 1, 26,
+                ARGB(d->theme.token[on ? SEL_GUI_TOKEN_ACCENT_TEXT : SEL_GUI_TOKEN_TEXT]), 0);
+    }
+}
+
 /* Section 5.2 Visualizer: a plugin effect over the whole screen on the frame colour (no letterbox bars, no cover in
  * a grey box), a lower third (cover 136, title 56, by-line 34, facts 26, the effect's name on the right) straight on
  * it as in the mockup, the hairline at the foot. */
@@ -10070,6 +10100,7 @@ static void tv_visualizer(desk* d, const sel_tv_layout* L) {
         return;
     }
     under = q < 65536 ? tv_grab(d->canvas, &low) : NULL;
+    tv_viz_picker(d, L, vi);
     tv_cover_shadow(d, cv, rad);
     tv_cover(d, cv, st->song.path, f->title, rad, &d->pc_page);
     tv_text(d, L, tv_r(L, 264, y, 1100, 64), f->title, 1, 56, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]), 0);
@@ -10614,6 +10645,7 @@ static void draw_tvscene(desk* d) {
             q = 65536;
         }
     }
+    memset(d->viz_btn[1], 0, sizeof d->viz_btn[1]); /* 8c4f: only the Visualizer scene's picker (tv_viz_picker) takes clicks */
     d->tv_rise = (int32_t)(((int64_t)sel_tv_px(&L, 24) * (65536 - q)) >> 16);
     L.fy += d->tv_rise;
     L.sy += d->tv_rise;
@@ -10682,6 +10714,7 @@ static int tv_mode_key(desk* d, uint32_t code) {
 /* I1522 T20: tv.mode on puts the TV scenes full screen on this display; off returns to the stored layout. */
 static void tv_mode_set(desk* d, const char* v) {
     d->tv_mode = strcmp(v, "on") == 0;
+    memset(d->viz_btn, 0, sizeof d->viz_btn); /* 8c4f: no switch rects carried across the TV mode change */
     sel_uim_set_layout(&d->uim, d->tv_mode ? "visual" : desk_pref(d, "ui.desktop.mode", "full"));
 #ifdef SELECTA_DESKTOP_SDL
     if (d->sdl != NULL) {
@@ -11373,6 +11406,10 @@ static const char* library_dump_build(desk* d) {
         if (d->viz_stats[i] != NULL && d->viz_stats[i](line, (uint32_t)sizeof line) > 0u) {
             o = dump_put(d, o, "viz_stats %s %s\n", d->viz_id[i], line);
         }
+    }
+    for (i = 0; i < d->viz_n; i++) { /* 8c4f: the switch index of each plugin and its page/TV button, for tests that click one */
+        sel_gui_rect b = d->viz_btn[1][i];
+        o = dump_put(d, o, "viz_btn %u %s %d %d %d %d\n", (unsigned)i, d->viz_id[i], (int)b.x, (int)b.y, (int)b.w, (int)b.h);
     }
     o = dump_put(d, o, "viz_pen glyphs %u missing %u shapes %u\n", (unsigned)d->viz_text.glyphs, (unsigned)d->viz_text.missing,
                  (unsigned)d->viz_shapes);
@@ -19812,6 +19849,20 @@ static int desk_pointer(desk* d, const sel_gui_input* ev) {
         if (ev->kind == SEL_GUI_IN_MOVE) {
             d->ptr_x = ev->x;
             d->ptr_y = ev->y;
+        }
+        if (d->tv_mode) { /* 8c4f: a move shows the Visualizer lower third (and its picker) again; a click on a picker chip picks that effect */
+            if (ev->kind == SEL_GUI_IN_MOVE) {
+                d->tv_wake_ms = sel_engine_plugin_host(d->engine)->clock_ms(sel_engine_plugin_host(d->engine));
+                return 0;
+            }
+            if (ev->kind == SEL_GUI_IN_CLICK && ev->button == 0u) {
+                int32_t vb = viz_switch_at(d, ev->x, ev->y);
+                if (vb >= 0 && (uint32_t)vb / VIZ_MAX == 1u) {
+                    d->tv_wake_ms = sel_engine_plugin_host(d->engine)->clock_ms(sel_engine_plugin_host(d->engine));
+                    return viz_switch_click(d, vb);
+                }
+            }
+            return 0;
         }
         return desk_viz_close_pointer(d, ev);
     }

@@ -273,6 +273,8 @@ if(NOT SEL_AMIGA)
     COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>" "-DWORK=${PROJECT_BINARY_DIR}/tests/viz-krakatoa-tv"
       "-DKRK_BUILT=${SEL_HAVE_KRAKATOA}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tv_krakatoa.cmake")
   set_tests_properties(viz-krakatoa-tv PROPERTIES LABELS viz TIMEOUT 120 ENVIRONMENT "TMPDIR=${tmpdir}"
+add_test(NAME viz-krakatoa-tv-click COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>" "-DWORK=${PROJECT_BINARY_DIR}/tests/viz-krakatoa-tv-click" "-DKRK_BUILT=${SEL_HAVE_KRAKATOA}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tv_krakatoa_click.cmake")
+set_tests_properties(viz-krakatoa-tv-click PROPERTIES LABELS viz TIMEOUT 120 ENVIRONMENT "TMPDIR=${tmpdir}" SKIP_REGULAR_EXPRESSION "SELECTA_SKIP")
     SKIP_REGULAR_EXPRESSION "SELECTA_SKIP")
 endif()
 
