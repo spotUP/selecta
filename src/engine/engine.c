@@ -7091,6 +7091,8 @@ static void wq_rate_done(sel_engine* e, sel_wq_op* op) {
 }
 
 /* I906f: the rating is written on the writer thread. */
+static void coll_stars_overlay(sel_engine* e);
+
 static void rate_song(sel_engine* e, const sel_message* m, uint32_t stars, uint32_t key_idx, const char* who) {
     char source[16];
     char key[SEL_SONG_KEY_MAX];
@@ -7109,6 +7111,7 @@ static void rate_song(sel_engine* e, const sel_message* m, uint32_t stars, uint3
             op->u2 = (uint32_t)sel_devilbox_item(key, source, sizeof source, &path);
             e->star_epoch++; /* I1388L: a list read in flight carries the old value */
             sel_star_fill(&e->stars, sel_star_hash(key), (int)stars);
+            coll_stars_overlay(e); /* MAC-RATING-DARK: the published page shows the new rating, so a UI re-read of it keeps the marks */
             wq_submit(e);
         }
     }
@@ -9956,6 +9959,20 @@ static void coll_build_run(sel_engine* e) {
     }
 }
 
+/* MAC-RATING-DARK: a page read before a RATE's write landed carries the old stars, and nothing reads it again; the star cache already
+ * holds the sent rating, so the published stars take every rating the cache knows. */
+static void coll_stars_overlay(sel_engine* e) {
+    uint8_t* stars = e->coll_ord != NULL && e->coll.stars != NULL ? (uint8_t*)(e->coll_ord + e->coll.songs) : NULL;
+    const char* r = e->coll_rows;
+    uint32_t i, v;
+    if (stars == NULL || r == NULL || stars != e->coll.stars) return;
+    for (i = 0; i < e->coll.songs && *r != '\0'; i++) {
+        if (sel_star_peek(&e->stars, r, &v)) stars[i] = (uint8_t)v;
+        r += strlen(r) + 1u;
+        r += strlen(r) + 1u;
+    }
+}
+
 /* The pump takes the finished page: it becomes state.collection with the next serial. */
 static void coll_publish(sel_engine* e) {
     if (e->rdc_reorder) { /* I994d2: the page keeps its rows; the new order and view take the next serial */
@@ -9970,6 +9987,7 @@ static void coll_publish(sel_engine* e) {
         e->coll.sort = e->rdc_pg.sort;
         e->coll.descending = e->rdc_pg.descending;
         memcpy(e->coll.filter, e->rdc_pg.filter, sizeof e->coll.filter);
+        coll_stars_overlay(e);
         e->coll.serial = ++e->coll_serial;
         return;
     }
@@ -9991,6 +10009,7 @@ static void coll_publish(sel_engine* e) {
     e->rdc_titles = NULL;
     e->rdc_ord = NULL;
     e->coll.order = e->coll_ord;
+    coll_stars_overlay(e);
 }
 
 static void coll_post(sel_engine* e) {

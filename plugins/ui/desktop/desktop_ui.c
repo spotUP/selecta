@@ -11642,6 +11642,12 @@ static const char* library_dump_build(desk* d) {
             o = dump_put(d, o, "plsongcols %u row_w=%d cols=%d:%d,%d:%d,%d:%d,%d:%d,%d:%d title_tw=%d title_elided=%d\n", (unsigned)j, (int)r.w, (int)cx[0], (int)cw[0], (int)cx[1],
                          (int)cw[1], (int)cx[2], (int)cw[2], (int)cx[3], (int)cw[3], (int)cx[4], (int)cw[4], (int)ttw, ttw > cw[PLS_C_TITLE]);
         }
+        for (j = 0; j < d->rate_n && o + 700u < sizeof d->library_dump; j++) { /* MAC-RATING-DARK: the list rating marks drawn last frame and the clicks they took */
+            o = dump_put(d, o, "raterow %u %d %d %d %d stars=%u key=%s\n", (unsigned)j, (int)d->rate_rows[j].r[0].x, (int)d->rate_rows[j].r[0].y,
+                         (int)(d->rate_rows[j].r[4].x + d->rate_rows[j].r[4].w - d->rate_rows[j].r[0].x), (int)d->rate_rows[j].r[0].h,
+                         (unsigned)d->rate_rows[j].stars, d->rate_rows[j].key);
+        }
+        o = dump_put(d, o, "raterows n=%u clicks=%u\n", (unsigned)d->rate_n, (unsigned)d->rate_clicks);
         o = dump_put(d, o, "plhover fill=%08x link=%u\n", (unsigned)d->row_hover_fill, (unsigned)d->link_hover); /* I690b: the fill of the hovered row, the underlined link */
         o = dump_put(d, o, "plplaying %d\n", (int)d->pls_playing); /* I690: the position of the playing song's row, -1 when none */
         for (j = 0; d->pls_meta != NULL && d->pls_scroll + j < d->pls_vn && pls_row_visible(d, pmn, j) && o + 400u < sizeof d->library_dump; j++) {
