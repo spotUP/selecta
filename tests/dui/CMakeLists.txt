@@ -301,12 +301,12 @@ if(NOT SEL_AMIGA)
   set_tests_properties(dui-search-online PROPERTIES LABELS search-online TIMEOUT 120 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     ENVIRONMENT "TMPDIR=${PROJECT_BINARY_DIR}/tests/dui-search-online.tmp")
   file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/tests/dui-search-online.tmp")
-  # MAC-ONLINE-SEARCH-LIVE: the find field of a search-only source page (Mixcloud, Modules.pl) searches the source, against the net fixture.
+  # MAC-ONLINE-SEARCH-LIVE: the find field of a search-only source page (Mixcloud) searches the source, through a fake curl.
   add_test(NAME dui-source-page-search-only
     COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>"
-      "-DWORK=${PROJECT_BINARY_DIR}/tests/dui-source-page-search-only" "-DNETWORK=${SEL_NET_WORK}"
+      "-DWORK=${PROJECT_BINARY_DIR}/tests/dui-source-page-search-only"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/source_page_search_only.cmake")
-  set_tests_properties(dui-source-page-search-only PROPERTIES LABELS search-online TIMEOUT 120 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+  set_tests_properties(dui-source-page-search-only PROPERTIES LABELS search-online TIMEOUT 120
     ENVIRONMENT "TMPDIR=${PROJECT_BINARY_DIR}/tests/dui-source-page-search-only.tmp")
   file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/tests/dui-source-page-search-only.tmp")
   # I285c: the YouTube chip on the Search page, the rows through a fake yt-dlp and the install hint when it is missing (no network).
