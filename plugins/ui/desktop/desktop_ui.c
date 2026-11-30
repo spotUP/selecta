@@ -13569,11 +13569,32 @@ static const char* search_rsort_label(const desk* d) {
     return d->search_rsort ? "Sort: Rating" : "Sort: Relevance";
 }
 
-static sel_gui_rect search_rsort_rect(desk* d, sel_gui_rect mn) {
+static int32_t search_rsort_w(desk* d) {
     const sel_gui_atlas* chip = desk_font(d, 1, 13);
-    sel_gui_rect last = search_facet_rect(d, mn, SEARCH_CHIPS - 1u);
     const char* t = search_rsort_label(d);
-    return rect_of(last.x + last.w + lpx(d, 8), last.y, (chip != NULL ? sel_gui_text_width(chip, t, strlen(t)) : 96) + 2 * lpx(d, 14), last.h);
+    return (chip != NULL ? sel_gui_text_width(chip, t, strlen(t)) : 96) + 2 * lpx(d, 14);
+}
+
+/* POST-MERGE-DUI-8: the Sort chip and the view chooser (library scope only) take a row of their own under the facet chips when the
+ * Sort chip plus the chooser as icons do not fit right of the last facet chip; on the one row they drew over Publisher and each other. */
+static int search_tools_wrap(desk* d, sel_gui_rect mn) {
+    sel_gui_rect last;
+    int32_t need;
+    if (desk_scope_online(d)) {
+        return 0;
+    }
+    last = search_facet_rect(d, mn, SEARCH_CHIPS - 1u);
+    need = lpx(d, 8) + search_rsort_w(d) + lpx(d, LIB_STYLE_TAB_GAP) + LIB_STYLES * (lpx(d, LIB_STYLE_PAD) * 2 + lpx(d, LIB_STYLE_ICON)) +
+           (LIB_STYLES - 1) * lpx(d, LIB_STYLE_GAP);
+    return last.x + last.w + need > mn.x + mn.w - lpx(d, HOME_MARGIN);
+}
+
+static sel_gui_rect search_rsort_rect(desk* d, sel_gui_rect mn) {
+    sel_gui_rect last = search_facet_rect(d, mn, SEARCH_CHIPS - 1u);
+    if (search_tools_wrap(d, mn)) {
+        return rect_of(mn.x + lpx(d, HOME_MARGIN), last.y + last.h + lpx(d, 8), search_rsort_w(d), last.h);
+    }
+    return rect_of(last.x + last.w + lpx(d, 8), last.y, search_rsort_w(d), last.h);
 }
 
 /* The view style chooser at the right end of the chip row, so Search switches List, Grid and Cover Flow like the Library. */
@@ -13717,7 +13738,8 @@ static int browse_click(desk* d, int32_t x, int32_t y) {
 /* The Search page's results body: from under the facet chips to the bottom of main. The list and online results scroll
  * inside it by search_q16; the field and the chips above stay put. */
 static int32_t search_body_y(desk* d, sel_gui_rect mn) {
-    return mn.y + lpx(d, SEARCH_FIELD_Y + SEARCH_FIELD_H + 16 + HOME_CHIP_H + 8) + lpx(d, HOME_CHIP_H + 16) + online_chip_extra_h(d, mn);
+    return mn.y + lpx(d, SEARCH_FIELD_Y + SEARCH_FIELD_H + 16 + HOME_CHIP_H + 8) + lpx(d, HOME_CHIP_H + 16) + online_chip_extra_h(d, mn) +
+           (search_tools_wrap(d, mn) ? lpx(d, HOME_CHIP_H + 8) : 0);
 }
 
 /* The height in pixels of the results the list layouts draw: the online hits (radio entry, then 48 px rows) or the engine's
