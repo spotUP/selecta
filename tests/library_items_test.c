@@ -56,20 +56,21 @@ int main(void) {
             "('local:c1','local','c1.mod','c1','A','Chiptune',1),('local:c2','local','c2.mod','c2','B','chiptune',2),"
             "('amp:c3','amp','c3.mod','c3','C','Chiptune',3),('local:d1','local','d1.xm','d1','A','Demo',4),"
             "('amp:d2','amp','d2.xm','d2','D','Demo',5),('local:j1','local','j1.mp3','j1','E','Jazz',6),"
-            "('local:n1','local','n1.mod','n1','F','',7),('local:n2','local','n2.mod','n2','F',NULL,8)");
+            "('local:n1','local','n1.mod','n1','F','',7),('local:n2','local','n2.mod','n2','F',NULL,8),"
+            "('radiobrowser:r1','radiobrowser','r1/Demo Radio','Demo Radio','Sweden - chiptune','chiptune',9)"); /* I1392p: a station under its tag */
 
     n = (uint32_t)sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_GENRE), 0, rows, 32u, &total);
     check(n == 3u && total == 3u, "three genre rows (case spellings fold, untagged songs make no row)");
     if (n == 3u) {
-        check(strcasecmp(rows[0].name, "Chiptune") == 0 && rows[0].songs == 3u, "Chiptune first with 3 songs");
+        check(strcasecmp(rows[0].name, "Chiptune") == 0 && rows[0].songs == 4u, "Chiptune first with 3 songs and 1 station");
         check(strcmp(rows[1].name, "Demo") == 0 && rows[1].songs == 2u, "Demo second with 2 songs");
         check(strcmp(rows[2].name, "Jazz") == 0 && rows[2].songs == 1u, "Jazz last with 1 song");
         for (i = 0; i < n; i++) check(rows[i].kind == (unsigned)SEL_LIB_ITEM_GENRE, "row kind is genre");
     }
 
     got = 0;
-    check(sel_library_collection(lib, SEL_LIB_ITEM_GENRE, "chiptune", SEL_COLL_SONGS, count_row, &got) == 3 && got == 3,
-          "genre collection lists the 3 Chiptune songs in both case spellings");
+    check(sel_library_collection(lib, SEL_LIB_ITEM_GENRE, "chiptune", SEL_COLL_SONGS, count_row, &got) == 4 && got == 4,
+          "genre collection lists the 3 Chiptune songs and the station");
     got = 0;
     check(sel_library_collection(lib, SEL_LIB_ITEM_GENRE, "Demo", SEL_COLL_SONGS, count_row, &got) == 2 && got == 2, "Demo lists 2 songs");
     got = 0;

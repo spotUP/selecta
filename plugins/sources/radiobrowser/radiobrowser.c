@@ -141,7 +141,8 @@ typedef struct run {
 } run;
 
 static void add_station(run* r, station* st) {
-    char path[UUID_MAX + 130u], artist[160];
+    char path[UUID_MAX + 130u], artist[160], genre[48];
+    size_t gl;
     sel_catalogue_song song;
 
     if (st->uuid[0] == '\0' || st->name[0] == '\0' || st->url[0] == '\0' || (!is_mp3(st->codec) && !is_ogg(st->codec)) ||
@@ -153,6 +154,12 @@ static void add_station(run* r, station* st) {
     snprintf(path, sizeof path, "%s/%s", st->uuid, st->name);
     snprintf(artist, sizeof artist, "%s%s%s", st->country, st->country[0] != '\0' && st->tags[0] != '\0' ? " - " : "",
              st->tags);
+    /* I1392p: the station's first tag is its genre (Genres page); tags are lower case, so the first letter is raised. */
+    gl = strcspn(st->tags, ",");
+    if (gl >= sizeof genre) gl = sizeof genre - 1u;
+    memcpy(genre, st->tags, gl);
+    genre[gl] = '\0';
+    if (genre[0] >= 'a' && genre[0] <= 'z') genre[0] = (char)(genre[0] - 'a' + 'A');
     if (r->sink != NULL) {
         r->rows++;
         if (!r->sink->row(r->sink->ctx, path, st->name, artist, is_mp3(st->codec) ? "Radio - MP3" : "Radio - Ogg")) {
@@ -167,6 +174,7 @@ static void add_station(run* r, station* st) {
     song.album = "";
     song.name = st->name;
     song.md5 = "";
+    song.genre = genre;
     if (!r->cat->song(r->host, &song)) {
         r->skipped++;
         return;
