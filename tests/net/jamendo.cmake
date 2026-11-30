@@ -63,7 +63,7 @@ endif()
 
 # 3. Play.
 file(WRITE "${WORK}/jam.sel"
-  "@dump ${WORK}/jam.raw\nOPEN jamendo:1002/Artist-Two/Beta-Song\nPLAY\n@render 22050\n@sleep 600\n@render 22050\n@stream_source\n@stream_live\nSTOP\n")
+  "@dump ${WORK}/jam.raw\nOPEN jamendo:1002/Artist-Two/Beta-Song\nPLAY\n@render 22050\n@sleep 300\nSEEK 400\n@render 22050\n@sleep 300\n@render 22050\n@stream_source\n@stream_live\nSTOP\n")
 execute_process(COMMAND "${CLI}" script "${WORK}/jam.sel" --db "${DB}" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 25)
 if(NOT rc EQUAL 0 OR o MATCHES "ERROR" OR e MATCHES "ERROR")
   message(FATAL_ERROR "I725e: script failed rc=${rc}\n${o}${e}")
@@ -77,6 +77,11 @@ endif()
 file(READ "${PORT}.requests" rq)
 if(NOT rq MATCHES "jam_play=1002" OR NOT rq MATCHES "icy=1")
   message(FATAL_ERROR "I725e: no id lookup for the played track, or no stream request\n${rq}")
+endif()
+# SRC-SEEKABLE-AUDIT: Jamendo storage answers Range (206 measured), so the source is SEL_SOURCE_SEEKABLE and a SEEK
+# re-requests the track from a byte: a HEAD for the length, then a Range request with a non-zero start (podcast pattern).
+if(NOT rq MATCHES "pod_full=head" OR NOT rq MATCHES "pod_range=[1-9][0-9]*")
+  message(FATAL_ERROR "SRC-SEEKABLE-AUDIT: want a HEAD and a Range request with a non-zero start after SEEK\n${rq}")
 endif()
 file(READ "${WORK}/jam.raw" hex HEX)
 if(NOT hex MATCHES "[1-9a-f]")

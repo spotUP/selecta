@@ -233,7 +233,7 @@ def serve(c):
     if target.startswith("/v3.0/tracks/"):  # I725e: the Jamendo API (recorded-style answer, 3 tracks, one without audio)
         live = "http://icy.test/live"
         want = target.split("&id=")[1].split("&")[0] if "&id=" in target else ""
-        tracks = [("1001", "Alpha-Song", "Artist-One", live), ("1002", "Beta-Song", "Artist-Two", live),
+        tracks = [("1001", "Alpha-Song", "Artist-One", live), ("1002", "Beta-Song", "Artist-Two", "http://icy.test/pod/ep1.mp3"),
                   ("1003", "No-Audio", "Artist-Three", "")]
         with open(port_file + ".requests", "a") as rq:
             rq.write("jam_play=%s\n" % want if want else "jam_tracks=1\n")
