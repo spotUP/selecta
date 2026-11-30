@@ -17,4 +17,4 @@ the failure reproduced only against main's build/sdl binary (build 7, 14:59).
 Tests: dui-collection-page FAIL before (line 54 col_field, beta click -> nowplaying), PASS after (script run against main build/sdl
 binary, log scratchpad 8c4f7aaa/cp5.log). No product code changed, so no build; dui-kind-pages, dui-playlist-page and
 dui-sidebar-keeps-rows were not run (the change cannot reach them).
-Not done: ctest through the ctest harness on the next main build (same script, expect PASS).
+Not done: ctest through the harness on the next main build (expect PASS). Worktree agent-af1c8eaa (339 MB, clean, merged) is locked by the live session (pid 94674); not force-removed, worktree_reaper or the main thread removes it and branch fix/8c4f-collpage.
