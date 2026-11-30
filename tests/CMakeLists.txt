@@ -1654,6 +1654,7 @@ endif()
 if(NOT SEL_AMIGA)
   add_executable(phase_test viz/phase_test.c)
   target_link_libraries(phase_test PRIVATE selecta_core m)
+  target_include_directories(phase_test PRIVATE "${PROJECT_SOURCE_DIR}/plugins/shared") # 8c4f: viz/surface.h bar span
   add_test(NAME phase-tap COMMAND phase_test phase)
   add_test(NAME viz-vu COMMAND phase_test vu)
   add_test(NAME viz-sid-glow COMMAND phase_test sidglow)

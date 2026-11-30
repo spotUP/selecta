@@ -3,14 +3,15 @@
 
 static uint32_t render(const sel_viz_frame* f, sel_surface* s, const sel_viz_colors* c) {
     uint32_t b, prims = 0;
-    int32_t x0, bw, gap;
+    int32_t x, bw, gap;
     vs_clear(s, c->background);
     if (f == NULL || f->seq == 0u || s->w < SEL_VIZ_BANDS || s->h < 4u) {
         return 0;
     }
-    vs_bar_layout(s, SEL_VIZ_BANDS, &x0, &bw, &gap);
+    gap = vs_bar_gap(s, SEL_VIZ_BANDS);
     for (b = 0; b < SEL_VIZ_BANDS; b++) {
-        prims += vs_bar(s, c, x0 + (int32_t)b * (bw + gap), bw, f->band[b] * ((int32_t)s->h - 2) / 32768, -1, 0);
+        vs_bar_span(s, SEL_VIZ_BANDS, gap, b, &x, &bw);
+        prims += vs_bar(s, c, x, bw, f->band[b] * ((int32_t)s->h - 2) / 32768, -1, 0);
     }
     return prims;
 }

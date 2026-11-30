@@ -2,6 +2,7 @@
  * VU ballistics, spectrum bands. Modes on the command line: phase vu spectrum.
  * Host test: it may use float to build its input, the code under test may not. */
 #include <selecta/viz.h>
+#include "viz/surface.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -85,6 +86,30 @@ static void test_phase(void) {
     CHECK(sel_viz_correlation(buf, SEL_VIZ_PCM_FRAMES) == 0, "pure function: silence");
 }
 
+/* 8c4f: Levels and Spectrum bars span the whole surface (Johan 2026-11-30: "not fullwidth in the component"): bar 0 at
+ * x 0, the last ends at the right edge, gaps even, bars cover >= 90% of the width, with and without the host pen. */
+static void check_bar_span(uint32_t w, uint32_t n, int pen) {
+    sel_surface s;
+    sel_viz_pen p;
+    int32_t gap, x, bw, prev_end = 0, covered = 0;
+    uint32_t i;
+    memset(&s, 0, sizeof s);
+    s.w = w;
+    s.h = 64u;
+    s.pen = pen ? &p : NULL;
+    gap = vs_bar_gap(&s, n);
+    for (i = 0; i < n; i++) {
+        vs_bar_span(&s, n, gap, i, &x, &bw);
+        CHECK(i == 0u ? x == 0 : x - prev_end == gap, "w %u n %u pen %d: bar %u at %d, gap %d want %d", (unsigned)w, (unsigned)n,
+              pen, (unsigned)i, (int)x, (int)(x - prev_end), (int)gap);
+        prev_end = x + bw;
+        covered += bw;
+    }
+    CHECK(prev_end == (int32_t)w, "w %u n %u pen %d: last bar ends at %d", (unsigned)w, (unsigned)n, pen, (int)prev_end);
+    CHECK(covered == (int32_t)w - (int32_t)(n - 1u) * gap, "w %u n %u pen %d: bars cover %d", (unsigned)w, (unsigned)n, pen, (int)covered);
+    CHECK(!pen || covered * 10 >= (int32_t)w * 9, "w %u n %u pen: bars cover %d, under 90%%", (unsigned)w, (unsigned)n, (int)covered);
+}
+
 static void test_vu(void) {
     int16_t level = 0;
     uint32_t n = 0;
@@ -102,6 +127,9 @@ static void test_vu(void) {
         n++;
     }
     CHECK(level == 0 && n < 120, "decays to 0 in %u blocks", (unsigned)n);
+    check_bar_span(1064u, 2u, 1); /* render replayer: two stereo bars, TV strip width */
+    check_bar_span(361u, 4u, 1);  /* four voices, Now Playing strip */
+    check_bar_span(300u, 32u, 0); /* MUI / tests, no pen */
 }
 
 /* I434j: afterglow of the SID register scope: on = 0, on-to-off = 4, then counts down to 0. */
@@ -158,6 +186,9 @@ static void test_spectrum(void) {
     memset(buf, 0, sizeof buf);
     sel_viz_spectrum(buf, SEL_VIZ_PCM_FRAMES, 44100, band);
     for (i = 0; i < SEL_VIZ_BANDS; i++) CHECK(band[i] == 0, "silence band %u = %d", (unsigned)i, band[i]);
+    check_bar_span(1920u, SEL_VIZ_BANDS, 1);
+    check_bar_span(361u, SEL_VIZ_BANDS, 1);
+    check_bar_span(200u, SEL_VIZ_BANDS, 0);
 }
 
 /* I1042: with a visual delay of 2 blocks the shown frame is 2 blocks old AND carries its analysis (spectrum, correlation);

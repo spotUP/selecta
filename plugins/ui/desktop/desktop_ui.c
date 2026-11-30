@@ -17075,6 +17075,18 @@ static void draw_nowplaying(desk* d) {
     }
     if (d->pc_np == 0u) cover_overlay_text(d, ar, st->song.path, al != NULL ? al->val : NULL, tl->val); /* I1488 */
     y = ar.y + ar.h + sp;
+    /* The visualizer strip (DUI-P4-11): the selected viz plugin's picture of the newest frame. 8c4f, Johan 2026-11-30
+     * ("spectrum and levels are still bottom aligned put them over the text"): under the cover, above the title. */
+    d->np_viz = rect_of(pn.x + sp, y, side, lpx(d, 72));
+    if (st->song.path != NULL && d->np_viz.y + d->np_viz.h < dt.y + dt.h && d->viz_n > 0u) {
+        viz_draw_area(d, d->np_viz, d->viz_sel);
+        y += d->np_viz.h + sp / 2;
+        viz_switch_draw(d, 0u, rect_of(pn.x + sp, y, side, lpx(d, 24)));
+        y += lpx(d, 24) + sp;
+    } else {
+        d->np_viz = rect_of(0, 0, 0, 0);
+        viz_switch_draw(d, 0u, rect_of(0, 0, 0, 0));
+    }
     {
         int32_t bd = lpx(d, 32), tw = side - bd - sp; /* I619: the round add button sits beside the big title, the title keeps the rest */
         uint32_t lk = (uint32_t)liked;
@@ -17118,17 +17130,6 @@ static void draw_nowplaying(desk* d) {
         d->np_like = rect_of(0, 0, 0, 0);
     }
     y += ic + sp;
-    /* The visualizer strip (DUI-P4-11): the selected viz plugin's picture of the newest frame. */
-    d->np_viz = rect_of(pn.x + sp, y, side, lpx(d, 72));
-    if (st->song.path != NULL && d->np_viz.y + d->np_viz.h < dt.y + dt.h && d->viz_n > 0u) {
-        viz_draw_area(d, d->np_viz, d->viz_sel);
-        y += d->np_viz.h + sp / 2;
-        viz_switch_draw(d, 0u, rect_of(pn.x + sp, y, side, lpx(d, 24)));
-        y += lpx(d, 24) + sp;
-    } else {
-        d->np_viz = rect_of(0, 0, 0, 0);
-        viz_switch_draw(d, 0u, rect_of(0, 0, 0, 0));
-    }
     /* Metadata pairs. */
     d->np_rows = 0;
     d->np_pair_lines = 0;
