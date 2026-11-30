@@ -11959,7 +11959,8 @@ static const char* library_dump_build(desk* d) {
             char sub[96];
             if (d->side_items[k].kind != SEL_LIB_ITEM_SOURCE) continue;
             sel_uim_library_item_subtitle(d->side_items[k].kind, d->side_items[k].sub, d->side_items[k].songs, sub, sizeof sub);
-            o = dump_put(d, o, "sidelib_src %u %s sub=[%s]\n", (unsigned)k, d->side_items[k].name, sub);
+            /* the source id (key): name holds the display name the engine maps it to (archiveorg reads Internet Archive) */
+            o = dump_put(d, o, "sidelib_src %u %s sub=[%s]\n", (unsigned)k, d->side_items[k].key, sub);
         }
     }
     if (o + 300u < sizeof d->library_dump) { /* the Now Playing page text (I361) */
