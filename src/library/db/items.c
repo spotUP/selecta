@@ -66,6 +66,14 @@
     "IFNULL((SELECT at FROM opened WHERE kind=8 AND id=f.format),0) FROM" \
     " (SELECT format,COUNT(*) AS n FROM songs WHERE IFNULL(format,'')<>'' GROUP BY format) f"
 
+/* I1392d: the genres of the songs every list can show (source_songs restricts to the same sources the genre page lists), most songs
+ * first like PART_FORMAT. genre<>'' (not IFNULL) so the partial index songs_genre (V33) qualifies: one covering scan, no table lookups. */
+#define PART_GENRE \
+    "SELECT 10,g.genre,g.genre,'',g.n,0,0,0,0,printf('%010d',1000000000-g.n),0," \
+    "IFNULL((SELECT at FROM opened WHERE kind=10 AND id=g.genre),0) FROM" \
+    " (SELECT genre,COUNT(*) AS n FROM songs WHERE genre<>'' AND source IN (SELECT source FROM source_songs)" \
+    " GROUP BY genre COLLATE NOCASE) g"
+
 /* RADIO-CHIP-D4F7: the radio lists. Rows keep their own kinds (3 playlist, 7 source) so every UI opens them as it opens any
  * playlist or source; the Radios and Streams playlists, then the Radio Browser source when it is registered. Their sub is 'Radio',
  * not the owner 'You' (RADIOLIST-D4F7: the Radio chip read "Radios You, Streams You"); the subtitle counts stations. */
@@ -76,7 +84,8 @@
     "IFNULL((SELECT at FROM opened WHERE kind=7 AND id=r.id),0) FROM reg r WHERE r.id='radiobrowser'"
 
 static const char* const k_part[SEL_LIB_ITEM_KINDS] = {PART_LIKED,  PART_RECENT, PART_LOCAL,    PART_PLAYLIST, PART_ALBUM,
-                                                       PART_ARTIST, PART_COMPOSER, PART_SOURCE, PART_FORMAT, PART_RADIO};
+                                                       PART_ARTIST, PART_COMPOSER, PART_SOURCE, PART_FORMAT, PART_RADIO,
+                                                       PART_GENRE};
 
 /* Helper tables the parts join (a CTE nobody reads costs nothing). I787: the history joins are CROSS JOINs, which fixes the loop
  * order: history (a few thousand rows) drives and songs is probed by its unique key. Left to the planner it walked the whole songs
@@ -130,7 +139,7 @@ static size_t put_reg(char* sql, size_t cap, size_t n) {
 static int build_sql(uint32_t mask, char* sql, size_t cap) {
     static const char* const cte[CTE_COUNT] = {CTE_SA, CTE_LA, CTE_SR, CTE_LR, CTE_LC, CTE_LS, NULL};
     /* bit i = cte[i]: albums read sa+la, artists sr+lr, composers lc, sources ls+reg, radio reg. */
-    static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x03u, 0x0Cu, 0x10u, 0x60u, 0, 0x40u};
+    static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x03u, 0x0Cu, 0x10u, 0x60u, 0, 0x40u, 0};
     uint32_t k, with = 0, parts = 0, i;
     size_t n = 0;
 
@@ -206,6 +215,8 @@ static const char* format_sql(uint32_t kind) {
     case SEL_LIB_ITEM_RECENT: return "SELECT s.path FROM songs s WHERE s.key IN (SELECT key FROM history)";
     case SEL_LIB_ITEM_LOCAL: return "SELECT path FROM songs WHERE source='local'";
     case SEL_LIB_ITEM_SOURCE: return "SELECT path FROM songs WHERE source=?1";
+    case SEL_LIB_ITEM_GENRE: /* I1392d: songs_genre seek, the same set the genre page lists */
+        return "SELECT path FROM songs WHERE genre<>'' AND genre=?1 COLLATE NOCASE AND source IN (SELECT source FROM source_songs)";
     default: return NULL;
     }
 }
@@ -251,6 +262,8 @@ static const char* stamp_sql(uint32_t kind) {
     case SEL_LIB_ITEM_COMPOSER: return "SELECT " FMT_SONGS_GEN "+coalesce((SELECT songs FROM composers WHERE canon=?1),0)";
     case SEL_LIB_ITEM_ALBUM: return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs s JOIN albums a ON a.id=CAST(?1 AS INTEGER)"
                                     " AND s.album=a.name AND s.artist IS a.artist)";
+    case SEL_LIB_ITEM_GENRE: /* I1392d: a songs_genre index count */
+        return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs WHERE genre<>'' AND genre=?1 COLLATE NOCASE)";
     default: return NULL;
     }
 }
@@ -479,6 +492,8 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
         /* I1394: the songs of one format across every source. The source IN list lets songs_source_format seek per source
          * (format is its second column) instead of scanning the songs table. */
         if (kind == SEL_LIB_ITEM_FORMAT) return SONG_COLS " WHERE s.source IN (SELECT source FROM source_songs) AND s.format=?1 ORDER BY s.id";
+        /* I1392d: the songs of one genre across every source; genre<>'' lets the partial songs_genre index seek. */
+        if (kind == SEL_LIB_ITEM_GENRE) return SONG_COLS " WHERE s.genre<>'' AND s.genre=?1 COLLATE NOCASE AND s.source IN (SELECT source FROM source_songs) ORDER BY s.id";
         if (kind == SEL_LIB_ITEM_PLAYLIST) { /* I994d3a: the entries in position order, the same columns as every song page */
             /* I994d5: an entry may hold the bare local path (PLAYLIST_ADD_SONG path); the song row is keyed local:<path> (sel_song_key_of), as song_briefs resolves it */
             /* I994d4: LEFT JOIN: an entry whose song is not (yet) a library row stays on the page, as the old key read showed it */

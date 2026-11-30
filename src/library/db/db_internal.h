@@ -103,6 +103,9 @@ struct sel_library {
     int64_t scrape_after;    /* last albums.id the cover scraper looked at (art_scrape.c, I1003a); threads: under job_lock */
     unsigned scrape_pending; /* a pass has albums left; threads: a kick restarts it from id 0 (under job_lock) */
     int scrape_off;          /* set_enabled(0): kick does nothing */
+    int64_t genre_hold_until; /* I1392b: no genre lookups before this time(NULL) after a 503 (genre.c) */
+    unsigned genre_503_runs;  /* I1392b: passes in a row that met a 503; sets the hold length 60 s << n, max 1 h */
+    sel_genre_stats genre_stats; /* I1392b: counters of the last job pass; threads: written under job_lock */
     int dz_off;              /* I1303c: art.demozoo off: demozoo_kick does nothing */
     char ds_list[1200];      /* I1440m: list spec (what US arg) waiting for a DeepSID list fetch, same rules as ds_key */
     char ds_key[1200];       /* I1440h: song key waiting for a DeepSID fetch, same rules as dz_key */
@@ -141,6 +144,7 @@ struct sel_library {
     unsigned job_lyric, job_lyric_busy; /* one queued lyrics request, and one running */
     unsigned job_sysf, job_sysf_busy;   /* I710ga3: queued system-file downloads, and one running (fetch.c) */
     unsigned job_scrape, job_scrape_busy; /* I1003a: cover scraper pass, one coalesced pending job and one running (art_scrape.c) */
+    unsigned job_genre, job_genre_busy; /* I1392b: genre sync pass, one coalesced pending job and one running (genre.c) */
     unsigned job_hash, job_hash_busy;   /* local md5 pass: one coalesced pending job, and one running (duplicates.c, I184a) */
     pthread_t job_thread;    /* the one background job thread, created on the first job (job.c, I173d) */
     pthread_mutex_t job_lock; /* guards the job queue (pf_spec, sm_spec, job_rating) and the flags below */
@@ -259,6 +263,11 @@ void sel_library_genre_op(sel_library* lib, const sel_genre_op* op, sel_message*
 int sel_genre_call(sel_library* lib, const sel_genre_op* op, int64_t* id);
 int sel_url_encode(const char* name, char* out, size_t cap);
 int sel_library_http_json(const char* url, char* text, size_t cap, uint32_t* requests);
+/* sel_library_http_json that also stores the HTTP status (0 on a transport failure) in *status (I1392b). */
+int sel_library_http_json_status(const char* url, char* text, size_t cap, uint32_t* requests, int* status);
+#if !defined(SEL_LIBRARY_NO_THREAD)
+void sel_genre_job_run(sel_library* lib); /* job thread, job_lock held on entry and exit (genre.c, I1392b) */
+#endif
 int sel_json_string(const char* json, const char* name, char* out, size_t cap);
 
 /* songdb.c (I182): worker half of the SEL_SONGDB_* / SEL_COMPOSER_NEXT genre ops, and the caller half that

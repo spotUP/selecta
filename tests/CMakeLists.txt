@@ -3485,6 +3485,12 @@ if(NOT SEL_AMIGA)
             ${CMAKE_CURRENT_SOURCE_DIR}/library/fixtures)
   set_tests_properties(library-embedded-cover PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "embedded_cover_ok")
 
+  # I1392q: a local MP3's ID3v2 TCON and a FLAC's GENRE comment land in songs.genre at genre_prov 3 (file tag).
+  add_test(NAME library-scan-file-genre
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/scan_file_genre.sh $<TARGET_FILE:selecta-cli>
+            ${CMAKE_CURRENT_SOURCE_DIR}/library/fixtures)
+  set_tests_properties(library-scan-file-genre PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "scan_file_genre_ok")
+
   add_test(NAME source-modland-key
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/m3/source_key.sh $<TARGET_FILE:selecta-cli>)
   set_tests_properties(source-modland-key PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "source_key_ok")
@@ -4185,6 +4191,12 @@ target_include_directories(library_items_small_heap_test PRIVATE ${PROJECT_SOURC
 target_link_libraries(library_items_small_heap_test PRIVATE selecta_library selecta_core)
 add_test(NAME library-items-small-heap COMMAND library_items_small_heap_test)
 set_tests_properties(library-items-small-heap PROPERTIES LABELS m3 TIMEOUT 300 PASS_REGULAR_EXPRESSION "library_items_small_heap_ok")
+  # I1392d: the Genres list kind: 3 genres, counts and order, the genre collection, the songs_genre group-by.
+  add_executable(library_items_test library_items_test.c)
+  target_include_directories(library_items_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(library_items_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-items COMMAND library_items_test)
+  set_tests_properties(library-items PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_items_ok")
   # I687: an album without an embedded cover still gets its albums row (trigger + migration backfill) and reaches the Albums list.
   add_executable(library_album_rows_test library_album_rows_test.c)
   target_include_directories(library_album_rows_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)

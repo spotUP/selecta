@@ -1,6 +1,7 @@
 #ifndef SELECTA_STREAM_ID3_H
 #define SELECTA_STREAM_ID3_H
-/* ID3 tag reader for the MP3 replayer (I194b): ID3v2.3 and v2.4 text frames TIT2, TPE1, TALB in text
+/* ID3 tag reader for the MP3 replayer (I194b): ID3v2.3 and v2.4 text frames TIT2, TPE1, TALB (and TCON, the genre the
+ * library scan reads, I1392q) in text
  * encodings 0 (ISO-8859-1), 1 (UTF-16 with BOM), 2 (UTF-16BE), 3 (UTF-8), converted to UTF-8; the ID3v1
  * block at the end of the file fills any field the v2 tag left empty. Pure functions over the byte buffer,
  * no allocation. */
@@ -10,6 +11,7 @@
 
 typedef struct sel_id3 {
     char title[128], artist[128], album[128];
+    char genre[64]; /* TCON with the ID3v1 "(nn)" reference stripped; empty when only a number was given */
 } sel_id3;
 
 /* Appends code point `cp` as UTF-8 at dst[*o], keeping one byte for the terminator. */
@@ -113,6 +115,40 @@ static inline void sel_id3v1_field(const uint8_t* p, char* dst, size_t cap) {
     dst[o] = '\0';
 }
 
+/* I1392q: TCON may carry ID3v1 genre references, "(17)Rock" or "(17)": the reference goes, the text stays. A
+ * reference alone leaves the genre empty (the number table is not kept); "((" escapes a literal "(". */
+static inline void sel_id3_genre_clean(char* g) {
+    size_t i = 0, n;
+    while (g[i] == '(' && g[i + 1u] != '(') {
+        size_t j = i + 1u;
+        while (g[j] >= '0' && g[j] <= '9') {
+            j++;
+        }
+        if (g[j] != ')' && !(g[j] == 'R' && g[j + 1u] == 'X') && !(g[j] == 'C' && g[j + 1u] == 'R')) {
+            break;
+        }
+        while (g[j] != '\0' && g[j] != ')') {
+            j++;
+        }
+        i = g[j] == ')' ? j + 1u : j;
+    }
+    if (g[i] == '(' && g[i + 1u] == '(') {
+        i++;
+    }
+    n = strlen(g + i);
+    memmove(g, g + i, n + 1u);
+    while (n > 0u && g[n - 1u] == ' ') {
+        g[--n] = '\0';
+    }
+    i = 0;
+    while (g[i] >= '0' && g[i] <= '9') {
+        i++;
+    }
+    if (i > 0u && g[i] == '\0') {
+        g[0] = '\0'; /* a bare v2.4 number: no table, no genre */
+    }
+}
+
 static inline void sel_id3_read(const uint8_t* d, size_t size, sel_id3* t) {
     memset(t, 0, sizeof *t);
     if (size >= 10u && memcmp(d, "ID3", 3) == 0 && (d[3] == 3u || d[3] == 4u) &&
@@ -146,6 +182,9 @@ static inline void sel_id3_read(const uint8_t* d, size_t size, sel_id3* t) {
                 dst = t->artist;
             } else if (memcmp(f, "TALB", 4) == 0) {
                 dst = t->album;
+            } else if (memcmp(f, "TCON", 4) == 0 && skip == 0u) {
+                sel_id3_text(body, len, t->genre, sizeof t->genre);
+                sel_id3_genre_clean(t->genre);
             }
             if (dst != NULL && skip == 0u) {
                 sel_id3_text(body, len, dst, 128u);

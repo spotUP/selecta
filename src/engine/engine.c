@@ -6898,6 +6898,7 @@ static void scan_collect(sel_engine* e) {
     } else {
         sel_library_hash_kick(e->lib); /* the new local songs get their md5 in the background (I184a) */
         sel_library_scrape_kick(e->lib); /* covers for the new albums, off the UI thread (I1003a) */
+        sel_library_genre_kick(e->lib); /* genres for the new local songs, off the UI thread (I1392b) */
         emit_library_path(e, e->scan_root, e->scan_stats.scanned_files);
         merge_origin_submit(e);
     }
@@ -13857,6 +13858,7 @@ sel_engine* sel_engine_create(const sel_host* host, const sel_engine_config* cfg
         sel_library_rating_push(e->lib); /* ratings left over from a run without the server (I173, I173c) */
         sel_library_hash_kick(e->lib);   /* local md5 for the duplicate redirect of OPEN (I184a) */
         sel_library_scrape_kick(e->lib); /* albums still without a cover, once per start (I1003a) */
+        sel_library_genre_kick(e->lib); /* songs scanned or cached before without a genre, once per start (I1392b) */
     }
     apply_stage_prefs(e, 1);
     apply_pi_tls_prefs(e);

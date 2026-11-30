@@ -147,4 +147,14 @@ run_cli(ele3 library search --db "${db}" genre:electronic)
 if(NOT ele3 STREQUAL ele)
   message(FATAL_ERROR "T85 genre: genre:electronic changed after a rescan\n${ele3}\nwas\n${ele}")
 endif()
-message(STATUS "devilbox_genre_okrun1_lookups=4 run2_lookups=1 run2_cache_hits=3 songdb_lookups=4/1 composer_rows=3")
+# ---- I1392b: the app path. `--job` kicks the pass onto the library job thread twice in one process. Pass 1
+# asks only the 503 song (1 request, busy_503=1) and sets the back-off hold; pass 2 starts in the hold and
+# sends 0 requests while the cached genres still count.
+run_cli(job library genre --db "${db}" --job)
+if(NOT job MATCHES "job1 [^\n]*genre_lookups=1 [^\n]*busy_503=1 ")
+  message(FATAL_ERROR "T85 genre: job pass 1 did not ask the 503 song once\n${job}")
+endif()
+if(NOT job MATCHES "job2 [^\n]*genre_cache_hits=3 [^\n]*held=1 http_requests=0")
+  message(FATAL_ERROR "T85 genre: job pass 2 sent requests during the 503 hold\n${job}")
+endif()
+message(STATUS "devilbox_genre_ok job1_lookups=1 job2_http_requests=0 run1_lookups=4 run2_lookups=1 run2_cache_hits=3 songdb_lookups=4/1 composer_rows=3")

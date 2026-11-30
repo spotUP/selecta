@@ -240,6 +240,12 @@ static int body_sink(void* ctx, const void* data, size_t len) {
  * requests made to *requests. 1 when the answer is a 200 that fit; 0 for any other status, a transport failure or
  * an oversize body (nothing to cache). Shared by the genre and songdb lookups. */
 int sel_library_http_json(const char* url, char* text, size_t cap, uint32_t* requests) {
+    int status;
+
+    return sel_library_http_json_status(url, text, cap, requests, &status);
+}
+
+int sel_library_http_json_status(const char* url, char* text, size_t cap, uint32_t* requests, int* status) {
     body b;
     sel_http_req req;
     sel_http_res res;
@@ -254,6 +260,7 @@ int sel_library_http_json(const char* url, char* text, size_t cap, uint32_t* req
     req.url = url;
     err = sel_http_request(&req, body_sink, &b, &res);
     if (requests != NULL) *requests += res.requests;
+    *status = err == SEL_HTTP_OK ? (int)res.status : 0;
     return err == SEL_HTTP_OK && res.status == 200;
 }
 
@@ -316,12 +323,14 @@ static int lookup(const char* key, const char* path, int64_t size, char* genre, 
     char url[URL_MAX];
     char source[24];
     char text[REPLY_MAX];
+    int status;
 
     (void)sel_url_encode(base_name(path), enc, sizeof enc);
     snprintf(url, sizeof url, "%s/api/genre/%s?name=%s&size=%lld", sel_devilbox_base(), key, enc, (long long)size);
     st->genre_lookups++;
     genre[0] = '\0';
-    if (!sel_library_http_json(url, text, sizeof text, &st->http_requests)) {
+    if (!sel_library_http_json_status(url, text, sizeof text, &st->http_requests, &status)) {
+        if (status == 503) st->busy_503++;
         return 0; /* 503 budget/queue, 502, 404, transport: unknown, not cached */
     }
     if (sel_json_string(text, "source", source, sizeof source) && strcmp(source, "modarchive") == 0) {
@@ -334,10 +343,12 @@ int sel_library_genre_sync(sel_library* lib, sel_genre_stats* stats) {
     sel_genre_stats local;
     char buf[1400];
     int64_t after = 0, id = 0;
+    int hold;
 
     if (stats == NULL) stats = &local;
     memset(stats, 0, sizeof *stats);
     if (lib == NULL) return 0;
+    hold = (int64_t)time(NULL) < lib->genre_hold_until; /* I1392b: decided once per pass, so one pass is all-or-none */
     for (;;) {
         sel_genre_op op;
         const char* song;
@@ -363,7 +374,7 @@ int sel_library_genre_sync(sel_library* lib, sel_genre_stats* stats) {
             stats->unreadable++;
             continue;
         }
-        if (!sel_library_songdb_resolve(lib, ukey, path, song, stats)) return 0;
+        if (!hold && !sel_library_songdb_resolve(lib, ukey, path, song, stats)) return 0; /* hold: no songdb ask either */
         memset(&op, 0, sizeof op);
         op.op = SEL_GENRE_GET;
         op.key = ukey;
@@ -373,7 +384,17 @@ int sel_library_genre_sync(sel_library* lib, sel_genre_stats* stats) {
         if (cached < 0) return 0;
         if (cached == 1) {
             stats->genre_cache_hits++;
+        } else if (hold) {
+            stats->held++; /* I1392b: back off after a 503; the song is asked again on a later pass */
+            stats->unknown++;
+            continue;
         } else if (!lookup(ukey, path, size, genre, stats)) {
+            if (stats->busy_503 != 0u) {
+                unsigned n = lib->genre_503_runs < 6u ? lib->genre_503_runs : 6u;
+                int64_t len = (int64_t)60 << n;
+
+                lib->genre_hold_until = (int64_t)time(NULL) + (len < 3600 ? len : 3600);
+            }
             stats->unknown++;
             continue;
         } else {
@@ -394,5 +415,51 @@ int sel_library_genre_sync(sel_library* lib, sel_genre_stats* stats) {
         op.value = genre;
         if (sel_genre_call(lib, &op, NULL) == 1) stats->genre_set++;
     }
+    if (stats->busy_503 != 0u) {
+        lib->genre_503_runs++;
+    } else if (stats->held == 0u) {
+        lib->genre_503_runs = 0;
+    }
     return 1;
 }
+
+#if !defined(SEL_LIBRARY_NO_THREAD)
+/* shortcut: one turn runs the whole pass (other job kinds wait behind it); split into per-song steps like
+ * scrape_step if a large library makes the pass block prefetch for too long. */
+void sel_genre_job_run(sel_library* lib) {
+    sel_genre_stats st;
+
+    pthread_mutex_unlock(&lib->job_lock);
+    (void)sel_library_genre_sync(lib, &st);
+    pthread_mutex_lock(&lib->job_lock);
+    lib->genre_stats = st;
+}
+
+void sel_library_genre_kick(sel_library* lib) {
+    if (lib == NULL || !sel_job_start(lib)) return;
+    pthread_mutex_lock(&lib->job_lock);
+    lib->job_genre = 1;
+    sel_job_wake(lib);
+    pthread_mutex_unlock(&lib->job_lock);
+}
+
+void sel_library_genre_last(sel_library* lib, sel_genre_stats* out) {
+    memset(out, 0, sizeof *out);
+    if (lib == NULL || !lib->job_started) return;
+    sel_job_wait(lib);
+    pthread_mutex_lock(&lib->job_lock);
+    *out = lib->genre_stats;
+    pthread_mutex_unlock(&lib->job_lock);
+}
+#else
+/* shortcut: no job thread (Amiga), so no background pass; add an idle poll step like sel_library_scrape_poll
+ * when Amiga gets genre sync. */
+void sel_library_genre_kick(sel_library* lib) {
+    (void)lib;
+}
+
+void sel_library_genre_last(sel_library* lib, sel_genre_stats* out) {
+    (void)lib;
+    memset(out, 0, sizeof *out);
+}
+#endif

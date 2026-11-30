@@ -138,7 +138,40 @@ static void test_flac(void) {
     CHECK(!sel_flac_meta(f, n, 2, &c, album, artist, sizeof album));      /* over the bound */
 }
 
+/* I1392q: TCON with ID3v1 references, and the FLAC GENRE comment through sel_flac_meta_ex. */
+static void test_genre(void) {
+    char g[64];
+    strcpy(g, "(17)Rock"); sel_id3_genre_clean(g); CHECK(strcmp(g, "Rock") == 0);
+    strcpy(g, "(17)"); sel_id3_genre_clean(g); CHECK(g[0] == '\0');
+    strcpy(g, "17"); sel_id3_genre_clean(g); CHECK(g[0] == '\0');
+    strcpy(g, "(4)(17)Disco "); sel_id3_genre_clean(g); CHECK(strcmp(g, "Disco") == 0);
+    strcpy(g, "((Live)"); sel_id3_genre_clean(g); CHECK(strcmp(g, "(Live)") == 0);
+    strcpy(g, "Chiptune"); sel_id3_genre_clean(g); CHECK(strcmp(g, "Chiptune") == 0);
+    {
+        uint8_t t[64];
+        sel_id3 tag;
+        size_t n = header(t, 3, 0, 19);
+        memcpy(t + n, "TCON", 4); t[n + 4] = 0; t[n + 5] = 0; t[n + 6] = 0; t[n + 7] = 9; t[n + 8] = 0; t[n + 9] = 0;
+        t[n + 10] = 0; memcpy(t + n + 11, "(8)Jazz\0", 8);
+        sel_id3_read(t, n + 19, &tag);
+        CHECK(strcmp(tag.genre, "Jazz") == 0);
+    }
+    {
+        uint8_t f[64], v[48];
+        size_t k = 0, n = 4;
+        sel_cover c;
+        char album[32], artist[32], genre[32];
+        memcpy(f, "fLaC", 4);
+        v[k++] = 0; v[k++] = 0; v[k++] = 0; v[k++] = 0;
+        v[k++] = 1; v[k++] = 0; v[k++] = 0; v[k++] = 0;
+        v[k++] = 11; v[k++] = 0; v[k++] = 0; v[k++] = 0; memcpy(v + k, "genre=Synth", 11); k += 11;
+        f[n] = 0x80 | 4; f[n + 1] = 0; f[n + 2] = 0; f[n + 3] = (uint8_t)k; memcpy(f + n + 4, v, k); n += 4 + k;
+        CHECK(!sel_flac_meta_ex(f, n, 64, &c, album, artist, genre, sizeof genre) && strcmp(genre, "Synth") == 0);
+    }
+}
+
 int main(void) {
+    test_genre();
     test_id3();
     test_flac();
     if (g_fail == 0) puts("cover_tag_ok");

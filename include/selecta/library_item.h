@@ -15,7 +15,8 @@ enum {
     SEL_LIB_ITEM_SOURCE = 7,
     SEL_LIB_ITEM_FORMAT = 8, /* I1394: one song format of the whole library (key and name = songs.format, songs = its count) */
     SEL_LIB_ITEM_RADIO = 9,  /* RADIO-CHIP-D4F7: a mask bit only, no row kind; lists the radio lists as playlist and source rows */
-    SEL_LIB_ITEM_KINDS = 10
+    SEL_LIB_ITEM_GENRE = 10, /* I1392d: one genre of the whole library (key and name = songs.genre, songs = its count); not in ALL */
+    SEL_LIB_ITEM_KINDS = 11
 };
 #define SEL_LIB_ITEM_BIT(kind) (1u << (kind))
 /* The kinds the All chip lists. I1394: Formats is left out (a long list of format rows would bury the playlists); only its own
