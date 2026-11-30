@@ -53,8 +53,9 @@ if(NOT "${CMAKE_MATCH_1}" MATCHES "^Source [^ ]+ Search only$")  # browse.c sel_
 endif()
 
 function(sc_open outvar name)
-  if(NOT "${c1}" MATCHES "sidelib_row [0-9]+ (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) [^\n]* ${name}\n")
-    message(FATAL_ERROR "no ${name} row under the Sources chip:\n${c1}")
+  sc_run(cl "${sources}")  # fresh rows: an earlier open moves its source to row 0 (recency), so c1 positions go stale
+  if(NOT "${cl}" MATCHES "sidelib_row [0-9]+ (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) [^\n]* ${name}\n")
+    message(FATAL_ERROR "no ${name} row under the Sources chip:\n${cl}")
   endif()
   math(EXPR mx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
   math(EXPR my "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
