@@ -1659,6 +1659,7 @@ if(NOT SEL_AMIGA)
   add_test(NAME viz-sid-glow COMMAND phase_test sidglow)
   add_test(NAME viz-spectrum COMMAND phase_test spectrum)
   add_test(NAME viz-delay COMMAND phase_test delay) # I1042: the delayed frame carries its analysis
+  add_test(NAME viz-offered COMMAND phase_test offered) # 8c4f: SID Registers offered only while a SID tune plays
   add_test(NAME viz-tv-delay COMMAND phase_test tv) # I1390b2: second reader offset + pattern position in the frame
   # I434j2: SID PatternScope surface test (the plugin source is included, its tables are static).
   add_executable(sidregs_test viz/sidregs_test.c)

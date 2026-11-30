@@ -122,6 +122,11 @@ static int test_set(void) {
     /* SID PatternScope (I434j4): selectable by its id, draws only with a register feed. */
     CHECK(mui_vizset_select(&s, "viz_sidregs") == 2 && s.sel == 2u, "select viz_sidregs");
     CHECK(mui_vizset_line(&s) != NULL && strstr(mui_vizset_line(&s), "ui.desktop.viz viz_sidregs") != NULL, "sidregs pick line");
+    /* 8c4f: SID Registers stays while a SID tune plays and falls back to the scope when a non-SID song starts. */
+    CHECK(mui_vizset_offer(&s, 1u) == 0 && s.sel == 2u, "sidregs dropped while a SID tune plays");
+    CHECK(mui_vizset_offer(&s, 0u) == 1 && s.sel == 0u, "sidregs kept with no SID tune");
+    CHECK(mui_vizset_offer(&s, 0u) == 0 && s.sel == 0u, "scope refused with no SID tune");
+    (void)mui_vizset_select(&s, "viz_sidregs");
     v.frames = 0;
     f.seq = 3;
     f.sid_chips = 0u;

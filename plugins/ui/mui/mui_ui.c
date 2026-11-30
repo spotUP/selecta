@@ -4326,6 +4326,17 @@ static void mui_refresh(mui_state* s) {
     mui_sync_card_sync(s);
     mui_detail_refresh(s, st);
     mui_cover_tick(s, st);
+    if (mui_vizset_offer(&s->vizset, st->song.sid_feed)) { /* 8c4f: a non-SID song started on SID Registers */
+        if (s->cyc_viz != NULL) {
+            set(s->cyc_viz, UPA_Cycle_Active, 0);
+        }
+        if (s->cyc_viz_page != NULL) {
+            set(s->cyc_viz_page, UPA_Cycle_Active, 0);
+        }
+        if (s->tabs_viz_page != NULL) {
+            set(s->tabs_viz_page, UPA_Tabs_Active, 0);
+        }
+    }
     mui_src_chips_sync(s);
     v = st->view;
     if (v != NULL) {
@@ -5506,6 +5517,9 @@ static void mui_p4_fire(mui_state* s, uint32_t which) {
         }
         if (s->cyc_viz_page != NULL && (uint32_t)act == s->vizset.sel) { /* I735: the page picker fired when the strip one did not move */
             GetAttr(UPA_Cycle_Active, s->cyc_viz_page, &act);
+        }
+        if ((uint32_t)act < s->vizset.n && !sel_viz_offered(s->vizset.id[act], sel_engine_state(s->engine)->song.sid_feed)) {
+            act = 0; /* 8c4f: SID Registers is offered only while a SID tune plays; every picker goes back to the scope */
         }
         if ((uint32_t)act < s->vizset.n) {
             s->vizset.sel = (uint32_t)act;

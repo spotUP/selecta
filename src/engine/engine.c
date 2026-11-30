@@ -14401,6 +14401,7 @@ static void refresh_snapshot(sel_engine* e) {
         song->position_ms = (uint32_t)((uint64_t)sl->song_frames * 1000u / e->rate);
         song->seekable = sl->rp_seekable == NULL || sl->rp_seekable(sl->rp_state) || (sl->path != NULL && sel_source_key_pipe_seek(sl->path)) ? 1u : 0u;
         song->meta = sl->rp_metadata ? sl->rp_metadata(sl->rp_state) : NULL;
+        song->sid_feed = sl->rp_viz_sid != NULL ? 1u : 0u;
         if (sl->stream != NULL && sel_live_title(sl->stream, e->icy_title, sizeof e->icy_title)) {
             /* I196a: an ICY stream's current StreamTitle shadows the decoder's title (first match wins). */
             e->icy_tags[0].tag = SEL_META_TITLE;

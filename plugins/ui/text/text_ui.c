@@ -11,6 +11,7 @@
 #include <selecta/plugin.h>
 #include <selecta/protocol.h>
 #include <selecta/ui.h>
+#include <selecta/viz.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -2028,6 +2029,9 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
         }
     } else if (strcmp(name, "viz") == 0) {
         u->viz = (u->viz + 1) % 8;
+        if (u->viz == 6 && !sel_viz_offered("viz_sidregs", sel_engine_state(u->engine)->song.sid_feed)) {
+            u->viz = 7; /* 8c4f: the SID panel is offered only while a SID tune plays */
+        }
         u->pattern = 0;
     } else if (strcmp(name, "pattern") == 0) {
         u->pattern = !u->pattern;
@@ -2229,7 +2233,7 @@ static void tui_pref_local(tui* u, const char* line) {
         }
     } else if (strncmp(v, "viz ", 4) == 0) {
         for (i = 0; i < sizeof viz_ids / sizeof viz_ids[0]; i++) {
-            if (strcmp(v + 4, viz_ids[i].id) == 0) {
+            if (strcmp(v + 4, viz_ids[i].id) == 0 && sel_viz_offered(viz_ids[i].id, sel_engine_state(u->engine)->song.sid_feed)) {
                 u->viz = viz_ids[i].viz;
                 u->pattern = 0;
                 u->layout_sets++;
@@ -3237,6 +3241,9 @@ static void tui_viz_panel(tui* u, const sel_state* s, uint32_t width) {
     if (u->viz == 5) {
         tui_phase_panel(u, s, width);
         return;
+    }
+    if (u->viz == 6 && !sel_viz_offered("viz_sidregs", s->song.sid_feed)) {
+        u->viz = 2; /* 8c4f: a non-SID song started on the SID panel: back to the default, the scope */
     }
     if (u->viz == 6) {
         tui_sid_panel(u, s, width);

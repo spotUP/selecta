@@ -165,6 +165,7 @@ typedef struct sel_song_state {
     uint32_t chapter_count;      /* I285o: chapters of the open song, 0: none (at most SEL_CHAPTERS_MAX) */
     const sel_chapter* chapters; /* start order, valid until next pump; NULL when chapter_count is 0 */
     int32_t chapter_index;       /* the chapter at position_ms, -1: none */
+    uint32_t sid_feed;           /* 8c4f: 1 when the replayer answers the SID register feed (RP_VIZ_SID): a SID tune plays; sel_viz_offered */
 } sel_song_state;
 #define SEL_SYSF_ST_NONE 0u     /* no song waits for a system file */
 #define SEL_SYSF_ST_FETCHING 1u /* the file is being downloaded in the background */

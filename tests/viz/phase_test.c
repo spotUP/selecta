@@ -257,6 +257,17 @@ static void test_tv(void) {
     sel_viz_tap_free(&t);
 }
 
+/* 8c4f: sel_viz_offered, the one rule every picker uses: SID Registers only while a SID tune feeds registers. */
+static void test_offered(void) {
+    CHECK(sel_viz_offered("viz_sidregs", 1u), "sidregs not offered with a SID feed");
+    CHECK(!sel_viz_offered("viz_sidregs", 0u), "sidregs offered without a SID feed");
+    CHECK(sel_viz_offered("viz_scope", 0u) && sel_viz_offered("viz_levels", 0u) && sel_viz_offered("viz_spectrum", 0u),
+          "plain plugins not offered without a SID feed");
+    CHECK(sel_viz_offered("viz_sidregs2", 0u) && sel_viz_offered("viz_sid", 0u) && sel_viz_offered("", 0u),
+          "prefix or longer id treated as viz_sidregs");
+    CHECK(sel_viz_offered(NULL, 0u), "NULL id refused");
+}
+
 int main(int argc, char** argv) {
     int i;
     for (i = 1; i < argc; i++) {
@@ -265,6 +276,7 @@ int main(int argc, char** argv) {
         else if (strcmp(argv[i], "sidglow") == 0) test_sid_glow();
         else if (strcmp(argv[i], "spectrum") == 0) test_spectrum();
         else if (strcmp(argv[i], "tv") == 0) test_tv();
+        else if (strcmp(argv[i], "offered") == 0) test_offered();
         else if (strcmp(argv[i], "delay") == 0) {
             test_delay();
             test_delay_slow_ui();

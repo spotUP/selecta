@@ -8816,10 +8816,37 @@ static void viz_load(desk* d) {
 }
 
 /* The ui.desktop.viz pref: a plugin id picks the plugin the strip and the visual layout draw. */
+/* 8c4f: plugin k is offered for the playing song (sel_viz_offered: the SID PatternScope only while a SID tune plays). */
+static int viz_offered(const desk* d, uint32_t k) {
+    return k < d->viz_n && sel_viz_offered(d->viz_id[k], sel_engine_state(d->engine)->song.sid_feed);
+}
+
+/* 8c4f: the selected plugin is no longer offered (a non-SID song after the SID PatternScope): the default, the first
+ * plugin. The stored pref is kept; the next pick or restart reads it again. */
+static void viz_offer_check(desk* d) {
+    if (d->viz_n > 0u && !viz_offered(d, d->viz_sel)) {
+        d->viz_sel = 0u;
+        d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+        d->repaint = 1;
+    }
+}
+
+/* 8c4f: the next offered plugin from k going `dir` (+1 / -1) round the list; k itself when no other is offered. */
+static uint32_t viz_step(const desk* d, uint32_t k, int dir) {
+    uint32_t i, n = k;
+    for (i = 1u; i < d->viz_n; i++) {
+        n = (n + (dir > 0 ? 1u : d->viz_n - 1u)) % d->viz_n;
+        if (viz_offered(d, n)) {
+            return n;
+        }
+    }
+    return k;
+}
+
 static void viz_select(desk* d, const char* id) {
     uint32_t i;
     for (i = 0; i < d->viz_n; i++) {
-        if (strcmp(d->viz_id[i], id) == 0) {
+        if (strcmp(d->viz_id[i], id) == 0 && viz_offered(d, i)) {
             d->viz_sel = i;
             d->uim.dirty |= SEL_UIM_DIRTY_ALL;
             d->repaint = 1; /* the switch shows the selected plugin */
@@ -8905,7 +8932,27 @@ static int viz_pen_bind(desk* d, int32_t w, int32_t h) {
 
 /* Renders plugin `idx` for the newest frame into `r` and blits it: on background `bg`, corners rounded to `rad`
  * (I1522-LOOK5: the TV scenes draw the effect on the dark frame colour and in a rounded strip). */
-static void viz_draw_area_bg(desk* d, sel_gui_rect r, uint32_t idx, uint32_t bg, int32_t rad) {
+/* I1522 LOOK4/LOOK6, 8c4f: the song's colour, the cover's dominant colour (art_dominant) or else the platform tint of the
+ * song (the music tint with nothing playing), a dim one lifted so its strongest channel is 180. The TV wash and the TV
+ * Levels and Spectrum bars use it, so the bars match the screen instead of the fixed accent. */
+static uint32_t viz_song_tint(desk* d, const sel_state* st) {
+    uint32_t tint = 0u;
+    if (st->song.path == NULL || d->art == NULL || !art_dominant(d->art, st->song.path, &tint)) {
+        tint = ARGB(sel_gui_cover_tone(d->theme.token, st->song.path != NULL ? sel_platform_of_name(st->song.path) : SEL_PLATFORM_FAMILY_MUSIC, 0u));
+    }
+    { /* LOOK6: the mockup washes with a saturated platform colour (strongest channel 180); a dim tint is lifted to
+       * that level, hue kept, so a dark cover does not leave the wash near black */
+        uint32_t m = (tint >> 16) & 0xFFu;
+        m = ((tint >> 8) & 0xFFu) > m ? (tint >> 8) & 0xFFu : m;
+        m = (tint & 0xFFu) > m ? tint & 0xFFu : m;
+        if (m > 0u && m < 180u) {
+            tint = 0xFF000000u | (((tint >> 16) & 0xFFu) * 180u / m) << 16 | (((tint >> 8) & 0xFFu) * 180u / m) << 8 | (tint & 0xFFu) * 180u / m;
+        }
+    }
+    return tint;
+}
+
+static void viz_draw_area_bg(desk* d, sel_gui_rect r, uint32_t idx, uint32_t bg, int32_t rad, uint32_t primary) {
     const sel_state* st = sel_engine_state(d->engine);
     sel_surface s;
     sel_viz_colors c;
@@ -8966,7 +9013,7 @@ static void viz_draw_area_bg(desk* d, sel_gui_rect r, uint32_t idx, uint32_t bg,
     }
     c.background = bg;
     c.grid = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]);
-    c.primary = ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]);
+    c.primary = primary;
     c.secondary = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
     c.accent = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]);
     {
@@ -8985,7 +9032,7 @@ static void viz_draw_area_bg(desk* d, sel_gui_rect r, uint32_t idx, uint32_t bg,
 }
 
 static void viz_draw_area(desk* d, sel_gui_rect r, uint32_t idx) {
-    viz_draw_area_bg(d, r, idx, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]), 0);
+    viz_draw_area_bg(d, r, idx, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]), 0, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]));
 }
 
 /* F38: the signal path as text, from the engine state the song goes through: replayer, mixer or voice output, the
@@ -9061,6 +9108,7 @@ static void draw_visual(desk* d) {
 static void viz_switch_draw(desk* d, uint32_t slot, sel_gui_rect r) {
     uint32_t k;
     int32_t gap = lpx(d, 4), pad = lpx(d, 10), w[VIZ_MAX], total;
+    uint32_t idx[VIZ_MAX], shown;
     const sel_gui_atlas* at = desk_font(d, 1, 12);
     for (k = 0; k < VIZ_MAX; k++) {
         d->viz_btn[slot][k] = rect_of(0, 0, 0, 0);
@@ -9068,22 +9116,27 @@ static void viz_switch_draw(desk* d, uint32_t slot, sel_gui_rect r) {
     if (d->viz_n == 0u || r.w <= 0 || r.h <= 0) {
         return;
     }
-    for (k = 0; k < d->viz_n; k++) {
-        w[k] = (at != NULL ? sel_gui_text_width(at, d->viz_name[k], strlen(d->viz_name[k])) : 40) + 2 * pad;
+    for (k = 0, shown = 0u; k < d->viz_n; k++) { /* 8c4f: only the offered plugins get a tab, packed */
+        if (viz_offered(d, k)) {
+            idx[shown] = k;
+            w[shown++] = (at != NULL ? sel_gui_text_width(at, d->viz_name[k], strlen(d->viz_name[k])) : 40) + 2 * pad;
+        }
     }
-    total = sel_uim_lfilter_chips_total(w, d->viz_n, gap);
-    if (sel_uim_viz_tabs_fit(w, d->viz_n, gap, r.w)) {
+    total = sel_uim_lfilter_chips_total(w, shown, gap);
+    if (sel_uim_viz_tabs_fit(w, shown, gap, r.w)) {
         int32_t x = r.x + r.w - total;
-        for (k = 0; k < d->viz_n; k++) {
-            sel_gui_rect b = rect_of(x, r.y, w[k], r.h);
+        uint32_t j;
+        for (j = 0; j < shown; j++) {
+            sel_gui_rect b = rect_of(x, r.y, w[j], r.h);
+            k = idx[j];
             int on = k == d->viz_sel;
             d->viz_btn[slot][k] = b;
             draw_button(d, b, ARGB(d->theme.token[on ? SEL_GUI_TOKEN_ACCENT : SEL_GUI_TOKEN_SURFACE_RAISED]), d->viz_name[k], 12,
                         ARGB(d->theme.token[on ? SEL_GUI_TOKEN_ACCENT_TEXT : SEL_GUI_TOKEN_TEXT_MUTED]));
-            x += w[k] + gap;
+            x += w[j] + gap;
         }
     } else {
-        uint32_t prev = (d->viz_sel + d->viz_n - 1u) % d->viz_n, next = (d->viz_sel + 1u) % d->viz_n;
+        uint32_t prev = viz_step(d, d->viz_sel, -1), next = viz_step(d, d->viz_sel, 1);
         sel_gui_rect lc = rect_of(r.x, r.y, r.h, r.h), rc = rect_of(r.x + r.w - r.h, r.y, r.h, r.h);
         sel_gui_rect mid = rect_of(r.x + r.h + gap, r.y, r.w - 2 * (r.h + gap), r.h);
         for (k = 0; k < 2u; k++) {
@@ -9195,7 +9248,9 @@ static int viz_direct_frame(desk* d, const sel_state* st) {
 /* One draw per new engine frame while a visualizer is on screen. Returns 1 when a frame was drawn. */
 static int viz_tick(desk* d) {
     const sel_state* st = sel_engine_state(d->engine);
-    int where = viz_visible(d);
+    int where;
+    viz_offer_check(d); /* 8c4f: before the switch and the scene read viz_sel */
+    where = viz_visible(d);
     /* I1522-FPS: live TV mode draws on its own 60 Hz clock. Tied to new engine blocks (20 ms) it ran at most 50 fps, beat
      * against the display, and stood still with nothing playing (paused, Ambient, fades); the scene is a pure function of
      * the state and the clock, so a frame without a new block only moves the animations. */
@@ -9872,18 +9927,7 @@ static void tv_backdrop(desk* d, int scene) {
     if (W <= 0 || H <= 0) {
         return;
     }
-    if (st->song.path == NULL || d->art == NULL || !art_dominant(d->art, st->song.path, &tint)) {
-        tint = ARGB(sel_gui_cover_tone(d->theme.token, st->song.path != NULL ? sel_platform_of_name(st->song.path) : SEL_PLATFORM_FAMILY_MUSIC, 0u));
-    }
-    { /* LOOK6: the mockup washes with a saturated platform colour (strongest channel 180); a dim tint is lifted to
-       * that level, hue kept, so a dark cover does not leave the wash near black */
-        uint32_t m = (tint >> 16) & 0xFFu;
-        m = ((tint >> 8) & 0xFFu) > m ? (tint >> 8) & 0xFFu : m;
-        m = (tint & 0xFFu) > m ? tint & 0xFFu : m;
-        if (m > 0u && m < 180u) {
-            tint = 0xFF000000u | (((tint >> 16) & 0xFFu) * 180u / m) << 16 | (((tint >> 8) & 0xFFu) * 180u / m) << 8 | (tint & 0xFFu) * 180u / m;
-        }
-    }
+    tint = viz_song_tint(d, st);
     for (p = st->song.path != NULL ? st->song.path : ""; *p != '\0'; p++) {
         key = (key ^ (uint8_t)*p) * 16777619u;
     }
@@ -10050,7 +10094,7 @@ static void draw_tvpage(desk* d) {
         for (i = 0; i < d->viz_n; i++) { /* I1522-LOOK7, mockup #lanesc: Voice Lanes (its small form) when it loaded */
             sv = strcmp(d->viz_id[i], "viz_lanes") == 0 ? i : sv;
         }
-        viz_draw_area_bg(d, tv_r(&L, 760, 796, 1064, 112), sv, tv_glass(d, tv_r(&L, 760, 796, 1064, 112), surf, 72), rad);
+        viz_draw_area_bg(d, tv_r(&L, 760, 796, 1064, 112), sv, tv_glass(d, tv_r(&L, 760, 796, 1064, 112), surf, 72), rad, viz_song_tint(d, st));
     }
     d->tv_parts++;
     tv_bar(d, tv_r(&L, 96, 944, 1728, 8), pos, dur, ARGB(d->theme.token[SEL_GUI_TOKEN_TRACK]), hi);
@@ -10094,7 +10138,7 @@ static void tv_viz_picker(desk* d, const sel_tv_layout* L, uint32_t vi) {
         int on = k == vi;
         int32_t w;
         sel_gui_rect b;
-        if (d->viz_fn[k] == NULL || d->viz_name[k] == NULL || at == NULL) {
+        if (d->viz_fn[k] == NULL || d->viz_name[k] == NULL || at == NULL || !viz_offered(d, k)) {
             continue;
         }
         w = sel_gui_text_width(at, d->viz_name[k], strlen(d->viz_name[k])) + 2 * pad;
@@ -10129,7 +10173,7 @@ static void tv_visualizer(desk* d, const sel_tv_layout* L) {
     sel_gui_rect low = tv_r(L, 0, 780, 1920, 228);
     uint32_t* under;
     if (vi < d->viz_n) {
-        viz_draw_area_bg(d, rect_of(0, 0, d->canvas->w, d->canvas->h), vi, ARGB(d->theme.token[SEL_GUI_TOKEN_FRAME]), 0);
+        viz_draw_area_bg(d, rect_of(0, 0, d->canvas->w, d->canvas->h), vi, ARGB(d->theme.token[SEL_GUI_TOKEN_FRAME]), 0, viz_song_tint(d, st));
     }
     if (st->song.path == NULL) {
         return;
@@ -10736,7 +10780,7 @@ static int tv_mode_key(desk* d, uint32_t code) {
         uint32_t cur = tv_viz_real(d, d->viz_sel), i;
         for (i = 1u; i <= d->viz_n; i++) {
             uint32_t n = (cur + i) % d->viz_n;
-            if (d->viz_fn[n] != NULL) {
+            if (d->viz_fn[n] != NULL && viz_offered(d, n)) {
                 char line[96];
                 snprintf(line, sizeof line, "PREF_SET ui.desktop.viz %s", d->viz_id[n]); /* the menu's path: viz_select, kept in prefs */
                 (void)desk_send(d, line);

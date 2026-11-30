@@ -78,4 +78,62 @@ static inline const sel_tag* vs_descriptor(const char* name, const char* id, sel
     return vs_desc;
 }
 
+/* 8c4f: bar layout shared by Levels and Spectrum. Plain surface (no pen: MUI, tests): bars fill the width, gap 2,
+ * as before. With the host pen (desktop, TV): bars are capped at width / 12 so two stereo bars do not become slabs,
+ * the gap is a third of a bar, and the group is centred. Writes the left edge, bar width and gap. */
+static inline void vs_bar_layout(const sel_surface* s, uint32_t n, int32_t* x0, int32_t* bw, int32_t* gap) {
+    int32_t w = (int32_t)s->w;
+    *gap = 2;
+    *bw = (w - *gap * (int32_t)(n - 1u)) / (int32_t)n;
+    if (s->pen != NULL) {
+        *bw = (w * 3) / (int32_t)(4u * n - 1u); /* bar + gap/3 per bar fills the width */
+        *bw = *bw > w / 12 ? w / 12 : *bw;
+        *gap = *bw / 3 > 2 ? *bw / 3 : 2;
+    }
+    if (*bw < 1) {
+        *bw = 1;
+        *gap = 0;
+    }
+    *x0 = (w - *bw * (int32_t)n - *gap * (int32_t)(n - 1u)) / 2;
+    *x0 = s->pen != NULL && *x0 > 0 ? *x0 : 0;
+}
+
+/* 8c4f: one bar of height `hgt` from the bottom, peak tick at height `ph` (< 0: none). Plain surface: grid track
+ * (`track` set) or baseline, primary fill, accent tick, as before. With the pen: no track slab, a rounded bar shaded
+ * from a dim primary at the bottom to full primary at the top of the area, a light rounded peak cap. Returns the
+ * primitives drawn. */
+static inline uint32_t vs_bar(sel_surface* s, const sel_viz_colors* c, int32_t x, int32_t bw, int32_t hgt, int32_t ph, int track) {
+    const sel_viz_pen* p = s->pen;
+    int32_t h = (int32_t)s->h, y, step;
+    if (p == NULL) {
+        if (track) {
+            vs_rect(s, x, 0, bw, h, c->grid);
+        } else {
+            vs_rect(s, x, h - 1, bw, 1, c->grid);
+        }
+        vs_rect(s, x, h - (track ? 0 : 1) - hgt, bw, hgt, c->primary);
+        if (ph >= 0) {
+            vs_rect(s, x, h - ph - 1, bw, 1, c->accent);
+        }
+        return ph >= 0 ? 3u : 2u;
+    }
+    {
+        int32_t rad = bw / 2 < p->radius / 2 ? bw / 2 : p->radius / 2;
+        uint32_t dim = p->mix(p->ctx, c->primary, c->background, 150u);
+        step = h / 48 > 2 ? h / 48 : 2;
+        p->round_rect(p->ctx, x, h - 1, bw, 1, 0, p->mix(p->ctx, c->background, c->primary, 40u)); /* faint floor */
+        if (hgt > 0) {
+            p->round_rect(p->ctx, x, h - hgt, bw, hgt, rad, p->mix(p->ctx, dim, c->primary, (uint32_t)(hgt * 256 / h)));
+            for (y = h - step; y > h - hgt + rad; y -= step) { /* shade the body, top rounded part keeps the bar tone */
+                p->round_rect(p->ctx, x, y, bw, step, 0, p->mix(p->ctx, dim, c->primary, (uint32_t)((h - y) * 256 / h)));
+            }
+        }
+        if (ph >= 0) {
+            int32_t cap = h / 60 > 3 ? h / 60 : 3;
+            p->round_rect(p->ctx, x, h - ph - cap - 2, bw, cap, cap / 2, p->mix(p->ctx, c->primary, p->text, 160u));
+        }
+        return 3u;
+    }
+}
+
 #endif /* SELECTA_SHARED_VIZ_SURFACE_H */

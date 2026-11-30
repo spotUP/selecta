@@ -112,6 +112,17 @@ int16_t sel_viz_vu_step(int16_t level, int16_t peak);
  * register mirror, `prev` its glow counters (NULL: all off). Fills now->glow and now->mode_glow from now->reg. */
 void sel_viz_sid_glow(sel_viz_sid_chip* now, const uint8_t prev_reg[SEL_VIZ_SID_REGS], const sel_viz_sid_chip* prev);
 
+/* 8c4f: whether a visualizer is offered for the playing song, the one rule every picker, cycle key and menu follows
+ * (desktop, TV, text UI, MUI). The SID PatternScope (viz_sidregs) needs a SID tune (sel_song_state.sid_feed); every
+ * other visualizer is always offered. A UI whose current pick is no longer offered falls back to its default. */
+static inline int sel_viz_offered(const char* viz_id, uint32_t sid_feed) {
+    static const char sid[] = "viz_sidregs";
+    uint32_t i;
+    for (i = 0; viz_id != NULL && i < sizeof sid && viz_id[i] == sid[i]; i++) {
+    }
+    return viz_id == NULL || i < sizeof sid || sid_feed != 0u;
+}
+
 /* Pump thread. Takes the newest published frame when there is one (returns 1
  * and makes it current). The current frame is valid until the next call. */
 int sel_viz_acquire(sel_viz_tap* t);
