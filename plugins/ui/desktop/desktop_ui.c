@@ -454,6 +454,7 @@ typedef struct desk {
     char np_text_artist[96];
     char np_text_next[96]; /* I1522-YTNAME4: the first "Next in Queue" name the Now Playing page drew (dump line np_page_next) */
     uint32_t lib_bar_draws;  /* the Library scrollbar painter ran (I541 sentinel) */
+    uint32_t pls_bar_draws;  /* RETEST8-DRAW-8C4F: the collection page scrollbar painter ran (dump line plsbar) */
     int lib_held_frame;      /* I549: a held-button scrollbar move painted since the last present */
     uint32_t lib_held_n, lib_held_px_max; /* I549 sentinels: presents of held-button scrollbar moves, and the most pixels one repainted */
     uint32_t lib_off_page;   /* Library page draws while another page is current (sentinel, must stay 0: I274) */
@@ -5084,6 +5085,8 @@ static void src_sync_send(desk* d, uint32_t i);
 static sel_gui_rect src_toggle_rect(desk* d, sel_gui_rect r);
 static int lib_bar_rects(desk* d, sel_gui_rect* track, sel_gui_rect* handle);
 static void draw_lib_bar(desk* d);
+static int pls_bar_rects(desk* d, sel_gui_rect* track, sel_gui_rect* handle);
+static void draw_pls_bar(desk* d);
 static sel_gui_rect src_sync_rect(desk* d, sel_gui_rect r);
 /* ---- I615c: the Browse page behind the top bar Browse icon. Big coloured tiles built from the catalog: the formats (FORMATS_SHOW,
  * the catalog's song formats with their counts), the composers (COMPOSERS_SHOW, the list the Library page
@@ -7751,6 +7754,7 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
     if (d->pls_n == 0u && d->col_kind == 0u) {
         draw_playlist_find(d, mn);
     }
+    draw_pls_bar(d);
     d->pls_draws++;
     d->pls_rows = shown;
 }
@@ -11095,6 +11099,10 @@ static const char* library_dump_build(desk* d) {
     }
     {
         sel_gui_rect bt, bh;
+        if (pls_bar_rects(d, &bt, &bh)) { /* RETEST8-DRAW-8C4F: the collection page scrollbar and its row offset */
+            o = dump_put(d, o, "plsbar %d %d %d %d handle %d %d %d %d scroll %u max %u draws %u\n", (int)bt.x, (int)bt.y, (int)bt.w, (int)bt.h, (int)bh.x,
+                         (int)bh.y, (int)bh.w, (int)bh.h, (unsigned)d->pls_scroll, (unsigned)col_scroll_max(d, region_rect(d, "main")), (unsigned)d->pls_bar_draws);
+        }
         if (lib_bar_rects(d, &bt, &bh)) { /* I541: the Library scrollbar, and where the list is scrolled to */
             o = dump_put(d, o, "libbar %d %d %d %d handle %d %d %d %d q16 %d draws %u\n", (int)bt.x, (int)bt.y, (int)bt.w, (int)bt.h, (int)bh.x, (int)bh.y,
                          (int)bh.w, (int)bh.h, (int)d->lib_q16, (unsigned)d->lib_bar_draws);
@@ -12869,6 +12877,88 @@ static int lib_bar_pointer(desk* d, const sel_gui_input* ev) {
     }
     if (ev->y >= h.y + h.h) {
         return lib_scroll_set(d, (int64_t)d->lib_q16 + ((int64_t)page << 16));
+    }
+    return 1;
+}
+
+/* RETEST8-DRAW-8C4F: the collection page (a playlist, a source drill such as Modland, an album/artist/composer page) scrolls by
+ * row slot (pls_scroll, bound col_scroll_max). It had only the wheel; this is the same bar as the Library (bar_handle_rect,
+ * bar_paint), in the page's right margin from the first row slot to the bottom. Grid and Cover Flow scroll their own way. */
+static int pls_bar_rects(desk* d, sel_gui_rect* track, sel_gui_rect* handle) {
+    sel_gui_rect mn, r0;
+    uint32_t max, vis, rows;
+    if (!d->pl_page || d->pls_id == 0u || col_tiles_on(d)) {
+        return 0;
+    }
+    mn = region_rect(d, "main");
+    max = col_scroll_max(d, mn);
+    if (max == 0u) {
+        return 0;
+    }
+    rows = col_rows(d);
+    vis = col_vis_slots(d, mn);
+    r0 = pls_row_rect(d, mn, 0u);
+    *track = rect_of(mn.x + mn.w - lpx(d, LIB_BAR_X), r0.y, lpx(d, LIB_BAR_W), mn.y + mn.h - r0.y);
+    if (track->h <= 0) {
+        return 0;
+    }
+    *handle = bar_handle_rect(d, *track, (int32_t)(rows > vis ? rows : vis), (int32_t)vis, (int32_t)(d->pls_scroll << 16), (int32_t)(max << 16));
+    return 1;
+}
+
+static void draw_pls_bar(desk* d) {
+    sel_gui_rect t, h;
+    if (!pls_bar_rects(d, &t, &h)) {
+        return;
+    }
+    d->pls_bar_draws++;
+    bar_paint(d, t, h);
+    sel_gui_dirty_add(d->canvas, t);
+}
+
+static int pls_scroll_set(desk* d, int64_t slot) {
+    uint32_t max = col_scroll_max(d, region_rect(d, "main"));
+    uint32_t to = slot < 0 ? 0u : (slot > (int64_t)max ? max : (uint32_t)slot);
+    if (to != d->pls_scroll) {
+        d->pls_scroll = to;
+        d->repaint = 1;
+        d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+    }
+    return 1;
+}
+
+/* A press on the collection page scrollbar: held or dragged, the handle's centre follows the pointer; a click above or below
+ * the handle moves one view of rows. 1 when the event was on the bar. */
+static int pls_bar_pointer(desk* d, const sel_gui_input* ev) {
+    sel_gui_rect t, h, hit;
+    int32_t span, at, y;
+    uint32_t max, vis;
+    int held = ev->kind == SEL_GUI_IN_MOVE && ev->code == 1u;
+    if (!(ev->kind == SEL_GUI_IN_CLICK && ev->button == 0u) && ev->kind != SEL_GUI_IN_DRAG && !held) {
+        return 0;
+    }
+    if (!pls_bar_rects(d, &t, &h)) {
+        return 0;
+    }
+    hit = rect_of(t.x - lpx(d, 6), t.y, t.w + lpx(d, 6), t.h);
+    if (!in_rect(hit, held ? ev->x2 : ev->x, held ? ev->y2 : ev->y)) {
+        return 0;
+    }
+    max = col_scroll_max(d, region_rect(d, "main"));
+    if (held || ev->kind == SEL_GUI_IN_DRAG) {
+        y = held ? ev->y : ev->y2;
+        span = t.h - h.h;
+        at = y - t.y - h.h / 2;
+        at = at < 0 ? 0 : (at > span ? span : at);
+        return pls_scroll_set(d, span > 0 ? ((int64_t)at * max + span / 2) / span : 0);
+    }
+    vis = col_vis_slots(d, region_rect(d, "main"));
+    vis = vis > 1u ? vis - 1u : 1u;
+    if (ev->y < h.y) {
+        return pls_scroll_set(d, (int64_t)d->pls_scroll - vis);
+    }
+    if (ev->y >= h.y + h.h) {
+        return pls_scroll_set(d, (int64_t)d->pls_scroll + vis);
     }
     return 1;
 }
@@ -19229,6 +19319,9 @@ static int desk_pointer_view(desk* d, const sel_gui_input* ev) {
         }
     }
     if (np_bar_pointer(d, ev)) { /* I1277: the Now Playing metadata scrollbar */
+        return 1;
+    }
+    if ((in_main || (ev->kind == SEL_GUI_IN_MOVE && ev->code == 1u)) && pls_bar_pointer(d, ev)) { /* RETEST8-DRAW-8C4F */
         return 1;
     }
     if ((in_main || (ev->kind == SEL_GUI_IN_MOVE && ev->code == 1u)) && lib_bar_pointer(d, ev)) { /* I541: the Library scrollbar */
