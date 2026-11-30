@@ -121,7 +121,7 @@ struct sel_library {
     volatile unsigned in_pin;      /* I1077b: the writer is inside a pin batch */
     volatile unsigned touch_gen;   /* I1130a: of those, commits made by Recents touches (SEL_USER_LIBRARY_TOUCH: the opened table only) */
     volatile unsigned in_touch;    /* I1130a: the writer is inside a Recents touch */
-    volatile unsigned in_cache;    /* I1231b: the writer is inside a search cache op; its commits are not library changes */
+    volatile unsigned in_cache;    /* I1231b: the writer is inside a search cache op (or a read's item_formats release); its commits are not library changes */
     volatile unsigned pin_rows;    /* I406b: rows written by pin batches (sel_library_pin_rows) */
     volatile unsigned pin_dropped; /* I406b: pins lost to a full ring */
     volatile unsigned rating_pending_n; /* I958: pending 'rating' pushes; the writer of pending_push keeps it, a UI read never asks the worker */
@@ -176,6 +176,7 @@ struct sel_library {
 
 /* db.c: the one request handler; runs on the worker (or the caller's task without threads). */
 void sel_library_handle(sel_library* lib, const sel_message* req, sel_message* reply);
+void sel_library_cache_release(sel_library* lib, const char* release); /* IDLE-REDRAW-8C4F: commits a read's format-cache savepoint, not counted */
 void sel_user_rating_pending_refresh(sel_library* lib); /* I958: recounts lib->rating_pending_n */
 void sel_library_search(sel_library* lib, sel_lib_job* job);
 void sel_library_search_sources(sel_library* lib, sel_lib_job* job);

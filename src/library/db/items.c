@@ -390,7 +390,7 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
         total++;
     }
     sqlite3_finalize(st);
-    sqlite3_exec(lib->db, "RELEASE items_fmt", NULL, NULL, NULL); /* the stored formats are a cache: kept on a failed read too */
+    sel_library_cache_release(lib, "RELEASE items_fmt"); /* the stored formats are a cache: kept on a failed read too */
     sqlite3_exec(lib->db, "PRAGMA temp_store=DEFAULT", NULL, NULL, NULL);
     if (rc != SQLITE_DONE) {
         sel_library_trace(lib->host, "library items step failed, rc", rc); /* I1560: a failed read is not an empty library */
@@ -885,7 +885,7 @@ int sel_library_collection_op(sel_library* lib, const sel_genre_op* op, int* fou
         (void)op->row(op->row_ctx, f);
     }
     sqlite3_finalize(st);
-    sqlite3_exec(lib->db, "RELEASE coll_fmt", NULL, NULL, NULL);
+    sel_library_cache_release(lib, "RELEASE coll_fmt");
     if (rc != SQLITE_DONE) return rc;
     *id = total;
     *found = 1;

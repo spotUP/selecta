@@ -207,6 +207,15 @@ static int write_gen_hook(void* ctx) {
     return 0;
 }
 
+/* IDLE-REDRAW-8C4F: a list read stores each row's format in item_formats (a cache, MAC-ALBUMS-SLOW) and commits it at the savepoint's
+ * release. Counted, that commit moved library_serial, the engine re-read the open page, which stored formats again: the Home view
+ * redrew identical frames about once a second on a fresh library. The cache changes nothing a reader sees, as the search cache (I1231b). */
+void sel_library_cache_release(sel_library* lib, const char* release) {
+    SEL_ATOMIC_STORE_REL(&lib->in_cache, 1u);
+    sqlite3_exec(lib->db, release, NULL, NULL, NULL);
+    SEL_ATOMIC_STORE_REL(&lib->in_cache, 0u);
+}
+
 /* I1137: the directory of the running executable's resources: Contents/Resources in a macOS bundle, else the executable's own
  * directory. 0 when unknown (always on the Amiga, where the template lies beside PROGDIR:library.db). Shares sel_app_exe_dir
  * (appdir.c) with sel_app_plugin_dir (src/core/config_dir.c). */

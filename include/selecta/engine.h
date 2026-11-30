@@ -796,6 +796,7 @@ int sel_engine_library_items_post(sel_engine* e, uint32_t kind_mask, uint32_t ma
  * matched in the library query so a filter reaches rows past the first `max` of a big kind. */
 int sel_engine_library_items_post_match(sel_engine* e, uint32_t kind_mask, uint32_t max, const char* match);
 int sel_engine_library_items_busy(sel_engine* e);
+int sel_engine_library_items_ready(sel_engine* e); /* 1: the posted read has answered and the next take returns it */
 int sel_engine_library_items_take(sel_engine* e, uint32_t* kind_mask, sel_engine_library_item* out, uint32_t max, uint32_t* n,
                                   uint32_t* total);
 /* I633: the song keys of saved playlist `id` in position order into out as "key\0key\0...\0\0"; returns how many. */
