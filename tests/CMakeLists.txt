@@ -4922,6 +4922,13 @@ set_tests_properties(library-items-small-heap PROPERTIES LABELS m3 TIMEOUT 300 P
   target_link_libraries(upnp_didl_art_test PRIVATE selecta_shared_upnp selecta_library)
   add_test(NAME upnp-didl-art COMMAND upnp_didl_art_test)
   set_tests_properties(upnp-didl-art PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "upnp_didl_art_ok")
+  # I1391: a folder-view Browse reply (synthetic fixture until I1391-LIVE): tag titles, cover URL, file-name titles lose the extension.
+  add_executable(dlna_didl_fixture_test net/dlna_didl_fixture_test.c)
+  target_include_directories(dlna_didl_fixture_test PRIVATE ${PROJECT_SOURCE_DIR}/plugins/sources/dlna)
+  target_link_libraries(dlna_didl_fixture_test PRIVATE selecta_shared_upnp selecta_library)
+  add_test(NAME dlna-didl-fixture COMMAND dlna_didl_fixture_test "${CMAKE_CURRENT_SOURCE_DIR}/net/fixtures/dlna-synology-folder-browse.xml"
+    "${CMAKE_CURRENT_SOURCE_DIR}/net/fixtures/dlna-synology-real-browse.xml")
+  set_tests_properties(dlna-didl-fixture PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "dlna_didl_fixture_ok")
 
   # I725g: the ccMixter source: one query per sync, per-upload licence shown, User-Agent, streamed playback.
   add_test(NAME ccmixter

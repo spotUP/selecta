@@ -9,6 +9,29 @@
 
 #define SEL_DLNA_UNKNOWN_ARTIST "- unknown" /* the value asma / aminet / sndh use */
 
+/* I1391: a server folder view may send the file name as dc:title ("01 - Song.mp3"). Strips a trailing audio or
+ * module extension in place so the list shows the name part; returns 1 when the title looked like a file name.
+ * shortcut: the tag title itself is not read (no per-item stream probe at sync); add one if file-name titles stay. */
+static inline int sel_dlna_file_title(char* title) { /* inline: dlna_artist_test includes the header without calling it (-Werror) */
+    static const char* const ext[] = {"mp3", "flac", "ogg", "oga", "opus", "m4a", "aac", "wav", "aif", "aiff", "wma",
+                                      "ape", "wv",  "mpc", "mod", "xm",  "s3m",  "it",  "med", "sid", NULL};
+    char* dot = strrchr(title, '.');
+    size_t i, k;
+
+    if (dot == NULL || dot == title) {
+        return 0;
+    }
+    for (i = 0; ext[i] != NULL; i++) {
+        for (k = 0; ext[i][k] != '\0' && (dot[1 + k] | 32) == ext[i][k]; k++) {
+        }
+        if (ext[i][k] == '\0' && dot[1 + k] == '\0') {
+            *dot = '\0';
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* Fills artist and title (each `cap` bytes). A real `tag_artist` wins and the title stays as is. Else a title of the
  * form "A - B" (underscores count as spaces, both parts non-empty) gives artist A, title B; else the unknown value. */
 static void sel_dlna_artist(const char* tag_artist, const char* raw_title, char* artist, char* title, size_t cap) {

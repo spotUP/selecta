@@ -201,7 +201,7 @@ static int is_audio(const sel_upnp_entry* e) {
 }
 
 static void add_item(run* r, const sel_upnp_entry* e) {
-    char artist[SEL_UPNP_TEXT_BYTES], title[SEL_UPNP_TEXT_BYTES], url[SEL_UPNP_URL_BYTES + 32u];
+    char artist[SEL_UPNP_TEXT_BYTES], title[SEL_UPNP_TEXT_BYTES], raw[SEL_UPNP_TEXT_BYTES], url[SEL_UPNP_URL_BYTES + 32u];
     char path[URL_BYTES + 2u * SEL_UPNP_TEXT_BYTES];
     sel_catalogue_song song;
     size_t i, j = 0;
@@ -214,7 +214,9 @@ static void add_item(run* r, const sel_upnp_entry* e) {
         r->dups++;
         return;
     }
-    sel_dlna_artist(e->artist, e->title, artist, title, sizeof artist);
+    snprintf(raw, sizeof raw, "%s", e->title);
+    (void)sel_dlna_file_title(raw);
+    sel_dlna_artist(e->artist, raw, artist, title, sizeof artist);
     clean_part(artist);
     clean_part(title);
     for (i = 0; e->res_url[i] != '\0' && j + 4u < sizeof url; i++) { /* '|' separates catalogue fields: escape it */
