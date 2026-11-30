@@ -1998,6 +1998,9 @@ static Object* mui_tool_group(mui_state* s) {
         mui_set_tip(s, MUI_TS_SEARCH, s->str_search, MUI_TIP_SEARCH, 0, NULL, 0);
     }
     s->cyc_rating = mui_make_cycle(p4_rating_entries, 0, CTL_P4_BASE + P4_RATING);
+    if (s->cyc_rating != NULL) {
+        SetAttrs(s->cyc_rating, MUIA_ShortHelp, (ULONG) "Rating. Log in to vote on DEViLBOX songs.", TAG_DONE); /* 8c4f */
+    }
     s->cyc_subsong = mui_make_cycle(p4_subsong_entries, 0, CTL_P4_BASE + P4_SUBSONG);
     snprintf(s->status_buf, sizeof s->status_buf, "Ready");
     s->status = mui_aatext(s->status_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);
@@ -5486,7 +5489,10 @@ static void mui_p4_fire(mui_state* s, uint32_t which) {
     case P4_RATING:
         GetAttr(UPA_Cycle_Active, s->cyc_rating, &act);
         if (s->acct_user[0] == '\0' && sel_engine_account_wanted(s->engine, sel_engine_state(s->engine)->song.path)) {
-            mui_acct_open(s, "Log in to send this rating to the DEViLBOX server."); /* I1469: the rating still lands locally, as on Mac */
+            /* 8c4f: logged out, a vote opens the login at once and sends nothing (no queued rating); the cycle goes back to None. */
+            SetAttrs(s->cyc_rating, MUIA_NoNotify, TRUE, UPA_Cycle_Active, 0, TAG_DONE); /* no notify: no second P4_RATING */
+            mui_acct_open(s, "Log in to vote.");
+            break;
         }
         mui_rating_line((uint32_t)act, line, sizeof line);
         if (mui_engine_line(s, line)) {

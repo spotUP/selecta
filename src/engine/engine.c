@@ -15614,6 +15614,9 @@ static struct {
     int signup, ok;
     char user[64], password[128], error[160];
 } g_acct;
+/* 8c4f: the token state, read once and then kept by take and logout, so the per-row vote check every frame never
+ * reads the keystore on the screen thread (rule 1a). -1 unknown, 0 no token, 1 token. */
+static int g_acct_token = -1;
 
 static void* acct_run(void* arg) {
     int status = 0;
@@ -15656,6 +15659,7 @@ int sel_engine_account_take(sel_engine* e, int* ok, char* error, size_t cap) {
         return 0;
     }
     if (g_acct.ok) {
+        __atomic_store_n(&g_acct_token, 1, __ATOMIC_RELEASE);
         sel_library_rating_push(e->lib); /* ratings clicked while logged out stay queued: send them now (I1500) */
     }
     if (ok != NULL) {
@@ -15676,6 +15680,7 @@ int sel_engine_account_user(sel_engine* e, char* out, size_t cap) {
 void sel_engine_account_logout(sel_engine* e) {
     (void)e;
     (void)sel_devilbox_logout();
+    __atomic_store_n(&g_acct_token, 0, __ATOMIC_RELEASE);
 }
 
 int sel_engine_account_wanted(sel_engine* e, const char* key) {
@@ -15685,5 +15690,13 @@ int sel_engine_account_wanted(sel_engine* e, const char* key) {
     if (key == NULL || key[0] == '\0') {
         return 0;
     }
-    return !sel_devilbox_has_token() && sel_devilbox_item(key, source, sizeof source, &path); /* no Touch ID here (I1470) */
+    if (!sel_devilbox_item(key, source, sizeof source, &path)) {
+        return 0; /* local songs keep local ratings logged out (design 8) */
+    }
+    int t = __atomic_load_n(&g_acct_token, __ATOMIC_ACQUIRE);
+    if (t < 0) {
+        t = sel_devilbox_has_token() ? 1 : 0; /* no Touch ID here (I1470); read once, then cached */
+        __atomic_store_n(&g_acct_token, t, __ATOMIC_RELEASE);
+    }
+    return !t;
 }

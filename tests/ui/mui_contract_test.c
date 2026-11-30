@@ -3399,7 +3399,7 @@ static void test_account(void) {
                                        "sel_engine_account_user(s->engine, s->acct_user, sizeof s->acct_user)",
                                        "sel_engine_account_logout(s->engine)",
                                        "sel_engine_account_wanted(s->engine, sel_engine_state(s->engine)->song.path)",
-                                       "mui_acct_open(s, \"Log in to send this rating to the DEViLBOX server.\")",
+                                       "mui_acct_open(s, \"Log in to vote.\")",
                                        "mui_make_string_s(CTL_ACCT_PASS, 0, \"Password\", 1)",
                                        "no secure connection",
                                        "\"Log In Instead\" : \"Create Account Instead\"",
