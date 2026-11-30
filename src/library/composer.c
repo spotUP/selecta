@@ -170,3 +170,130 @@ int sel_sid_credit(const char* format, const char* author, const char* released,
     if (author != artist) credit_copy(artist, acap, author); /* a caller may pass its author buffer as the output */
     return 1;
 }
+
+#define TITLE_MAX 512u /* album names run longer than SEL_COMPOSER_MAX */
+
+/* COVER-FUZZY-8C4F: see composer.h. */
+static int ci_prefix(const char* s, const char* w) {
+    for (; *w != '\0'; s++, w++) {
+        char c = *s;
+
+        if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+        if (c != *w) return 0;
+    }
+    return 1;
+}
+
+/* 1 when `s` (to `end`) holds a word that names an edition: what a " - " tail must carry before it is dropped. */
+static int names_edition(const char* s) {
+    static const char* const word[] = {"remaster", "deluxe", "expanded", "anniversary", "bonus", "edition", "reissue", "version"};
+    size_t i;
+
+    for (; *s != '\0'; s++) {
+        for (i = 0; i < sizeof word / sizeof word[0]; i++) {
+            if (ci_prefix(s, word[i])) return 1;
+        }
+    }
+    return 0;
+}
+
+int sel_title_clean(const char* name, char* out, size_t cap) {
+    static const char* const feat[] = {" feat. ", " feat ", " ft. ", " featuring "};
+    char tmp[TITLE_MAX];
+    size_t n = 0, i, o = 0, k;
+    int depth = 0, space = 1;
+
+    if (out == NULL || cap == 0) return 0;
+    out[0] = '\0';
+    if (name == NULL) return 0;
+    for (i = 0; name[i] != '\0' && n + 1 < sizeof tmp; i++) {
+        char c = name[i];
+
+        if (c == '(' || c == '[') depth++;
+        else if (c == ')' || c == ']') depth -= depth > 0;
+        else if (depth == 0) tmp[n++] = c;
+    }
+    tmp[n] = '\0';
+    for (i = 0; tmp[i] != '\0'; i++) {
+        if (tmp[i] == ' ' && tmp[i + 1] == '-' && tmp[i + 2] == ' ' && names_edition(tmp + i + 3)) {
+            tmp[i] = '\0';
+            break;
+        }
+        for (k = 0; k < sizeof feat / sizeof feat[0]; k++) {
+            if (ci_prefix(tmp + i, feat[k])) tmp[i + 1] = tmp[i] = '\0';
+        }
+        if (tmp[i] == '\0') break;
+    }
+    for (i = 0; tmp[i] != '\0' && o + 1 < cap; i++) {
+        if (tmp[i] == ' ' || tmp[i] == '\t') {
+            if (!space) out[o++] = ' ';
+            space = 1;
+        } else {
+            out[o++] = tmp[i];
+            space = 0;
+        }
+    }
+    while (o > 0 && out[o - 1] == ' ') o--;
+    out[o] = '\0';
+    if (o == 0) { /* "(Untitled)": all groups, keep the name */
+        strncpy(out, name, cap - 1u);
+        out[cap - 1u] = '\0';
+    }
+    return out[0] != '\0';
+}
+
+int sel_title_canon(const char* name, char* out, size_t cap) {
+    /* U+00C0..U+00FF to ASCII; '#' marks a two-letter fold, ' ' the multiplication and division signs.
+     * shortcut: Latin-1 only (Latin Extended-A such as o-double-acute or l-stroke stays as bytes); widen when a miss shows one. */
+    static const char lat[] = "AAAAAA#CEEEEIIIIDNOOOOO OUUUUY##aaaaaa#ceeeeiiiidnooooo ouuuuy#y";
+    char cleaned[TITLE_MAX], ascii[TITLE_MAX];
+    size_t i, o = 0;
+
+    if (out == NULL || cap == 0) return 0;
+    out[0] = '\0';
+    if (!sel_title_clean(name, cleaned, sizeof cleaned)) return 0;
+    for (i = 0; cleaned[i] != '\0' && o + 6 < sizeof ascii; i++) {
+        unsigned char c = (unsigned char)cleaned[i], d = (unsigned char)cleaned[i + 1];
+
+        if (c == 0xc3u && d >= 0x80u && d <= 0xbfu) {
+            char a = lat[d - 0x80u];
+
+            i++;
+            if (a != '#') {
+                ascii[o++] = a;
+            } else if (d == 0x86u || d == 0xa6u) { /* AE ligature */
+                ascii[o++] = 'a';
+                ascii[o++] = 'e';
+            } else if (d == 0x9fu) { /* sharp s */
+                ascii[o++] = 's';
+                ascii[o++] = 's';
+            } else { /* thorn */
+                ascii[o++] = 't';
+                ascii[o++] = 'h';
+            }
+        } else if (c == '&') {
+            memcpy(ascii + o, " and ", 5);
+            o += 5;
+        } else if (c == '\'') {
+            /* "Guns N' Roses", "Collector's": an apostrophe joins, it does not split a word */
+        } else {
+            ascii[o++] = (char)c;
+        }
+    }
+    ascii[o] = '\0';
+    fold(ascii, out, cap);
+    if (strncmp(out, "the ", 4) == 0) memmove(out, out + 4, strlen(out + 4) + 1u);
+    return out[0] != '\0';
+}
+
+int sel_title_words_in(const char* have, const char* want) {
+    size_t n = strlen(want);
+    const char* p = have;
+
+    if (n == 0) return 0;
+    while ((p = strstr(p, want)) != NULL) {
+        if ((p == have || p[-1] == ' ') && (p[n] == '\0' || p[n] == ' ')) return 1;
+        p++;
+    }
+    return 0;
+}

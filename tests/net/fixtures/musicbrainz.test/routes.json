@@ -18,5 +18,11 @@
    "Content-Type": "application/json",
    "Retry-After": "1"
   }
+ },
+ "/ws/2/release/?query=release%3A%22Scrape%20Fuzz%C3%A9%22%20AND%20artist%3A%22The%20Scrape%20Artist%22&limit=1&fmt=json": {
+  "body": "{\"releases\": [{\"id\": \"0a1b2c3d-2222-4222-8333-444455556666\", \"score\": 100, \"title\": \"Scrape Other\"}]}",
+  "headers": {
+   "Content-Type": "application/json"
+  }
  }
 }
