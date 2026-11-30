@@ -7674,8 +7674,12 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
     d->link_hover = 0u;
     d->skel_rows = 0u;
     d->skel_real = 0u;
-    if (d->col_kind != 0u && d->col_kind != (uint32_t)SEL_LIB_ITEM_SOURCE && !d->col_ready) { /* I1396: the page is still loading: placeholder rows in the slots the songs will take (a source page shows drill rows, not songs) */
-        uint32_t want = d->col_kind == (uint32_t)SEL_LIB_ITEM_ARTIST ? d->col_popular : 64u; /* an artist shows its Popular rows only */
+    /* MAC-YOUTUBE-LIST-FLASH: the rows hold names tidied from the keys (a youtube:<id> key is the raw id) until the page's posted
+     * song_briefs read lands with the titles; the songs stay placeholder bars while that read is out, so no frame paints a name that is
+     * replaced a moment later. A read that fails clears brf_want/brf_inflight, so the page then shows the file names, never bars for good. */
+    int brief_wait = d->col_kind != 0u && col_song_rows(d) > 0u && !d->pls_briefed && (d->brf_want || d->brf_inflight);
+    if (brief_wait || (d->col_kind != 0u && d->col_kind != (uint32_t)SEL_LIB_ITEM_SOURCE && !d->col_ready)) { /* I1396: the page is still loading: placeholder rows in the slots the songs will take (a source page shows drill rows, not songs) */
+        uint32_t want = brief_wait ? col_song_rows(d) : d->col_kind == (uint32_t)SEL_LIB_ITEM_ARTIST ? d->col_popular : 64u; /* an artist shows its Popular rows only */
         for (slot = 0; slot < want && pls_row_visible(d, mn, slot); slot++) {
             sel_gui_rect r = pls_row_rect(d, mn, slot);
             if (slot == 0u) {
