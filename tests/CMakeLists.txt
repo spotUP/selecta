@@ -4861,7 +4861,9 @@ set_tests_properties(library-items-small-heap PROPERTIES LABELS m3 TIMEOUT 300 P
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}"
             "-DMP3=${PROJECT_SOURCE_DIR}/tests/m3/stream/sine.mp3" "-DSRV=${SEL_NET_DIR}/upnp_server.py"
             -P "${SEL_NET_DIR}/dlna.cmake")
-  set_tests_properties(dlna PROPERTIES LABELS m3 TIMEOUT 90 PASS_REGULAR_EXPRESSION "dlna_ok")
+  # ~24 serial selecta-cli runs (each pays the full plugin-load start), 2 SSDP waits and 8 fixtures: ~28 s idle, 48 s
+  # beside builds, past 90 s in a parallel ctest (8c4f build 7). The fixture lifetimes in dlna.cmake match this timeout.
+  set_tests_properties(dlna PROPERTIES LABELS m3 TIMEOUT 180 PASS_REGULAR_EXPRESSION "dlna_ok")
 
   # I892e1: CASTV2 session (TLS with a self-signed device certificate, CONNECT, heartbeat, RECEIVER_STATUS).
   add_executable(cast_session_test net/cast_session_test.c)
