@@ -112,6 +112,11 @@ def serve(c):
             with open(port_file + ".requests", "a") as rq:
                 page = [kv.split("=", 1)[1] for kv in target.split("?", 1)[-1].split("&") if kv.startswith("page=")]
                 rq.write("ia_search=1 ia_page=%s\n" % (page[0] if page else "none"))
+                rows = [kv.split("=", 1)[1] for kv in target.split("?", 1)[-1].split("&") if kv.startswith("rows=")]
+                rq.write("ia_rows=%s\n" % (rows[0] if rows else "none"))
+            # MAC-ARCHIVE-SYNC-SLOW: answer as many CC items as asked past 100, like the live index (each costs a metadata GET).
+            want = int(rows[0]) if rows and rows[0].isdigit() else 0
+            docs = docs + [("ia_pad%d" % i, "Pad", "Pad", cc) for i in range(max(0, min(want, 2000) - len(docs)) if want > 100 else 0)]
             body = json.dumps({"responseHeader": {"status": 0}, "response": {"numFound": len(docs), "start": 0, "docs": [
                 dict([("identifier", i), ("title", t), ("creator", [a] if i == "ia_pd" else a)] + ([("licenseurl", l)] if l else []))
                 for i, t, a, l in docs]}}).encode()
