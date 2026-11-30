@@ -681,6 +681,7 @@ typedef struct desk {
     uint32_t side_item_calls; /* I678b: mixed-list reads */
     char side_post_text[64]; /* I1551: the name filter the posted read used (the typed lf_text) */
     uint32_t side_fails; /* MAC-SIDEBAR-FLASH: failed list reads in a row (the rows on screen stayed) */
+    uint32_t side_fail_total; /* failed list reads since start, for the stats dump (side_fails resets on success) */
     uint32_t side_loaded, side_inflight, side_post_mask, side_posts, side_takes, side_flight_frames, side_flight_frames_seen; /* I787: async list read: in flight, its mask, posts, takes, frames drawn while in flight (sentinels) */
     uint32_t side_open_n, side_open_tries; /* I646: the sidebar count a just created playlist brings the list to (0 = none pending), frames waited */
     uint32_t shelf_open;                                   /* I617: the 1-based shelf the Shelf page shows in full, 0 when none */
@@ -11817,7 +11818,7 @@ static const char* library_dump_build(desk* d) {
         o = dump_put(d, o, "srcpaint gen=%u painted=%u\n", (unsigned)d->src_gen, (unsigned)d->src_painted);
         o = dump_put(d, o, "sidelib_async posts=%u takes=%u inflight=%u flight_frames=%u\n", (unsigned)d->side_posts, (unsigned)d->side_takes,
                      (unsigned)d->side_inflight, (unsigned)d->side_flight_frames);
-        o = dump_put(d, o, "sidelib_fails n=%u\n", (unsigned)d->side_fails);
+        o = dump_put(d, o, "sidelib_fails n=%u total=%u\n", (unsigned)d->side_fails, (unsigned)d->side_fail_total);
         o = dump_put(d, o, "briefs_async posts=%u takes=%u inflight=%u\n", (unsigned)d->brf_posts, (unsigned)d->brf_takes, (unsigned)d->brf_inflight);
         o = dump_put(d, o, "sidelib draws=%u rows=%u items=%u opens=%u y=%d max=%d item_calls=%u lib_touch_calls=%u\n", (unsigned)d->side_draws, (unsigned)d->side_rows,
                      (unsigned)d->side_n, (unsigned)d->side_opens, (int)d->side_y_q16, (int)side_lib_max_q16(d), (unsigned)d->side_item_calls,
@@ -15832,6 +15833,7 @@ static int side_lib_take(desk* d) {
     if (took < 0) {
         /* MAC-SIDEBAR-FLASH: a failed read (a busy library during a sync) is not an empty library; the rows on screen stay. A few
          * retries reach the full list after a transient failure; a lasting one stops there instead of a read every frame. */
+        d->side_fail_total++;
         if (d->side_fails++ < SIDE_LIB_RETRIES) d->side_stale = 1u;
         return 0;
     }
