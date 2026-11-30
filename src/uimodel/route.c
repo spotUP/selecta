@@ -55,7 +55,7 @@ const char* sel_route_page_name(uint32_t page) {
 }
 
 const char* sel_route_kind_name(uint32_t kind) {
-    static const char* const n[SEL_LIB_ITEM_KINDS] = {"liked", "recent", "local", "playlist", "album", "artist", "composer", "source", "format", "radio"};
+    static const char* const n[SEL_LIB_ITEM_KINDS] = {"liked", "recent", "local", "playlist", "album", "artist", "composer", "source", "format", "radio", "genre"};
     return kind < (uint32_t)SEL_LIB_ITEM_KINDS ? n[kind] : "";
 }
 
