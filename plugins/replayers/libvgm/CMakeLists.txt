@@ -11,12 +11,15 @@ set(BUILD_VGM2WAV OFF CACHE BOOL "" FORCE)
 set(USE_SANITIZERS OFF CACHE BOOL "" FORCE)
 set(LIBRARY_TYPE "STATIC" CACHE STRING "" FORCE)
 if(SEL_AMIGA)
-  # I1503A: libvgm's utils need zlib (DataLoader gzip); without an m68k zlib the plugin is skipped, not the whole configure.
-  find_package(ZLIB QUIET)
-  if(NOT ZLIB_FOUND)
-    message(WARNING "libvgm: no zlib for the Amiga toolchain, Players/sel_libvgm not built (I1503A)")
-    return()
-  endif()
+  # I1503A / AMIGA-LIBVGM-ZLIB: the toolchain has no libz, so utils' find_package(ZLIB REQUIRED) is answered with the miniz
+  # shim amiga_zlib/zlib.h (gzip-header strip for inflateInit2(0x20|15), failing gz* stubs) over selecta_archive. FindZLIB
+  # skips its own target when ZLIB::ZLIB exists and accepts preset ZLIB_INCLUDE_DIR/ZLIB_LIBRARY without searching.
+  add_library(ZLIB::ZLIB INTERFACE IMPORTED)
+  set_target_properties(ZLIB::ZLIB PROPERTIES
+    INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/amiga_zlib;${PROJECT_SOURCE_DIR}/third_party/miniz"
+    INTERFACE_LINK_LIBRARIES selecta_archive)
+  set(ZLIB_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/amiga_zlib" CACHE PATH "miniz zlib shim (Amiga)" FORCE)
+  set(ZLIB_LIBRARY selecta_archive CACHE STRING "miniz zlib shim (Amiga)" FORCE)
   set(UTIL_THREADING OFF CACHE BOOL "" FORCE) # OSThread/OSMutex/OSSignal (pthread) are unused by emu and player
   set(CMAKE_POSITION_INDEPENDENT_CODE OFF)    # m68k gcc 6.5 ICEs on -fPIC
 else()

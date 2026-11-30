@@ -4016,6 +4016,14 @@ if(NOT SEL_AMIGA)
   target_link_libraries(archive_stream_test PRIVATE selecta_core selecta_shared_archive)
   add_test(NAME archive-stream COMMAND archive_stream_test)
   set_tests_properties(archive-stream PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "archive_stream_ok")
+  # AMIGA-LIBVGM-ZLIB: the Amiga libvgm miniz zlib shim strips gzip headers for inflateInit2(0x20|15); compiled on the host.
+  add_executable(libvgm_amiga_zlib_test libvgm_amiga_zlib_test.c)
+  target_include_directories(libvgm_amiga_zlib_test BEFORE PRIVATE "${PROJECT_SOURCE_DIR}/plugins/replayers/libvgm/amiga_zlib"
+    "${PROJECT_SOURCE_DIR}/third_party/miniz")
+  target_link_libraries(libvgm_amiga_zlib_test PRIVATE selecta_archive)
+  target_compile_options(libvgm_amiga_zlib_test PRIVATE -Wno-unused-function) # miniz.h's static zlib-name wrappers
+  add_test(NAME libvgm-amiga-zlib COMMAND libvgm_amiga_zlib_test)
+  set_tests_properties(libvgm-amiga-zlib PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "libvgm_amiga_zlib_ok")
   # I433a: the AT3 (.aks) importer parses the Arkos Tracker 3 example song into the model; corrupt input fails cleanly.
   add_executable(at3_song_test m3/at3_song_test.c)
   target_link_libraries(at3_song_test PRIVATE selecta_arkos)
