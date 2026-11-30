@@ -31,8 +31,9 @@ static const sel_tag k_hooks_a[] = {{SEL_RP_NAME, (uintptr_t) "Alpha \"quoted\" 
                                     {SEL_RP_EXTENSIONS, (uintptr_t) "aa,ab"},
                                     {SEL_RP_PROBE, (uintptr_t)probe_stub},
                                     {SEL_TAG_END, 0}};
-static const sel_tag k_hooks_b[] = {{SEL_RP_NAME, (uintptr_t) "Beta"},
+static const sel_tag k_hooks_b[] = {{SEL_RP_NAME, (uintptr_t) "Beta Caf\xe9"}, /* Latin-1 byte: must compile */
                                     {SEL_RP_MAX_VOICES, 4},
+                                    {SEL_RP_PRIORITY, (uintptr_t)-10}, /* negative int: must compile */
                                     {SEL_TAG_USER | 1u, 5}, /* plugin-private: the dump must skip it, not fail */
                                     {SEL_TAG_END, 0}};
 static const sel_tag k_desc_a[] = {{SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER},
@@ -77,6 +78,18 @@ int main(void) {
     FILE* f = fopen("manifest_dump_test.c", "w");
     int i;
 
+    { /* every tag id is unique: a shared id gives one tag the other's type (0x50E3 dumped a pointer as text) */
+        uint32_t n, a, b;
+        const sel_tag_info* tab = sel_tag_table(&n);
+        for (a = 0; a < n; a++) {
+            for (b = a + 1; b < n; b++) {
+                if (tab[a].tag == tab[b].tag) {
+                    printf("duplicate tag id 0x%04lx: %s, %s\n", (unsigned long)tab[a].tag, tab[a].name, tab[b].name);
+                    failures++;
+                }
+            }
+        }
+    }
     CHECK(f != NULL);
     if (f == NULL) {
         return 1;

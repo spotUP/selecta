@@ -12,6 +12,8 @@ static void put_str(FILE* out, const char* s) {
             fputc(*s, out);
         } else if (*s == '\n') {
             fputs("\\n", out);
+        } else if ((unsigned char)*s >= 0x80) {
+            fprintf(out, "\\%03o", (unsigned)(unsigned char)*s); /* raw Latin-1 bytes are invalid source text */
         } else {
             fputc(*s, out);
         }
@@ -69,7 +71,11 @@ static int emit_list(FILE* out, const char* name, const sel_tag* list, const cha
             continue;
         }
         if (ty == SEL_TT_INT) {
-            fprintf(out, "    {SEL_%s, %lu},\n", sel_tag_name(t->tag), (unsigned long)t->value);
+            if ((intptr_t)t->value < 0) { /* negative ints (RP_PRIORITY -10) overflow a plain literal */
+                fprintf(out, "    {SEL_%s, (uintptr_t)%ldL},\n", sel_tag_name(t->tag), (long)(intptr_t)t->value);
+            } else {
+                fprintf(out, "    {SEL_%s, %luu},\n", sel_tag_name(t->tag), (unsigned long)t->value);
+            }
         } else if (ty == SEL_TT_STR) {
             if (top && module != NULL && t->tag == SEL_PLUGIN_MODULE) {
                 continue; /* replaced below */
