@@ -12569,9 +12569,10 @@ static uint32_t library_items_match(sel_engine* e, uint32_t kind_mask, uint32_t 
             c.out = o->name;
             c.cap = sizeof o->name;
             (void)sel_source_each(source_name_row, &c);
-            { /* MAC-MIXCLOUD-SIDEBAR-COUNT: a search-only source (Mixcloud, Jamendo) never syncs, so its 0 songs is no count */
+            { /* MAC-MIXCLOUD-SIDEBAR-COUNT: a search-only source (Mixcloud, YouTube) never syncs, so its song count is no catalogue
+               * count. RETEST8-SRC-8C4F: also not when played songs gave it rows (Johan saw "18 songs" on Mixcloud, "997" on YouTube). */
                 const sel_source* s = sel_source_find(rows[i].key);
-                if (o->songs == 0u && s != NULL && s->search != NULL && s->sync == NULL) snprintf(o->sub, sizeof o->sub, "%s", SEL_UIM_SUB_SEARCH_ONLY);
+                if (s != NULL && s->search != NULL && s->sync == NULL) snprintf(o->sub, sizeof o->sub, "%s", SEL_UIM_SUB_SEARCH_ONLY);
             }
         }
         /* I678c: Creator (design section 5): playlists the owner, albums the artist, artists, composers and sources their own name. */

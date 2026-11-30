@@ -7660,6 +7660,8 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
         } else {
             snprintf(count, sizeof count, "%s, %u %s", d->col_sub, (unsigned)d->pls_n, d->pls_n == 1u ? "song" : "songs");
         }
+    } else if (d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE && col_search_only(d)) {
+        snprintf(count, sizeof count, "%s", SEL_UIM_SUB_SEARCH_ONLY); /* RETEST8-SRC-8C4F: played songs are no catalogue count */
     }
     int crumbs = d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE && d->drl_page != 0u; /* I790: a drill page shows its path, no count */
     if (d->col_kind != 0u && !d->col_ready) count[0] = '\0'; /* I910b: the page is still loading: no count, never "0 songs" */
@@ -7853,6 +7855,10 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
     }
     if (d->pls_n == 0u && d->col_kind == 0u) {
         draw_playlist_find(d, mn);
+    }
+    if (d->pls_n == 0u && d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE && d->col_ready && d->drl_page == 0u && !col_search_only(d)) {
+        /* RETEST8-SRC-8C4F (Johan: the Jamendo page showed 0 songs and no hint): a synced source with no rows names the way to fill it */
+        draw_empty_state(d, mn, pls_row_rect(d, mn, 0u).y, "No songs synced yet. Sync this source, or search it from the top bar.");
     }
     d->pls_draws++;
     d->pls_rows = shown;
@@ -11631,6 +11637,7 @@ static const char* library_dump_build(desk* d) {
                              (unsigned)sel_uim_genre_count(sel_engine_state(d->engine)->collection), (int)gb.x, (int)gb.y, (int)gb.w, (int)gb.h);
             }
             o = dump_put(d, o, "collection_tools shown=%d field=%d\n", col_tools_shown(d), col_field_shown(d)); /* I1224, I1229a */
+            o = dump_put(d, o, "collection_head count=[%s] empty=[%s]\n", d->hdr_count, d->empty_text); /* RETEST8-SRC-8C4F */
             if (col_view_shown(d)) { /* I1550-KEYS: the view chooser segments and the tag chip, so a test checks they miss the sort button */
                 sel_gui_rect v = col_style_rect(d, pmn, 0u), tg = col_tag_rect(d, pmn);
                 int32_t vr = v.x + v.w;
