@@ -27,10 +27,7 @@ if(NOT EXISTS "${PROJECT_SOURCE_DIR}/third_party/hippo_native_include/libraries/
   message(WARNING "xmaplay060 replayer not built: third_party/hippo_native_include/libraries/timer_lib.i is missing (AHI SDK headers, not in the repo)")
   return()
 endif()
-if(NOT EXISTS "${PROJECT_SOURCE_DIR}/third_party/hippo_native_include/devices/timer.i")
-  message(WARNING "xmaplay060 replayer not built: third_party/hippo_native_include/devices/timer.i is missing (AHI SDK headers, not in the repo)")
-  return()
-endif()
+# devices/timer.i is a stock NDK header: vasm finds it through the ndk-include -I below, so it is not gated here.
 if(NOT EXISTS "${PROJECT_SOURCE_DIR}/third_party/hippo_native_include/libraries/expansion_lib.i")
   message(WARNING "xmaplay060 replayer not built: third_party/hippo_native_include/libraries/expansion_lib.i is missing (AHI SDK headers, not in the repo)")
   return()
