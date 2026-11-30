@@ -73,6 +73,7 @@ if(NOT panel_out MATCHES "meta_panel panel_loads=[12] meta_panel_rows=0 panel_cl
 endif()
 check_golden(local.txt "${GOLDEN_LOCAL}")
 # I1382a: Escape closes the info panel and the list is back.
+set(KEYS_OPEN "${KEYS}")
 set(KEYS "${KEYS_ESC}")
 run_panel(selecta-test.mod esc.txt)
 file(READ "${WORK}/esc.txt" esc_screen)
@@ -82,7 +83,7 @@ endif()
 # I1388: a rating of the open song re-reads its panel without blanking the shown rows (marks went dark after a click).
 execute_process(
   COMMAND "${SELECTA}" --output null --size 80x25 --start-dir "${CWD}" --db "${db}"
-          --exec "OPEN selecta-test.mod" --exec "RATE 4"
+          --exec "OPEN selecta-test.mod" --exec "RATE 4" --keys "${KEYS_OPEN}"
   WORKING_DIRECTORY "${CWD}" OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "selecta exited ${rc}\nstdout:\n${out}\nstderr:\n${err}")
