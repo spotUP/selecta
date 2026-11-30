@@ -1,7 +1,9 @@
 /* Voice Lanes viz plugin (I1522-LOOK7, TV mockup tools/tv-mockup/index.html drawLanes): a piano roll, one lane per
  * voice (at most 12), each note a rounded bar at its pitch scrolling right to left into a "now" line. The frame carries
- * no future, so the history ends at the now line: the sounding note bright with a glow, past notes dim. A surface under
- * 200 pixels high (the TV Now Playing voice strip) draws the small form: 8 lanes, no labels, no margins. */
+ * no future, so the history ends at the now line, which sits near the right edge (the mockup's 25-30 percent assumes
+ * notes ahead of it; here that left 70 percent of the area empty, 8c4f): the sounding note bright with a glow, past notes
+ * dim. A surface under 200 pixels high or wider than 4:1 (the TV Now Playing voice strip, 1064 x 112 at 1080p, 224 high
+ * on a Retina Mac) draws the small form: 8 lanes, no labels, no margins. */
 #include "viz/surface.h"
 
 #include <stdio.h>
@@ -61,7 +63,7 @@ static uint32_t render(const sel_viz_frame* f, sel_surface* s, const sel_viz_col
         vl_ring[f->seq & (VL_HIST - 1u)].note[v] = v < n ? semitone(f->pitch_q8[v]) : 0u;
         vl_ring[f->seq & (VL_HIST - 1u)].on[v] = v < n ? f->note_on[v] : 0u;
     }
-    full = H >= 200;
+    full = H >= 200 && W < 4 * H;
     if (!full && n > 8u) {
         n = 8u;
     }
@@ -71,7 +73,7 @@ static uint32_t render(const sel_viz_frame* f, sel_surface* s, const sel_viz_col
         lab = pen->text_width(pen->ctx, "Channel 12", 0) + W / 60;
     }
     left = x0 + lab;
-    nowx = W * (full ? 30 : 25) / 100;
+    nowx = W * (full ? 90 : 96) / 100; /* 2.56 s of history spans the area: ~500 px/s at 1080p, the mockup's speed */
     nowx = nowx < left + 16 ? left + 16 : nowx;
     past = pen != NULL ? pen->mix(pen->ctx, c->background, c->primary, 72u) : c->secondary; /* mockup: 0.28 alpha */
     glow = pen != NULL ? pen->mix(pen->ctx, c->background, c->primary, 90u) : c->grid;
