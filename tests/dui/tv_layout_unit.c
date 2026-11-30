@@ -63,6 +63,12 @@ int main(void) {
     CHECK(sel_tv_ease(0u, 700u) == 0 && sel_tv_ease(350u, 700u) == 32768 && sel_tv_ease(700u, 700u) == 65536);
     CHECK(sel_tv_ease(175u, 700u) < 16384 && sel_tv_ease(525u, 700u) > 49152 && sel_tv_ease(9000u, 700u) == 65536);
     CHECK(sel_tv_ease(5u, 0u) == 65536);
+    { /* 8C4F: an empty or NULL path on a YouTube pipe reopen holds the song key, a new path changes it */
+        uint32_t a = sel_tv_song_key(0u, "https://youtu.be/abc");
+        CHECK(a != 0u && sel_tv_song_key(a, NULL) == a && sel_tv_song_key(a, "") == a);
+        CHECK(sel_tv_song_key(a, "https://youtu.be/abc") == a && sel_tv_song_key(a, "https://youtu.be/xyz") != a);
+        CHECK(sel_tv_song_key(0u, NULL) == 0u);
+    }
     { /* I1522 LOOK8: the dither keeps whole levels, splits a half level over the 4x4 cell, and never leaves 0..255 */
         int dx, dy, sum = 0;
         for (dy = 0; dy < 4; dy++) {

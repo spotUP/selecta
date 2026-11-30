@@ -4,6 +4,7 @@
  * (T20, section 8.1), Escape leaves, G shows the grid. No SDK, so a host test covers it (dui-tv-layout). */
 #ifndef SELECTA_DESKTOP_TV_LAYOUT_H
 #define SELECTA_DESKTOP_TV_LAYOUT_H
+#include <stddef.h>
 #include <stdint.h>
 
 #define SEL_TV_FRAME_W 1920
@@ -155,6 +156,19 @@ static inline int sel_tv_key(uint32_t code, int* scene) {
         return SEL_TV_KEY_GRID;
     }
     return SEL_TV_KEY_NONE;
+}
+
+/* 8C4F: FNV-1a song key of the playing path. A NULL or empty path (a YouTube pipe reopening drops song.path for a
+ * frame) is the same song, so the previous key holds; otherwise every reopen restarts the toast and the enter. */
+static inline uint32_t sel_tv_song_key(uint32_t prev, const char* path) {
+    uint32_t key = 2166136261u;
+    if (path == NULL || path[0] == '\0') {
+        return prev;
+    }
+    for (; *path != '\0'; path++) {
+        key = (key ^ (uint8_t)*path) * 16777619u;
+    }
+    return key;
 }
 
 #endif
