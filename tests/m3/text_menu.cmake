@@ -12,10 +12,13 @@ if(NOT rc EQUAL 0)
   message(FATAL_ERROR "seed scan exited ${rc}\n${o}\n${e}")
 endif()
 
+# 8c4f: a logged-out vote opens the login and sends nothing, local songs too; these checks rate, so the run is logged in.
+file(WRITE "${WORK}/cfg/devilbox.token" "test-token\n")
+file(WRITE "${WORK}/cfg/devilbox.user" "tester\n")
 function(run tag keys)
   file(COPY_FILE "${WORK}/seed.db" "${WORK}/${tag}.db")
   execute_process(
-    COMMAND "${SELECTA}" --output null --size 100x30 --start-dir "${WORK}" --db "${WORK}/${tag}.db"
+    COMMAND "${SELECTA}" --output null --size 100x30 --start-dir "${WORK}" --config-dir "${WORK}/cfg" --db "${WORK}/${tag}.db"
             --keys "${keys}" --screen-dump "${WORK}/${tag}.txt"
     OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
   if(NOT rc EQUAL 0)

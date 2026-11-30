@@ -1421,6 +1421,11 @@ static int32_t rate_marks_hot(const desk* d, const sel_gui_rect r[5]) {
     return -1;
 }
 
+/* 8c4f: 1 when a vote on key needs a login first; every vote path (marks, song menu Rate, row Like) asks here. */
+static int vote_locked(desk* d, const char* key) {
+    return key != NULL && d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, key);
+}
+
 /* locked: the song needs a login to vote (sel_engine_account_wanted); the marks draw disabled, with no stored fill and no
  * hover preview, so they never look usable while a click only opens the login (8c4f). */
 static void rate_marks_draw(desk* d, const sel_gui_rect r[5], int32_t rating, int locked) {
@@ -1453,7 +1458,7 @@ static uint32_t rate_marks_hit(const sel_gui_rect r[5], int32_t x, int32_t y) {
  * without selecting or playing the row (rate_row_pointer). slot, when not NULL, is the page's copy of the rating, set at once on a click. */
 static void rate_row_draw(desk* d, int32_t x, int32_t cy, const char* key, uint32_t stars, uint8_t* slot) {
     sel_gui_rect r[5];
-    int locked = key != NULL && d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, key);
+    int locked = vote_locked(d, key);
     rate_marks_layout(d, x, cy, r);
     rate_marks_draw(d, r, (int32_t)stars, locked);
     if (d->rate_n < sizeof d->rate_rows / sizeof d->rate_rows[0] && key != NULL) {
@@ -4625,6 +4630,12 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
             if (!in_rect(song_menu_item_rect(d, k), ev->x, ev->y)) {
                 continue;
             }
+            if (d->sm_step == 0 && k == song_menu_rate_k(d) && vote_locked(d, d->sm_ref.path)) { /* 8c4f: logged out, Rate opens the login */
+                d->sm_open = 0;
+                d->rate_login_opens++;
+                acct_open(d, "Log in to vote.");
+                return 1;
+            }
             if (d->sm_step == 0 && k == song_menu_rate_k(d)) { /* I1388L: Rate opens the stars step */
                 d->sm_step = 7;
                 keep = 1;
@@ -4778,6 +4789,9 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
                 desk_play_ref(d, &ref);
                 d->row_plays++;
                 song_toast(d, "Playing", ref.path);
+            } else if (k == ROW_ACT_LIKE && vote_locked(d, ref.path)) { /* 8c4f: logged out, Like opens the login; no RATE */
+                d->rate_login_opens++;
+                acct_open(d, "Log in to vote.");
             } else if (k == ROW_ACT_LIKE) { /* I1432: Like is a 5 star rating, the song menu's Rate step at 5 */
                 desk_send_path(d, "RATE 5", ref.path);
                 for (uint32_t ri = 0; ri < d->rate_n; ri++) {
@@ -17048,7 +17062,7 @@ static void draw_nowplaying(desk* d) {
     if (st->song.path != NULL) { /* MAC-RATING-PANEL-CLICK: no song in the panel, nothing to like or rate: no dead marks */
         sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_HEART, d->np_like, ic, row_ink(d, d->np_like, liked ? accent : muted));
         rate_marks_layout(d, pn.x + sp + ic + lpx(d, 12), y + ic / 2, d->np_rate);
-        d->np_rate_locked = d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, st->song.path);
+        d->np_rate_locked = vote_locked(d, st->song.path);
         rate_marks_draw(d, d->np_rate, rating, d->np_rate_locked); /* I1388: hovering mark N previews the rating N */
         if (d->np_rate_locked) { /* 8c4f: say why the marks are off */
             int32_t hx = d->np_rate[4].x + d->np_rate[4].w + lpx(d, 8);
@@ -19378,7 +19392,7 @@ static int rate_click(desk* d, const sel_gui_input* ev, const char* key, uint32_
     if (ev->clicks >= 2u) { /* I1388L: a double click arrives as two clicks; the second must not toggle the first's rating off, nor play the row */
         return 1;
     }
-    if (d->acct_user[0] == '\0' && sel_engine_account_wanted(d->engine, key)) {
+    if (vote_locked(d, key)) {
         d->rate_login_opens++;
         acct_open(d, "Log in to vote."); /* 8c4f: logged out, a vote opens the login at once; no RATE, no optimistic star */
         return 1;
