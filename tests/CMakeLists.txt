@@ -4192,10 +4192,10 @@ target_link_libraries(library_items_small_heap_test PRIVATE selecta_library sele
 add_test(NAME library-items-small-heap COMMAND library_items_small_heap_test)
 set_tests_properties(library-items-small-heap PROPERTIES LABELS m3 TIMEOUT 300 PASS_REGULAR_EXPRESSION "library_items_small_heap_ok")
   # I1392d: the Genres list kind: 3 genres, counts and order, the genre collection, the songs_genre group-by.
-  add_executable(library_items_test library_items_test.c)
-  target_include_directories(library_items_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
-  target_link_libraries(library_items_test PRIVATE selecta_library selecta_core)
-  add_test(NAME library-items COMMAND library_items_test)
+  add_executable(library_items_genre_test library_items_test.c)
+  target_include_directories(library_items_genre_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(library_items_genre_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-items COMMAND library_items_genre_test)
   set_tests_properties(library-items PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_items_ok")
   # I687: an album without an embedded cover still gets its albums row (trigger + migration backfill) and reaches the Albums list.
   add_executable(library_album_rows_test library_album_rows_test.c)
