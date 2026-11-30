@@ -16,6 +16,7 @@
 #define LIST_LEN 2048u
 
 #define SEEK_DISCARD_FRAMES 1024u
+#define VIZ_VOICES 32u /* SEL_VIZ_MAX_VOICES; the engine caps max_voices to it */
 
 typedef struct openmpt_state {
     const sel_host* host;
@@ -30,6 +31,8 @@ typedef struct openmpt_state {
     char format[META_LEN];
     char message[MESSAGE_LEN];
     sel_tag meta[14];
+    int32_t viz_pat, viz_row;     /* row the note lanes last read (8c4f) */
+    uint32_t viz_pitch[VIZ_VOICES]; /* Hz 24.8 of each channel's last note, 0 = none */
     int16_t discard[SEEK_DISCARD_FRAMES * 2]; /* seek lead-in, allocated with the state */
 } openmpt_state;
 
@@ -110,6 +113,9 @@ static int rp_start(void* state, uint32_t subsong, uint32_t rate, const sel_voic
     }
     openmpt_module_set_repeat_count(s->mod, 0); /* play once, then report the end */
     s->rate = rate;
+    s->viz_pat = -1;
+    s->viz_row = -1;
+    memset(s->viz_pitch, 0, sizeof s->viz_pitch);
     return 1;
 }
 
@@ -140,6 +146,38 @@ static int rp_sample_get(void* state, uint32_t n, sel_rp_sample* out) {
 static uint32_t rp_render(void* state, int16_t* out, uint32_t frames) {
     openmpt_state* s = (openmpt_state*)state;
     return (uint32_t)openmpt_module_read_interleaved_stereo(s->mod, (int32_t)s->rate, frames, out);
+}
+
+/* RP_VIZ_NOTES (8c4f): libopenmpt mixes itself, so the note lanes read the pattern note under the play cursor
+ * per channel. Note n (1..120, 1 = C-0) gives Hz from the C-0 octave in 24.8, shifted up an octave per 12. A
+ * channel shows its note while libopenmpt says it still sounds; note-off/cut (>= 253) clears it. */
+static uint32_t rp_viz_notes(void* state, uint32_t* pitch_q8, uint8_t* note_on, uint32_t max_voices) {
+    static const uint32_t c0_q8[12] = {4186, 4434, 4698, 4978, 5274, 5588, 5920, 6272, 6645, 7040, 7459, 7902};
+    openmpt_state* s = (openmpt_state*)state;
+    int32_t pat = openmpt_module_get_current_pattern(s->mod);
+    int32_t row = openmpt_module_get_current_row(s->mod);
+    int32_t nch = openmpt_module_get_num_channels(s->mod);
+    int fresh = pat != s->viz_pat || row != s->viz_row;
+    uint32_t n = nch > 0 ? (uint32_t)nch : 0u, ch;
+    if (n > max_voices) n = max_voices;
+    if (n > VIZ_VOICES) n = VIZ_VOICES;
+    s->viz_pat = pat;
+    s->viz_row = row;
+    for (ch = 0; ch < n; ch++) {
+        note_on[ch] = 0;
+        if (fresh && pat >= 0) {
+            uint8_t note = openmpt_module_get_pattern_row_channel_command(s->mod, pat, row, (int32_t)ch,
+                                                                           OPENMPT_MODULE_COMMAND_NOTE);
+            if (note >= 1u && note <= 120u) {
+                s->viz_pitch[ch] = c0_q8[(note - 1u) % 12u] << ((note - 1u) / 12u);
+                note_on[ch] = 1;
+            } else if (note >= 253u) {
+                s->viz_pitch[ch] = 0;
+            }
+        }
+        pitch_q8[ch] = openmpt_module_get_current_channel_vu_mono(s->mod, (int32_t)ch) > 0.0005f ? s->viz_pitch[ch] : 0u;
+    }
+    return n;
 }
 
 /* libopenmpt's set_position_seconds snaps UP to the next row boundary, so the
@@ -365,7 +403,7 @@ static size_t rp_strings(const uint8_t* data, size_t size, char* buf, size_t buf
 
 /* Filled at run time: a function pointer cast to an integer is not a
  * constant expression in C99. */
-static sel_tag g_hooks[22];
+static sel_tag g_hooks[23];
 static sel_tag g_desc[5];
 /* SEL_RP_CONFIG list: one entry per option, value = the host config key. */
 static sel_tag g_config[2];
@@ -422,7 +460,8 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     set(&g_hooks[18], SEL_RP_NEEDS_FLOAT, 1);
     set(&g_hooks[19], SEL_RP_CONFIG, (uintptr_t)g_config);
     set(&g_hooks[20], SEL_RP_STRINGS, SEL_TAG_FN(rp_strings));
-    set(&g_hooks[21], SEL_TAG_END, 0);
+    set(&g_hooks[21], SEL_RP_VIZ_NOTES, SEL_TAG_FN(rp_viz_notes));
+    set(&g_hooks[22], SEL_TAG_END, 0);
     set(&g_config[0], SEL_TAG_USER, (uintptr_t)k_cfg_filter);
     set(&g_config[1], SEL_TAG_END, 0);
 

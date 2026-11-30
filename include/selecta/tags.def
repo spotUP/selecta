@@ -116,6 +116,9 @@ SEL_TAG(RP, NEEDS_FPU,        0x102D, INT)
  * "ahi". A value of 68020 or more = needs AHI unless the CPU is at or above that value (xmaplay060 mixes in Paula
  * on a 68060 without AHI). A machine with no audio list is not filtered. */
 SEL_TAG(RP, NEEDS_AHI,        0x1030, INT)
+/* 8c4f: VIZ_NOTES, optional RENDER-kind hook (sel_rp_viz_notes_fn): per-voice notes for the note visualisers,
+ * since a RENDER slot has no engine mixer to tap. */
+SEL_TAG(RP, VIZ_NOTES,        0x1031, PTR)
 /* I1314: SCAN_META, optional manifest hook (sel_rp_scan_meta_fn): the library scan's metadata for a file the
  * manifest's own probe claimed as YES, without loading or opening the module. Returns SEL_META_* tags (the same
  * list RP_METADATA gives) or NULL = "cannot say without the module", and the scan then resolves and opens as before.

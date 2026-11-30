@@ -156,6 +156,10 @@ typedef void (*sel_rp_hw_length_fn)(void* state, uint32_t ms);
  * int16 samples (the newest samples last, the rest zero). Returns the voices filled (0..max_voices), 0 when the replayer
  * has no wave to show (the scope then keeps its empty state). */
 typedef uint32_t (*sel_rp_viz_voices_fn)(void* state, int16_t* out, uint32_t stride, uint32_t max_voices);
+/* RP_VIZ_NOTES (8c4f): optional, RENDER kind. The engine calls it on the audio thread once per 20 ms visualisation block
+ * while playing, with room for `max_voices` entries: pitch_q8 = Hz in 24.8 (0 = voice silent), note_on = 1 when a note
+ * started since the last call. Returns the voices filled (0..max_voices); the note lanes draw that many. */
+typedef uint32_t (*sel_rp_viz_notes_fn)(void* state, uint32_t* pitch_q8, uint8_t* note_on, uint32_t max_voices);
 /* RP_VIZ_SID (I434j): optional, HW kind (I1226: RENDER kind too, the libsidplayfp adapter answers it). SID register mirror for the register scope. The engine calls it on the audio
  * thread once per 20 ms visualisation block while playing, with room for `max_chips` rows of SEL_VIZ_SID_REGS bytes in
  * `regs` and 3 envelope levels per chip in `env`. Returns the chips filled (0..max_chips), 0 when there is no mirror. */

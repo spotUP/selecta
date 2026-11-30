@@ -1707,6 +1707,13 @@ if(NOT SEL_AMIGA)
       "-DEXPECTED=${CMAKE_CURRENT_SOURCE_DIR}/m13/viz.expected"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m13/viz_check.cmake")
 endif()
+# 8c4f: Voice Lanes note feed from a RENDER-kind replayer (libopenmpt has no engine mixer to tap).
+if(NOT SEL_AMIGA)
+  add_test(NAME viz-lanes-render
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DMOD=${SEL_MKMOD}"
+      "-DDUMP=${CMAKE_CURRENT_BINARY_DIR}/viz/viz-lanes.txt"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/m13/viz_lanes_render.cmake")
+endif()
 
 # T41 (rows I88, I89): RP_TRACKER_INFO and RP_TRACKER_CELLS, nuade and openmpt.
 if(NOT SEL_AMIGA)
