@@ -147,6 +147,9 @@ if(NOT s12500_hash STREQUAL want)
   message(FATAL_ERROR "nowplaying hash ${s12500_hash} differs from golden ${want} (${gfile})")
 endif()
 
+# 8c4f: a logged-out vote opens the login and sends nothing, local songs too; these checks rate, so the run is logged in.
+file(WRITE "${WORK}/cfg/devilbox.token" "test-token\n")
+file(WRITE "${WORK}/cfg/devilbox.user" "tester\n")
 function(np_rate_run tag input)
   set(view home)
   if(ARGC GREATER 2)

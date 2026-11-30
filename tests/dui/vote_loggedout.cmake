@@ -1,5 +1,5 @@
 # 8c4f dui-vote-loggedout: logged out, the rating marks of a DEViLBOX-shared song (modland) draw disabled and a click on
-# them opens the login at once. No RATE is sent, so no rating is stored or drawn and the rate click count stays 0.
+# them opens the login at once; a local file's marks lock too (8c4f live fail). No RATE is sent, so no rating is stored or drawn and the rate click count stays 0.
 # dui_run gives each run a fresh config dir, so the app starts logged out. -DSELECTA -DSONGS -DWORK
 include("${CMAKE_CURRENT_LIST_DIR}/dui_run.cmake")
 set(args --ui desktop --backend mem --view songs --canvas 1280x800 --clock fixed --stats
@@ -27,5 +27,16 @@ if(NOT CMAKE_MATCH_1 STREQUAL "1" OR NOT CMAKE_MATCH_2 STREQUAL "0" OR NOT CMAKE
 endif()
 if(NOT o MATCHES "account user= open=1 ")
   message(FATAL_ERROR "8c4f the click on a locked mark did not open the account dialog\n${o}")
+endif()
+# 8c4f live fail: Johan voted logged out on a local mp3; the lock covered DEViLBOX-shared (remote) songs only. A local file
+# must lock the same way.
+configure_file("${SONGS}/selecta-test.mod" "${WORK}/local.mod" COPYONLY)
+dui_run(o --ui desktop --backend mem --view songs --canvas 1280x800 --clock fixed --stats --exec "QUEUE_ADD ${WORK}/local.mod"
+        --input "${WORK}/vote-0.txt")
+if(NOT o MATCHES "${row}")
+  message(FATAL_ERROR "8c4f no raterow line for the queued local song\n${o}")
+endif()
+if(NOT CMAKE_MATCH_1 STREQUAL "1")
+  message(FATAL_ERROR "8c4f logged out, a local song's marks must be locked too (locked=${CMAKE_MATCH_1})\n${o}")
 endif()
 message(STATUS "vote_loggedout_ok")

@@ -461,7 +461,7 @@ int sel_engine_scan_busy(const sel_engine* e);
 int sel_engine_cover_fetching(const sel_engine* e);
 /* I1469: account log in / create account on a worker (the UI never waits on the network). post: 0 while one runs.
  * take: 1 once the result is in (ok, and the server's error text). user: the logged-in name, 0 when logged out.
- * wanted: 1 when key is a DEViLBOX-shared song and no one is logged in (a rating there needs a login). */
+ * wanted: 1 when no one is logged in: every vote needs a login, local songs too (8c4f). */
 int sel_engine_account_post(sel_engine* e, int signup, const char* user, const char* password);
 int sel_engine_account_take(sel_engine* e, int* ok, char* error, size_t cap);
 int sel_engine_account_user(sel_engine* e, char* out, size_t cap);

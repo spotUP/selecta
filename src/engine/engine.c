@@ -15807,15 +15807,12 @@ void sel_engine_account_logout(sel_engine* e) {
 }
 
 int sel_engine_account_wanted(sel_engine* e, const char* key) {
-    char source[64];
-    const char* path = NULL;
     (void)e;
     if (key == NULL || key[0] == '\0') {
         return 0;
     }
-    if (!sel_devilbox_item(key, source, sizeof source, &path)) {
-        return 0; /* local songs keep local ratings logged out (design 8) */
-    }
+    /* 8c4f live fail: every song locks logged out, local files too. Johan 2026-11-30 overrides design 8's "local ratings stay
+     * logged out": he voted on a local mp3 while logged out, the modland-only check let it through. */
     int t = __atomic_load_n(&g_acct_token, __ATOMIC_ACQUIRE);
     if (t < 0) {
         t = sel_devilbox_has_token() ? 1 : 0; /* no Touch ID here (I1470); read once, then cached */
