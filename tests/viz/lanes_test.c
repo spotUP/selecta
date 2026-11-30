@@ -82,10 +82,27 @@ static int min_y(const shot* t, int x0, int x1, int y0, int y1, uint8_t v) {
     return -1;
 }
 
+/* The x extent of the note pixels (bright or dim) against the surface width: at least 60 percent. */
+static void span_check(const shot* t) {
+    int x, y, lo = -1, hi = -1;
+    for (y = 0; y < (int)t->s.h; y++) {
+        for (x = 0; x < (int)t->s.w; x++) {
+            if (at(t, x, y) == PRIMARY || at(t, x, y) == SECONDARY) {
+                lo = lo < 0 || x < lo ? x : lo;
+                hi = x > hi ? x : hi;
+            }
+        }
+    }
+    printf("lanes %ux%u: dots x=%d..%d, span %d%% of width\n", (unsigned)t->s.w, (unsigned)t->s.h, lo, hi,
+           lo < 0 ? 0 : (hi - lo + 1) * 100 / (int)t->s.w);
+    CHECK(lo >= 0 && (hi - lo + 1) * 10 >= (int)t->s.w * 6, "%ux%u: notes span %d..%d, under 60%% of the width",
+          (unsigned)t->s.w, (unsigned)t->s.h, lo, hi);
+}
+
 int main(void) {
     const sel_tag* d = sel_plugin_entry(1u);
     sel_viz_frame* f = calloc(1, sizeof *f);
-    shot full, small;
+    shot full, small, retina;
     uint32_t seq, prims = 0;
     int yp, ys;
     shot_make(&full, 640u, 240u);
@@ -102,25 +119,41 @@ int main(void) {
         f->note_on[1] = seq == 1u;
         prims = draw(f, &full);
     }
-    /* Full form, no pen: top 20, left 32, now line at x 192, lanes 100 high. A5 runs x 167..190, A4 x 142..165. */
+    /* Full form, no pen: top 20, left 32, now line at x 576 (90 percent), lanes 100 high, 4.25 px a block. A5 runs
+     * x 491..573, A4 x 406..488 (its right end under the sounding note's glow). */
     CHECK(prims >= 5u, "prims %u", prims);
-    CHECK(at(&full, 191, 60) == ACCENT && at(&full, 192, 60) == ACCENT, "now line");
-    CHECK(count_in(&full, 168, 20, 190, 119, PRIMARY) > 0u, "sounding note bright");
-    CHECK(count_in(&full, 143, 20, 164, 119, SECONDARY) > 0u, "past note dim");
-    CHECK(count_in(&full, 143, 20, 164, 119, PRIMARY) == 0u, "past note not bright");
-    CHECK(count_in(&full, 194, 20, 640, 118, BG) == (640u - 194u) * 98u, "nothing right of the now line");
-    yp = min_y(&full, 168, 190, 20, 119, PRIMARY);
-    ys = min_y(&full, 143, 164, 20, 119, SECONDARY);
+    CHECK(at(&full, 575, 60) == ACCENT && at(&full, 576, 60) == ACCENT, "now line");
+    CHECK(count_in(&full, 492, 20, 573, 119, PRIMARY) > 0u, "sounding note bright");
+    CHECK(count_in(&full, 407, 20, 475, 119, SECONDARY) > 0u, "past note dim");
+    CHECK(count_in(&full, 407, 20, 488, 119, PRIMARY) == 0u, "past note not bright");
+    CHECK(count_in(&full, 578, 20, 640, 118, BG) == (640u - 578u) * 98u, "nothing right of the now line");
+    yp = min_y(&full, 492, 573, 20, 119, PRIMARY);
+    ys = min_y(&full, 407, 475, 20, 119, SECONDARY);
     CHECK(yp >= 0 && ys >= 0 && yp < ys, "higher pitch draws higher (%d < %d)", yp, ys);
-    CHECK(count_in(&full, 168, 121, 190, 220, PRIMARY) > 0u, "lane 1 sounding note");
+    CHECK(count_in(&full, 492, 121, 573, 220, PRIMARY) > 0u, "lane 1 sounding note");
     CHECK(at(&full, 100, 119) == GRID, "lane divider");
-    /* Small form (TV voice strip): no margins, now line at a quarter of the width. */
+    /* Small form (TV voice strip): no margins, now line at 96 percent of the width. */
     f->seq = 41u;
     prims = draw(f, &small);
     CHECK(prims >= 3u, "small prims %u", prims);
-    CHECK(at(&small, 266, 30) == ACCENT, "small now line");
-    CHECK(count_in(&small, 240, 0, 265, 56, PRIMARY) > 0u, "small sounding note");
-    CHECK(count_in(&small, 268, 0, 1064, 112, ACCENT) == 0u, "small: nothing right of the now line");
+    CHECK(at(&small, 1021, 30) == ACCENT, "small now line");
+    CHECK(count_in(&small, 860, 0, 1015, 56, PRIMARY) > 0u, "small sounding note");
+    CHECK(count_in(&small, 1022, 0, 1064, 112, PRIMARY) + count_in(&small, 1022, 0, 1064, 112, SECONDARY) == 0u,
+          "small: nothing right of the now line");
+    /* 8c4f (Johan: "tiny and compressed in the left side of the area"): with a full history the notes fill the strip,
+     * at 1080p (1064 x 112) and on a Retina Mac (2128 x 224, still the small form: no labels, now line at 96 percent). */
+    for (seq = 42u; seq <= 42u + VL_HIST; seq++) { /* a new note every 8 blocks, the whole history */
+        f->seq = seq;
+        f->pitch_q8[0] = (220u + (seq & 0x38u) * 8u) << 8;
+        f->note_on[0] = (seq & 7u) == 0u;
+        (void)draw(f, &small);
+    }
+    span_check(&small);
+    shot_make(&retina, 2128u, 224u);
+    (void)draw(f, &retina);
+    CHECK(at(&retina, 2042, 100) == ACCENT && at(&retina, 2041, 100) != ACCENT, "retina strip: small-form now line");
+    span_check(&retina);
+    free(retina.px);
     free(f);
     free(full.px);
     free(small.px);
