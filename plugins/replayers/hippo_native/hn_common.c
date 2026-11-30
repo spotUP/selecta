@@ -472,6 +472,7 @@ const sel_tag* hn_entry(const hn_desc* d, uint32_t host_api) {
     set(&g_hooks[n++], SEL_RP_HW_RELEASE, SEL_TAG_FN(h_release));
     set(&g_hooks[n++], SEL_RP_HW_POLL, SEL_TAG_FN(h_poll));
     set(&g_hooks[n++], SEL_RP_METADATA, SEL_TAG_FN(h_metadata));
+    set(&g_hooks[n++], SEL_RP_KIND, SEL_RP_KIND_HW);
     set(&g_hooks[n], SEL_TAG_END, 0);
     set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);
     set(&g_desc[1], SEL_PLUGIN_ID, (uintptr_t)d->id);
