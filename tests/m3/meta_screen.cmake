@@ -64,8 +64,12 @@ endif()
 check_golden(full.txt "${GOLDEN}")
 
 run_panel(selecta-test-mk.mod local.txt)
-if(NOT panel_out MATCHES "meta_panel panel_loads=1 meta_panel_rows=0")
-  message(FATAL_ERROR "local song: want 'meta_panel panel_loads=1 meta_panel_rows=0' in:\n${panel_out}")
+# The seed blanks this song's year, so the open writes its replayer metadata (meta fill rc 2) and panel_reload asks for
+# a re-read. Before I1388 that wrote panel_state = NULL, which dropped the in-flight first answer unpublished (2 reads,
+# panel_loads=1); since I1388 both answers publish (same 2 reads, panel_loads=2), or 1 when the fill lands before the
+# first post. The shown rows must still be blanked only once.
+if(NOT panel_out MATCHES "meta_panel panel_loads=[12] meta_panel_rows=0 panel_clears=1\n")
+  message(FATAL_ERROR "local song: want 'meta_panel panel_loads=1|2 meta_panel_rows=0 panel_clears=1' in:\n${panel_out}")
 endif()
 check_golden(local.txt "${GOLDEN_LOCAL}")
 # I1382a: Escape closes the info panel and the list is back.
