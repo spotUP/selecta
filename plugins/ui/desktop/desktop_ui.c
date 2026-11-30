@@ -387,6 +387,7 @@ typedef struct desk {
     uint32_t* qf_slot;       /* Queue filter: layout slot of entry i, QF_HIDDEN when the filter hides it; valid while qf_key matches */
     uint32_t qf_cap, qf_key, qf_shown, qf_on;
     uint32_t* pls_ord;       /* I678e: the shown songs as indices into pls_off: the search filter, then the sort */
+    char col_genre[64]; /* I1392h: the genre filter chip's active genre, empty for none */
     char col_tag[64]; /* I1440n2: the DeepSID tag filter chip's active tag, empty for none */
     uint32_t pls_vn, col_sort, col_color, col_top; /* shown songs, sort (SEL_COLL_SORT_CUSTOM, _TITLE or _RATING), header cover colour and the band's top colour */
     int col_cover;           /* 1 when col_color came from the first song's cover */
@@ -3715,6 +3716,7 @@ static sel_gui_rect add_btn_rect(desk* d, sel_gui_rect row);
 static int add_mode(const desk* d);
 static int pl_send(desk* d, const char* line);
 static void col_tag_set(desk* d, const char* tag);
+static void col_genre_set(desk* d, const char* genre);
 
 /* The Queue page Scope button opens the same menu with the three scope choices (I258); a pick sends SCOPE <name>. */
 static void scope_menu_open(desk* d, int32_t x, int32_t y) {
@@ -6510,6 +6512,17 @@ static void col_tag_set(desk* d, const char* tag) {
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;
 }
 
+/* I1392h: the genre filter, sent like the tag filter; the chip cycles All, then each genre of the page. */
+static void col_genre_set(desk* d, const char* genre) {
+    char line[128];
+    snprintf(d->col_genre, sizeof d->col_genre, "%s", genre);
+    sel_uim_genre_line(d->col_genre, line, sizeof line);
+    desk_send(d, line);
+    d->pls_scroll = 0u;
+    d->repaint = 1;
+    d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+}
+
 static void col_changed(desk* d) {
     /* drl_page is 0 while a filtered page loads, so the test reads the path and the filter text, which survive the reload */
     if (d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE && drl_engine_find(d) && strcmp(d->drl_q, d->col_q) != 0 &&
@@ -6547,6 +6560,7 @@ static void pls_open(desk* d, uint32_t id, const char* name) {
     d->col_sort = 0u; /* I678e: a collection opens in its own order, unfiltered */
     d->col_cur = 0u;  /* I1388L-VIEW: the view style is kept, the selected tile starts at the first song */
     d->col_tag[0] = '\0';
+    d->col_genre[0] = '\0';
     d->col_qlen = 0u;
     d->col_q[0] = '\0';
     d->drl_q[0] = '\0';
@@ -6668,6 +6682,18 @@ static int col_tag_shown(const desk* d) {
     return d->col_tag[0] != '\0' || (pg != NULL && pg->tags[0] != '\0');
 }
 
+/* I1392h: the Genre chip sits right of the Tag chip (or the Sort button without one); shown when the page has a song with a genre or a
+ * genre is active, never on the genre page itself (it would be a no-op). */
+static sel_gui_rect col_genre_rect(desk* d, sel_gui_rect mn) {
+    sel_gui_rect s = col_tag_shown(d) ? col_tag_rect(d, mn) : col_sort_rect(d, mn);
+    return rect_of(s.x + s.w + lpx(d, QUEUE_BTN_GAP), s.y, s.w, s.h);
+}
+
+static int col_genre_shown(const desk* d) {
+    const sel_collection_page* pg = sel_engine_state(d->engine)->collection;
+    return d->col_kind != (uint32_t)SEL_LIB_ITEM_GENRE && (d->col_genre[0] != '\0' || (pg != NULL && pg->genres[0] != '\0'));
+}
+
 /* I1388L-VIEW: the List / Grid / Cover Flow chooser on a song collection's action row. VIEWSW-D4F7: a source page has it only on a
  * drill level that lists songs (SEL_DRILL_PAGE_SONGS); its root and group levels list categories, so they keep the plain list.
  * The chooser is the Library's; the style is the page's own, kept while other collections open. */
@@ -6686,7 +6712,7 @@ static uint32_t col_view_selected(const desk* d) {
 
 static sel_gui_rect col_find_rect(desk* d, sel_gui_rect mn);
 static sel_gui_rect col_style_rect(desk* d, sel_gui_rect mn, uint32_t i) {
-    sel_gui_rect s = col_tag_shown(d) ? col_tag_rect(d, mn) : col_sort_rect(d, mn);
+    sel_gui_rect s = col_genre_shown(d) ? col_genre_rect(d, mn) : col_tag_shown(d) ? col_tag_rect(d, mn) : col_sort_rect(d, mn);
     int32_t left = s.x + s.w + lpx(d, LIB_STYLE_TAB_GAP), right = mn.x + mn.w - lpx(d, HOME_MARGIN);
     if (right - lib_style_icons_w(d) >= left) return page_style_rect(d, left, right, s.y, s.h, i);
     /* I1550-KEYS: no room right of Sort (or the tag chip) even as icons: move up to the Back row, left of the find field,
@@ -7653,6 +7679,12 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
             sel_uim_tagchip_label(d->col_tag, tl, sizeof tl);
             draw_button(d, col_tag_rect(d, mn), on ? accent : surf, tl, 13, on ? ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]) : text);
         }
+        if (col_genre_shown(d)) { /* I1392h: the active genre fills the chip with the accent */
+            char gl[96];
+            int on = d->col_genre[0] != '\0';
+            sel_uim_genrechip_label(d->col_genre, gl, sizeof gl);
+            draw_button(d, col_genre_rect(d, mn), on ? accent : surf, gl, 13, on ? ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]) : text);
+        }
         if (col_view_shown(d)) { /* I1388L-VIEW */
             sel_gui_rect vr[LIB_STYLES];
             uint32_t vi;
@@ -7995,6 +8027,15 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
             d->menu_x = tb.x;
             d->menu_y = tb.y + tb.h;
             d->menus++;
+            draw_home(d);
+            return 1;
+        }
+        if (col_genre_shown(d) && in_rect(col_genre_rect(d, mn), ev->x, ev->y)) { /* I1392h: a click moves to the next genre, after the last back to All */
+            char next[64];
+            sel_uim_genre_next(sel_engine_state(d->engine)->collection, d->col_genre, next, sizeof next);
+            d->col_search = 0;
+            d->pl_edit = 0;
+            col_genre_set(d, next);
             draw_home(d);
             return 1;
         }
@@ -11554,6 +11595,13 @@ static const char* library_dump_build(desk* d) {
                          d->col_tag, (unsigned)d->col_sort, d->col_q, (unsigned)d->pls_vn, (unsigned)d->pls_n, d->col_search, (int)cs.x, (int)cs.y, (int)cs.w, (int)cs.h,
                          (int)cf.x, (int)cf.y, (int)cf.w, (int)cf.h, (int)pls_cover_rect(d, pmn).w, (unsigned)d->col_flat_draws,
                          (unsigned)cst.collection_views, (unsigned)cst.collection_orders, (unsigned)d->col_eshown);
+            { /* I1392h: the Genre chip, for dui-collection-genre */
+                sel_gui_rect gb = col_genre_rect(d, pmn);
+                char gl[96];
+                sel_uim_genrechip_label(d->col_genre, gl, sizeof gl);
+                o = dump_put(d, o, "collection_genre shown=%d label=[%s] choices=%u genrebtn=%d,%d,%d,%d\n", col_genre_shown(d), gl,
+                             (unsigned)sel_uim_genre_count(sel_engine_state(d->engine)->collection), (int)gb.x, (int)gb.y, (int)gb.w, (int)gb.h);
+            }
             o = dump_put(d, o, "collection_tools shown=%d field=%d\n", col_tools_shown(d), col_field_shown(d)); /* I1224, I1229a */
             if (col_view_shown(d)) { /* I1550-KEYS: the view chooser segments and the tag chip, so a test checks they miss the sort button */
                 sel_gui_rect v = col_style_rect(d, pmn, 0u), tg = col_tag_rect(d, pmn);

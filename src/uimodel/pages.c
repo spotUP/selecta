@@ -204,3 +204,45 @@ void sel_uim_tag_next(const sel_collection_page* pg, const char* active, char* o
 void sel_uim_tag_line(const char* tag, char* line, size_t cap) {
     snprintf(line, cap, "COLLECTION_TAG \"%s\"", tag != NULL ? tag : "");
 }
+
+const char* sel_uim_genre_name(const sel_collection_page* pg, uint32_t k) {
+    const char* p = pg != NULL ? pg->genres : "";
+    if (k >= SEL_UIM_GENRE_MAX) {
+        return NULL;
+    }
+    while (*p != '\0' && k > 0u) {
+        p += strlen(p) + 1u;
+        k--;
+    }
+    return *p != '\0' ? p : NULL;
+}
+
+uint32_t sel_uim_genre_count(const sel_collection_page* pg) {
+    uint32_t n = 0u;
+    while (sel_uim_genre_name(pg, n) != NULL) {
+        n++;
+    }
+    return n;
+}
+
+void sel_uim_genrechip_label(const char* active, char* buf, size_t cap) {
+    snprintf(buf, cap, "Genre: %s", active != NULL && active[0] != '\0' ? active : "All");
+}
+
+void sel_uim_genre_next(const sel_collection_page* pg, const char* active, char* out, size_t cap) {
+    uint32_t i, n = sel_uim_genre_count(pg);
+    uint32_t next = n > 0u ? 1u : 0u;
+    if (active != NULL && active[0] != '\0') {
+        for (i = 0; i < n; i++) {
+            if (tag_same(sel_uim_genre_name(pg, i), active)) {
+                next = i + 2u;
+                break;
+            }
+        }
+    }
+    snprintf(out, cap, "%s", next >= 1u && next <= n ? sel_uim_genre_name(pg, next - 1u) : "");
+}
+
+void sel_uim_genre_line(const char* genre, char* line, size_t cap) {
+    snprintf(line, cap, "COLLECTION_GENRE \"%s\"", genre != NULL ? genre : "");
+}

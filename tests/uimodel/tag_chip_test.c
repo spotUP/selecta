@@ -68,6 +68,33 @@ int main(void) {
     sel_uim_tag_line("", line, sizeof line);
     CHECK(strcmp(line, "COLLECTION_TAG \"\"") == 0);
 
+    /* I1392h: the Genre chip, same cycle with its own label and engine line */
+    memcpy(pg.genres, "Chiptune\0Demoscene\0", 20);
+    CHECK(sel_uim_genre_count(&pg) == 2u && sel_uim_genre_count(NULL) == 0u);
+    CHECK(strcmp(sel_uim_genre_name(&pg, 1u), "Demoscene") == 0 && sel_uim_genre_name(&pg, 2u) == NULL);
+    sel_uim_genre_next(&pg, "", out, sizeof out);
+    CHECK(strcmp(out, "Chiptune") == 0);
+    sel_uim_genre_next(&pg, "demoscene", out, sizeof out); /* the last genre, case-insensitive: back to All */
+    CHECK(out[0] == '\0');
+    sel_uim_genre_next(&pg, "Chiptune", out, sizeof out);
+    CHECK(strcmp(out, "Demoscene") == 0);
+    pg.genres[0] = '\0';
+    sel_uim_genre_next(&pg, "", out, sizeof out);
+    CHECK(out[0] == '\0');
+    sel_uim_genrechip_label("", out, sizeof out);
+    CHECK(strcmp(out, "Genre: All") == 0);
+    sel_uim_genrechip_label("Ambient", out, sizeof out);
+    CHECK(strcmp(out, "Genre: Ambient") == 0);
+    sel_uim_genre_line("Ambient", line, sizeof line);
+    CHECK(strcmp(line, "COLLECTION_GENRE \"Ambient\"") == 0);
+    sel_uim_genre_line("", line, sizeof line);
+    CHECK(strcmp(line, "COLLECTION_GENRE \"\"") == 0);
+    {
+        char* d = slurp(DESKTOP_SOURCE);
+        CHECK(d != NULL && strstr(d, "sel_uim_genre_next(") != NULL && strstr(d, "sel_uim_genre_line(") != NULL && strstr(d, "\"COLLECTION_GENRE") == NULL);
+        free(d);
+    }
+
     for (i = 0; i < 2; i++) { /* the Mac and text UIs call the shared helpers, none keeps its own copy of the list or the label */
         char* s = slurp(i == 0 ? DESKTOP_SOURCE : TEXT_SOURCE);
         CHECK(s != NULL);

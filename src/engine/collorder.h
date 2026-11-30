@@ -33,5 +33,7 @@ uint32_t sel_coll_order_build(const sel_coll_rec* rec, uint32_t n, uint32_t sort
 int sel_coll_tag_has(const char* tags, const char* tag);
 /* I1440n2: adds each name of the ", "-joined `tags` to `all` ("name\0name\0", ended by an extra NUL, `cap` bytes) once; names that do not fit are dropped. */
 void sel_coll_tags_merge(char* all, uint32_t cap, const char* tags);
+/* I1392h: adds the one genre name `genre` (taken whole, a ", " inside it stays) to `all` once, case-insensitive; same layout as sel_coll_tags_merge. */
+void sel_coll_genre_merge(char* all, uint32_t cap, const char* genre);
 
 #endif
