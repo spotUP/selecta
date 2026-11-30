@@ -99,6 +99,7 @@ uint32_t sel_uim_library_item_subtitle(uint32_t kind, const char* sub, uint32_t 
         n = snprintf(out, cap, "Source" BULLET "%s", strcmp(sub, SEL_UIM_SUB_SEARCH_ONLY) == 0 ? sub : count);
         break;
     case SEL_LIB_ITEM_FORMAT: n = snprintf(out, cap, "Format" BULLET "%s", count); break; /* I1394 */
+    case SEL_LIB_ITEM_GENRE: n = snprintf(out, cap, "Genre" BULLET "%s", count); break;   /* I1392f */
     default: /* the pinned kinds Liked, Recent, Local are playlists of the user's songs */
         n = snprintf(out, cap, "Playlist" BULLET "%s", count);
         break;
@@ -114,6 +115,7 @@ const char* sel_uim_library_item_type(uint32_t kind) {
     case SEL_LIB_ITEM_COMPOSER: return "Composer";
     case SEL_LIB_ITEM_SOURCE: return "Source";
     case SEL_LIB_ITEM_FORMAT: return "Format";
+    case SEL_LIB_ITEM_GENRE: return "Genre";
     default: return "Playlist"; /* the playlists and the pinned kinds, which are playlists of the user's songs */
     }
 }
@@ -129,6 +131,7 @@ const char* sel_uim_library_item_mark(uint32_t kind, int pinned) {
     case SEL_LIB_ITEM_COMPOSER: return "C";
     case SEL_LIB_ITEM_SOURCE: return "S";
     case SEL_LIB_ITEM_FORMAT: return "F";
+    case SEL_LIB_ITEM_GENRE: return "G";
     default: return "P";
     }
 }
@@ -169,7 +172,8 @@ static const uint32_t g_side_chip_mask[SEL_UIM_SIDE_CHIPS] = {
     SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_RADIO), SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_GENRE)}; /* I1392e: Genres appended last */
 static const char* const g_side_text[SEL_UIM_SIDE_TEXTS] = {
     "Your Library", "Create Playlist", "Expand Library", "Collapse Library", "All", "By You", "Nothing here yet.", "No playlists yet.",
-    "Create your first playlist", "Name it, then add songs from your library", "Create playlist"};
+    "Create your first playlist", "Name it, then add songs from your library", "Create playlist",
+    "No genres yet. Selecta looks them up in the background as songs are scanned and played."};
 
 /* RADIO-CHIP-D4F7: the radio source; keep in step with PART_RADIO in src/library/db/items.c. */
 
@@ -194,8 +198,8 @@ const char* sel_uim_side_empty(uint32_t chip, uint32_t n, int bitmap) {
     if (n != 0u) {
         return (const char*)0;
     }
-    if (chip > 1u) {
-        return g_side_text[SEL_UIM_SIDE_EMPTY_KIND];
+    if (chip > 1u) { /* I1392f: the Genres chip says why it is empty (the background genre job fills it) */
+        return g_side_text[sel_uim_side_chip_mask(chip - 1u) == SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_GENRE) ? SEL_UIM_SIDE_EMPTY_GENRE : SEL_UIM_SIDE_EMPTY_KIND];
     }
     return bitmap ? g_side_text[SEL_UIM_SIDE_EMPTY_NONE] : (const char*)0;
 }

@@ -101,6 +101,7 @@ typedef enum sel_uim_side_text {
     SEL_UIM_SIDE_CARD_TITLE,
     SEL_UIM_SIDE_CARD_BODY,
     SEL_UIM_SIDE_CARD_BUTTON,
+    SEL_UIM_SIDE_EMPTY_GENRE, /* I1392f: the Genres chip without rows */
     SEL_UIM_SIDE_TEXTS
 } sel_uim_side_text;
 const char* sel_uim_side_text_get(sel_uim_side_text id);
