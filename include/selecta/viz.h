@@ -19,6 +19,8 @@ SEL_EXTERN_C_BEGIN
 #define SEL_VIZ_BANDS 16u
 #define SEL_VIZ_FFT_SIZE 256u
 #define SEL_VIZ_BLOCKS_PER_SECOND 50u /* one frame per 20 ms: rate / 50 audio frames */
+#define SEL_VIZ_AHEAD_ROWS 64u   /* 8c4f: upcoming pattern rows per frame, ~3.3 s at the fastest common tempo */
+#define SEL_VIZ_AHEAD_VOICES 12u /* 8c4f: voices with lookahead, the Voice Lanes lane cap */
 
 #define SEL_VIZ_SID_CHIPS 3u
 #define SEL_VIZ_SID_REGS 25u /* $D400-$D418 */
@@ -49,6 +51,11 @@ typedef struct sel_viz_frame {
     /* I1390b2: the replayer's pattern position (RP_POSITION) when the block closed, so a delayed reader sees the row
      * that matches the sound it hears. pos_valid 0: the replayer reports none. */
     uint32_t pos_valid, pos_order, pos_row, pos_pattern;
+    /* 8c4f: the notes still to come (RP_VIZ_AHEAD), so Voice Lanes can draw them right of its now line like the TV
+     * mockup. ahead_rows 0: the replayer has no lookahead. Row k (0 = the next row) starts (k + 1) * ahead_row_q8 -
+     * ahead_phase_q8 after this block, in 1/256 blocks. ahead_pitch_q8[k][v]: Hz 24.8 of a note starting on row k, 0 none. */
+    uint32_t ahead_rows, ahead_row_q8, ahead_phase_q8;
+    uint32_t ahead_pitch_q8[SEL_VIZ_AHEAD_ROWS][SEL_VIZ_AHEAD_VOICES];
 } sel_viz_frame;
 
 /* The audio-side tap: the post-mix ring, the VU state and the triple buffer.
