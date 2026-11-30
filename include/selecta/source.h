@@ -140,6 +140,13 @@ static inline int sel_source_sync_due(int64_t synced, int64_t notice_at, int64_t
     return now - from >= (int64_t)days * 86400;
 }
 
+/* MAC-CATALOG-COUNTS-LIVE: sel_source_sync_due, plus one offer when the source's catalogue changed at `since` (SEL_SRC_CATALOGUE_AT,
+ * 0 none) after both the last sync and the last Not now: an upgrade that fixes a sync is offered at once, not after the stale days. */
+static inline int sel_source_sync_due_since(int64_t synced, int64_t notice_at, int64_t now, uint32_t days, int64_t since) {
+    if (days != 0u && since > 0 && synced < since && notice_at < since) return 1;
+    return sel_source_sync_due(synced, notice_at, now, days);
+}
+
 /* I582: the snooze time (unix seconds, whole days) the `library.sync_snoozed` list "id:days,id:days" holds for `id`; 0 none. */
 static inline int64_t sel_source_snooze_at(const char* csv, const char* id) {
     size_t n;

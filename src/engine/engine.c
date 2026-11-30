@@ -7501,8 +7501,9 @@ static void sources_row(void* ctx, const char* id, const char* name, const char*
                   /* SYNC-AGAIN-D4F7: a source missing its credentials (Jamendo, no client id) fails every sync: not due */
                   (sel_source_find(id)->search_ready == NULL || sel_source_find(id)->search_ready(&e->pl_host)) &&
                   !sync_pending(e, id) && /* SYNC-SPEED-D4F7: a sync that runs or waits is not offered again (it stamps at its end) */
-                  sel_source_sync_due(synced, snoozed > notice ? snoozed : notice, (int64_t)time(NULL),
-                                      (uint32_t)strtoul(e->prefs.value[SEL_PREF_LIBRARY_SYNC_STALE_DAYS], NULL, 10)))
+                  sel_source_sync_due_since(synced, snoozed > notice ? snoozed : notice, (int64_t)time(NULL),
+                                            (uint32_t)strtoul(e->prefs.value[SEL_PREF_LIBRARY_SYNC_STALE_DAYS], NULL, 10),
+                                            (int64_t)sel_tag_find(sel_source_find(id)->tags, SEL_SRC_CATALOGUE_AT, 0)))
                      ? 1u : 0u;
     t[8].tag = SEL_SRC_SNOOZED;
     t[8].value = (uintptr_t)snoozed;
