@@ -73,6 +73,12 @@ static void cell_effect(pt3_player* p, pt3_chan* c, int fx, uint32_t* o) {
     case 2: /* portamento: delay, two unused bytes, step */
         c->slide_delay = (int)rd8(p, *o);
         c->slide_step = rds16(p, *o + 3u);
+        if (c->slide_step < 0) {
+            c->slide_step = -c->slide_step;
+        }
+        if (c->slide > 0) { /* the step always points from the old pitch toward the new note */
+            c->slide_step = -c->slide_step;
+        }
         c->slide_cnt = c->slide_delay;
         c->porta = 1;
         *o += 5u;
@@ -128,13 +134,15 @@ static void decode_cell(pt3_player* p, int i) {
         } else if (b == 0x10u) {
             c->smp = (int)(rd8(p, o++) / 2u);
             c->env_on = 0;
+            c->op = 0;
         } else if (b <= 0x1Fu) {
             p->shape = (int)(b - 0x10u);
             p->env_base = (int)((rd8(p, o) << 8) | rd8(p, o + 1u));
             p->env_slide = 0;
-            p->env_cnt = p->env_delay;
+            p->env_cnt = 0;
             c->smp = (int)(rd8(p, o + 2u) / 2u);
             c->env_on = 1;
+            c->op = 0;
             o += 3u;
         } else if (b <= 0x3Fu) {
             p->noise_base = (int)(b - 0x20u);
@@ -156,8 +164,9 @@ static void decode_cell(pt3_player* p, int i) {
             p->shape = (int)(b - 0xB1u);
             p->env_base = (int)((rd8(p, o) << 8) | rd8(p, o + 1u));
             p->env_slide = 0;
-            p->env_cnt = p->env_delay;
+            p->env_cnt = 0;
             c->env_on = 1;
+            c->op = 0;
             o += 2u;
         } else if (b == 0xC0u) {
             pause = 1;
@@ -171,6 +180,8 @@ static void decode_cell(pt3_player* p, int i) {
         } else {
             c->orn = (int)(b & 0xFu);
             c->smp = (int)(rd8(p, o++) / 2u);
+            c->env_on = 0;
+            c->op = 0;
         }
     }
     if (pause) {
@@ -186,15 +197,15 @@ static void decode_cell(pt3_player* p, int i) {
             c->slide += tone_period(p, c->note) - tone_period(p, note);
         } else {
             c->slide = 0;
-            c->sp = c->op = 0;
-            c->tacc = c->nacc = c->eacc = c->aslide = 0;
             c->porta = 0;
             c->slide_delay = 0;
         }
+        c->sp = c->op = 0; /* every note restarts sample, ornament and accumulators, portamento included */
+        c->tacc = c->nacc = c->eacc = c->aslide = 0;
         c->note = note;
         c->on = 1;
+        c->vib_on = 0; /* a note ends the on/off vibrato; effect 5 in the same cell arms it again */
         c->vib_phase = 1;
-        c->vib_cnt = c->vib_on;
     }
     for (k = 0; k < nfx; k++) {
         cell_effect(p, c, fx[k], &o);
@@ -271,17 +282,14 @@ static void tick(pt3_player* p, int sound) {
         t = tone_period(p, c->note + ov) + toneoff + c->slide;
         per[i] = t < 1 ? 1 : t > 0xFFF ? 0xFFF : t;
         add = (int)((b0 >> 1) & 31u);
-        if (add > 15) {
-            add -= 32;
-        }
-        use_env = c->env_on && (b0 & 1u);
-        if (use_env) {
-            int e = c->eacc + add;
+        use_env = c->env_on && !(b0 & 1u); /* sample bit 0 is the envelope mask: clear = envelope on */
+        if (b1 & 0x80u) { /* noise masked: the 5-bit field is a signed envelope period offset */
+            int e = c->eacc + (add > 15 ? add - 32 : add);
             if (b1 & 0x20u) {
                 c->eacc = e;
             }
             env_period += e;
-        } else {
+        } else { /* noise on: the field is an unsigned noise period offset */
             int n = c->nacc + add;
             if (b1 & 0x20u) {
                 c->nacc = n;
@@ -323,7 +331,7 @@ static void tick(pt3_player* p, int sound) {
             }
         }
     }
-    if (p->env_delay > 0 && --p->env_cnt <= 0) {
+    if (p->env_cnt > 0 && --p->env_cnt == 0) { /* effect 8 arms the slide; an envelope command stops it */
         p->env_cnt = p->env_delay;
         p->env_slide += p->env_step;
     }
@@ -357,9 +365,11 @@ int pt3_player_start(pt3_player* p, const uint8_t* data, size_t size, int rate) 
     p->loop_pos = data[HDR_LOOP];
     p->pat_tab = rd16(p, HDR_PATTERNS);
     p->shape = -1;
-    /* shortcut: one 2^(1/12) series for every tone table. Start period by table number: 0 = 3106, 1 = 3832 (checked
-     * against a ZXTune render of the fixture, table 1); 2 = 3600 and 3 = 3106 are unverified. Upgrade: integer tables. */
-    v = data[HDR_TABLE] == 1u ? 3832.0 : data[HDR_TABLE] == 2u ? 3600.0 : 3106.0;
+    /* shortcut: one 2^(1/12) series for every tone table, so single notes may sit a period off the integer tables.
+     * Start period by table number, measured from ZXTune renders of the fixture with the table byte patched (FFT pitch
+     * ratio against table 1 = 3832): 0 = 3106 (3087-3126), 2 = 3390 (3386-3428), 3 = 3290 (3280-3316). Upgrade:
+     * integer tables when a per-note mismatch is heard. */
+    v = data[HDR_TABLE] == 1u ? 3832.0 : data[HDR_TABLE] == 2u ? 3390.0 : data[HDR_TABLE] == 3u ? 3290.0 : 3106.0;
     for (n = 0; n < 96; n++) {
         p->tab[n] = (uint16_t)(v + 0.5);
         v /= 1.0594630943592953;
@@ -383,6 +393,9 @@ uint32_t pt3_player_count_ticks(pt3_player* p) {
     uint32_t n = 0;
     while (!p->ended && n < 50u * 60u * 60u) {
         tick(p, 0);
+        if (p->ended) { /* the tick that wraps to the loop position is not part of the song */
+            break;
+        }
         n++;
     }
     return n;
@@ -403,6 +416,9 @@ uint32_t pt3_player_render(pt3_player* p, int16_t* out, uint32_t frames) {
                 break;
             }
             tick(p, 1);
+            if (p->ended) { /* the wrap tick plays the loop row: not part of the song (matches ZXTune's length) */
+                break;
+            }
             p->owed += p->per_tick;
         }
         n = (uint32_t)p->owed;
