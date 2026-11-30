@@ -156,6 +156,9 @@ enum { SM_ROWS = 96 };
 
 /* I1542: the hover action icons a list row shows left of its "..." (Spotify song rows), in draw order left to right. */
 enum { ROW_ACT_PLAY, ROW_ACT_LIKE, ROW_ACT_QUEUE, ROW_ACT_PLAYLIST, ROW_ACTS };
+/* MAC-RATING-LIST-OVERLAP: a list row's hover icons and "..." (song_row_add): icon size, gap, and the strip they take at the row's right
+ * end. A row column that must stay clickable under hover (the rating marks) ends left of the strip. */
+enum { ROW_ACT_ICON = 20, ROW_ACT_GAP = 8, ROW_ACT_STRIP_W = (ROW_ACTS + 1) * (ROW_ACT_ICON + ROW_ACT_GAP) + ROW_ACT_GAP };
 
 typedef struct song_row {
     sel_gui_rect r, more;
@@ -2627,7 +2630,7 @@ static void songs_cols(desk* d, int32_t row_w, int32_t* x, int32_t* w) {
     c[SONGS_C_TITLE].weight = 3;
     c[SONGS_C_FORMAT].fixed = songs_format_w(d);
     c[SONGS_C_RATING].fixed = songs_rating_w(d);
-    (void)sel_uim_cols_split(row_w, 0, c, SONGS_C_N, x, w);
+    (void)sel_uim_cols_split(row_w - lpx(d, ROW_ACT_STRIP_W), 0, c, SONGS_C_N, x, w); /* the hover icons keep the row's right end */
 }
 
 static sel_gui_rect songs_header_col(desk* d, uint32_t col) {
@@ -3725,7 +3728,7 @@ static void scope_menu_open(desk* d, int32_t x, int32_t y) {
  * button sits inside the row's right end. NULL when the path is empty or too long, or the registry is full. */
 static song_row* song_row_add(desk* d, sel_gui_rect r, const char* path, uint32_t qid, int removable, int home) {
     song_row* e = NULL;
-    int32_t eh = lpx(d, 20), in = lpx(d, 8);
+    int32_t eh = lpx(d, ROW_ACT_ICON), in = lpx(d, ROW_ACT_GAP);
     uint32_t i;
     if (path == NULL || path[0] == '\0' || strlen(path) >= sizeof e->ref.path) {
         return NULL;
@@ -7370,7 +7373,7 @@ static void pls_cols(desk* d, int32_t row_w, int32_t* x, int32_t* w) {
     c[PLS_C_ALBUM].weight = d->pls_has_album ? 27 : 0;
     c[PLS_C_TAIL].fixed = d->pls_has_tail ? lpx(d, d->col_kind == (uint32_t)SEL_LIB_ITEM_RECENT ? 168 : 120) : 0;
     c[PLS_C_RATE].fixed = d->col_stars != NULL ? lpx(d, RATE_COL_W) : 0;
-    (void)sel_uim_cols_split(row_w, 0, c, PLS_C_N, x, w);
+    (void)sel_uim_cols_split(row_w - (d->col_stars != NULL ? lpx(d, ROW_ACT_STRIP_W) : 0), 0, c, PLS_C_N, x, w); /* the rating ends left of the hover icons */
 }
 
 static int32_t pls_title_w(desk* d, sel_gui_rect r) {
@@ -11647,6 +11650,17 @@ static const char* library_dump_build(desk* d) {
                          (int)(d->rate_rows[j].r[4].x + d->rate_rows[j].r[4].w - d->rate_rows[j].r[0].x), (int)d->rate_rows[j].r[0].h,
                          (unsigned)d->rate_rows[j].stars, d->rate_rows[j].key);
         }
+        for (j = 0; j < d->rate_n && o + 200u < sizeof d->library_dump; j++) { /* MAC-RATING-LIST-OVERLAP: the hover icon strip of the mark's row, overlap=1 when it covers a mark */
+            const sel_gui_rect* m = d->rate_rows[j].r;
+            for (uint32_t k = 0; k < d->sm_n; k++) {
+                const song_row* e = &d->sm_rows[k];
+                if (in_rect(e->r, m[0].x, m[0].y + m[0].h / 2)) {
+                    int32_t x0 = e->act[0].w > 0 ? e->act[0].x - lpx(d, ROW_ACT_GAP) : e->more.x, x1 = e->more.x + e->more.w;
+                    o = dump_put(d, o, "rateacts %u %d %d overlap=%d\n", (unsigned)j, (int)x0, (int)(x1 - x0), x0 < m[4].x + m[4].w && x1 > m[0].x);
+                    break;
+                }
+            }
+        }
         o = dump_put(d, o, "raterows n=%u clicks=%u\n", (unsigned)d->rate_n, (unsigned)d->rate_clicks);
         o = dump_put(d, o, "plhover fill=%08x link=%u\n", (unsigned)d->row_hover_fill, (unsigned)d->link_hover); /* I690b: the fill of the hovered row, the underlined link */
         o = dump_put(d, o, "plplaying %d\n", (int)d->pls_playing); /* I690: the position of the playing song's row, -1 when none */
@@ -14000,7 +14014,7 @@ static void draw_search(desk* d) {
                         continue;
                     }
                     if (group >= 1u && group <= 3u ? 1 : (group == 4u && r->key != NULL)) { /* I1020: every result row names its source; a note row has none */
-                        int32_t res = (group == 1u || group == 4u) && !r->album && r->key != NULL ? lpx(d, 36) : 0; /* I1458: the hover "..." button (song_row_add: 20 wide) keeps its slot left of the badge */
+                        int32_t res = (group == 1u || group == 4u) && !r->album && r->key != NULL ? lpx(d, ROW_ACT_STRIP_W) : 0; /* I1458, MAC-RATING-LIST-OVERLAP: the hover icons and "..." (song_row_add) keep their strip left of the badge, so the stars stay clear */
                         bw = search_badge_w(d, src) + lpx(d, 16) + res;
                         more_shift = res > 0 ? search_badge_w(d, src) : 0;
                         /* I1471: + 8 cancels search_badge_draw's inset, so the badge ends on the source chips' right edge */
