@@ -11340,7 +11340,7 @@ static const char* library_dump_build(desk* d) {
         sel_gui_rect bt, bh;
         if (pls_bar_rects(d, &bt, &bh)) { /* RETEST8-DRAW-8C4F: the collection page scrollbar and its row offset */
             o = dump_put(d, o, "plsbar %d %d %d %d handle %d %d %d %d scroll %u max %u draws %u\n", (int)bt.x, (int)bt.y, (int)bt.w, (int)bt.h, (int)bh.x,
-                         (int)bh.y, (int)bh.w, (int)bh.h, (unsigned)d->pls_scroll, (unsigned)col_scroll_max(d, region_rect(d, "main")), (unsigned)d->pls_bar_draws);
+                         (int)bh.y, (int)bh.w, (int)bh.h, (unsigned)d->pls_scroll, (unsigned)col_scroll_max(d, panel_rect(d, "main")), (unsigned)d->pls_bar_draws);
         }
         if (lib_bar_rects(d, &bt, &bh)) { /* I541: the Library scrollbar, and where the list is scrolled to */
             o = dump_put(d, o, "libbar %d %d %d %d handle %d %d %d %d q16 %d draws %u\n", (int)bt.x, (int)bt.y, (int)bt.w, (int)bt.h, (int)bh.x, (int)bh.y,
@@ -13174,7 +13174,7 @@ static int pls_bar_rects(desk* d, sel_gui_rect* track, sel_gui_rect* handle) {
     if (!d->pl_page || d->pls_id == 0u || col_tiles_on(d)) {
         return 0;
     }
-    mn = region_rect(d, "main");
+    mn = panel_rect(d, "main");
     max = col_scroll_max(d, mn);
     if (max == 0u) {
         return 0;
@@ -13201,7 +13201,7 @@ static void draw_pls_bar(desk* d) {
 }
 
 static int pls_scroll_set(desk* d, int64_t slot) {
-    uint32_t max = col_scroll_max(d, region_rect(d, "main"));
+    uint32_t max = col_scroll_max(d, panel_rect(d, "main"));
     uint32_t to = slot < 0 ? 0u : (slot > (int64_t)max ? max : (uint32_t)slot);
     if (to != d->pls_scroll) {
         d->pls_scroll = to;
@@ -13228,7 +13228,7 @@ static int pls_bar_pointer(desk* d, const sel_gui_input* ev) {
     if (!in_rect(hit, held ? ev->x2 : ev->x, held ? ev->y2 : ev->y)) {
         return 0;
     }
-    max = col_scroll_max(d, region_rect(d, "main"));
+    max = col_scroll_max(d, panel_rect(d, "main"));
     if (held || ev->kind == SEL_GUI_IN_DRAG) {
         y = held ? ev->y : ev->y2;
         span = t.h - h.h;
@@ -13236,7 +13236,7 @@ static int pls_bar_pointer(desk* d, const sel_gui_input* ev) {
         at = at < 0 ? 0 : (at > span ? span : at);
         return pls_scroll_set(d, span > 0 ? ((int64_t)at * max + span / 2) / span : 0);
     }
-    vis = col_vis_slots(d, region_rect(d, "main"));
+    vis = col_vis_slots(d, panel_rect(d, "main"));
     vis = vis > 1u ? vis - 1u : 1u;
     if (ev->y < h.y) {
         return pls_scroll_set(d, (int64_t)d->pls_scroll - vis);
@@ -20024,7 +20024,7 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
             return 1;
         }
         if (d->pl_page && d->pls_id != 0u && ev->dy != 0) { /* I633: the playlist's songs scroll a row a notch */
-            if (ev->dy < 0 && d->pls_scroll < col_scroll_max(d, region_rect(d, "main"))) {
+            if (ev->dy < 0 && d->pls_scroll < col_scroll_max(d, panel_rect(d, "main"))) {
                 d->pls_scroll++;
             } else if (ev->dy > 0 && d->pls_scroll > 0u) {
                 d->pls_scroll--;
