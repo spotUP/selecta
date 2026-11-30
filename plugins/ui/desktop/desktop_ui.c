@@ -6671,21 +6671,50 @@ static sel_gui_rect col_sort_rect(desk* d, sel_gui_rect mn) {
     return rect_of(m.x + m.w + lpx(d, QUEUE_BTN_GAP), m.y, m.w + lpx(d, 48), m.h);
 }
 
-/* I1440n2: the Tag chip sits right of the Sort button; shown when the page has DeepSID tags or a tag is active (so it can be cleared). */
-static sel_gui_rect col_tag_rect(desk* d, sel_gui_rect mn) {
-    sel_gui_rect s = col_sort_rect(d, mn);
-    return rect_of(s.x + s.w + lpx(d, QUEUE_BTN_GAP), s.y, s.w, s.h);
-}
-
 static int col_tag_shown(const desk* d) {
     const sel_collection_page* pg = sel_engine_state(d->engine)->collection;
     return d->col_tag[0] != '\0' || (pg != NULL && pg->tags[0] != '\0');
 }
 
+static int col_genre_shown(const desk* d);
+static uint32_t col_about_lines(const desk* d);
+#define ABOUT_LINE_H 18 /* I1440j: one composer fact line */
+
+/* GENRE-CHIP-8C4F: the Tag and Genre chips sit right of Sort only while both end before the content edge. A narrow main region
+ * (1280 wide with the detail panel: Sort ends 64 px short of it) moves them to their own band under the cover (and the composer
+ * facts), left aligned, and the song rows start below the band; drawn past the edge they covered the detail panel and took no clicks. */
+static int col_chips_banded(desk* d, sel_gui_rect mn) {
+    sel_gui_rect s = col_sort_rect(d, mn);
+    int32_t n = (col_tag_shown(d) ? 1 : 0) + (col_genre_shown(d) ? 1 : 0);
+    return col_tools_shown(d) && n > 0 && s.x + s.w + n * (lpx(d, QUEUE_BTN_GAP) + s.w) > mn.x + mn.w - lpx(d, HOME_MARGIN);
+}
+
+/* The chip band's height with its gap, 0 while the chips fit on the action row. */
+static int32_t col_chip_band_h(desk* d, sel_gui_rect mn) {
+    return col_chips_banded(d, mn) ? lpx(d, QUEUE_BTN_H) + lpx(d, PLS_GAP) : 0;
+}
+
+/* The first chip's place: right of Sort, or the band's left end. */
+static sel_gui_rect col_chip_first(desk* d, sel_gui_rect mn) {
+    sel_gui_rect s = col_sort_rect(d, mn), c;
+    int32_t ab;
+    if (!col_chips_banded(d, mn)) return rect_of(s.x + s.w + lpx(d, QUEUE_BTN_GAP), s.y, s.w, s.h);
+    c = pls_cover_rect(d, mn);
+    ab = col_about_lines(d) > 0u ? (int32_t)col_about_lines(d) * lpx(d, ABOUT_LINE_H) + lpx(d, PLS_GAP) : 0;
+    return rect_of(c.x, c.y + c.h + lpx(d, PLS_GAP) + ab, s.w, s.h);
+}
+
+/* I1440n2: the Tag chip sits right of the Sort button; shown when the page has DeepSID tags or a tag is active (so it can be cleared). */
+static sel_gui_rect col_tag_rect(desk* d, sel_gui_rect mn) {
+    return col_chip_first(d, mn);
+}
+
 /* I1392h: the Genre chip sits right of the Tag chip (or the Sort button without one); shown when the page has a song with a genre or a
  * genre is active, never on the genre page itself (it would be a no-op). */
 static sel_gui_rect col_genre_rect(desk* d, sel_gui_rect mn) {
-    sel_gui_rect s = col_tag_shown(d) ? col_tag_rect(d, mn) : col_sort_rect(d, mn);
+    sel_gui_rect s;
+    if (!col_tag_shown(d)) return col_chip_first(d, mn);
+    s = col_tag_rect(d, mn);
     return rect_of(s.x + s.w + lpx(d, QUEUE_BTN_GAP), s.y, s.w, s.h);
 }
 
@@ -6712,7 +6741,7 @@ static uint32_t col_view_selected(const desk* d) {
 
 static sel_gui_rect col_find_rect(desk* d, sel_gui_rect mn);
 static sel_gui_rect col_style_rect(desk* d, sel_gui_rect mn, uint32_t i) {
-    sel_gui_rect s = col_genre_shown(d) ? col_genre_rect(d, mn) : col_tag_shown(d) ? col_tag_rect(d, mn) : col_sort_rect(d, mn);
+    sel_gui_rect s = col_chips_banded(d, mn) ? col_sort_rect(d, mn) : col_genre_shown(d) ? col_genre_rect(d, mn) : col_tag_shown(d) ? col_tag_rect(d, mn) : col_sort_rect(d, mn);
     int32_t left = s.x + s.w + lpx(d, LIB_STYLE_TAB_GAP), right = mn.x + mn.w - lpx(d, HOME_MARGIN);
     if (right - lib_style_icons_w(d) >= left) return page_style_rect(d, left, right, s.y, s.h, i);
     /* I1550-KEYS: no room right of Sort (or the tag chip) even as icons: move up to the Back row, left of the find field,
@@ -6732,7 +6761,6 @@ static sel_gui_rect col_find_rect(desk* d, sel_gui_rect mn) {
 }
 
 /* I1440j: the composer header block (DeepSID facts under the cover row): label/value lines, at most 12; the song rows start below it. */
-#define ABOUT_LINE_H 18
 #define ABOUT_MAX 12u
 static uint32_t col_about_lines(const desk* d) {
     const char* p = d->col_about;
@@ -6749,7 +6777,7 @@ static uint32_t col_about_lines(const desk* d) {
 static sel_gui_rect pls_row_rect(desk* d, sel_gui_rect mn, uint32_t slot) {
     sel_gui_rect c = pls_cover_rect(d, mn);
     int32_t ab = col_about_lines(d) > 0u ? (int32_t)col_about_lines(d) * lpx(d, ABOUT_LINE_H) + lpx(d, PLS_GAP) : 0;
-    return rect_of(c.x, c.y + c.h + lpx(d, PLS_GAP) + ab + (int32_t)slot * lpx(d, SONG_ROW_H), mn.w - 2 * lpx(d, HOME_MARGIN), lpx(d, SONG_ROW_H));
+    return rect_of(c.x, c.y + c.h + lpx(d, PLS_GAP) + ab + col_chip_band_h(d, mn) + (int32_t)slot * lpx(d, SONG_ROW_H), mn.w - 2 * lpx(d, HOME_MARGIN), lpx(d, SONG_ROW_H));
 }
 
 static int pls_row_visible(desk* d, sel_gui_rect mn, uint32_t slot) {
