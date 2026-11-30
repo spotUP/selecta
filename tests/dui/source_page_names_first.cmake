@@ -17,7 +17,7 @@ set(ENV{SELECTA_NET_ALLOW} "127.0.0.1") # no YouTube traffic: the page lists the
 set(ENV{SELECTA_CACHE_DIR} "${WORK}/cache")
 file(WRITE "${WORK}/cfg/prefs.conf" "library.sync_stale_days=0\n")
 set(db "${WORK}/lib.db")
-set(common --config-dir "${WORK}/cfg" --db "${db}" --ui desktop --view home --canvas 1280x800 --clock fixed --stats)
+set(common --config-dir "${WORK}/cfg" --db "${db}" --ui desktop --view home --canvas 1280x2000 --clock fixed --stats) # every known source is listed under the Sources chip; YouTube is row 22 and sits under the player bar below 1600 px
 dui_run(init ${common} --backend mem)
 execute_process(COMMAND "${SQLITE3}" -cmd "PRAGMA trusted_schema=ON" "${db}"
   "INSERT INTO songs(key, source, path, name, artist, album, format, added) VALUES ('youtube:qqidAAAAAA1','youtube','youtube:qqidAAAAAA1','Chip Dream','Ana','','YouTube',500),('youtube:qqidBBBBBB2','youtube','youtube:qqidBBBBBB2','Night Drive','Ben','','YouTube',501),('youtube:qqidCCCCCC3','youtube','youtube:qqidCCCCCC3','Last Level','Cy','','YouTube',502)"
