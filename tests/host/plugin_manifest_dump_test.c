@@ -56,7 +56,9 @@ static void same_value_tags(const sel_tag* want, const sel_tag* got) {
     const sel_tag* t;
     sel_tag_type ty;
     while ((t = sel_tag_next(&it)) != NULL) {
-        if (!sel_tag_type_of(t->tag, &ty)) {
+        if ((t->tag & SEL_TAG_USER) != 0) {
+            CHECK(sel_tag_find(got, t->tag, 12345) == 12345); /* plugin-private: dropped from the manifest */
+        } else if (!sel_tag_type_of(t->tag, &ty)) {
             CHECK(0);
         } else if (ty == SEL_TT_INT) {
             CHECK(sel_tag_find(got, t->tag, 12345) == t->value);

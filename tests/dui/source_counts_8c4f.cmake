@@ -48,8 +48,8 @@ endif()
 if(NOT "${c1}" MATCHES "sidelib_src [0-9]+ mixcloud sub=\\[([^]]*)\\]")
   message(FATAL_ERROR "no Mixcloud row under the Sources chip:\n${c1}")
 endif()
-if(NOT "${CMAKE_MATCH_1}" STREQUAL "Search only")
-  message(FATAL_ERROR "Mixcloud sidebar sub is [${CMAKE_MATCH_1}], want [Search only] (source_songs holds 18)")
+if(NOT "${CMAKE_MATCH_1}" MATCHES "^Source [^ ]+ Search only$")  # browse.c sel_uim_library_item_subtitle: kind word, bullet, sub
+  message(FATAL_ERROR "Mixcloud sidebar sub is [${CMAKE_MATCH_1}], want [Source - Search only] (source_songs holds 18)")
 endif()
 
 function(sc_open outvar name)
