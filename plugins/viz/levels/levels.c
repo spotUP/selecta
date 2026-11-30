@@ -15,7 +15,7 @@ static int32_t ring_peak(const sel_viz_frame* f, uint32_t side) {
 
 static uint32_t render(const sel_viz_frame* f, sel_surface* s, const sel_viz_colors* c) {
     uint32_t v, n, prims = 0;
-    int32_t x0, bw, gap;
+    int32_t x, bw, gap;
     vs_clear(s, c->background);
     if (f == NULL || f->seq == 0u || s->w < 8u || s->h < 4u) {
         return 0;
@@ -24,11 +24,12 @@ static uint32_t render(const sel_viz_frame* f, sel_surface* s, const sel_viz_col
     if (n > SEL_VIZ_MAX_VOICES) {
         n = SEL_VIZ_MAX_VOICES;
     }
-    vs_bar_layout(s, n, &x0, &bw, &gap);
+    gap = vs_bar_gap(s, n);
     for (v = 0; v < n; v++) {
         int32_t level = f->voice_count > 0u ? f->vu[v] : ring_peak(f, v);
         int32_t peak = f->voice_count > 0u ? f->peak[v] : level;
-        prims += vs_bar(s, c, x0 + (int32_t)v * (bw + gap), bw, level * ((int32_t)s->h - 2) / 32768, peak * ((int32_t)s->h - 2) / 32768, 1);
+        vs_bar_span(s, n, gap, v, &x, &bw);
+        prims += vs_bar(s, c, x, bw, level * ((int32_t)s->h - 2) / 32768, peak * ((int32_t)s->h - 2) / 32768, 1);
     }
     return prims;
 }

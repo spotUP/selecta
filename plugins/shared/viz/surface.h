@@ -78,24 +78,25 @@ static inline const sel_tag* vs_descriptor(const char* name, const char* id, sel
     return vs_desc;
 }
 
-/* 8c4f: bar layout shared by Levels and Spectrum. Plain surface (no pen: MUI, tests): bars fill the width, gap 2,
- * as before. With the host pen (desktop, TV): bars are capped at width / 12 so two stereo bars do not become slabs,
- * the gap is a third of a bar, and the group is centred. Writes the left edge, bar width and gap. */
-static inline void vs_bar_layout(const sel_surface* s, uint32_t n, int32_t* x0, int32_t* bw, int32_t* gap) {
-    int32_t w = (int32_t)s->w;
-    *gap = 2;
-    *bw = (w - *gap * (int32_t)(n - 1u)) / (int32_t)n;
+/* 8c4f: bar layout shared by Levels and Spectrum: the bars span the whole surface width, edge to edge, every gap the
+ * same (Johan 2026-11-30: "it's not fullwidth in the component"; the capped, centred group of c3454a6bf is gone). Gap:
+ * plain surface (no pen: MUI, tests) 2 px, with the host pen (desktop, TV) a tenth of a bar slot, 2..16 px, so the bars cover >= 90%; 0 when the
+ * bars would vanish. */
+static inline int32_t vs_bar_gap(const sel_surface* s, uint32_t n) {
+    int32_t slot = (int32_t)s->w / (int32_t)n, gap = 2;
     if (s->pen != NULL) {
-        *bw = (w * 3) / (int32_t)(4u * n - 1u); /* bar + gap/3 per bar fills the width */
-        *bw = *bw > w / 12 ? w / 12 : *bw;
-        *gap = *bw / 3 > 2 ? *bw / 3 : 2;
+        gap = slot / 10 < 2 ? 2 : slot / 10 > 16 ? 16 : slot / 10;
     }
-    if (*bw < 1) {
-        *bw = 1;
-        *gap = 0;
-    }
-    *x0 = (w - *bw * (int32_t)n - *gap * (int32_t)(n - 1u)) / 2;
-    *x0 = s->pen != NULL && *x0 > 0 ? *x0 : 0;
+    return slot - gap < 1 ? 0 : gap;
+}
+
+/* 8c4f: left edge and width of bar `i` of `n` with gap `gap` (vs_bar_gap): bar 0 starts at x 0, the last ends at the
+ * right edge; the integer remainder spreads over the bars (widths differ by at most 1). */
+static inline void vs_bar_span(const sel_surface* s, uint32_t n, int32_t gap, uint32_t i, int32_t* x, int32_t* bw) {
+    int32_t w = (int32_t)s->w + gap;
+    *x = (int32_t)i * w / (int32_t)n;
+    *bw = ((int32_t)i + 1) * w / (int32_t)n - gap - *x;
+    *bw = *bw < 1 ? 1 : *bw;
 }
 
 /* 8c4f: one bar of height `hgt` from the bottom, peak tick at height `ph` (< 0: none). Plain surface: grid track
