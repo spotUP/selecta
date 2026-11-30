@@ -15233,7 +15233,8 @@ static int desk_click(desk* d, int32_t x, int32_t y, uint32_t clicks) {
         char line[16];
         /* The mark of the stored rating clicked again takes the rating back (I306). */
         sel_uim_rate_line(d->np_rating > 0 ? (uint32_t)d->np_rating : 0u, i, line, sizeof line);
-        return desk_send(d, line);
+        /* MAC-RATING-PANEL-CLICK: the song the panel shows, like a list row's marks; a bare RATE means the open song (hist_key), which is gone once it ended */
+        return st->song.path != NULL ? desk_send_path(d, line, st->song.path) : 0;
     }
     if (!d->home || d->songs || d->open_tile > 0 || x < mn.x || y < mn.y || x >= mn.x + mn.w || y >= mn.y + mn.h) {
         return 0;
@@ -16700,9 +16701,14 @@ static void draw_nowplaying(desk* d) {
     /* I619: the add button, when drawn, is the title row's right-most content; the title stops short of it. */
     d->np_inset_r = pn.x + pn.w - (d->np_add.w > 0 ? d->np_add.x + d->np_add.w : d->np_title.x + d->np_title.w);
     d->np_liked = liked;
-    sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_HEART, d->np_like, ic, row_ink(d, d->np_like, liked ? accent : muted));
-    rate_marks_layout(d, pn.x + sp + ic + lpx(d, 12), y + ic / 2, d->np_rate);
-    rate_marks_draw(d, d->np_rate, rating); /* I1388: hovering mark N previews the rating N */
+    memset(d->np_rate, 0, sizeof d->np_rate);
+    if (st->song.path != NULL) { /* MAC-RATING-PANEL-CLICK: no song in the panel, nothing to like or rate: no dead marks */
+        sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_HEART, d->np_like, ic, row_ink(d, d->np_like, liked ? accent : muted));
+        rate_marks_layout(d, pn.x + sp + ic + lpx(d, 12), y + ic / 2, d->np_rate);
+        rate_marks_draw(d, d->np_rate, rating); /* I1388: hovering mark N previews the rating N */
+    } else {
+        d->np_like = rect_of(0, 0, 0, 0);
+    }
     y += ic + sp;
     /* The visualizer strip (DUI-P4-11): the selected viz plugin's picture of the newest frame. */
     d->np_viz = rect_of(pn.x + sp, y, side, lpx(d, 72));
