@@ -3,7 +3,7 @@
 # "Search in this collection" field sent COLLECTION_VIEW, which filters the few folder rows the HVSC page has loaded, so "jammer"
 # found nothing although the HVSC catalogue holds Jammer songs. -DSELECTA -DSQLITE3 -DWORK
 # Flow through the real input path: seeded library DB (two HVSC catalogue rows that match "jammer" by path and by artist, nothing in
-# the page's loaded rows), the Sources chip (right chevron x5), the HVSC row of Your Library, a real click on the TOP BAR search
+# the page's loaded rows), the Sources chip (sidechip 4), the HVSC row of Your Library, a real click on the TOP BAR search
 # field (rect from the dump) then j a m m e r Enter. LIST-FILTERS-D4F7 (I851): the page keeps its own field, labelled "Filter this
 # list" (it filters the loaded rows only, collection_tools shown=1 field=1); the top bar scopes Search to the source (I1224).
 # Proof: nav page=search, and
@@ -34,15 +34,15 @@ function(sp_run outvar input)
 endfunction()
 
 sp_run(c0 "wait 300\n")
-if(NOT "${c0}" MATCHES "sidechev L [0-9]+ [0-9]+ [0-9]+ [0-9]+ R ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
-  message(FATAL_ERROR "no sidechev in:\n${c0}")
+# The Sources chip (sidechip 4, src/uimodel/browse.c) by its own rect, as source_drill.cmake does: at this width the chips wrap
+# (sidechips single=0), so the old "right chevron x5" clicks hit no chip and the list stayed on All (seeded artists first), which
+# pushed the HVSC row under the player bar and its click opened Now Playing.
+if(NOT "${c0}" MATCHES "sidechip 4 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
+  message(FATAL_ERROR "no Sources chip (sidechip 4) in:\n${c0}")
 endif()
 math(EXPR rx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR ry "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
-set(sources "")
-foreach(k RANGE 1 5)
-  string(APPEND sources "click ${rx} ${ry}\nwait 100\n")
-endforeach()
+set(sources "click ${rx} ${ry}\nwait 100\n")
 
 # Pass 1: the Sources chip lists the registered sources; find the HVSC row.
 sp_run(c1 "wait 300\n${sources}wait 300\n")
