@@ -317,6 +317,12 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
 
         if (slow != NULL && atoi(slow) > 0) usleep((useconds_t)atoi(slow) * 1000u);
     }
+    {   /* MAC-SIDEBAR-FLASH test knob: the Nth items read fails as a busy library would (worker thread only, so a plain counter) */
+        static int calls;
+        const char* nth = getenv("SELECTA_LIB_ITEMS_FAIL_NTH");
+
+        if (nth != NULL && ++calls == atoi(nth)) return SQLITE_BUSY;
+    }
 #endif
     /* I1560: the album part materialises sa (one row per album+artist: 90 000 on Johan's 776 227 songs), its automatic index and the
      * ORDER BY sorter in the temp database. In memory (SQLITE_TEMP_STORE=2) those pages can never be dropped and outgrew the memsys5 heap
@@ -433,7 +439,11 @@ int sel_library_items_match(sel_library* lib, uint32_t kind_mask, uint32_t offse
     op.value = match != NULL && match[0] != '\0' ? match : NULL;
     op.row = items_row;
     op.row_ctx = &k;
-    if (sel_genre_call(lib, &op, &rows) < 0) return -1;
+    {
+        int rc = sel_genre_call(lib, &op, &rows);
+
+        if (rc < 0) return rc; /* MAC-SIDEBAR-FLASH: the negated SQLite code, so the engine can log why the read failed */
+    }
     if (total != NULL) *total = (uint32_t)rows;
     return (int)k.n;
 }

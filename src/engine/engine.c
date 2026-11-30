@@ -826,6 +826,7 @@ struct sel_engine {
      * thread publishes the rows before it stores 2). */
     int li_state;
     uint32_t li_mask, li_max, li_n, li_total;
+    int li_rc; /* MAC-SIDEBAR-FLASH: the read's failure code (negative), 0 when it worked; logged on take */
     char li_match[64]; /* I1551: the name filter of the posted read ("" = every row) */
     sel_engine_library_item* li_rows;
 #if defined(SEL_LI_THREAD)
@@ -12461,23 +12462,29 @@ static void source_name_row(void* ctx, const char* id, const char* name, const c
 }
 
 static uint32_t library_items_match(sel_engine* e, uint32_t kind_mask, uint32_t offset, sel_engine_library_item* out, uint32_t max,
-                                    uint32_t* total, const char* match);
+                                    uint32_t* total, const char* match, int* rc);
 
 uint32_t sel_engine_library_items(sel_engine* e, uint32_t kind_mask, uint32_t offset, sel_engine_library_item* out, uint32_t max,
                                   uint32_t* total) {
-    return library_items_match(e, kind_mask, offset, out, max, total, NULL);
+    return library_items_match(e, kind_mask, offset, out, max, total, NULL, NULL);
 }
 
+/* rc (may be NULL) gets the library's failure code (negative), 0 when the read worked: a failed read is not an empty list. */
 static uint32_t library_items_match(sel_engine* e, uint32_t kind_mask, uint32_t offset, sel_engine_library_item* out, uint32_t max,
-                                    uint32_t* total, const char* match) {
+                                    uint32_t* total, const char* match, int* rc) {
     sel_library_item* rows;
     uint32_t i, n;
     int got;
     if (total != NULL) *total = 0;
+    if (rc != NULL) *rc = 0;
     if (e->lib == NULL || max == 0u) return 0u;
     rows = (sel_library_item*)malloc((size_t)max * sizeof *rows);
-    if (rows == NULL) return 0u;
+    if (rows == NULL) {
+        if (rc != NULL) *rc = -7; /* SQLITE_NOMEM */
+        return 0u;
+    }
     got = sel_library_items_match(e->lib, kind_mask, offset, rows, max, total, match);
+    if (got < 0 && rc != NULL) *rc = got;
     SEL_COUNT_ADD(&e->library_items_calls, 1u);
     n = got > 0 ? (uint32_t)got : 0u;
     for (i = 0; i < n; i++) {
@@ -12515,7 +12522,7 @@ static uint32_t library_items_match(sel_engine* e, uint32_t kind_mask, uint32_t 
 static void* library_items_job(void* arg) {
     sel_engine* e = (sel_engine*)arg;
 
-    e->li_n = library_items_match(e, e->li_mask, 0u, e->li_rows, e->li_max, &e->li_total, e->li_match);
+    e->li_n = library_items_match(e, e->li_mask, 0u, e->li_rows, e->li_max, &e->li_total, e->li_match, &e->li_rc);
     __atomic_store_n(&e->li_state, 2, __ATOMIC_RELEASE);
     return NULL;
 }
@@ -12534,12 +12541,13 @@ int sel_engine_library_items_post_match(sel_engine* e, uint32_t kind_mask, uint3
     snprintf(e->li_match, sizeof e->li_match, "%s", match != NULL ? match : "");
     e->li_n = 0u;
     e->li_total = 0u;
+    e->li_rc = 0;
 #if defined(SEL_LI_THREAD)
     __atomic_store_n(&e->li_state, 1, __ATOMIC_RELEASE);
     if (pthread_create(&e->li_thread, NULL, library_items_job, e) == 0) return 1;
 #endif
     /* No thread (Amiga, or creation failed): answer in this call, the caller takes it at once. */
-    e->li_n = library_items_match(e, kind_mask, 0u, e->li_rows, max, &e->li_total, e->li_match);
+    e->li_n = library_items_match(e, kind_mask, 0u, e->li_rows, max, &e->li_total, e->li_match, &e->li_rc);
     __atomic_store_n(&e->li_state, 2, __ATOMIC_RELEASE);
     return 1;
 }
@@ -12564,6 +12572,12 @@ int sel_engine_library_items_take(sel_engine* e, uint32_t* kind_mask, sel_engine
     free(e->li_rows);
     e->li_rows = NULL;
     __atomic_store_n(&e->li_state, 0, __ATOMIC_RELEASE);
+    if (e->li_rc < 0) { /* MAC-SIDEBAR-FLASH: never silent, and the caller keeps the list it shows (the I1556 formats pattern) */
+        char rc[16];
+        snprintf(rc, sizeof rc, "%d", -e->li_rc);
+        emit_log(e, "library_items_read_failed rc", rc);
+        return -1;
+    }
     return 1;
 }
 
