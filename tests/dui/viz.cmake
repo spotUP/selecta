@@ -13,9 +13,9 @@ file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}")
 set(viz_song "${fx}/ambient.mod")
 # I1052: Krakatoa Smoke is one more plugin; I1386 adds the host-drawn Cover Art entry, I285g-4 the Video entry; where it is built (Mac SDL builds); viz-krakatoa-reach covers it.
-set(viz_want 6)
+set(viz_want 7) # I1522-LOOK7: + Voice Lanes
 if(KRK_BUILT)
-  set(viz_want 7)
+  set(viz_want 8)
 endif()
 
 function(viz_run tag view script)

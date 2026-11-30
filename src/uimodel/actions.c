@@ -89,6 +89,8 @@ static const sel_uim_action k_actions[] = {
      "View/Visualizer/SID PatternScope", "C-8", "PREF_SET ui.desktop.viz viz_sidregs"},
     {"viz_krakatoa", "Krakatoa Smoke Visualizer", "Draw the song as simulated smoke", "wind",
      "View/Visualizer/Krakatoa Smoke", "C-9", "PREF_SET ui.desktop.viz viz_krakatoa"},
+    {"viz_lanes", "Voice Lanes Visualizer", "Draw each voice as a lane of notes, like a piano roll", "piano",
+     "View/Visualizer/Voice Lanes", "", "PREF_SET ui.desktop.viz viz_lanes"},
     {"viz_cover", "Cover Art Visualizer", "Show the cover of the playing song as large as it fits", "image",
      "View/Visualizer/Cover Art", "C-k", "PREF_SET ui.desktop.viz viz_cover"},
     {"ui_text", "Switch to Text Interface", "Hand the session to the text interface", "terminal",
