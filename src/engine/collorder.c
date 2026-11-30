@@ -95,10 +95,11 @@ void sel_coll_tags_merge(char* all, uint32_t cap, const char* tags) {
 }
 
 uint32_t sel_coll_order_build(const sel_coll_rec* rec, uint32_t n, uint32_t sort, uint32_t descending, const char* filter, const char* tag,
-                              uint32_t* out) {
+                              const char* genre, uint32_t* out) {
     uint32_t i, shown = 0u;
     for (i = 0; i < n; i++) {
         if (!sel_coll_tag_has(rec[i].tags, tag)) continue;
+        if (genre != NULL && genre[0] != '\0' && (rec[i].genre == NULL || strcasecmp(rec[i].genre, genre) != 0)) continue;
         if (filter != NULL && filter[0] != '\0' && !field_has(sel_coll_title(&rec[i]), filter) && !field_has(rec[i].artist, filter) &&
             !field_has(rec[i].album, filter)) {
             continue;
