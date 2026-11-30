@@ -20553,6 +20553,12 @@ static void desk_sdl_route(desk* d) {
     while (desk_sdl_next_input(d->sdl, &ev)) {
         if (ev.kind == SEL_GUI_IN_KEY) {
             (void)desk_key(d, &ev);
+            /* KEY-HIGHLIGHT-8C4F: the list key handlers (col_list_key, songs/queue/pl/lib keys) repaint the page with draw_home
+             * and set no uim dirty bit, so nothing presented that paint: the focus row's fill reached the screen only with the
+             * next pointer move (desk_route_input flushes every pointer event). Present whatever a key painted, as a pointer event does. */
+            if (d->canvas->dirty_n > 0u) {
+                (void)desk_event_frame(d, 1);
+            }
             continue;
         }
         if (ev.kind == SEL_GUI_IN_WHEEL) { /* I291: what one wheel notch costs end to end */
