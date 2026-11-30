@@ -50,6 +50,10 @@ int main(int argc, char** argv) {
         printf("dlna_didl_fixture_fail n=%d\n", n);
         return 1;
     }
+    if (strcmp(e[1].genre, "Jazz") != 0 || e[2].genre[0] != '\0') { /* I1392k: upnp:genre arrives, an item without it stays empty */
+        printf("FAIL genre [%s] [%s]\n", e[1].genre, e[2].genre);
+        failures++;
+    }
     check(&e[1], "Tag Artist", "Tag Title One", 1);
     check(&e[2], "Some Band", "Second Song", 0);
     check(&e[3], SEL_DLNA_UNKNOWN_ARTIST, "03 Third Song", 0);

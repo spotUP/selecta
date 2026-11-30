@@ -234,6 +234,7 @@ static void add_item(run* r, const sel_upnp_entry* e) {
     song.format = "DLNA";
     song.artist = artist;
     song.album = e->album;
+    song.genre = e->genre; /* I1392k: upnp:genre, "" = none */
     song.name = title;
     song.md5 = "";
     song.duration_ms = (int32_t)e->duration_ms;

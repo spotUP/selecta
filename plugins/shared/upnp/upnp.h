@@ -46,6 +46,7 @@ typedef struct sel_upnp_entry {
     int is_container;                        /* 1 container, 0 item */
     char id[SEL_UPNP_ID_BYTES];
     char title[SEL_UPNP_TEXT_BYTES];         /* dc:title */
+    char genre[SEL_UPNP_TEXT_BYTES];         /* upnp:genre (I1392k); empty when the server gives none */
     char artist[SEL_UPNP_TEXT_BYTES];        /* upnp:artist, else dc:creator; may be empty */
     char album[SEL_UPNP_TEXT_BYTES];         /* upnp:album; may be empty */
     unsigned long duration_ms;               /* res@duration "H+:MM:SS[.mmm]"; 0 when absent */
