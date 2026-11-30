@@ -11944,6 +11944,12 @@ static const char* library_dump_build(desk* d) {
             o = dump_put(d, o, "sidelib_row %u %d %d %d %d pinned=%d open=%d kind=%u %s\n", (unsigned)k, (int)r.x, (int)r.y, (int)r.w, (int)r.h,
                          d->side_items[k].pinned, side_lib_open_item(d, k), (unsigned)d->side_items[k].kind, d->side_items[k].name);
         }
+        for (k = 0; k < d->side_n && o + 300u < sizeof d->library_dump; k++) { /* MAC-ARCHIVE-SIDEBAR-GONE: every source row, past the 64-row cap too */
+            char sub[96];
+            if (d->side_items[k].kind != SEL_LIB_ITEM_SOURCE) continue;
+            sel_uim_library_item_subtitle(d->side_items[k].kind, d->side_items[k].sub, d->side_items[k].songs, sub, sizeof sub);
+            o = dump_put(d, o, "sidelib_src %u %s sub=[%s]\n", (unsigned)k, d->side_items[k].name, sub);
+        }
     }
     if (o + 300u < sizeof d->library_dump) { /* the Now Playing page text (I361) */
         o = dump_put(d, o, "np_page_text title=[%s] artist=[%s] font_misses=%u\n", d->np_text_title, d->np_text_artist, (unsigned)d->font_misses);
@@ -15978,9 +15984,33 @@ static void desk_side_follow(desk* d) {
     }
 }
 
+/* Reverses side_items[a, b). */
+static void side_lib_reverse(desk* d, uint32_t a, uint32_t b) {
+    while (a + 1u < b) {
+        sel_engine_library_item t = d->side_items[a];
+        d->side_items[a++] = d->side_items[--b];
+        d->side_items[b] = t;
+    }
+}
+
+/* MAC-ARCHIVE-SIDEBAR-GONE: the engine sends the bulk kinds (albums, artists, composers) last, so a capped read never cuts the
+ * sources, formats or radio rows (src/library/db/items.c). The list shows the kinds in kind order: the bulk block moves back in
+ * front of the first row of a later kind, in place (rotation by three reversals), keeping the engine order within each block. */
+static void side_lib_kind_order(desk* d) {
+    uint32_t p = 0u, q;
+    while (p < d->side_n && d->side_items[p].kind < SEL_LIB_ITEM_ALBUM) p++; /* first row of a later small kind (source, format) */
+    q = p;
+    while (q < d->side_n && d->side_items[q].kind > SEL_LIB_ITEM_COMPOSER) q++; /* first bulk row */
+    if (p == q || q == d->side_n) return;
+    side_lib_reverse(d, p, q);
+    side_lib_reverse(d, q, d->side_n);
+    side_lib_reverse(d, p, d->side_n);
+}
+
 static void side_lib_apply(desk* d, uint32_t got) {
     d->side_loaded = 1u; /* the empty-state card waits for the first list: an empty list before it is not an empty library */
     d->side_n = got;
+    side_lib_kind_order(d);
     if (d->side_sub == 1u && d->side_chip == 1u && d->side_open_n == 0u) { /* I678d: By You keeps the playlists you made */
         uint32_t a, b = 0u;
         for (a = 0u; a < d->side_n; a++) {

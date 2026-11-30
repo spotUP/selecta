@@ -60,7 +60,7 @@
     " LEFT JOIN source_songs s ON s.source=r.id LEFT JOIN ls ON ls.source=r.id WHERE r.id<>'local'"
 
 /* I1394: the song formats of the whole library with their counts, most songs first (sort column 10 is a zero-padded inverse count
- * so the shared ORDER BY 1, 10 keeps that order). One covering scan of songs_source_format; no table lookups. */
+ * so the shared order by kind, then column 10, keeps that order). One covering scan of songs_source_format; no table lookups. */
 #define PART_FORMAT \
     "SELECT 8,f.format,f.format,'',f.n,0,0,0,0,printf('%010d',1000000000-f.n),0," \
     "IFNULL((SELECT at FROM opened WHERE kind=8 AND id=f.format),0) FROM" \
@@ -133,7 +133,6 @@ static int build_sql(uint32_t mask, char* sql, size_t cap) {
     static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x03u, 0x0Cu, 0x10u, 0x60u, 0, 0x40u};
     uint32_t k, with = 0, parts = 0, i;
     size_t n = 0;
-    int first = 1;
 
     mask &= SEL_LIB_ITEM_EVERY;
     if (mask == 0u) return 0;
@@ -141,23 +140,23 @@ static int build_sql(uint32_t mask, char* sql, size_t cap) {
         if (mask & SEL_LIB_ITEM_BIT(k)) with |= need[k];
     }
     sql[0] = '\0';
-    if (with != 0u) {
-        n = put(sql, cap, n, "WITH ");
-        for (i = 0; i < CTE_COUNT; i++) {
-            if (!(with & (1u << i))) continue;
-            if (!first) n = put(sql, cap, n, ",");
-            first = 0;
-            n = i == CTE_REG ? put_reg(sql, cap, n) : put(sql, cap, n, cte[i]);
-        }
-        n = put(sql, cap, n, " ");
+    n = put(sql, cap, n, "WITH ");
+    for (i = 0; i < CTE_COUNT; i++) {
+        if (!(with & (1u << i))) continue;
+        n = i == CTE_REG ? put_reg(sql, cap, n) : put(sql, cap, n, cte[i]);
+        n = put(sql, cap, n, ",");
     }
-    n = put(sql, cap, n, "SELECT * FROM (");
+    /* MAC-ARCHIVE-SIDEBAR-GONE: the rows are named (u) so the order can put the bulk kinds (albums, artists, composers: tens of
+     * thousands in a big library) after the few fixed-size ones (pinned, playlists, sources, formats, radio). A capped read (the
+     * sidebar reads at most SIDE_LIB_CEIL rows) then cuts only bulk rows; ordered by kind alone it cut every source row behind
+     * 36k artists. A UI that shows the kinds in kind order puts the bulk block back in place (desktop side_lib_kind_order). */
+    n = put(sql, cap, n, "u(k,ky,nm,sb,sg,ad,lp,ar,pn,sn,ti,op) AS (");
     for (k = 0; k < SEL_LIB_ITEM_KINDS; k++) {
         if (!(mask & SEL_LIB_ITEM_BIT(k))) continue;
         if (parts++ > 0u) n = put(sql, cap, n, " UNION ALL ");
         n = put(sql, cap, n, k_part[k]);
     }
-    n = put(sql, cap, n, ") ORDER BY 1, 10 COLLATE NOCASE, 11");
+    n = put(sql, cap, n, ") SELECT * FROM u ORDER BY k BETWEEN 4 AND 6, k, sn COLLATE NOCASE, ti");
     return n < cap;
 }
 
