@@ -6623,6 +6623,15 @@ static const char* col_source_scope(const desk* d) {
     return d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE ? sel_uim_search_scope_of_source(d->src, d->src_n, d->col_key) : NULL;
 }
 
+/* MAC-ONLINE-SEARCH-LIVE (Johan 2026-11-30, Mixcloud page search found 0): a searchable source that never syncs (Mixcloud, Jamendo,
+ * Modules.pl) has no rows on its page to filter, so its page field searches the source like the top bar does. */
+static int col_search_only(const desk* d) {
+    const char* sc = col_source_scope(d);
+    for (uint32_t i = 0u; sc != NULL && i < d->src_n && i < (uint32_t)(sizeof d->src / sizeof d->src[0]); i++)
+        if (strcmp(d->src[i].key, sc) == 0) return !sel_uim_src_syncable(&d->src[i]);
+    return 0;
+}
+
 /* I1229a: the catalogue of a searchable source is searched from the top bar (I1224), which opens the Search page scoped to the source. */
 static int drl_filterable(const desk* d);
 
@@ -7643,7 +7652,7 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
         }
         if (col_field_shown(d)) {
             sel_gui_round_rect(d->canvas, fr, rad, surf);
-            draw_text(d, rect_of(fr.x + lpx(d, 12), fr.y, fr.w - lpx(d, 24), fr.h), d->col_qlen > 0u ? d->col_q : col_source_scope(d) != NULL ? "Filter this list" : "Search in this collection", 0, 13, d->col_qlen > 0u ? text : muted);
+            draw_text(d, rect_of(fr.x + lpx(d, 12), fr.y, fr.w - lpx(d, 24), fr.h), d->col_qlen > 0u ? d->col_q : col_search_only(d) ? "Search this source" : col_source_scope(d) != NULL ? "Filter this list" : "Search in this collection", 0, 13, d->col_qlen > 0u ? text : muted);
         }
         if (d->col_search) {
             const sel_gui_atlas* at = desk_font(d, 0, 13);
@@ -7975,6 +7984,13 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
             return 1;
         }
         d->col_search = col_field_shown(d) && in_rect(col_find_rect(d, mn), ev->x, ev->y);
+        if (d->col_search && col_search_only(d)) { /* the Search page scoped to the source, as the top bar field opens it */
+            d->col_search = 0;
+            d->search_keep = 1;
+            desk_route(d, SEL_ROUTE_DOOR_SEARCH, 0u, 0u, "", "", "");
+            d->search_keep = 0;
+            return 1;
+        }
         if (d->col_search) {
             d->pl_edit = 0;
             d->repaint = 1;
