@@ -702,6 +702,7 @@ typedef struct desk {
     uint32_t side_sub, side_sub_clicks; /* I678d: the second-level chip in force (1 By You), clicks on it */
     sel_gui_rect side_sub_btn;
     sel_gui_rect side_empty_btn; /* I627: the empty-state Create playlist button, zero size when not drawn */
+    const char* side_empty_line; /* I1392f: the last kind-chip empty line drawn (shared uimodel text), NULL when none was */
     int32_t side_y_q16; /* the list's scroll offset in Q16 logical pixels */
     uint32_t side_chip, side_filters, side_chip_scrolls;  /* I610: the library chip in force (0 none, else 1 + index), filter passes run, chevron scrolls */
     uint32_t side_sort, side_view; /* I611: the Your Library sort (SEL_UIM_LSORT_*) and view size (SEL_UIM_LVIEW_*) */
@@ -6739,6 +6740,7 @@ static const char* col_kind_label(const desk* d) {
            : d->col_kind == (uint32_t)SEL_LIB_ITEM_ARTIST   ? "Artist"
            : d->col_kind == (uint32_t)SEL_LIB_ITEM_COMPOSER ? "Composer"
            : d->col_kind == (uint32_t)SEL_LIB_ITEM_FORMAT   ? "Format"
+           : d->col_kind == (uint32_t)SEL_LIB_ITEM_GENRE    ? "Genre"
            : d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE   ? "Source"
            : d->col_kind == (uint32_t)SEL_LIB_ITEM_LOCAL    ? "Source"
                                                             : "Playlist";
@@ -11547,7 +11549,7 @@ static const char* library_dump_build(desk* d) {
             sel_engine_stats cst;
             sel_engine_stats_get(d->engine, &cst);
             o = dump_put(d, o, "collection kind=%s opens=%u dominants=%u cover=%d color=%08x top=%08x tag=[%s] sort=%u q=[%s] shown=%u of=%u search=%d sortbtn=%d,%d,%d,%d find=%d,%d,%d,%d header_art_px=%d flat=%u views=%u orders=%u eshown=%u\n",
-                         d->col_kind == 0u ? "playlist" : d->col_kind == (uint32_t)SEL_LIB_ITEM_ALBUM ? "album" : d->col_kind == (uint32_t)SEL_LIB_ITEM_ARTIST ? "artist" : d->col_kind == (uint32_t)SEL_LIB_ITEM_COMPOSER ? "composer" : d->col_kind == COL_LIKED ? "liked" : d->col_kind == (uint32_t)SEL_LIB_ITEM_RECENT ? "recent" : d->col_kind == (uint32_t)SEL_LIB_ITEM_LOCAL ? "local" : d->col_kind == (uint32_t)SEL_LIB_ITEM_FORMAT ? "format" : "source",
+                         d->col_kind == 0u ? "playlist" : d->col_kind == (uint32_t)SEL_LIB_ITEM_ALBUM ? "album" : d->col_kind == (uint32_t)SEL_LIB_ITEM_ARTIST ? "artist" : d->col_kind == (uint32_t)SEL_LIB_ITEM_COMPOSER ? "composer" : d->col_kind == COL_LIKED ? "liked" : d->col_kind == (uint32_t)SEL_LIB_ITEM_RECENT ? "recent" : d->col_kind == (uint32_t)SEL_LIB_ITEM_LOCAL ? "local" : d->col_kind == (uint32_t)SEL_LIB_ITEM_FORMAT ? "format" : d->col_kind == (uint32_t)SEL_LIB_ITEM_GENRE ? "genre" : "source",
                          (unsigned)cst.collection_opens, (unsigned)art_dominants(d->art), d->col_cover, (unsigned)d->col_color, (unsigned)d->col_top,
                          d->col_tag, (unsigned)d->col_sort, d->col_q, (unsigned)d->pls_vn, (unsigned)d->pls_n, d->col_search, (int)cs.x, (int)cs.y, (int)cs.w, (int)cs.h,
                          (int)cf.x, (int)cf.y, (int)cf.w, (int)cf.h, (int)pls_cover_rect(d, pmn).w, (unsigned)d->col_flat_draws,
@@ -11921,6 +11923,7 @@ static const char* library_dump_build(desk* d) {
         }
         o = dump_put(d, o, "sideempty draws=%u clicks=%u btn %d %d %d %d\n", (unsigned)d->side_empty_draws, (unsigned)d->side_create_clicks,
                      (int)d->side_empty_btn.x, (int)d->side_empty_btn.y, (int)d->side_empty_btn.w, (int)d->side_empty_btn.h);
+        o = dump_put(d, o, "sidekindempty text=%s\n", d->side_empty_line != NULL ? d->side_empty_line : "-"); /* I1392f */
         for (k = 1u; k <= (uint32_t)SIDE_HDR_COUNT; k++) { /* I609: header controls and their counters */
             sel_gui_rect r = side_hdr_rect(d, k);
             o = dump_put(d, o, "sidehdr %s plus_clicks=%u wide_clicks=%u wide=%u sidebar_w=%d rect %d %d %d %d tween_frames=%u\n", k == SIDE_HDR_PLUS ? "plus" : "wide",
@@ -16402,7 +16405,12 @@ static void side_lib_draw(desk* d, sel_gui_rect sb) {
         tl_draw(d, side_tools_rect(d));
     }
     if (d->side_n == 0u && labels && v.h > 0 && d->side_chip > 1u && d->side_loaded && !d->side_inflight) { /* I1560: a chip of a kind without rows, only once its read is back (a big library read takes seconds) */
-        draw_text(d, rect_of(v.x + pad, v.y, v.w - 2 * pad, lpx(d, 28)), "Nothing here yet.", 0, 14, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]));
+        const sel_gui_atlas* at = desk_font(d, 0, 14);
+        d->side_empty_line = sel_uim_side_empty(d->side_chip, 0u, 0); /* I1392f: the shared text; the Genres chip says why it is empty */
+        if (at != NULL) {
+            sel_gui_text_wrap(d->canvas, at, rect_of(v.x + pad, v.y + lpx(d, 4), v.w - 2 * pad, 4 * at->line_height), d->side_empty_line,
+                              ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]), 4, &d->text);
+        }
     } else if (d->side_n == 0u && labels && v.h > 0 && desk_bitmap_text(d)) {
         draw_text(d, rect_of(v.x + pad, v.y, v.w - 2 * pad, lpx(d, 28)), "No playlists yet.", 0, 14, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]));
     }
