@@ -33,6 +33,7 @@ static const sel_tag k_hooks_a[] = {{SEL_RP_NAME, (uintptr_t) "Alpha \"quoted\" 
                                     {SEL_TAG_END, 0}};
 static const sel_tag k_hooks_b[] = {{SEL_RP_NAME, (uintptr_t) "Beta"},
                                     {SEL_RP_MAX_VOICES, 4},
+                                    {SEL_TAG_USER | 1u, 5}, /* plugin-private: the dump must skip it, not fail */
                                     {SEL_TAG_END, 0}};
 static const sel_tag k_desc_a[] = {{SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER},
                                    {SEL_PLUGIN_ID, (uintptr_t) "test.alpha"},

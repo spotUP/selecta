@@ -29,7 +29,11 @@ static int emit_list(FILE* out, const char* name, const sel_tag* list, const cha
 
     /* pass 1: nested lists and the present-pointer list */
     while ((t = sel_tag_next(&it)) != NULL) {
+        if (t->tag & SEL_TAG_USER) {
+            continue; /* plugin-private (e.g. a replayer's RP_CONFIG keys): read only by the plugin itself, as the lint skips it */
+        }
         if (!sel_tag_type_of(t->tag, &ty)) {
+            fprintf(stderr, "manifest-c: unknown tag 0x%08lx in %s\n", (unsigned long)t->tag, name);
             return -1;
         }
         if (ty == SEL_TT_LIST && (const sel_tag*)t->value != NULL) {
@@ -61,7 +65,9 @@ static int emit_list(FILE* out, const char* name, const sel_tag* list, const cha
     it = list;
     nested = 0;
     while ((t = sel_tag_next(&it)) != NULL) {
-        sel_tag_type_of(t->tag, &ty);
+        if ((t->tag & SEL_TAG_USER) || !sel_tag_type_of(t->tag, &ty)) {
+            continue;
+        }
         if (ty == SEL_TT_INT) {
             fprintf(out, "    {SEL_%s, %lu},\n", sel_tag_name(t->tag), (unsigned long)t->value);
         } else if (ty == SEL_TT_STR) {
