@@ -228,12 +228,13 @@ if(NOT "${l1}" MATCHES "libadd id=([0-9]+) name=\\[gamma\\] adds=0 ")
   message(FATAL_ERROR "the Add from Library button did not open the Library in add mode for gamma in:\n${l1}")
 endif()
 # I678i: the Library page is retired; add mode opens Browse Folders (Tree, Columns). Add controls sit on song rows, so the test
-# opens the Columns tab (tab 1) and clicks the first column node (row 0) twice (open, then descend) to reach the song rows; the old History tab (tab 4) is gone.
+# opens the Columns tab (tab 1) and double-clicks the first column node (row 0) twice (open, then descend) to reach the song rows; the old History tab (tab 4) is gone.
+# I1540: a single click on a Columns row only moves the cursor, a double click drills in (VIEW_ACTIVATE).
 pp_centre(ftab "${l1}" "tab 1")
 file(WRITE "${WORK}/lib1b.txt" "wait 300\nclick ${fside}\nwait 100\nclick ${fbtn}\nwait 300\nclick ${ftab}\nwait 400\n")
 dui_run(l1b ${acommon} --input "${WORK}/lib1b.txt")
 pp_centre(fnode "${l1b}" "row 0")
-set(fopen "click ${ftab}\nwait 400\nclick ${fnode}\nwait 400\nclick ${fnode}\nwait 400\n")
+set(fopen "click ${ftab}\nwait 400\ndclick ${fnode}\nwait 400\ndclick ${fnode}\nwait 400\n")
 file(WRITE "${WORK}/lib2.txt" "wait 300\nclick ${fside}\nwait 100\nclick ${fbtn}\nwait 300\n${fopen}")
 dui_run(l2 ${acommon} --input "${WORK}/lib2.txt")
 if(NOT "${l2}" MATCHES "libadd id=[0-9]+ name=\\[gamma\\] adds=([1-9][0-9]*) sent=0")
