@@ -125,6 +125,7 @@ int sel_cli_render(int argc, char** argv) {
     int32_t loud_gain_cdb = 0;
     FILE* dump = NULL;
     uint32_t viz_blocks = 0, viz_seen = 0;
+    uint32_t viz_voices = 0, viz_dots = 0, viz_k; /* note lanes feed (8c4f): most voices in a block, sounding voice-blocks */
     unsigned long rate = 0, seconds = 10; /* 0: the output's preferred rate */
     uint32_t resampler = SEL_MIX_RESAMPLE_LINEAR;
     uint32_t led_on = 0, width = 100, stage_flag = 0;
@@ -351,6 +352,8 @@ int sel_cli_render(int argc, char** argv) {
                 viz_seen = z->seq;
                 viz_blocks++;
                 dump_viz_block(dump, z);
+                if (z->voice_count > viz_voices) viz_voices = z->voice_count;
+                for (viz_k = 0; viz_k < z->voice_count && viz_k < SEL_VIZ_MAX_VOICES; viz_k++) viz_dots += z->pitch_q8[viz_k] != 0u;
             }
         }
     }
@@ -407,6 +410,8 @@ int sel_cli_render(int argc, char** argv) {
     if (dump != NULL) {
         fclose(dump);
         printf("viz_blocks=%u\n", (unsigned)viz_blocks);
+        /* Own line, so the per-block dump (viz.expected golden) and the viz_blocks match stay as they are. */
+        printf("viz_voices=%u viz_dots=%u\n", (unsigned)viz_voices, (unsigned)viz_dots);
     }
     if (o.stats != NULL && out_id != NULL) {
         const sel_tag* st = o.stats(out);
