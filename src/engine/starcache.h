@@ -22,6 +22,8 @@ typedef struct sel_star_cache {
 uint64_t sel_star_hash(const char* key);
 /* The rating 0..5 of key; 0 also while unknown, then the key is queued (when the batch has room) for the next read. */
 uint32_t sel_star_get(sel_star_cache* c, const char* key);
+/* MAC-RATING-DARK: 1 and the rating in *stars when key is known (read, or a RATE just sent); 0 otherwise. Never queues. */
+int sel_star_peek(const sel_star_cache* c, const char* key, uint32_t* stars);
 /* Moves the queued keys to a read job: copies want[] (plus the list terminator "\0") into blk (cap bytes) and the
  * hashes into hash[]; returns their number and empties the queue. 0 when nothing is queued or blk is too small. */
 uint32_t sel_star_take(sel_star_cache* c, char* blk, uint32_t cap, uint64_t* hash);

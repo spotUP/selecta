@@ -40,6 +40,15 @@ uint32_t sel_star_get(sel_star_cache* c, const char* key) {
     return 0u;
 }
 
+int sel_star_peek(const sel_star_cache* c, const char* key, uint32_t* stars) {
+    uint32_t s;
+    if (key == NULL || key[0] == '\0') return 0;
+    s = slot_of(c, sel_star_hash(key), 0);
+    if (s == SEL_STAR_CACHE || c->state[s] != 2u) return 0;
+    *stars = c->stars[s];
+    return 1;
+}
+
 uint32_t sel_star_take(sel_star_cache* c, char* blk, uint32_t cap, uint64_t* hash) {
     uint32_t n = c->want_n;
     if (n == 0u || c->want_len + 1u > cap) return 0u;
