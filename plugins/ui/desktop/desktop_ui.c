@@ -13092,6 +13092,9 @@ static int library_click(desk* d, int32_t x, int32_t y, uint32_t clicks) {
 /* The Search page draws the whole grouped result (library groups, then one From section per source) and scrolls it in
  * pixels, so its view window holds every row the search text can hold; a shorter window cut the last From sections off
  * behind a library that matches the query (I1030: From Radio Browser missing on All sources). */
+/* The Playlists, Collection and Songs pages list their folder rows from one window (the page does not scroll the window);
+ * 64 cut a 120-playlist library to 64 rows. */
+enum { FOLDER_WINDOW_ROWS = SEL_VIEW_WINDOW_MAX };
 enum { SEARCH_WINDOW_ROWS = SEL_VIEW_WINDOW_MAX };
 #define search_facet_name sel_uim_search_facets
 
@@ -14960,7 +14963,7 @@ static void desk_page_load(desk* d, desk_page pg) {
         desk_send(d, "SOURCES");
     } else if (pg == SEL_UIM_PG_PLAYLISTS || pg == SEL_UIM_PG_COLLECTION || pg == SEL_UIM_PG_SONGS) { /* the folders source holds the saved playlists */
         desk_send(d, "VIEW_SOURCE folders");
-        desk_send(d, "VIEW_WINDOW 64");
+        { char fw[32]; snprintf(fw, sizeof fw, "VIEW_WINDOW %u", (unsigned)FOLDER_WINDOW_ROWS); desk_send(d, fw); }
         d->folder_opens++;
     } else if (pg == SEL_UIM_PG_SEARCH) {
         desk_send(d, "SOURCES"); /* I1053b: the source rows (key, path) the Sync button of a Not synced section sends LIBRARY_SYNC for */
@@ -21552,7 +21555,7 @@ static void* desk_open(const sel_ui_open_args* a) {
     sel_uim_update(&d->uim, sel_engine_state(d->engine));
     if (d->pl_page || d->songs) { /* the folders source holds the saved playlists: the page lists them, the songs view drops onto them */
         desk_send(d, "VIEW_SOURCE folders");
-        desk_send(d, "VIEW_WINDOW 64");
+        { char fw[32]; snprintf(fw, sizeof fw, "VIEW_WINDOW %u", (unsigned)FOLDER_WINDOW_ROWS); desk_send(d, fw); }
         d->folder_opens++;
     }
     if (d->view_pending) { /* --view named a page: entered here, before the shell's --exec lines, so their setup (source, rows, cursor) survives (I398) */
