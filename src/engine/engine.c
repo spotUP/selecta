@@ -7090,6 +7090,8 @@ static void wq_rate_done(sel_engine* e, sel_wq_op* op) {
 }
 
 /* I906f: the rating is written on the writer thread. */
+static void coll_stars_overlay(sel_engine* e);
+
 static void rate_song(sel_engine* e, const sel_message* m, uint32_t stars, uint32_t key_idx, const char* who) {
     char source[16];
     char key[SEL_SONG_KEY_MAX];
@@ -7108,6 +7110,7 @@ static void rate_song(sel_engine* e, const sel_message* m, uint32_t stars, uint3
             op->u2 = (uint32_t)sel_devilbox_item(key, source, sizeof source, &path);
             e->star_epoch++; /* I1388L: a list read in flight carries the old value */
             sel_star_fill(&e->stars, sel_star_hash(key), (int)stars);
+            coll_stars_overlay(e); /* MAC-RATING-DARK: the published page shows the new rating, so a UI re-read of it keeps the marks */
             wq_submit(e);
         }
     }
