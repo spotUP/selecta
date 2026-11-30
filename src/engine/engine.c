@@ -306,6 +306,7 @@ typedef struct sel_slot {
     sel_rp_viz_sid_fn rp_viz_sid;             /* optional, HW kind: SID register mirror (I434j) */
     sel_rp_viz_voices_fn rp_viz_voices;       /* optional, HW kind: fills the scope feed itself (I434g) */
     sel_rp_viz_notes_fn rp_viz_notes;         /* optional, RENDER kind: per-voice notes for the note lanes (8c4f) */
+    sel_rp_viz_ahead_fn rp_viz_ahead;         /* optional, RENDER kind: upcoming pattern notes, the lanes lookahead (8c4f) */
     uint32_t applied_pause;                   /* audio side: pause state last handed to rp_hw_pause */
     uint32_t pos_order, pos_row, pos_pattern, pos_valid; /* audio side writes after each render */
     sel_rp_render_fn rp_render; /* RENDER kind: the replayer mixes, rp_tick is NULL */
@@ -3587,6 +3588,7 @@ static int prepare_slot(sel_engine* e, uint32_t idx, const char* path, uint32_t 
     sl->rp_viz_sid = (sel_rp_viz_sid_fn)sel_tag_find(hooks, SEL_RP_VIZ_SID, 0); /* HW and RENDER kinds alike (I1226) */
     sl->rp_viz_voices = sl->hw ? (sel_rp_viz_voices_fn)sel_tag_find(hooks, SEL_RP_VIZ_VOICES, 0) : NULL;
     sl->rp_viz_notes = kind == SEL_RP_KIND_RENDER ? (sel_rp_viz_notes_fn)sel_tag_find(hooks, SEL_RP_VIZ_NOTES, 0) : NULL;
+    sl->rp_viz_ahead = kind == SEL_RP_KIND_RENDER ? (sel_rp_viz_ahead_fn)sel_tag_find(hooks, SEL_RP_VIZ_AHEAD, 0) : NULL;
     sl->applied_pause = 0;
     if (kind != SEL_RP_KIND_VOICE) {
         sl->rp_tick = NULL;
@@ -15157,6 +15159,11 @@ static void viz_close(sel_engine* e, sel_slot* sl) {
         /* RENDER kind: no mixer either; the replayer hands its per-voice notes (8c4f, empty Voice Lanes on openmpt). */
         count = sl->rp_viz_notes(sl->rp_state, f->pitch_q8, f->note_on, SEL_VIZ_MAX_VOICES);
         if (count > SEL_VIZ_MAX_VOICES) count = SEL_VIZ_MAX_VOICES;
+        if (count != 0u && sl->rp_viz_ahead != NULL) { /* sel_viz_begin zeroed the frame: no hook, no lookahead */
+            f->ahead_rows = sl->rp_viz_ahead(sl->rp_state, &f->ahead_pitch_q8[0][0], SEL_VIZ_AHEAD_ROWS, SEL_VIZ_AHEAD_VOICES,
+                                             &f->ahead_row_q8, &f->ahead_phase_q8);
+            if (f->ahead_rows > SEL_VIZ_AHEAD_ROWS) f->ahead_rows = SEL_VIZ_AHEAD_ROWS;
+        }
     }
     f->voice_count = count;
     if (sl != NULL && sl->rp_viz_sid != NULL && e->state.play == SEL_PLAYING) {

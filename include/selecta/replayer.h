@@ -160,6 +160,12 @@ typedef uint32_t (*sel_rp_viz_voices_fn)(void* state, int16_t* out, uint32_t str
  * while playing, with room for `max_voices` entries: pitch_q8 = Hz in 24.8 (0 = voice silent), note_on = 1 when a note
  * started since the last call. Returns the voices filled (0..max_voices); the note lanes draw that many. */
 typedef uint32_t (*sel_rp_viz_notes_fn)(void* state, uint32_t* pitch_q8, uint8_t* note_on, uint32_t max_voices);
+/* RP_VIZ_AHEAD (8c4f): optional, RENDER kind, next to RP_VIZ_NOTES. The upcoming pattern rows for the Voice Lanes lookahead:
+ * fills `pitch_q8` (max_rows rows of max_voices entries, Hz 24.8, 0 = no new note) for the rows after the current one,
+ * `row_q8` = one row in 1/256 visualisation blocks, `phase_q8` = time already spent in the current row. Returns the
+ * rows filled, 0 = no lookahead. Called on the audio thread once per block while playing. */
+typedef uint32_t (*sel_rp_viz_ahead_fn)(void* state, uint32_t* pitch_q8, uint32_t max_rows, uint32_t max_voices,
+                                        uint32_t* row_q8, uint32_t* phase_q8);
 /* RP_VIZ_SID (I434j): optional, HW kind (I1226: RENDER kind too, the libsidplayfp adapter answers it). SID register mirror for the register scope. The engine calls it on the audio
  * thread once per 20 ms visualisation block while playing, with room for `max_chips` rows of SEL_VIZ_SID_REGS bytes in
  * `regs` and 3 envelope levels per chip in `env`. Returns the chips filled (0..max_chips), 0 when there is no mirror. */

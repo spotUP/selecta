@@ -119,6 +119,8 @@ SEL_TAG(RP, NEEDS_AHI,        0x1030, INT)
 /* 8c4f: VIZ_NOTES, optional RENDER-kind hook (sel_rp_viz_notes_fn): per-voice notes for the note visualisers,
  * since a RENDER slot has no engine mixer to tap. */
 SEL_TAG(RP, VIZ_NOTES,        0x1031, PTR)
+/* 8c4f: VIZ_AHEAD, optional RENDER-kind hook (sel_rp_viz_ahead_fn): upcoming pattern notes for the Voice Lanes lookahead. */
+SEL_TAG(RP, VIZ_AHEAD,        0x1032, PTR)
 /* I1314: SCAN_META, optional manifest hook (sel_rp_scan_meta_fn): the library scan's metadata for a file the
  * manifest's own probe claimed as YES, without loading or opening the module. Returns SEL_META_* tags (the same
  * list RP_METADATA gives) or NULL = "cannot say without the module", and the scan then resolves and opens as before.

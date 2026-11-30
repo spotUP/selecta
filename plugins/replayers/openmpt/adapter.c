@@ -33,6 +33,7 @@ typedef struct openmpt_state {
     sel_tag meta[14];
     int32_t viz_pat, viz_row;     /* row the note lanes last read (8c4f) */
     uint32_t viz_pitch[VIZ_VOICES]; /* Hz 24.8 of each channel's last note, 0 = none */
+    uint32_t viz_blocks;            /* visualisation blocks spent on the current row, the lookahead phase (8c4f) */
     int16_t discard[SEEK_DISCARD_FRAMES * 2]; /* seek lead-in, allocated with the state */
 } openmpt_state;
 
@@ -115,6 +116,7 @@ static int rp_start(void* state, uint32_t subsong, uint32_t rate, const sel_voic
     s->rate = rate;
     s->viz_pat = -1;
     s->viz_row = -1;
+    s->viz_blocks = 0;
     memset(s->viz_pitch, 0, sizeof s->viz_pitch);
     return 1;
 }
@@ -148,11 +150,16 @@ static uint32_t rp_render(void* state, int16_t* out, uint32_t frames) {
     return (uint32_t)openmpt_module_read_interleaved_stereo(s->mod, (int32_t)s->rate, frames, out);
 }
 
+/* Hz 24.8 of pattern note n (1..120, 1 = C-0); 0 for no note, note-off and cut. */
+static uint32_t note_hz_q8(uint8_t note) {
+    static const uint32_t c0_q8[12] = {4186, 4434, 4698, 4978, 5274, 5588, 5920, 6272, 6645, 7040, 7459, 7902};
+    return note >= 1u && note <= 120u ? c0_q8[(note - 1u) % 12u] << ((note - 1u) / 12u) : 0u;
+}
+
 /* RP_VIZ_NOTES (8c4f): libopenmpt mixes itself, so the note lanes read the pattern note under the play cursor
  * per channel. Note n (1..120, 1 = C-0) gives Hz from the C-0 octave in 24.8, shifted up an octave per 12. A
  * channel shows its note while libopenmpt says it still sounds; note-off/cut (>= 253) clears it. */
 static uint32_t rp_viz_notes(void* state, uint32_t* pitch_q8, uint8_t* note_on, uint32_t max_voices) {
-    static const uint32_t c0_q8[12] = {4186, 4434, 4698, 4978, 5274, 5588, 5920, 6272, 6645, 7040, 7459, 7902};
     openmpt_state* s = (openmpt_state*)state;
     int32_t pat = openmpt_module_get_current_pattern(s->mod);
     int32_t row = openmpt_module_get_current_row(s->mod);
@@ -163,13 +170,14 @@ static uint32_t rp_viz_notes(void* state, uint32_t* pitch_q8, uint8_t* note_on, 
     if (n > VIZ_VOICES) n = VIZ_VOICES;
     s->viz_pat = pat;
     s->viz_row = row;
+    s->viz_blocks = fresh ? 0u : s->viz_blocks + 1u;
     for (ch = 0; ch < n; ch++) {
         note_on[ch] = 0;
         if (fresh && pat >= 0) {
             uint8_t note = openmpt_module_get_pattern_row_channel_command(s->mod, pat, row, (int32_t)ch,
                                                                            OPENMPT_MODULE_COMMAND_NOTE);
             if (note >= 1u && note <= 120u) {
-                s->viz_pitch[ch] = c0_q8[(note - 1u) % 12u] << ((note - 1u) / 12u);
+                s->viz_pitch[ch] = note_hz_q8(note);
                 note_on[ch] = 1;
             } else if (note >= 253u) {
                 s->viz_pitch[ch] = 0;
@@ -178,6 +186,38 @@ static uint32_t rp_viz_notes(void* state, uint32_t* pitch_q8, uint8_t* note_on, 
         pitch_q8[ch] = openmpt_module_get_current_channel_vu_mono(s->mod, (int32_t)ch) > 0.0005f ? s->viz_pitch[ch] : 0u;
     }
     return n;
+}
+
+/* RP_VIZ_AHEAD (8c4f): the pattern rows after the play cursor, so Voice Lanes can draw the notes still to come right
+ * of its now line (TV mockup drawLanes). One row lasts speed ticks of 2.5 / tempo s: speed * 125 / tempo blocks.
+ * shortcut: pattern break/jump effects and tempo changes ahead are ignored (walks the order list straight); read the
+ * effect column here if lanes show wrong future notes on songs that jump. */
+static uint32_t rp_viz_ahead(void* state, uint32_t* pitch_q8, uint32_t max_rows, uint32_t max_voices, uint32_t* row_q8,
+                             uint32_t* phase_q8) {
+    openmpt_state* s = (openmpt_state*)state;
+    int32_t speed = openmpt_module_get_current_speed(s->mod);
+    double tempo = openmpt_module_get_current_tempo2(s->mod);
+    int32_t order = openmpt_module_get_current_order(s->mod), orders = openmpt_module_get_num_orders(s->mod);
+    int32_t pat = s->viz_pat, row = s->viz_row, nch = openmpt_module_get_num_channels(s->mod);
+    uint32_t n = nch > 0 ? (uint32_t)nch : 0u, k, ch, rq;
+    if (n > max_voices) n = max_voices;
+    if (speed <= 0 || tempo < 1.0 || pat < 0 || row < 0 || order < 0 || n == 0u) return 0;
+    rq = (uint32_t)((double)speed * 125.0 * 256.0 / tempo);
+    if (rq == 0u) return 0;
+    *row_q8 = rq;
+    *phase_q8 = s->viz_blocks * 256u < rq ? s->viz_blocks * 256u : rq;
+    for (k = 0; k < max_rows; k++) {
+        row++;
+        while (row >= openmpt_module_get_pattern_num_rows(s->mod, pat)) { /* next order with rows, or the song end */
+            if (++order >= orders) return k;
+            pat = openmpt_module_get_order_pattern(s->mod, order);
+            row = 0;
+        }
+        for (ch = 0; ch < n; ch++)
+            pitch_q8[k * max_voices + ch] = note_hz_q8(openmpt_module_get_pattern_row_channel_command(
+                s->mod, pat, row, (int32_t)ch, OPENMPT_MODULE_COMMAND_NOTE));
+    }
+    return k;
 }
 
 /* libopenmpt's set_position_seconds snaps UP to the next row boundary, so the
@@ -403,7 +443,7 @@ static size_t rp_strings(const uint8_t* data, size_t size, char* buf, size_t buf
 
 /* Filled at run time: a function pointer cast to an integer is not a
  * constant expression in C99. */
-static sel_tag g_hooks[23];
+static sel_tag g_hooks[24];
 static sel_tag g_desc[5];
 /* SEL_RP_CONFIG list: one entry per option, value = the host config key. */
 static sel_tag g_config[2];
@@ -461,7 +501,8 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     set(&g_hooks[19], SEL_RP_CONFIG, (uintptr_t)g_config);
     set(&g_hooks[20], SEL_RP_STRINGS, SEL_TAG_FN(rp_strings));
     set(&g_hooks[21], SEL_RP_VIZ_NOTES, SEL_TAG_FN(rp_viz_notes));
-    set(&g_hooks[22], SEL_TAG_END, 0);
+    set(&g_hooks[22], SEL_RP_VIZ_AHEAD, SEL_TAG_FN(rp_viz_ahead));
+    set(&g_hooks[23], SEL_TAG_END, 0);
     set(&g_config[0], SEL_TAG_USER, (uintptr_t)k_cfg_filter);
     set(&g_config[1], SEL_TAG_END, 0);
 
