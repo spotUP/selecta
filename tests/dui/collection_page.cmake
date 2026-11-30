@@ -1,5 +1,7 @@
 # dui-collection-page (I678e): a playlist opens as a collection page (PG_COLLECTION, design doc 2026-10-29 section 7) through the real
 # desktop UI entry. -DSELECTA -DSONGS -DWORK
+# Canvas 1280x1000 for sections 1-4 (COLLPAGE-8C4F): since the Genres chip (I1392h) the kind chips wrap to five lines and an 800-high
+# sidebar shows four library rows, so beta and gamma lay under the player bar and their clicks opened Now Playing.
 # Fixture fixture_library.sql: albums 1 to 3 have 4x4 covers, album 4 none. Playlists: alpha = Main Theme (album 2), Intro (album 1),
 # Bass Line (album 1); beta = Intro first (album 1); gamma = Cafe Del Mar first (album 4, no cover).
 # The dump prints `collection kind= opens= dominants= cover= color= top= sort= q=[] shown= of= search= sortbtn=x,y,w,h find=x,y,w,h` and
@@ -20,7 +22,7 @@ if(NOT SQLITE3)
   message(FATAL_ERROR "dui-collection-page needs the sqlite3 command line tool to load the fixture library")
 endif()
 set(db "${WORK}/lib.db")
-dui_run(init --ui desktop --backend mem --view home --canvas 1280x800 --clock fixed --stats --db "${db}")
+dui_run(init --ui desktop --backend mem --view home --canvas 1280x1000 --clock fixed --stats --db "${db}")
 execute_process(COMMAND "${SQLITE3}" -cmd "PRAGMA trusted_schema=ON" "${db}" INPUT_FILE "${HERE}/fixture_library.sql"
   RESULT_VARIABLE rc ERROR_VARIABLE err)
 if(NOT rc EQUAL 0)
@@ -46,6 +48,14 @@ function(side_row out dump name)
   endif()
   math(EXPR cx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
   math(EXPR cy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+  # COLLPAGE-8C4F: rows past the sidebar bottom are listed but hidden (the list scrolls); a click there hits the player bar.
+  if(NOT "${dump}" MATCHES "hover_regions sidebar ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
+    message(FATAL_ERROR "no hover_regions sidebar line in:\n${dump}")
+  endif()
+  math(EXPR side_bottom "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4}")
+  if(cy GREATER_EQUAL side_bottom)
+    message(FATAL_ERROR "the sidebar row '${name}' (centre y ${cy}) is below the sidebar bottom ${side_bottom}; a click there misses it:\n${dump}")
+  endif()
   set(${out} "${cx} ${cy}" PARENT_SCOPE)
 endfunction()
 # One field of the collection line.
@@ -84,7 +94,7 @@ function(open_run out name script)
   set(${out} "${run_${name}}" PARENT_SCOPE)
 endfunction()
 
-set(common --ui desktop --backend mem --view home --clock fixed --stats --db "${db}" --canvas 1280x800)
+set(common --ui desktop --backend mem --view home --clock fixed --stats --db "${db}" --canvas 1280x1000)
 dui_run(seed ${common}
   --exec "PLAYLIST_CREATE alpha" --exec "PLAYLIST_ADD_SONG 1 fixture/2.mod" --exec "PLAYLIST_ADD_SONG 1 fixture/1.mod" --exec "PLAYLIST_ADD_SONG 1 fixture/5.sid"
   --exec "PLAYLIST_CREATE beta" --exec "PLAYLIST_ADD_SONG 2 fixture/1.mod"
