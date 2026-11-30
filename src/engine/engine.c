@@ -762,7 +762,7 @@ struct sel_engine {
         uint32_t at_ms;                      /* I1231: fan-out start to this source's landing (its first hits and its end: a section lands whole) */
         uint32_t land;                       /* YT-IDS-D4F7: order of this bucket's first landing in the query (1..), 0 none yet: the hit list runs in this order, as the UIs append the rows */
         int solo;                            /* I1231: searched by its own hook, not the grouped catalogue query (not synced, or not FTS words) */
-        sel_tag done_tags[4];                /* I1044: the search_done event points here; several sources can land in one pump */
+        sel_tag done_tags[5];                /* I1044: the search_done event points here; several sources can land in one pump */
         sel_search_hit hit[SEL_SEARCH_HITS_PER_SOURCE];
     } * search_bucket;
     struct sel_search_job* search_jobs;      /* I1044: one thread per source of the running fan-out (threaded builds) */
@@ -777,7 +777,7 @@ struct sel_engine {
     uint32_t search_task_gen;                /* the generation the running task started in */
     uint32_t search_stale_drops;             /* collects dropped by the generation check (sentinel) */
     char search_source[SEL_SOURCE_ID_MAX];   /* id of the running task's source */
-    sel_tag search_done_tags[4];
+    sel_tag search_done_tags[5];
     /* I406a: SOURCE_SEARCH runs on the library job thread (I782: the network never blocks the command thread). The task
      * owns search_* while search_running; one request that arrives while the slot is busy waits in search_wait_*. */
     int search_running;
@@ -11071,6 +11071,26 @@ static void cmd_SOURCE_SEARCH(sel_engine* e, const sel_message* m) {
     search_run(e, m->args[0].v.s, m->args[1].v.s, "SOURCE_SEARCH");
 }
 
+/* MAC-MODLAND-SEARCH-NO-SKELETON: a catalogue source with no synced rows still ends its ask: search_done, count 0, SRC_SYNCED 0
+ * (the SOURCES answer's "never synced"). Without it a single-source search page waited on "Searching" forever and never offered
+ * the sync; the All sources view keeps drawing its state row from the bucket (I1053b, hidden by I1206). tags holds 5. */
+static void search_done_unsynced(sel_engine* e, sel_tag* tags, const char* id) {
+    sel_message r;
+    tags[0].tag = SEL_SRC_KEY;
+    tags[0].value = (uintptr_t)id;
+    tags[1].tag = SEL_SRC_KIND;
+    tags[1].value = (uintptr_t) "search_done";
+    tags[2].tag = SEL_SRC_COUNT;
+    tags[2].value = 0;
+    tags[3].tag = SEL_SRC_SYNCED;
+    tags[3].value = 0;
+    tags[4].tag = SEL_TAG_END;
+    tags[4].value = 0;
+    evt_init(&r, SEL_EVT_LIBRARY_RESULT);
+    evt_tags(&r, tags);
+    emit(e, &r);
+}
+
 #if defined(SEL_LI_THREAD)
 /* The events of one finished search go out in the pump, copied into their bucket first (events point into the bucket). */
 static void search_land_bucket(sel_engine* e, uint32_t b, const char* id, int rc, uint32_t n, const sel_search_hit* hit, uint32_t ms) {
@@ -11085,6 +11105,7 @@ static void search_land_bucket(sel_engine* e, uint32_t b, const char* id, int rc
     if (rc == SEL_CATALOGUE_NOT_SYNCED) { /* I1053b: not a failure, no error event; the section offers the sync */
         e->search_bucket[b].n = 0u;
         e->search_bucket[b].state = SEARCH_NOT_SYNCED;
+        search_done_unsynced(e, e->search_bucket[b].done_tags, e->search_bucket[b].id);
         return;
     }
     if (rc < 0) {
@@ -11232,6 +11253,7 @@ static void search_collect(sel_engine* e) {
         if (e->search_rc == SEL_CATALOGUE_NOT_SYNCED) { /* I1053b: not a failure, no error event; the section offers the sync */
             e->search_bucket[b].n = 0u;
             e->search_bucket[b].state = SEARCH_NOT_SYNCED;
+            search_done_unsynced(e, e->search_done_tags, e->search_bucket[b].id);
         } else if (e->search_rc < 0) {
             e->search_bucket[b].state = SEARCH_FAILED;
             sel_engine_report_error(e, sel_source_find(e->search_source) == NULL ? "unknown_source" : "search_failed",

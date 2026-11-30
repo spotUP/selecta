@@ -544,6 +544,7 @@ typedef struct desk {
     uint32_t src_waits;      /* I889: headless naps spent waiting for the final SOURCES answer */
     uint32_t sync_waits;     /* I1077d: headless naps spent waiting for a running LIBRARY_SYNC to end */
     uint32_t on_state;       /* online search: 0 none, 1 waiting for the answer, 2 answered */
+    uint32_t on_unsynced;    /* MAC-MODLAND-SEARCH-NO-SKELETON: the answer was search_done SRC_SYNCED 0 (catalogue never synced) */
     uint32_t on_n, on_count, on_searches, on_drawn, on_plays, on_saves; /* rows kept, the engine's hit count, SOURCE_SEARCH lines sent, rows drawn, hits played */
     uint32_t on_sel; /* I1549: 1 + the hit a single click selected, 0 none */
     struct { char key[128], title[72], artist[40], format[12], src[SEL_SOURCE_ID_MAX]; sel_gui_rect rect; int drawn; } on_row[120]; /* the SOURCE_SEARCH hits (the engine caps at 120) */
@@ -13192,6 +13193,7 @@ static void online_fire(desk* d) {
     snprintf(line, sizeof line, "SOURCE_SEARCH %s \"%s\"", d->scope, q);
     desk_send(d, line);
     d->on_state = 1u;
+    d->on_unsynced = 0u;
     d->on_n = 0u;
     d->on_sel = 0u;
     d->on_searches++;
@@ -13250,6 +13252,7 @@ static int online_event(desk* d, const sel_tag* t) {
         if (c > keep) online_drop(d, p + keep, c - keep); /* a landing with fewer (or no) hits than the held section it replaces */
         d->on_state = 2u;
         d->on_count = (uint32_t)sel_tag_find(t, SEL_SRC_COUNT, 0);
+        d->on_unsynced = sel_tag_find(t, SEL_SRC_SYNCED, 1) == 0u; /* only the engine's not-synced answer carries SRC_SYNCED */
         d->repaint = 1;
         d->uim.dirty |= SEL_UIM_DIRTY_ALL;
         return 1;
@@ -13369,6 +13372,16 @@ static void search_skel_draw(desk* d, sel_gui_rect mn, int32_t y, uint32_t style
     d->search_cleared++;
 }
 
+/* I1053b: draws one Sync (or I1481 action) button of a Not synced section and keeps its rect for the click and the dump. The All
+ * sources section and a single catalogue source's search page (MAC-MODLAND-SEARCH-NO-SKELETON) both draw it here. */
+static void search_sync_button(desk* d, sel_gui_rect br, const char* id, const char* label) {
+    if (d->search_sync_n < 16u) {
+        snprintf(d->search_sync[d->search_sync_n].id, sizeof d->search_sync[0].id, "%s", id);
+        d->search_sync[d->search_sync_n++].rect = br;
+    }
+    draw_button(d, br, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]), label, 13, ARGB(d->theme.token[SEL_GUI_TOKEN_PANEL]));
+}
+
 static void online_draw_results(desk* d, sel_gui_rect mn, int32_t y) {
     int32_t mg = lpx(d, HOME_MARGIN), rh = lpx(d, 48), top = y, bottom = mn.y + mn.h;
     uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
@@ -13382,6 +13395,11 @@ static void online_draw_results(desk* d, sel_gui_rect mn, int32_t y) {
     y -= lpx_q16(d, search_scroll_q16(d)); /* the hits scroll inside the body under the chips */
     if (d->on_state == 1u && d->on_n == 0u) {
         search_skel_draw(d, mn, y, 0u); /* I1396: skeleton rows while the source answers, as in the library scope */
+        return;
+    }
+    if (d->on_state == 2u && d->on_n == 0u && d->on_unsynced) { /* the catalogue has no synced rows: say so and offer the sync */
+        draw_empty_state(d, mn, y, "Not synced yet");
+        search_sync_button(d, rect_of(mn.x + mg, y + lpx(d, 36), lpx(d, 120), lpx(d, 32)), d->scope, "Sync");
         return;
     }
     if (d->on_state == 2u && d->on_n == 0u) {
@@ -13996,11 +14014,7 @@ static void draw_search(desk* d) {
                     if (sel_uim_search_action(r->key) != 0u || (group == 4u && r->key != NULL && strncmp(r->key, "sync:", 5) == 0)) { /* I1053b: the Sync button of a Not synced section, no song row; I1481: Add Folder / Sync Sources of the empty-library section */
                         int act = sel_uim_search_action(r->key) != 0u;
                         sel_gui_rect br = rect_of(mn.x + mg, y + lpx(d, 4), lpx(d, act ? 160 : 120), rh - lpx(d, 8));
-                        if (d->search_sync_n < 16u) {
-                            snprintf(d->search_sync[d->search_sync_n].id, sizeof d->search_sync[0].id, "%s", act ? r->key : r->key + 5);
-                            d->search_sync[d->search_sync_n++].rect = br;
-                        }
-                        draw_button(d, br, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]), act ? t : "Sync", 13, ARGB(d->theme.token[SEL_GUI_TOKEN_PANEL]));
+                        search_sync_button(d, br, act ? r->key : r->key + 5, act ? t : "Sync");
                         y += lpx(d, SEARCH_ROW_H);
                         drawn_all++;
                         continue;
