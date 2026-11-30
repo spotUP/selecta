@@ -67,11 +67,12 @@
     " (SELECT format,COUNT(*) AS n FROM songs WHERE IFNULL(format,'')<>'' GROUP BY format) f"
 
 /* I1392d: the genres of the songs every list can show (source_songs restricts to the same sources the genre page lists), most songs
- * first like PART_FORMAT. genre<>'' (not IFNULL) so the partial index songs_genre (V33) qualifies: one covering scan, no table lookups. */
+ * first like PART_FORMAT. genre<>'' (not IFNULL) so the partial index songs_genre (V33) qualifies: one covering scan, no table lookups.
+ * +source: without stats the planner took the IN on source as a seek through songs_source_path plus a temp b-tree group-by. */
 #define PART_GENRE \
     "SELECT 10,g.genre,g.genre,'',g.n,0,0,0,0,printf('%010d',1000000000-g.n),0," \
     "IFNULL((SELECT at FROM opened WHERE kind=10 AND id=g.genre),0) FROM" \
-    " (SELECT genre,COUNT(*) AS n FROM songs WHERE genre<>'' AND source IN (SELECT source FROM source_songs)" \
+    " (SELECT genre,COUNT(*) AS n FROM songs WHERE genre<>'' AND +source IN (SELECT source FROM source_songs)" \
     " GROUP BY genre COLLATE NOCASE) g"
 
 /* RADIO-CHIP-D4F7: the radio lists. Rows keep their own kinds (3 playlist, 7 source) so every UI opens them as it opens any

@@ -384,8 +384,8 @@ static const char SCHEMA_V32[] = "";
  * replaces a stronger answer: 0 none, 1 format-family fallback ("Amiga", "C64", "Chip"), 2 DEViLBOX lookup, 3 source or file tag.
  * A user edit (sticker tag.genre) outranks all of them through SEL_SONG_TAG_KEEP_AT. Genres already stored came from the lookup or a
  * user edit, so they start at 2. songs_genre is partial: the group-by and the genre collection read only tagged rows. */
-static const char SCHEMA_V33[] = "ALTER TABLE songs ADD COLUMN genre_prov INTEGER NOT NULL DEFAULT 0;"
-                                 "UPDATE songs SET genre_prov = 2 WHERE IFNULL(genre, '') <> '';"
+static const char SCHEMA_V33_COLUMN[] = "ALTER TABLE songs ADD COLUMN genre_prov INTEGER NOT NULL DEFAULT 0;";
+static const char SCHEMA_V33[] = "UPDATE songs SET genre_prov = 2 WHERE IFNULL(genre, '') <> '';"
                                  "CREATE INDEX IF NOT EXISTS songs_genre ON songs(genre COLLATE NOCASE, source, artist) WHERE genre<>'';";
 
 /* DRIFT GUARD: every entry added here must be mirrored in SCHEMA_FINAL (below); ctest library-schema-final fails otherwise. */
@@ -452,6 +452,19 @@ static int has_dup_columns(sqlite3* db) {
     return n == 2;
 }
 
+/* V33 adds genre_prov only when songs lacks it: a file stepped back from SCHEMA_FINAL, or a half-applied v33, already has it. */
+static int has_genre_prov(sqlite3* db) {
+    sqlite3_stmt* st = NULL;
+    int n = 0;
+
+    if (sqlite3_prepare_v2(db, "SELECT count(*) FROM pragma_table_info('songs') WHERE name = 'genre_prov'", -1, &st, NULL) == SQLITE_OK &&
+        sqlite3_step(st) == SQLITE_ROW) {
+        n = sqlite3_column_int(st, 0);
+    }
+    sqlite3_finalize(st);
+    return n == 1;
+}
+
 /* One migration's statements (v18 also recomputes the duplicate groups); the caller owns the transaction. */
 /* V32: every playlist entry keyed by a known-host URL gets its source key (SCHEMA_V32). */
 static int rekey_url_entries(sqlite3* db) {
@@ -481,6 +494,7 @@ static int rekey_url_entries(sqlite3* db) {
 
 static int migration_apply(sqlite3* db, int index) {
     if (index + 1 == 32) return rekey_url_entries(db);
+    if (index + 1 == 33 && !has_genre_prov(db) && sqlite3_exec(db, SCHEMA_V33_COLUMN, NULL, NULL, NULL) != SQLITE_OK) return 0;
     if (index + 1 == 18 && !has_dup_columns(db) && sqlite3_exec(db, SCHEMA_V18_COLUMNS, NULL, NULL, NULL) != SQLITE_OK) return 0;
     return sqlite3_exec(db, g_migrations[index], NULL, NULL, NULL) == SQLITE_OK && (index + 1 != 18 || sel_dup_rebuild(db) == SQLITE_OK);
 }

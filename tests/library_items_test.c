@@ -86,7 +86,7 @@ int main(void) {
         sqlite3_stmt* st = NULL;
         int uses = 0;
 
-        if (sqlite3_prepare_v2(db, "EXPLAIN QUERY PLAN SELECT genre,COUNT(*) AS n FROM songs WHERE genre<>'' AND source IN"
+        if (sqlite3_prepare_v2(db, "EXPLAIN QUERY PLAN SELECT genre,COUNT(*) AS n FROM songs WHERE genre<>'' AND +source IN"
                                    " (SELECT source FROM source_songs) GROUP BY genre COLLATE NOCASE",
                                -1, &st, NULL) == SQLITE_OK) {
             while (sqlite3_step(st) == SQLITE_ROW) {

@@ -162,7 +162,11 @@ int main(void) {
     CHECK(n == total);
     CHECK(all[0].kind == SEL_LIB_ITEM_LIKED && all[1].kind == SEL_LIB_ITEM_RECENT && all[2].kind == SEL_LIB_ITEM_LOCAL);
     CHECK(all[0].pinned && all[1].pinned && all[2].pinned && !all[3].pinned);
-    for (i = 1; i < n; i++) CHECK(all[i - 1].kind <= all[i].kind); /* grouped by kind, pinned first */
+    /* grouped by kind, pinned first; the bulk kinds (albums, artists, composers) after the fixed-size ones (items.c ccd8033fc) */
+#define BULK(k) ((k) >= SEL_LIB_ITEM_ALBUM && (k) <= SEL_LIB_ITEM_COMPOSER)
+    for (i = 1; i < n; i++)
+        CHECK(BULK(all[i - 1].kind) < BULK(all[i].kind) || (BULK(all[i - 1].kind) == BULK(all[i].kind) && all[i - 1].kind <= all[i].kind));
+#undef BULK
 
     it = find(all, n, SEL_LIB_ITEM_LIKED, "Top Rated");
     CHECK(it != NULL && it->songs == 1u && it->last_played == 0u);
