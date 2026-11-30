@@ -518,6 +518,9 @@ SEL_TAG(SRC, STATE,            0x701e, STR)
 SEL_TAG(SRC, ALBUM,            0x701f, STR)
 /* YT-IDS-D4F7: a hit row's index within its source's section; index 0 starts (or replaces) that section. */
 SEL_TAG(SRC, HIT_INDEX,        0x7020, INT)
+/* MAC-CATALOG-COUNTS-LIVE: a source descriptor tag, the unix time the source's synced catalogue last changed shape (a sync that
+ * now reads far more rows). A source whose last sync and last Not now are both older is due once, whatever the stale days. */
+SEL_TAG(SRC, CATALOGUE_AT,     0x7021, INT)
 
 /* META STR values come from the song file. The host stores and draws UTF-8: a value that is valid UTF-8 is kept,
  * anything else is read as ISO-8859-1 (Amiga module text) and converted where it enters the host (I444,

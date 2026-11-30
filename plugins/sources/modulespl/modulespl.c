@@ -31,6 +31,7 @@
 #define SEARCH_FIRST_BYTE_MS 30000u
 
 static const sel_tag g_tags[] = {
+    {SEL_SRC_CATALOGUE_AT, 1795994839}, /* MAC-CATALOG-COUNTS-LIVE: sync fixed (full listing); offer one resync */
     {SEL_TAG_END, 0},
 };
 
