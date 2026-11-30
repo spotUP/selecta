@@ -56,7 +56,7 @@
 #define PART_SOURCE \
     "SELECT 7,r.id,r.id,'',IFNULL(s.n,0),0,IFNULL(ls.t,0),0,0,r.id,0," \
     "IFNULL((SELECT at FROM opened WHERE kind=7 AND id=r.id),0) FROM" \
-    " (SELECT id FROM reg UNION SELECT source FROM source_songs WHERE n>0) r" \
+    " (SELECT id FROM reg WHERE po=0 UNION SELECT source FROM source_songs WHERE n>0 AND source NOT IN (SELECT id FROM reg WHERE po=1)) r" \
     " LEFT JOIN source_songs s ON s.source=r.id LEFT JOIN ls ON ls.source=r.id WHERE r.id<>'local'"
 
 /* I1394: the song formats of the whole library with their counts, most songs first (sort column 10 is a zero-padded inverse count
@@ -121,14 +121,16 @@ static size_t put(char* sql, size_t cap, size_t n, const char* text) {
 static size_t put_reg(char* sql, size_t cap, size_t n) {
     uint32_t i, count = sel_source_count();
 
-    n = put(sql, cap, n, "reg(id) AS (SELECT 'local'");
+    n = put(sql, cap, n, "reg(id,po) AS (SELECT 'local',0");
     for (i = 0; i < count && n < cap; i++) {
         const sel_source* src = sel_source_get(i);
 
-        if (src == NULL || (src->flags & SEL_SOURCE_PLAYLISTS_ONLY) != 0u) continue; /* I1058: a Playlists group, not a Sources row (as SOURCES) */
+        if (src == NULL) continue;
         n = put(sql, cap, n, " UNION ALL SELECT ");
         if (n < cap) {
-            sqlite3_snprintf((int)(cap - n), sql + n, "%Q", src->id);
+            /* I1058, RETEST8-SRC-8C4F: po=1 marks a Playlists group (HippoPlayer). It is never a Sources row, also not once its
+             * synced playlists give it source_songs rows (the HippoPlayer row with "N songs" under the Sources chip). */
+            sqlite3_snprintf((int)(cap - n), sql + n, "%Q,%d", src->id, (src->flags & SEL_SOURCE_PLAYLISTS_ONLY) != 0u ? 1 : 0);
             n += strlen(sql + n);
             if (n + 1u >= cap) n = cap;
         }
