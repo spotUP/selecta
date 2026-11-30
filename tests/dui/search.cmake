@@ -8,8 +8,9 @@ include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}")
 # The fan-out asks every searchable source (Modules.pl, Internet Archive since I1024a). Block all network so each From
-# section fails at once and the golden frame never depends on a live service or its timing.
-set(ENV{SELECTA_NET_ALLOW} "127.0.0.1")
+# section fails at once and the golden frame never depends on a live service or its timing. dui_offline_net also
+# fakes curl and yt-dlp: the helper-process sources (Mixcloud, Bandcamp, SoundCloud, YouTube) bypass SELECTA_NET_ALLOW.
+dui_offline_net("")
 find_program(SQLITE3 sqlite3)
 if(NOT SQLITE3)
   message(FATAL_ERROR "dui-search needs the sqlite3 command line tool to load the fixture library")
