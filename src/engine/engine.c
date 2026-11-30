@@ -9717,6 +9717,7 @@ static void coll_order_make(sel_engine* e, sel_collection_page* pg, const char* 
     char* pool = NULL; /* I1440n2: per-row tag text, only while a tag filter runs */
     int want_tags = e->rdc_tag[0] != '\0';
     if (want_tags) pool = (char*)e->host->mem_alloc(e->host, (size_t)pg->songs * COLL_TAG_CAP, SEL_MEM_FAST);
+    if (!e->rdc_reorder) memset(pg->genres, 0, sizeof pg->genres);
     if (!e->rdc_reorder) memset(pg->tags, 0, sizeof pg->tags); /* the page's tag choices are collected on a build; a re-order keeps them */
     for (i = 0; i < pg->songs; i++) {
         rec[i].key = r;
@@ -9733,6 +9734,7 @@ static void coll_order_make(sel_engine* e, sel_collection_page* pg, const char* 
         rec[i].duration_ms = strtoll(m, NULL, 10);
         m += strlen(m) + 1u;
         rec[i].genre = m; /* I1392g: the sixth sort field */
+        if (!e->rdc_reorder) sel_coll_genre_merge(pg->genres, sizeof pg->genres, m); /* I1392h: the Genre chip's choices */
         m += strlen(m) + 1u;
         rec[i].tags = NULL;
         rec[i].stars = 0;
@@ -9813,6 +9815,7 @@ static void coll_order_make(sel_engine* e, sel_collection_page* pg, const char* 
     pg->descending = e->rdc_desc;
     snprintf(pg->filter, sizeof pg->filter, "%s", e->rdc_filter);
     snprintf(pg->tag, sizeof pg->tag, "%s", e->rdc_tag);
+    snprintf(pg->genre, sizeof pg->genre, "%s", e->rdc_genre);
     pg->shown = sel_coll_order_build(rec, pg->songs, pg->sort, pg->descending, pg->filter, pg->tag, e->rdc_genre, ord);
     if (pool != NULL) e->host->mem_free(e->host, pool);
     SEL_COUNT_ADD(&e->collection_orders, 1u);

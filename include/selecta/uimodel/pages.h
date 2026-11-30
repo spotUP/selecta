@@ -89,6 +89,14 @@ void sel_uim_tag_next(const sel_collection_page* pg, const char* active, char* o
 /* The engine line for a tag choice (empty clears): COLLECTION_TAG "<name>". */
 void sel_uim_tag_line(const char* tag, char* line, size_t cap);
 
+/* I1392h: the genre filter chip, the same shape as the tag chip (design 2026-11-30-genres-page.md 2.2, 3.3). pg->genres is "a\0b\0\0". */
+#define SEL_UIM_GENRE_MAX 32u
+const char* sel_uim_genre_name(const sel_collection_page* pg, uint32_t k); /* genre k from 0, NULL past the last or past SEL_UIM_GENRE_MAX */
+uint32_t sel_uim_genre_count(const sel_collection_page* pg);
+void sel_uim_genrechip_label(const char* active, char* buf, size_t cap); /* "Genre: All" or "Genre: <active>" */
+void sel_uim_genre_next(const sel_collection_page* pg, const char* active, char* out, size_t cap); /* All, genre 0, genre 1 ... back to All; empty = All */
+void sel_uim_genre_line(const char* genre, char* line, size_t cap); /* COLLECTION_GENRE "<name>" (empty clears) */
+
 #ifdef __cplusplus
 }
 #endif

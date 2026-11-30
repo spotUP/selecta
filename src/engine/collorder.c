@@ -69,6 +69,18 @@ int sel_coll_tag_has(const char* tags, const char* tag) {
     return 0;
 }
 
+void sel_coll_genre_merge(char* all, uint32_t cap, const char* genre) {
+    char* end = all;
+    size_t len = genre != NULL ? strlen(genre) : 0u;
+    const char* p;
+    if (all == NULL || cap < 2u || len == 0u) return;
+    for (p = all; p[0] != '\0'; p += strlen(p) + 1u) if (strcasecmp(p, genre) == 0) return;
+    end = (char*)p;
+    if ((size_t)(end - all) + len + 2u > cap) return;
+    memcpy(end, genre, len + 1u);
+    end[len + 1u] = '\0';
+}
+
 void sel_coll_tags_merge(char* all, uint32_t cap, const char* tags) {
     char* end = all;
     if (all == NULL || cap < 2u || tags == NULL) return;
