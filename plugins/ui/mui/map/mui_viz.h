@@ -67,6 +67,9 @@ typedef struct mui_vizset {
 uint32_t mui_vizset_load(mui_vizset* s, mui_find_plugin_fn find, const char* pref);
 /* Selects the plugin with action/plugin id `id`; returns its index, -1 when not found. */
 int mui_vizset_select(mui_vizset* s, const char* id);
+/* 8c4f: the selection falls back to the first plugin (the scope) when sel_viz_offered refuses it (SID Registers with no
+ * SID tune playing). Returns 1 when it moved. */
+int mui_vizset_offer(mui_vizset* s, uint32_t sid_feed);
 /* The engine line that persists the selection (the line the View/Visualizer menu sends), NULL when none is loaded. */
 const char* mui_vizset_line(const mui_vizset* s);
 /* 1 when a render of newest engine frame `f` is due at now_ms: a plugin is loaded, the frame is new (seq not 0, not the one

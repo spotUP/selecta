@@ -134,6 +134,15 @@ uint32_t mui_vizset_load(mui_vizset* s, mui_find_plugin_fn find, const char* pre
     return s->n;
 }
 
+int mui_vizset_offer(mui_vizset* s, uint32_t sid_feed) {
+    if (s->sel >= s->n || sel_viz_offered(s->id[s->sel], sid_feed)) {
+        return 0;
+    }
+    s->sel = 0u;
+    s->seq = 0u;
+    return 1;
+}
+
 int mui_vizset_select(mui_vizset* s, const char* id) {
     uint32_t i;
     for (i = 0; id != NULL && i < s->n; i++) {

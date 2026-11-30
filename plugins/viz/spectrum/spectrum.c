@@ -3,22 +3,14 @@
 
 static uint32_t render(const sel_viz_frame* f, sel_surface* s, const sel_viz_colors* c) {
     uint32_t b, prims = 0;
-    int32_t bw, gap = 2;
+    int32_t x0, bw, gap;
     vs_clear(s, c->background);
     if (f == NULL || f->seq == 0u || s->w < SEL_VIZ_BANDS || s->h < 4u) {
         return 0;
     }
-    bw = ((int32_t)s->w - gap * (int32_t)(SEL_VIZ_BANDS - 1u)) / (int32_t)SEL_VIZ_BANDS;
-    if (bw < 1) {
-        bw = 1;
-        gap = 0;
-    }
+    vs_bar_layout(s, SEL_VIZ_BANDS, &x0, &bw, &gap);
     for (b = 0; b < SEL_VIZ_BANDS; b++) {
-        int32_t x = (int32_t)b * (bw + gap);
-        int32_t hgt = f->band[b] * ((int32_t)s->h - 2) / 32768;
-        vs_rect(s, x, (int32_t)s->h - 1, bw, 1, c->grid);
-        vs_rect(s, x, (int32_t)s->h - 1 - hgt, bw, hgt, c->primary);
-        prims += 2u;
+        prims += vs_bar(s, c, x0 + (int32_t)b * (bw + gap), bw, f->band[b] * ((int32_t)s->h - 2) / 32768, -1, 0);
     }
     return prims;
 }
