@@ -1,11 +1,11 @@
 {
- "/search?term=Scrape%20Artist%20Scrape%20Miss&entity=album&limit=1": {
+ "/search?term=Scrape%20Artist%20Scrape%20Miss&entity=album&limit=5": {
   "body": "{\"resultCount\":0,\"results\":[]}",
   "headers": {
    "Content-Type": "application/json"
   }
  },
- "/search?term=Scrape%20Artist%20Scrape%20Itunes&entity=album&limit=1": {
+ "/search?term=Scrape%20Artist%20Scrape%20Itunes&entity=album&limit=5": {
   "body": "{\"resultCount\": 1, \"results\": [{\"collectionName\": \"Scrape Itunes\", \"artworkUrl100\": \"http://itunes.test/img/100x100bb.png\"}]}",
   "headers": {
    "Content-Type": "application/json"
@@ -13,5 +13,11 @@
  },
  "/img/600x600bb.png": {
   "file": "../coverartarchive.test/front.png"
+ },
+ "/search?term=Scrape%20Fuzz%C3%A9&entity=album&limit=10": {
+  "body": "{\"resultCount\": 2, \"results\": [{\"collectionName\": \"Scrape Fuzze\", \"artistName\": \"Other Band\", \"artworkUrl100\": \"http://itunes.test/img/wrong.png\"}, {\"collectionName\": \"Scrape Fuzze - Remastered 2011\", \"artistName\": \"Scrape Artist\", \"artworkUrl100\": \"http://itunes.test/img/100x100bb.png\"}]}",
+  "headers": {
+   "Content-Type": "application/json"
+  }
  }
 }

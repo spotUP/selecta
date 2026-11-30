@@ -112,6 +112,38 @@ int main(void) {
             g_fail++;
         }
     }
+    /* COVER-FUZZY-8C4F: album and artist match keys for the cover lookups. */
+    {
+        static const struct { const char* in; const char* clean; const char* canon; } tc[] = {
+            {"Oxyg\xc3\xa8ne", "Oxyg\xc3\xa8ne", "oxygene"},
+            {"Abbey Road (Remastered)", "Abbey Road", "abbey road"},
+            {"The Dark Side of the Moon [2011 Remaster]", "The Dark Side of the Moon", "dark side of the moon"},
+            {"Fever - Remastered 2011", "Fever", "fever"},
+            {"Live - At Leeds", "Live - At Leeds", "live at leeds"},
+            {"Daft Punk feat. Pharrell Williams", "Daft Punk", "daft punk"},
+            {"Simon & Garfunkel", "Simon & Garfunkel", "simon and garfunkel"},
+            {"Guns N' Roses", "Guns N' Roses", "guns n roses"},
+            {"\xc3\x81g\xc3\xa6tis byrjun", "\xc3\x81g\xc3\xa6tis byrjun", "agaetis byrjun"},
+            {"Mot\xc3\xb6rhead", "Mot\xc3\xb6rhead", "motorhead"},
+            {"(Untitled)", "(Untitled)", "untitled"},
+            {"AC/DC", "AC/DC", "ac dc"},
+        };
+        char a[512], b[512];
+
+        for (i = 0; i < sizeof tc / sizeof tc[0]; i++) {
+            sel_title_clean(tc[i].in, a, sizeof a);
+            sel_title_canon(tc[i].in, b, sizeof b);
+            if (strcmp(a, tc[i].clean) != 0 || strcmp(b, tc[i].canon) != 0) {
+                printf("FAIL line %d: title '%s' clean '%s' canon '%s', want '%s' '%s'\n", __LINE__, tc[i].in, a, b, tc[i].clean, tc[i].canon);
+                g_fail++;
+            }
+        }
+        if (!sel_title_words_in("dark side of the moon", "dark side of the moon") || !sel_title_words_in("best of air", "air") ||
+            sel_title_words_in("airbag", "air") || sel_title_words_in("x", "")) {
+            printf("FAIL line %d: sel_title_words_in\n", __LINE__);
+            g_fail++;
+        }
+    }
     if (g_fail == 0) printf("composer_ok\n");
     return g_fail != 0;
 }

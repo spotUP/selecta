@@ -19,6 +19,7 @@
 #include "../../core/pal.h"
 #include "../dir.h"
 #include "../song_key.h"
+#include "../composer.h" /* sel_title_clean / sel_title_canon: one name rule for every cover source (COVER-FUZZY-8C4F) */
 #include "../../../plugins/shared/source/ytdlp.h" /* YTDLP_PATH_SETUP only: the library links no plugin code */
 #include <selecta/uimodel/csdb.h>
 #include "selecta/platform.h"
@@ -124,23 +125,6 @@ static void clean_term(const char* in, char* out, size_t cap) {
     out[n] = '\0';
 }
 
-static int ci_contains(const char* hay, const char* needle) {
-    size_t i, j;
-
-    if (needle[0] == '\0') return 1;
-    for (i = 0; hay[i] != '\0'; i++) {
-        for (j = 0; needle[j] != '\0' && hay[i + j] != '\0'; j++) {
-            char a = hay[i + j], b = needle[j];
-
-            if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
-            if (b >= 'A' && b <= 'Z') b = (char)(b + 32);
-            if (a != b) break;
-        }
-        if (needle[j] == '\0') return 1;
-    }
-    return 0;
-}
-
 /* After a quoted key: skips optional blanks, the colon and optional blanks; NULL when there is no colon. */
 static const char* json_value(const char* p) {
     while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
@@ -202,28 +186,73 @@ static int from_musicbrainz(sel_library* lib, const char* album, const char* art
         snprintf(score, sizeof score, "%.3s", sc);
         if (atoi(score) < SCRAPE_MIN_SCORE) return 0;
     }
+    {
+        char title[256], want[256], have[256];
+
+        /* COVER-FUZZY-8C4F: the scored release must still carry the album name, by the same key as iTunes. */
+        if (json_str(p, "title", title, sizeof title) != NULL && sel_title_canon(album, want, sizeof want) &&
+            (!sel_title_canon(title, have, sizeof have) || !sel_title_words_in(have, want)))
+            return 0;
+    }
     snprintf(url, sizeof url, "%s/release/%s/front-500", caa, mbid);
     r = scrape_get(url, img, st);
     if (r <= 0) return r;
     return is_image(img);
 }
 
-static int from_itunes(const char* album, const char* artist, scrape_buf* js, scrape_buf* img, sel_scrape_stats* st) {
-    char base[256], url[SCRAPE_URL_MAX], q[640], qe[1500], art[512], coll[256], *s;
-    const char* p;
+/* COVER-FUZZY-8C4F: the artwork url of the first iTunes result in js whose album name holds the album's words (sel_title_canon keys)
+ * and, with need_artist, whose artist matches too (either holds the other; "Various Artists" passes). 1 = found. Results are flat
+ * objects after "results", so each is one {...} span. */
+static int itunes_pick(char* js, const char* album, const char* artist, int need_artist, char* art, size_t cap) {
+    char want[400], who[400], coll[256], name[256], key[256];
+    char* p = strstr(js, "\"results\"");
+
+    if (p == NULL || !sel_title_canon(album, want, sizeof want)) return 0;
+    if (!sel_title_canon(artist, who, sizeof who) || strcmp(who, "various artists") == 0) need_artist = 0;
+    while ((p = strchr(p, '{')) != NULL) {
+        char* end = strchr(p, '}');
+        int ok;
+
+        if (end == NULL) break; /* a body cut by the buffer: the last result is incomplete */
+        *end = '\0';
+        ok = json_str(p, "collectionName", coll, sizeof coll) != NULL && sel_title_canon(coll, key, sizeof key) && sel_title_words_in(key, want);
+        if (ok && need_artist)
+            ok = json_str(p, "artistName", name, sizeof name) != NULL && sel_title_canon(name, key, sizeof key) &&
+                 (sel_title_words_in(key, who) || sel_title_words_in(who, key));
+        ok = ok && json_str(p, "artworkUrl100", art, cap) != NULL;
+        *end = '}';
+        if (ok) return 1;
+        p = end + 1;
+    }
+    return 0;
+}
+
+/* One iTunes search for `term` (limit results), then the pick above. Same outcome codes as from_musicbrainz. */
+static int itunes_search(const char* term, int limit, const char* album, const char* artist, int need_artist, scrape_buf* js, char* art,
+                         size_t cap, sel_scrape_stats* st) {
+    char base[256], url[SCRAPE_URL_MAX], qe[1500];
     int r;
 
     base_url("SELECTA_ART_ITUNES_URL", "https://itunes.apple.com", base, sizeof base);
-    if (snprintf(q, sizeof q, "%s %s", artist, album) >= (int)sizeof q) return 0;
-    sel_url_encode(q, qe, sizeof qe);
-    snprintf(url, sizeof url, "%s/search?term=%s&entity=album&limit=1", base, qe);
+    sel_url_encode(term, qe, sizeof qe);
+    snprintf(url, sizeof url, "%s/search?term=%s&entity=album&limit=%d", base, qe, limit);
     r = scrape_get(url, js, st);
     if (r <= 0) return r;
     js->data[js->len < js->cap ? js->len : js->cap - 1u] = '\0';
-    p = (const char*)js->data;
-    /* The top hit must carry the album name: a wrong cover is worse than none. */
-    if (json_str(p, "collectionName", coll, sizeof coll) == NULL || !ci_contains(coll, album)) return 0;
-    if (json_str(p, "artworkUrl100", art, sizeof art) == NULL) return 0;
+    return itunes_pick((char*)js->data, album, artist, need_artist, art, cap);
+}
+
+static int from_itunes(const char* album, const char* artist, scrape_buf* js, scrape_buf* img, sel_scrape_stats* st) {
+    char q[640], art[512], *s;
+    int r;
+
+    if (snprintf(q, sizeof q, "%s %s", artist, album) >= (int)sizeof q) return 0;
+    /* A wrong cover is worse than none: a result counts only when its album name holds the album's words (any of the top 5). */
+    r = itunes_search(q, 5, album, artist, 0, js, art, sizeof art, st);
+    /* COVER-FUZZY-8C4F: artist + album finds nothing when the store spells the artist otherwise ("Jean Michel Jarre"); the album
+     * alone, with the artist checked by key, is the fallback. */
+    if (r == 0) r = itunes_search(album, 10, album, artist, 1, js, art, sizeof art, st);
+    if (r <= 0) return r;
     s = strstr(art, "100x100");
     if (s != NULL) memcpy(s, "600x600", 7);
     r = scrape_get(art, img, st);
@@ -259,8 +288,15 @@ static int scrape_step(sel_library* lib, int64_t* after, sel_scrape_stats* st) {
     if (id == 0) return 0;
     *after = id;
     n = (const char*)names;
-    clean_term(n, album, sizeof album);
-    clean_term(n + strlen(n) + 1u, artist, sizeof artist);
+    {
+        char raw[400];
+
+        /* COVER-FUZZY-8C4F: the query names drop edition groups and feat. tails ("Abbey Road (Remastered)" -> "Abbey Road") */
+        clean_term(n, raw, sizeof raw);
+        if (!sel_title_clean(raw, album, sizeof album)) album[0] = '\0';
+        clean_term(n + strlen(n) + 1u, raw, sizeof raw);
+        if (!sel_title_clean(raw, artist, sizeof artist)) artist[0] = '\0';
+    }
     js.data = malloc(SCRAPE_JSON_MAX);
     js.cap = SCRAPE_JSON_MAX;
     img.data = malloc(SCRAPE_IMAGE_MAX);

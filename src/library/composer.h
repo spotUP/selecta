@@ -32,4 +32,18 @@ int sel_composer_display(const char* name, char* out, size_t cap);
 int sel_sid_credit(const char* format, const char* author, const char* released, char* artist, size_t acap, char* group, size_t gcap,
                    int32_t* year);
 
+/* COVER-FUZZY-8C4F: album and artist names for the online cover lookups (art_scrape.c). Every source's query and name check goes
+ * through these two, so a query and its match never disagree.
+ * sel_title_clean: the query form. Drops "(...)" and "[...]" groups ("(Remastered)", "[Deluxe Edition]"), a " - " tail that names an
+ * edition ("- Remastered 2011") and a "feat." / "ft." / "featuring" tail; collapses whitespace. Accents and case are kept (the
+ * services fold them). The cleaned text is empty only when the name is; a name that is all groups stays as it was. Returns 1 when non-empty. */
+int sel_title_clean(const char* name, char* out, size_t cap);
+
+/* sel_title_canon: the match key. sel_title_clean, then Latin-1 letters folded to ASCII ("Oxyg\xc3\xa8ne" -> "oxygene"), "&" read as "and",
+ * case and punctuation folded like sel_composer_canon, a leading "the" dropped. Returns 1 when non-empty. */
+int sel_title_canon(const char* name, char* out, size_t cap);
+
+/* 1 when the words of key `want` appear as whole, adjacent words of key `have` (both sel_title_canon keys). Empty want never matches. */
+int sel_title_words_in(const char* have, const char* want);
+
 #endif
