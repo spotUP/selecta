@@ -110,7 +110,19 @@ if(NOT src2 EQUAL 0 OR NOT rq MATCHES "ia_search=1 ia_page=1\n" OR NOT rq MATCHE
   message(FATAL_ERROR "MAC-ARCHIVE-177: the second sync did not ask page 2 (rc=${src2})\n${rq}${so2}${se2}")
 endif()
 
-# 6. No file left in the cache dir.
+# 6. MAC-ARCHIVE-SYNC-SLOW: a sync is bounded to 1 search + 25 metadata requests whatever limit it is given (the fixture
+#    answers 1000 CC items when 1000 are asked; unbounded, that was 1000 metadata GETs + pauses: hours on the live site).
+file(WRITE "${PORT}.requests" "")
+execute_process(COMMAND "${CLI}" library sync --db "${DB}" --now 4000 --dump archiveorg "https://archive.org/?limit=1000&page=1"
+  OUTPUT_VARIABLE so3 ERROR_VARIABLE se3 RESULT_VARIABLE src3 TIMEOUT 60)
+file(READ "${PORT}.requests" rq)
+string(REGEX MATCHALL "ia_meta=" meta_all "${rq}")
+list(LENGTH meta_all n_meta)
+if(NOT src3 EQUAL 0 OR NOT rq MATCHES "ia_rows=25\n" OR n_meta GREATER 26)
+  message(FATAL_ERROR "MAC-ARCHIVE-SYNC-SLOW: want rows=25 and at most 26 metadata GETs, got ${n_meta} (rc=${src3})\n${so3}${se3}")
+endif()
+
+# 7. No file left in the cache dir.
 file(GLOB_RECURSE left "${ICACHE}/*")
 if(left)
   message(FATAL_ERROR "I725d: files left in the cache dir: ${left}")

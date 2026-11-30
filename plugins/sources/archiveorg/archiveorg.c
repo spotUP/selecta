@@ -12,8 +12,9 @@
  * dir except the small JSON of one API call, removed at once); every row names the creator, "Internet Archive" and the
  * licence (format column "Internet Archive - CC BY 4.0"); the url hook gives the item page https://archive.org/details/<id>.
  *
- * A "sync" is one advancedsearch page (default: 100 items by downloads, licence filter in the query and again on every
- * hit) followed by one metadata request per hit. The argument is `<base url>[?<parameters>]`: limit, page,
+ * A "sync" is one advancedsearch page (SYNC_ITEMS items by downloads, licence filter in the query and again on every
+ * hit) followed by one metadata request per hit, so it costs at most 1 + SYNC_ITEMS requests and reports its progress
+ * per item (catalogue progress). The argument is `<base url>[?<parameters>]`: limit (at most SYNC_ITEMS), page,
  * collection (items of that collection only). The Sources page Sync button sends the web site home = the default
  * listing. With no page parameter a sync continues from the page after the last one it read (catalogue state
  * archiveorg.next_page; an empty page starts over at 1), so repeated syncs grow the listing past one page.
@@ -48,7 +49,10 @@
 #define SEARCH_CAP (256u * 1024u)
 #define META_CAP (2u * 1024u * 1024u)
 #define FILES_PER_ITEM 40u
-#define DEFAULT_ROWS "100"
+/* Items per sync = metadata requests per sync. Every item costs one /metadata GET plus PAUSE_MS, ~1 s on the live site, so
+ * 25 items keep one Sync press under a minute; the 100 of MAC-ARCHIVE-177 ran for hours with no progress shown
+ * (MAC-ARCHIVE-SYNC-SLOW). Repeated syncs walk the next pages, so the listing still grows. */
+#define SYNC_ITEMS 25u
 #define NEXT_PAGE_STATE "archiveorg.next_page"
 /* A search lists at most this many hits and asks /metadata for each (one request, PAUSE_MS apart, per hit) to get the
  * track rows. 8 hits bound a search to 1 + 8 requests and ~4 s of pauses, which the user waits for while typing; the
@@ -340,7 +344,7 @@ typedef struct run {
     const sel_catalogue* cat;
     char dir[URL_BYTES - 64u];
     char base[URL_BYTES];
-    uint32_t rows, skipped, requests, items;
+    uint32_t rows, skipped, requests, items, want; /* want: sync, the items asked for (progress total) */
     unsigned long bytes;
     int stopped;
     const sel_search_sink* sink; /* search: rows go to the sink and nothing is written to the catalogue; NULL: sync */
@@ -400,6 +404,9 @@ static void take_hit(void* ctx, rec* hit) {
     /* A search may run while a sync of this source is fetching: each keeps its own metadata file. */
     snprintf(path, sizeof path, "%s/%s", r->dir, r->sink != NULL ? "search-meta.json" : "meta.json");
     r->items++;
+    if (r->sink == NULL && r->cat->progress != NULL) {
+        r->cat->progress(r->host, r->items, r->want);
+    }
     if (fetch(r->host, r->net, url, path, META_CAP, &r->requests, &r->bytes) != 200) {
         remove(path);
         r->skipped++;
@@ -533,6 +540,10 @@ static int ao_sync(const sel_host* host, const char* arg, int64_t now, sel_tag* 
     param_of(q, "limit", limit, sizeof limit);
     param_of(q, "page", page, sizeof page);
     param_of(q, "collection", coll, sizeof coll);
+    r.want = limit[0] != '\0' ? (uint32_t)strtoul(limit, NULL, 10) : SYNC_ITEMS;
+    if (r.want == 0u || r.want > SYNC_ITEMS) {
+        r.want = SYNC_ITEMS; /* the request bound: a bigger limit would cost one metadata GET + pause per extra item */
+    }
     if (page[0] == '\0') {
         /* No explicit page: continue where the last sync stopped, so repeated syncs walk the whole result set. */
         uint32_t len = 0;
@@ -547,8 +558,8 @@ static int ao_sync(const sel_host* host, const char* arg, int64_t now, sel_tag* 
     if (snprintf(url, sizeof url,
              "%s/advancedsearch.php?q=mediatype%%3Aaudio%%20AND%%20%%28licenseurl%%3A%%2Acreativecommons.org%%2A"
              "%%20OR%%20licenseurl%%3A%%2Apublicdomain%%2A%%29%s%s&fl%%5B%%5D=identifier&fl%%5B%%5D=title"
-             "&fl%%5B%%5D=creator&fl%%5B%%5D=licenseurl&sort%%5B%%5D=downloads%%20desc&rows=%s&page=%s&output=json",
-             r.base, coll[0] != '\0' ? "%20AND%20collection%3A" : "", coll, limit[0] != '\0' ? limit : DEFAULT_ROWS,
+             "&fl%%5B%%5D=creator&fl%%5B%%5D=licenseurl&sort%%5B%%5D=downloads%%20desc&rows=%u&page=%s&output=json",
+             r.base, coll[0] != '\0' ? "%20AND%20collection%3A" : "", coll, (unsigned)r.want,
              page[0] != '\0' ? page : "1") < (int)sizeof url &&
         fetch(host, r.net, url, path, SEARCH_CAP, &rq, &got) == 200 && (f = fopen(path, "rb")) != NULL) {
         r.requests = rq;
