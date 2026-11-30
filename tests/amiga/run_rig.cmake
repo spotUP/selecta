@@ -119,7 +119,7 @@ elseif(TAG STREQUAL "T58")
   m2_check(T58 "${out}" "task_pri_requested==5,task_pri==5")
 elseif(TAG STREQUAL "T59")
   # RENDER-kind song on AHI; swaps = elapsed_ms * rate / buffer_frames / 1000 +-10%.
-  ami(ignored exec "RAM:Selecta OUTPUT=AHI --play RAM:selecta-test.mod --seconds 10 --stats T:selecta-stats" 60)
+  ami(ignored exec "RAM:Selecta RAM:selecta-test.mod OUTPUT=AHI --stats T:selecta-stats" 60)
   fetch(stats "T:selecta-stats")
   m2_check(T59 "${stats}" "ahi_bufs>0,underruns==0,ahi_swaps_expected>0,buffer_frames_default_68020==1")
   m2_get("${stats}" ahi_bufs got)
