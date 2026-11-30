@@ -116,6 +116,8 @@ typedef struct sel_genre_stats {
     uint32_t genre_cache_hits; /* songs served from genre_cache without a request */
     uint32_t genre_set;    /* songs whose songs.genre was set */
     uint32_t unknown;      /* lookups that left the genre unknown (503, 404, transport error, untagged) */
+    uint32_t busy_503;     /* I1392b: lookups answered 503 (budget/queue); one sets the back-off hold */
+    uint32_t held;         /* I1392b: lookups skipped because a 503 back-off hold was active */
     uint32_t http_requests;
     uint32_t songdb_lookups;    /* I182: requests sent to the DEViLBOX songdb endpoint */
     uint32_t songdb_cache_hits; /* I182: songs whose songdb answer came from songdb_cache */
@@ -803,6 +805,13 @@ void sel_library_cache_report(const sel_library* lib);
  * miss and ambiguous answers are cached as "no genre". A 503, other status or transport failure caches nothing
  * and is not an error. 1 on success. */
 int sel_library_genre_sync(sel_library* lib, sel_genre_stats* stats);
+/* I1392b: queue one sel_library_genre_sync pass on the library job thread (after a scan, at start). Coalesces:
+ * a kick while a pass is queued does nothing more. A 503 answer holds further lookups for 60 s, doubling per
+ * repeated 503 up to 1 h; cached answers still apply during the hold. No-op on builds without the job thread. */
+void sel_library_genre_kick(sel_library* lib);
+/* I1392b: waits until the job queue is idle, then gives the counters of the last finished job pass (zeroes
+ * before the first, and always on builds without the job thread). */
+void sel_library_genre_last(sel_library* lib, sel_genre_stats* out);
 
 /* Composer page (I182, T85): the songs of `name` under every spelling and alias songdb gave them (composer.h
  * folds both the stored authors and `name`). Calls `fn(ctx, song_key, song_name, composer_display)` per song in

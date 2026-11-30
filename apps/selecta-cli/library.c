@@ -1379,20 +1379,37 @@ static int library_genre(int argc, char** argv) {
     sel_genre_stats gs;
     sel_library* lib;
     int ok;
+    int job = 0;
     int i;
 
     for (i = 0; i < argc; i++) {
         if (strcmp(argv[i], "--db") == 0 && i + 1 < argc) {
             db_path = argv[++i];
+        } else if (strcmp(argv[i], "--job") == 0) {
+            job = 1;
         }
     }
     if (db_path == NULL) {
-        fputs("usage: selecta-cli library genre --db <path>\n", stderr);
+        fputs("usage: selecta-cli library genre --db <path> [--job]\n", stderr);
         return 2;
     }
     lib = sel_library_open(host, sel_machine_probe(host), 0, db_path);
     if (lib == NULL) {
         return 1;
+    }
+    if (job) {
+        /* I1392b: the app path, twice in one process: the kick runs the pass on the job thread; the second pass
+         * starts inside the 503 hold of the first, so it sends nothing. Lines `job1 ...` and `job2 ...`. */
+        for (i = 1; i <= 2; i++) {
+            sel_library_genre_kick(lib);
+            sel_library_genre_last(lib, &gs);
+            printf("job%d songs=%u genre_lookups=%u genre_cache_hits=%u genre_set=%u unknown=%u busy_503=%u held=%u "
+                   "http_requests=%u\n", i, (unsigned)gs.songs, (unsigned)gs.genre_lookups, (unsigned)gs.genre_cache_hits,
+                   (unsigned)gs.genre_set, (unsigned)gs.unknown, (unsigned)gs.busy_503, (unsigned)gs.held,
+                   (unsigned)gs.http_requests);
+        }
+        sel_library_close(lib);
+        return 0;
     }
     ok = sel_library_genre_sync(lib, &gs);
     printf("songs=%u genre_lookups=%u genre_cache_hits=%u genre_set=%u unknown=%u unreadable=%u http_requests=%u "
