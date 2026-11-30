@@ -230,10 +230,14 @@ endif()
 # 3. Play one song of the sub-container.
 set(KEY "dlna:Artist-201/Track-201/http://127.0.0.1:${HTTP}/media/201.mp3?a=1&b=2")
 file(WRITE "${WORK}/dlna.sel"
-  "@dump ${WORK}/dlna.raw\nOPEN ${KEY}\nPLAY\n@render 22050\n@sleep 300\n@render 22050\n@stream_source\n@stream_live\nSTOP\n")
+  "@dump ${WORK}/dlna.raw\nOPEN ${KEY}\nPLAY\n@render 22050\n@sleep 300\n@render 22050\n@stream_source\n@stream_live\nSTATUS\nSTOP\n")
 execute_process(COMMAND "${CLI}" script "${WORK}/dlna.sel" --db "${DB}" OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc TIMEOUT 40)
 if(NOT rc EQUAL 0 OR o MATCHES "ERROR" OR e MATCHES "ERROR")
   message(FATAL_ERROR "I894a3: script failed rc=${rc}\n${o}${e}")
+endif()
+# I1393: playing one DLNA song after the 153-song sync queues only that song, never the whole source.
+if(NOT "${o}${e}" MATCHES "queue_pos=[01]/[01][^0-9]")
+  message(FATAL_ERROR "I1393: one played DLNA song must not queue the source\n${o}")
 endif()
 if(NOT o MATCHES "STREAMSOURCE resolves=[1-9]")
   message(FATAL_ERROR "I894a3: the song was not resolved through the source\n${o}")

@@ -1,0 +1,16 @@
+<!-- real Synology DS218+ reply, 2026-11-30: Media Server "By Folder" view, BrowseDirectChildren of one album folder (RequestedCount 3, Result unescaped).
+     Only change: the NAS LAN address is replaced by 192.0.2.1 (documentation range). It shows Synology puts the tag title in dc:title. -->
+<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:sec="http://www.sec.co.kr/" xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/"><container id="22$14803"  parentID="22$14802"  restricted="1">
+<dc:title>Covers</dc:title>
+<upnp:class>object.container.storageFolder</upnp:class>
+<upnp:storageUsed>-1</upnp:storageUsed>
+</container>
+<item id="22$@179063" parentID="22$14802" restricted="1">
+<dc:title>Pure Imagination</dc:title>
+<upnp:class>object.item.audioItem.musicTrack</upnp:class>
+<dc:date>1975-01-01</dc:date><upnp:album>BJ4</upnp:album><upnp:albumArtist>Bob James</upnp:albumArtist><upnp:artist>Bob James</upnp:artist><dc:creator>Bob James</dc:creator><upnp:genre>Jazz</upnp:genre><upnp:originalTrackNumber>1</upnp:originalTrackNumber><upnp:albumArtURI dlna:profileID="JPEG_TN">http://192.0.2.1:50002/transcoder/jpegtnscaler.cgi/ebdart/179063.jpg</upnp:albumArtURI><res  protocolInfo="http-get:*:audio/x-flac:*" size="30148724" bitrate="91750" duration="0:05:20.000" nrAudioChannels="2" sampleFrequency="44100">http://192.0.2.1:50002/m/NDLNA/179063.flac</res></item>
+<item id="22$@179065" parentID="22$14802" restricted="1">
+<dc:title>Where The Wind Blows Free</dc:title>
+<upnp:class>object.item.audioItem.musicTrack</upnp:class>
+<dc:date>1975-01-01</dc:date><upnp:album>BJ4</upnp:album><upnp:albumArtist>Bob James</upnp:albumArtist><upnp:artist>Bob James</upnp:artist><dc:creator>Bob James</dc:creator><upnp:genre>Jazz</upnp:genre><upnp:originalTrackNumber>2</upnp:originalTrackNumber><upnp:albumArtURI dlna:profileID="JPEG_TN">http://192.0.2.1:50002/transcoder/jpegtnscaler.cgi/ebdart/179065.jpg</upnp:albumArtURI><res  protocolInfo="http-get:*:audio/x-flac:*" size="38928831" bitrate="94750" duration="0:06:43.000" nrAudioChannels="2" sampleFrequency="44100">http://192.0.2.1:50002/m/NDLNA/179065.flac</res></item>
+</DIDL-Lite>
