@@ -100,6 +100,12 @@ void sel_library_genre_op(sel_library* lib, const sel_genre_op* op, sel_message*
                      " (SELECT 1 FROM stickers WHERE key = ?1 AND name = 'tag.genre')",
                      op, 0);
         found = rc == SQLITE_OK && sqlite3_changes(lib->db) > 0;
+    } else if (op->op == SEL_GENRE_SOURCE) {
+        rc = op_exec(lib->db,
+                     "UPDATE songs SET genre = ?2, genre_prov = 3 WHERE key = ?1 AND genre_prov <= 3 AND NOT EXISTS"
+                     " (SELECT 1 FROM stickers WHERE key = ?1 AND name = 'tag.genre')",
+                     op, 0);
+        found = rc == SQLITE_OK && sqlite3_changes(lib->db) > 0;
     } else if ((op->op >= SEL_SONGDB_GET && op->op <= SEL_COMPOSER_NEXT) || op->op == SEL_COMPOSER_LIST || op->op == SEL_FORMAT_LIST || op->op == SEL_PARTY_LIST || op->op == SEL_UADE_FILL) {
         rc = sel_library_songdb_op(lib, op, &found, &id);
     } else if (op->op == SEL_LIBRARY_ITEMS) {

@@ -970,6 +970,19 @@ static void ds_tags(sel_library* lib, const char* key, const char* json) {
     sel_library_sticker_set(lib, key, "deepsid.tags", all);
 }
 
+/* I1392l: the first DeepSID genre tag becomes songs.genre at rank 3 (a source tag; a user edit still wins). */
+static void ds_genre(sel_library* lib, const char* key, const char* json) {
+    char genre[96];
+    sel_genre_op op;
+
+    if (sel_deepsid_genre(json, genre, sizeof genre) == 0) return;
+    memset(&op, 0, sizeof op);
+    op.op = SEL_GENRE_SOURCE;
+    op.key = key;
+    op.value = genre;
+    sel_genre_call(lib, &op, NULL);
+}
+
 /* I1522-PARTY (design 5.4.1): the CSDb event of the tune's first compo placing is its party; it outranks the Demozoo lookup's party. */
 static void ds_party(sel_library* lib, const char* key, const char* json) {
     char party[SEL_STICKER_VALUE_MAX];
@@ -1056,6 +1069,7 @@ static int ds_step(sel_library* lib, const char* ref, sel_scrape_stats* st) {
             js.data[r < (int)js.cap ? r : (int)js.cap] = '\0';
             base_url("SELECTA_DEEPSID_URL", "https://hippoplayer.se", base, sizeof base);
             ds_tags(lib, key, (const char*)js.data); /* I1465b: songs cached before the tags sticker existed get it too, no fetch */
+            ds_genre(lib, key, (const char*)js.data); /* I1392l */
             ds_party(lib, key, (const char*)js.data); /* I1522-PARTY: same, from the cached answer */
             ds_video(lib, key, (const char*)js.data); /* I1465b5: local parse of the cached answer, no fetch; fills songs cached before ds_video existed */
             if (dz_has(lib, id, "ds_csdb", NULL, 0) <= 0) ds_csdb_step(lib, base, key, &js, st);
@@ -1075,6 +1089,7 @@ static int ds_step(sel_library* lib, const char* ref, sel_scrape_stats* st) {
     r = ds_fetch(lib, key, "ds_file", url, &js, st);
     if (r == 1) {
         ds_tags(lib, key, (const char*)js.data);
+        ds_genre(lib, key, (const char*)js.data);
         ds_party(lib, key, (const char*)js.data);
         ds_video(lib, key, (const char*)js.data);
         ds_csdb_step(lib, base, key, &js, st);
