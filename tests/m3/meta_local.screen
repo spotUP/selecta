@@ -1,20 +1,20 @@
  [Home]  [What do you want to play?]  [Browse]
- Playlists         │ Information
- Queue             │ Title       Selecta Test
- Now Playing       │ Format      ProTracker MOD (M.K.)
- Song Information  │ Channels    4
- Your Library  [+] │ Patterns    4
- [Playlists]       │ Samples     31
- [Albums]          │ Subsongs    1
- [Artists]         │ Duration ms 30080
- [Composers]       │ Message     test sample 1 test sample 2 test sample 3 test
- [Sources]         │ Size        6076
+ Browse Folders    │ Information
+ Playlists         │ Title       Selecta Test
+ Queue             │ Format      ProTracker MOD (M.K.)
+ Now Playing       │ Channels    4
+ Song Information  │ Patterns    4
+ Your Library  [+] │ Samples     31
+ [Playlists]       │ Subsongs    1
+ [Albums]          │ Duration ms 30080
+ [Artists]         │ Message     test sample 1 test sample 2 test sample 3 test
+ [Composers]       │ Size        6076
+ [Sources]         │
  [Local Files]     │
+ [Formats] [Radio] │
  ..                │
  selecta-test-mk.mo│
  selecta-test.mod  │
-                   │
-                   │
                    │
                    │
                    │
