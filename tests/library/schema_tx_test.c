@@ -139,6 +139,34 @@ int main(int argc, char** argv) {
                      " ('https://www.modules.pl/modules/xtd/XTD_-_Reassurance.zip','local:/music/a.mod')") == 2,
           "v32: unknown-host URL and local entries keep their key");
 
+    /* I1392c-8C4F: v33 adds genre_prov (stored genres start at rank 2) and the partial songs_genre index the Genres group-by uses. */
+    check(sqlite3_exec(db,
+                       "DROP INDEX IF EXISTS songs_genre; ALTER TABLE songs DROP COLUMN genre_prov;"
+                       "UPDATE songs SET genre = 'Ambient' WHERE name = 'chakraverity';"
+                       "PRAGMA user_version=32;",
+                       NULL, NULL, NULL) == SQLITE_OK,
+          "seed v32 without genre_prov");
+    check(sel_schema_migrate(db, host) == 1, "v32 migrate succeeds");
+    check(sel_schema_version(db) == SEL_LIB_SCHEMA_VERSION, "v32: user_version is current");
+    check(scalar(db, "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'songs_genre'") == 1, "v33: songs_genre exists");
+    check(scalar(db, "SELECT genre_prov FROM songs WHERE name = 'chakraverity'") == 2, "v33: a stored genre starts at rank 2");
+    {
+        sqlite3_stmt* st = NULL;
+        int uses = 0;
+
+        if (sqlite3_prepare_v2(db,
+                               "EXPLAIN QUERY PLAN SELECT genre, COUNT(*) FROM songs WHERE IFNULL(genre,'')<>'' AND genre<>''"
+                               " GROUP BY genre COLLATE NOCASE",
+                               -1, &st, NULL) == SQLITE_OK) {
+            while (sqlite3_step(st) == SQLITE_ROW) {
+                const char* d = (const char*)sqlite3_column_text(st, 3);
+                if (d != NULL && strstr(d, "songs_genre") != NULL) uses = 1;
+            }
+        }
+        sqlite3_finalize(st);
+        check(uses, "v33: the genre group-by uses songs_genre");
+    }
+
     sqlite3_close(db);
     remove(path);
     if (fails == 0) {
