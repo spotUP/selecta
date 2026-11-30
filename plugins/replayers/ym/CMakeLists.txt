@@ -14,7 +14,7 @@ set_target_properties(selecta_stsound PROPERTIES CXX_STANDARD 11 CXX_STANDARD_RE
 
 # The adapter (C99, Selecta warning set) sees include/selecta and StSound's public C header only (T7).
 if(SEL_AMIGA) # I1503A: LoadSeg module Players/sel_ym, registry links manifest.c only
-  sel_add_plugin(ym 1 adapter.c AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${STSOUND_DIR}")
+  sel_add_plugin(ym 1 adapter.c MANIFEST manifest.c THIRD_PARTY_INCLUDES "${STSOUND_DIR}")
   target_link_libraries(sel_seg_ym PRIVATE selecta_stsound stdc++ m)
 else()
 sel_add_plugin(ym 1 adapter.c THIRD_PARTY_INCLUDES "${STSOUND_DIR}")

@@ -15,6 +15,11 @@ SEL_EXTERN_C_BEGIN
  * array of sel_plugin_entry_fn. Returns 0, or -1 on a tag missing from tags.def. */
 int sel_manifest_dump_c(FILE* out, const sel_tag* const* descs, const char* const* modules, uint32_t count);
 
+/* Same, plus the hand-split manifest units (SEL_PLUGIN_MANIFEST probe.c, I1193b-M3): extra[i] names an entry function
+ * `sel_manifest_entry_<extra[i]>` compiled into the same module; it is declared and appended to the entries array. */
+int sel_manifest_dump_c_ex(FILE* out, const sel_tag* const* descs, const char* const* modules, uint32_t count,
+                           const char* const* extra, uint32_t extra_count);
+
 SEL_EXTERN_C_END
 
 #endif

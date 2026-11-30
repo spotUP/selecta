@@ -51,7 +51,7 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SEL_OPENROMS_CP
 if(SEL_AMIGA)
   # I427e/I1503A: an on-demand LoadSeg module (Players/sel_sid); the registry links only probe.c as the manifest. The module links with
   # the C driver: libstdc++ is named here.
-  sel_add_plugin(sid 1 adapter.c shim.cpp probe.c "${SEL_OPENROMS_CPP}" AMIGA_MANIFEST probe.c
+  sel_add_plugin(sid 1 adapter.c shim.cpp probe.c "${SEL_OPENROMS_CPP}" MANIFEST probe.c
     THIRD_PARTY_INCLUDES "${SIDPLAYFP_DIR};${RESIDFP_DIR}")
   target_compile_options(sel_seg_sid PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   set_target_properties(sel_seg_sid PROPERTIES CXX_STANDARD 17)

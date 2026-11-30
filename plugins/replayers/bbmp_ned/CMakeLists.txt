@@ -5,7 +5,7 @@
 enable_language(CXX)
 set(BBNED_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_ned")
 if(SEL_AMIGA) # I1503A: LoadSeg module Players/sel_bbmp_ned, the registry links manifest.c only; gme is linked into the module
-  sel_add_plugin(bbmp_ned 1 adapter.c "${BBNED_DIR}/bned_glue.cpp" AMIGA_MANIFEST manifest.c
+  sel_add_plugin(bbmp_ned 1 adapter.c "${BBNED_DIR}/bned_glue.cpp" MANIFEST manifest.c
     THIRD_PARTY_INCLUDES "${BBNED_DIR}" "${PROJECT_SOURCE_DIR}/third_party")
   target_compile_options(sel_seg_bbmp_ned PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   set_target_properties(sel_seg_bbmp_ned PROPERTIES CXX_STANDARD 17)

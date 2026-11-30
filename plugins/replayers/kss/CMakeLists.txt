@@ -22,7 +22,7 @@ set_target_properties(selecta_kss PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSIT
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
-  sel_add_plugin(kss 1 adapter.c probe.c AMIGA_MANIFEST probe.c)
+  sel_add_plugin(kss 1 adapter.c probe.c MANIFEST probe.c)
   target_link_libraries(sel_seg_kss PRIVATE selecta_kss m)
 else()
   sel_add_plugin(kss 1 MODULE adapter.c probe.c)

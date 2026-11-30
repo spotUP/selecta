@@ -10,7 +10,7 @@ target_compile_options(hively_engine PRIVATE -w)
 
 if(SEL_AMIGA)
   set_target_properties(hively_engine PROPERTIES EXCLUDE_FROM_ALL OFF)
-  sel_add_plugin(hively 1 adapter.c probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${HVL_DIR}")
+  sel_add_plugin(hively 1 adapter.c probe.c MANIFEST probe.c THIRD_PARTY_INCLUDES "${HVL_DIR}")
   target_link_libraries(sel_seg_hively PRIVATE hively_engine m)
 else()
   set_target_properties(hively_engine PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)

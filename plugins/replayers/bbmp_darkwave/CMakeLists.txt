@@ -23,7 +23,7 @@ if(APPLE OR SEL_AMIGA) # darwin/ carries the malloc.h shim
 endif()
 if(SEL_AMIGA)
   sel_add_plugin(bbmp_darkwave 1 adapter.c probe.c ${BBDW_ENGINE_SOURCES} "${BBDW_TABLE_C}"
-    AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES ${BBDW_INCLUDES})
+    MANIFEST probe.c THIRD_PARTY_INCLUDES ${BBDW_INCLUDES})
   set(BBDW_TARGET sel_seg_bbmp_darkwave)
   target_link_libraries(sel_seg_bbmp_darkwave PRIVATE stdc++ m)
   target_compile_options(sel_seg_bbmp_darkwave PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions>) # Error.cpp and dw_engine.cpp throw/catch

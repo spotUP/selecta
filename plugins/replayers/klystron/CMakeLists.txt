@@ -14,7 +14,7 @@ target_compile_options(klystron_engine PRIVATE -w)
 if(SEL_AMIGA)
   # No -fPIC on 68k; soft-float objects (see organya).
   set_target_properties(klystron_engine PROPERTIES EXCLUDE_FROM_ALL OFF)
-  sel_add_plugin(klystron 1 adapter.c probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${KLYS_DIR}" "${KLYS_DIR}/sdl_shim")
+  sel_add_plugin(klystron 1 adapter.c probe.c MANIFEST probe.c THIRD_PARTY_INCLUDES "${KLYS_DIR}" "${KLYS_DIR}/sdl_shim")
   target_link_libraries(sel_seg_klystron PRIVATE klystron_engine m)
   # music.h (upstream) uses unnamed unions, which -pedantic -Werror rejects in the adapter's translation unit.
   target_compile_options(sel_seg_klystron PRIVATE -Wno-pedantic)

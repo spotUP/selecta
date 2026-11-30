@@ -8,7 +8,7 @@ file(GLOB NEZ_SRC ${NEZ_DIR}/cpu/kmz80/kmdmg.c ${NEZ_DIR}/cpu/kmz80/kmevent.c ${
   ${NEZ_DIR}/format/*.c ${NEZ_DIR}/logtable/*.c ${NEZ_DIR}/opltable/*.c)
 if(SEL_AMIGA)
   # I1503A: an on-demand LoadSeg module Players/sel_bbmp_nez; the registry links only probe.c as the manifest.
-  sel_add_plugin(bbmp_nez 1 adapter.c probe.c ${NEZ_SRC} AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${NEZ_DIR}/include")
+  sel_add_plugin(bbmp_nez 1 adapter.c probe.c ${NEZ_SRC} MANIFEST probe.c THIRD_PARTY_INCLUDES "${NEZ_DIR}/include")
   target_link_libraries(sel_seg_bbmp_nez PRIVATE m)
 else()
   sel_add_plugin(bbmp_nez 1 MODULE adapter.c probe.c ${NEZ_SRC} THIRD_PARTY_INCLUDES "${NEZ_DIR}/include")

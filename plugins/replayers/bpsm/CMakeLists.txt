@@ -21,4 +21,4 @@ add_custom_command(OUTPUT "${HN_C}"
   COMMAND "${CMAKE_COMMAND}" -DIN="${HN_BIN}" -DOUT="${HN_C}" -DNAME=bpsm -P "${CMAKE_CURRENT_SOURCE_DIR}/../hippo_native/bin2c.cmake"
   DEPENDS "${HN_BIN}" "${CMAKE_CURRENT_SOURCE_DIR}/../hippo_native/bin2c.cmake"
   COMMENT "Embedding bpsm")
-sel_add_plugin(bpsm 1 adapter.c ../hippo_native/hn_common.c probe.c "${HN_C}" AMIGA_MANIFEST probe.c)
+sel_add_plugin(bpsm 1 adapter.c ../hippo_native/hn_common.c probe.c "${HN_C}" MANIFEST probe.c)

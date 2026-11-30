@@ -565,6 +565,16 @@ target_include_directories(plugin_manifest_dump_test PRIVATE "${PROJECT_SOURCE_D
 target_compile_definitions(plugin_manifest_dump_test PRIVATE SEL_TEST_CC="${CMAKE_C_COMPILER}" SEL_TEST_INC="${PROJECT_SOURCE_DIR}/include")
 add_test(NAME plugin-manifest-dump-unit COMMAND plugin_manifest_dump_test)
 set_tests_properties(plugin-manifest-dump-unit PROPERTIES PASS_REGULAR_EXPRESSION "plugin_manifest_dump_ok")
+# I1193b-M3: sel_manifest matches a fresh dump of the built modules.
+if(TARGET sel_manifest)
+  get_property(_sel_hand GLOBAL PROPERTY SEL_MANIFEST_UNITS)
+  string(REPLACE ";" "|" _sel_hand "${_sel_hand}")
+  add_test(NAME plugin_manifest_matches
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DGEN=${PROJECT_BINARY_DIR}/generated/manifest_gen.c"
+      "-DMODDIR=${SEL_BUILTIN_MODULE_DIR}" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/manifest_redump.c" "-DHAND=${_sel_hand}"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/plugin_manifest_matches.cmake")
+  set_tests_properties(plugin_manifest_matches PROPERTIES PASS_REGULAR_EXPRESSION "plugin_manifest_matches_ok")
+endif()
 # The default integration follows the OS preference list and the registry ("none" when not built).
 add_executable(default_integration_test host/default_integration_test.c)
 target_link_libraries(default_integration_test PRIVATE selecta_registry)

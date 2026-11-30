@@ -61,7 +61,7 @@ add_custom_target(zxtune_libs DEPENDS "${SEL_ZXTUNE_STAMP}")
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
-  sel_add_plugin(zxtune 1 adapter.c song_mend.c shim.cpp probe.c amiga_rt.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES
+  sel_add_plugin(zxtune 1 adapter.c song_mend.c shim.cpp probe.c amiga_rt.c MANIFEST probe.c THIRD_PARTY_INCLUDES
     "${SEL_ZXTUNE_WORK}" "${SEL_ZXTUNE_WORK}/include" "${SEL_ZXTUNE_WORK}/src")
   add_dependencies(sel_seg_zxtune zxtune_libs)
   # ZXTune and shim.cpp throw and catch: re-enable what the toolchain disables (the later flag wins).

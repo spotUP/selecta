@@ -4,7 +4,7 @@
 enable_language(CXX)
 set(BBIIGS_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_iigs")
 if(SEL_AMIGA) # I1503A: LoadSeg module Players/sel_bbmp_ntgs, the registry links manifest.c only
-  sel_add_plugin(bbmp_ntgs 1 adapter.c shim.cpp "${BBIIGS_DIR}/ntgs_cr.cpp" AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBIIGS_DIR}")
+  sel_add_plugin(bbmp_ntgs 1 adapter.c shim.cpp "${BBIIGS_DIR}/ntgs_cr.cpp" MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBIIGS_DIR}")
   target_compile_options(sel_seg_bbmp_ntgs PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   set_target_properties(sel_seg_bbmp_ntgs PROPERTIES CXX_STANDARD 17)
   target_link_libraries(sel_seg_bbmp_ntgs PRIVATE stdc++ m)

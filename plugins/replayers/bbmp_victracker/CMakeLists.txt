@@ -4,7 +4,7 @@
 enable_language(CXX)
 set(BBVT_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_victracker")
 if(SEL_AMIGA) # I1503A: LoadSeg module Players/sel_bbmp_victracker, the registry links manifest.c only
-  sel_add_plugin(bbmp_victracker 1 adapter.c shim.cpp "${BBVT_DIR}/victracker_engine.cpp" AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBVT_DIR}")
+  sel_add_plugin(bbmp_victracker 1 adapter.c shim.cpp "${BBVT_DIR}/victracker_engine.cpp" MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBVT_DIR}")
   target_compile_options(sel_seg_bbmp_victracker PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   set_target_properties(sel_seg_bbmp_victracker PROPERTIES CXX_STANDARD 17)
   target_link_libraries(sel_seg_bbmp_victracker PRIVATE stdc++ m)

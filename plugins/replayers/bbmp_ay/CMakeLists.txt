@@ -23,7 +23,7 @@ endif()
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
-  sel_add_plugin(bbmp_ay 1 adapter.c shim.cpp probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${BBAY_DIR}")
+  sel_add_plugin(bbmp_ay 1 adapter.c shim.cpp probe.c MANIFEST probe.c THIRD_PARTY_INCLUDES "${BBAY_DIR}")
   target_compile_definitions(sel_seg_bbmp_ay PRIVATE BBAY_NO_THREADS)
   target_compile_options(sel_seg_bbmp_ay PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   set_target_properties(sel_seg_bbmp_ay PROPERTIES CXX_STANDARD 17)

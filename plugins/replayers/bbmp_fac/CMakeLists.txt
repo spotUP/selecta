@@ -15,7 +15,7 @@ if(SEL_AMIGA)
   set_target_properties(bbmp_fac_chips PROPERTIES POSITION_INDEPENDENT_CODE OFF)
 endif()
 if(SEL_AMIGA) # I1503A: LoadSeg module Players/sel_bbmp_fac, the registry links manifest.c only
-  sel_add_plugin(bbmp_fac 1 adapter.c shim.cpp AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBFAC_DIR}")
+  sel_add_plugin(bbmp_fac 1 adapter.c shim.cpp MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBFAC_DIR}")
   target_compile_options(sel_seg_bbmp_fac PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   set_target_properties(sel_seg_bbmp_fac PROPERTIES CXX_STANDARD 17)
   target_link_libraries(sel_seg_bbmp_fac PRIVATE bbmp_fac_chips)

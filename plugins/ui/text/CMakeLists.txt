@@ -16,7 +16,7 @@ if(SEL_AMIGA)
   # symbols it needs come through the host import table (cmake/amiga_seg_imports.txt).
   add_library(selecta_textui_seg STATIC grid.c quote.c sizeprobe.c locale.c amiga/term.c amiga/spawn.c)
   target_include_directories(selecta_textui_seg PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/include")
-  sel_add_plugin(text_ui 5 text_ui.c AMIGA_MANIFEST manifest.c SEG_IMPORTS)
+  sel_add_plugin(text_ui 5 text_ui.c MANIFEST manifest.c SEG_IMPORTS)
   target_link_libraries(sel_seg_text_ui PRIVATE selecta_textui_seg selecta_uimodel_seg)
 else()
   sel_add_plugin(text_ui 5 text_ui.c)

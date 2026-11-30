@@ -18,7 +18,7 @@ if(SEL_AMIGA)
   # The song data path uses float and libm (SEL_RP_NEEDS_FLOAT hides it on a machine without an FPU). Soft-float objects:
   # no -m68881 here, because -m68881 returns doubles in fp0 while libm returns d0:d1 (see minimp3).
   set_target_properties(pxtone_engine PROPERTIES EXCLUDE_FROM_ALL OFF)
-  sel_add_plugin(pxtone 1 adapter.c probe.c shim.cpp AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${PX_DIR}/..")
+  sel_add_plugin(pxtone 1 adapter.c probe.c shim.cpp MANIFEST probe.c THIRD_PARTY_INCLUDES "${PX_DIR}/..")
   # The module links with the C driver: libstdc++ (operator new/delete, std::nothrow) is named here.
   target_link_libraries(sel_seg_pxtone PRIVATE pxtone_engine stdc++ m)
   set_target_properties(sel_seg_pxtone PROPERTIES CXX_STANDARD 14)

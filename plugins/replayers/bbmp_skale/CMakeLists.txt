@@ -8,7 +8,7 @@ set(BBSKALE_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_skale")
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
   # I1503A-C17: LoadSeg module Players/sel_bbmp_skale (GCC 16 toolchain); the registry links only probe.c.
-  sel_add_plugin(bbmp_skale 1 adapter.c probe.c "${BBSKALE_DIR}/skale_engine.cpp" "${BBSKALE_DIR}/skale_fx.cpp" AMIGA_MANIFEST probe.c
+  sel_add_plugin(bbmp_skale 1 adapter.c probe.c "${BBSKALE_DIR}/skale_engine.cpp" "${BBSKALE_DIR}/skale_fx.cpp" MANIFEST probe.c
     THIRD_PARTY_INCLUDES "${BBSKALE_DIR}" "${SELECTA_OPENMPT_DIR}")
   set_source_files_properties("${BBSKALE_DIR}/skale_engine.cpp" "${BBSKALE_DIR}/skale_fx.cpp" PROPERTIES COMPILE_OPTIONS "-w;-ffp-contract=off;-fexceptions;-frtti;-include;${PROJECT_SOURCE_DIR}/plugins/replayers/openmpt/amiga_math.h")
   target_link_libraries(sel_seg_bbmp_skale PRIVATE selecta_openmpt stdc++)

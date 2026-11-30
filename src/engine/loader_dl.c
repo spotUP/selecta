@@ -101,7 +101,7 @@ static void scan_dir(const char* dir) {
     }
     while ((de = readdir(d)) != NULL) {
         size_t l = strlen(de->d_name);
-        if (l >= sizeof names[0] || l <= slen + 4u || strncmp(de->d_name, "sel_", 4) != 0 ||
+        if (l >= sizeof names[0] || l <= slen + 4u || strncmp(de->d_name, "sel_", 4) != 0 || strncmp(de->d_name, "sel_manifest.", 13) == 0 ||
             strcmp(de->d_name + l - slen, SEL_MODULE_SUFFIX) != 0) {
             continue;
         }

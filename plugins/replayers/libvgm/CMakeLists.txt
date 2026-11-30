@@ -34,7 +34,7 @@ foreach(lib vgm-utils vgm-emu vgm-player)
 endforeach()
 
 if(SEL_AMIGA)
-  sel_add_plugin(libvgm 1 adapter.c shim.cpp AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${LIBVGM_DIR}")
+  sel_add_plugin(libvgm 1 adapter.c shim.cpp MANIFEST manifest.c THIRD_PARTY_INCLUDES "${LIBVGM_DIR}")
   target_include_directories(sel_seg_libvgm PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   target_compile_options(sel_seg_libvgm PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   target_link_libraries(sel_seg_libvgm PRIVATE vgm-player vgm-emu vgm-utils stdc++ m)

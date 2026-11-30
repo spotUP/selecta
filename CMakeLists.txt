@@ -83,6 +83,7 @@ add_subdirectory(src)
 add_subdirectory(plugins)
 include(cmake/selecta_registry.cmake)
 add_subdirectory(apps)
+sel_make_manifest()
 include(cmake/selecta_core_shared.cmake)
 
 if(SEL_BUILD_TESTS)

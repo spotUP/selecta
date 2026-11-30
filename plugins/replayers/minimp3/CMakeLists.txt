@@ -8,7 +8,7 @@ set_target_properties(selecta_minimp3 PROPERTIES COMPILE_OPTIONS "-Wall")
 # I427e4: on the Amiga the decoder is the LoadSeg module Players/sel_minimp3 (adapter.c + selecta_minimp3, FPU
 # objects); the registry links only the probe.c manifest (integer C, no FPU flags; the hively pattern, ea6eed5a).
 if(SEL_AMIGA)
-  sel_add_plugin(minimp3 1 adapter.c probe.c AMIGA_MANIFEST probe.c
+  sel_add_plugin(minimp3 1 adapter.c probe.c MANIFEST probe.c
     THIRD_PARTY_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/minimp3")
   target_link_libraries(sel_seg_minimp3 PRIVATE selecta_minimp3 m)
   target_compile_options(selecta_minimp3 PRIVATE -m68881 -ffast-math)

@@ -147,7 +147,7 @@ endif()
 # owns the plugin's sources, definitions and libraries.
 if(SEL_AMIGA)
   set(DESKTOP_IMPL sel_seg_desktop_ui)
-  set(DESKTOP_SEG_ARGS SEG_IMPORTS AMIGA_MANIFEST manifest.c)
+  set(DESKTOP_SEG_ARGS SEG_IMPORTS MANIFEST manifest.c)
 else()
   set(DESKTOP_IMPL sel_plugin_desktop_ui)
   set(DESKTOP_SEG_ARGS "")

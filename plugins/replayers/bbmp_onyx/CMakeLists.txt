@@ -7,7 +7,7 @@ set(BBONYX_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_onyx")
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
   # I1503A-C17: LoadSeg module Players/sel_bbmp_onyx (GCC 16 toolchain); the registry links only probe.c.
-  sel_add_plugin(bbmp_onyx 1 adapter.c probe.c shim.cpp "${BBONYX_DIR}/jangle_engine.cpp" AMIGA_MANIFEST probe.c
+  sel_add_plugin(bbmp_onyx 1 adapter.c probe.c shim.cpp "${BBONYX_DIR}/jangle_engine.cpp" MANIFEST probe.c
     THIRD_PARTY_INCLUDES "${BBONYX_DIR}" "${SELECTA_OPENMPT_DIR}")
   set_source_files_properties("${BBONYX_DIR}/jangle_engine.cpp" shim.cpp PROPERTIES COMPILE_OPTIONS "-w;-ffp-contract=off;-fexceptions;-frtti;-include;${PROJECT_SOURCE_DIR}/plugins/replayers/openmpt/amiga_math.h")
   target_link_libraries(sel_seg_bbmp_onyx PRIVATE selecta_openmpt stdc++)

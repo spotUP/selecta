@@ -52,7 +52,7 @@ if(SEL_AMIGA)
   # math shim is force-included, and patch 0002 turns the threading off. Needs the C++17 toolchain: -DAMIGA_GCC_ROOT=$HOME/opt/amiga16.
   target_compile_options(selecta_openmpt PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-frtti>
     $<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/amiga_math.h>)
-  sel_add_plugin(openmpt 1 adapter.c probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${OPENMPT_DIR}")
+  sel_add_plugin(openmpt 1 adapter.c probe.c MANIFEST probe.c THIRD_PARTY_INCLUDES "${OPENMPT_DIR}")
   target_link_libraries(sel_seg_openmpt PRIVATE selecta_openmpt stdc++)
 else()
   sel_add_plugin(openmpt 1 adapter.c THIRD_PARTY_INCLUDES "${OPENMPT_DIR}")
