@@ -95,7 +95,9 @@ uint32_t sel_uim_library_item_subtitle(uint32_t kind, const char* sub, uint32_t 
         break;
     case SEL_LIB_ITEM_ARTIST: n = snprintf(out, cap, "Artist"); break;
     case SEL_LIB_ITEM_COMPOSER: n = snprintf(out, cap, "Composer" BULLET "%s", count); break;
-    case SEL_LIB_ITEM_SOURCE: n = snprintf(out, cap, "Source" BULLET "%s", count); break;
+    case SEL_LIB_ITEM_SOURCE: /* MAC-MIXCLOUD-SIDEBAR-COUNT: a search-only source has no song count to show */
+        n = snprintf(out, cap, "Source" BULLET "%s", strcmp(sub, SEL_UIM_SUB_SEARCH_ONLY) == 0 ? sub : count);
+        break;
     case SEL_LIB_ITEM_FORMAT: n = snprintf(out, cap, "Format" BULLET "%s", count); break; /* I1394 */
     default: /* the pinned kinds Liked, Recent, Local are playlists of the user's songs */
         n = snprintf(out, cap, "Playlist" BULLET "%s", count);

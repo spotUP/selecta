@@ -71,6 +71,8 @@ int32_t sel_uim_lfilter_match(const char* name, const char* filter);
  * the pinned kinds (Liked, Recent, Local) "Playlist • N songs", Composer and Source "Kind • N songs" (singular "1 song"), Playlist the owner (`sub`, "You"), Album
  * "Album • <artist>" (just "Album" without one), Artist "Artist". `kind` is a SEL_LIB_ITEM_* value.
  * Writes at most cap bytes with a NUL; returns the length that would fit without a cap (snprintf style). */
+/* MAC-MIXCLOUD-SIDEBAR-COUNT: the sub the engine gives a search-only source row (it never syncs, so 0 songs is no count); the subtitle shows it in place of the count. */
+#define SEL_UIM_SUB_SEARCH_ONLY "Search only"
 uint32_t sel_uim_library_item_subtitle(uint32_t kind, const char* sub, uint32_t songs, char* out, uint32_t cap);
 /* I678d: the kind of a row as one word ("Playlist", "Album", "Artist", "Composer", "Source"); the pinned kinds are "Playlist". */
 const char* sel_uim_library_item_type(uint32_t kind);
