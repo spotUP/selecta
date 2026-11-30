@@ -743,7 +743,7 @@ static int drill_op(sel_library* lib, const sel_genre_op* op, int* found, int64_
     sqlite3_bind_int64(st, 5, op->after > 0 ? (sqlite3_int64)op->after : 1000);
     while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         char count[24], size[24];
-        const char* f[8];
+        const char* f[9]; /* AMINET-CRASH-8C4F: SEL_COLLECTION rows are 9 fields (row_fields, genre.c); f[8] was read past the array */
 
         num(count, sizeof count, st, 1);
         if (drill_song_level(level)) {
@@ -754,6 +754,7 @@ static int drill_op(sel_library* lib, const sel_genre_op* op, int* found, int64_
         }
         f[5] = "";
         f[6] = f[7] = "0"; /* I994d1: drill song rows carry no sort keys (a drill page has no order) */
+        f[8] = ""; /* I1392g: no genre on a drill row */
         total++;
         (void)op->row(op->row_ctx, f);
     }
