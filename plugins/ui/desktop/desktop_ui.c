@@ -547,6 +547,7 @@ typedef struct desk {
     uint32_t src_waits;      /* I889: headless naps spent waiting for the final SOURCES answer */
     uint32_t sync_waits;     /* I1077d: headless naps spent waiting for a running LIBRARY_SYNC to end */
     uint32_t on_state;       /* online search: 0 none, 1 waiting for the answer, 2 answered */
+    uint32_t on_unsynced;    /* MAC-MODLAND-SEARCH-NO-SKELETON: the answer was search_done SRC_SYNCED 0 (catalogue never synced) */
     uint32_t on_n, on_count, on_searches, on_drawn, on_plays, on_saves; /* rows kept, the engine's hit count, SOURCE_SEARCH lines sent, rows drawn, hits played */
     uint32_t on_sel; /* I1549: 1 + the hit a single click selected, 0 none */
     struct { char key[128], title[72], artist[40], format[12], src[SEL_SOURCE_ID_MAX]; sel_gui_rect rect; int drawn; } on_row[120]; /* the SOURCE_SEARCH hits (the engine caps at 120) */
@@ -13218,6 +13219,7 @@ static void online_fire(desk* d) {
     snprintf(line, sizeof line, "SOURCE_SEARCH %s \"%s\"", d->scope, q);
     desk_send(d, line);
     d->on_state = 1u;
+    d->on_unsynced = 0u;
     d->on_n = 0u;
     d->on_sel = 0u;
     d->on_searches++;
@@ -13276,6 +13278,7 @@ static int online_event(desk* d, const sel_tag* t) {
         if (c > keep) online_drop(d, p + keep, c - keep); /* a landing with fewer (or no) hits than the held section it replaces */
         d->on_state = 2u;
         d->on_count = (uint32_t)sel_tag_find(t, SEL_SRC_COUNT, 0);
+        d->on_unsynced = sel_tag_find(t, SEL_SRC_SYNCED, 1) == 0u; /* only the engine's not-synced answer carries SRC_SYNCED */
         d->repaint = 1;
         d->uim.dirty |= SEL_UIM_DIRTY_ALL;
         return 1;
@@ -13362,6 +13365,49 @@ static const char* online_scope_name(const desk* d) {
     return d->scope;
 }
 
+/* I1396/I1552: the skeleton placeholders of a search that is out, one path for the library and the online scopes (a Modland
+   source-page search drew a "Searching" label instead). Counts land in skel_rows/skel_tiles/search_skel for the dump. */
+static void search_skel_draw(desk* d, sel_gui_rect mn, int32_t y, uint32_t style) {
+    if (d->spinner_first_frame == ~0u) {
+        d->spinner_first_frame = d->frames; /* the first loading frame after the fire (dump: first_frame_after_fire) */
+    }
+    { /* I1396: placeholder rows (or tiles, in the Grid and Cover Flow modes) while the query is out */
+        int32_t sy = y, bottom = mn.y + mn.h;
+        d->skel_rows = 0u;
+        d->skel_tiles = 0u;
+        if (style == (uint32_t)SEL_VIEW_STYLE_GRID || style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW) {
+            int32_t pad = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_TILE_PAD]), gap = lpx(d, GRID_GAP), art = lpx(d, GRID_ART);
+            int32_t tw = art + 2 * pad, th = pad + art + lpx(d, HOME_TILE_TEXT_GAP) + lpx(d, HOME_TITLE_H) + lpx(d, HOME_META_H) + pad;
+            uint32_t cols = lib_grid_cols(d, mn), c;
+            int32_t ty;
+            for (ty = sy; ty + th <= bottom && d->skel_tiles < 64u; ty += th + gap) {
+                for (c = 0; c < cols; c++) {
+                    skel_tile(d, rect_of(mn.x + lpx(d, LIB_MARGIN) + (int32_t)c * (tw + gap) + pad, ty + pad, art, art), lpx(d, HOME_TITLE_H));
+                    d->skel_tiles++;
+                }
+            }
+        } else {
+            int32_t rh = lpx(d, SONG_ROW_H);
+            for (; sy + rh <= bottom && d->skel_rows < 64u; sy += rh) {
+                skel_row(d, rect_of(mn.x + lpx(d, HOME_MARGIN), sy, mn.w - 2 * lpx(d, HOME_MARGIN), rh), d->skel_rows);
+                d->skel_rows++;
+            }
+        }
+    }
+    d->search_skel += d->skel_rows + d->skel_tiles;
+    d->search_cleared++;
+}
+
+/* I1053b: draws one Sync (or I1481 action) button of a Not synced section and keeps its rect for the click and the dump. The All
+ * sources section and a single catalogue source's search page (MAC-MODLAND-SEARCH-NO-SKELETON) both draw it here. */
+static void search_sync_button(desk* d, sel_gui_rect br, const char* id, const char* label) {
+    if (d->search_sync_n < 16u) {
+        snprintf(d->search_sync[d->search_sync_n].id, sizeof d->search_sync[0].id, "%s", id);
+        d->search_sync[d->search_sync_n++].rect = br;
+    }
+    draw_button(d, br, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]), label, 13, ARGB(d->theme.token[SEL_GUI_TOKEN_PANEL]));
+}
+
 static void online_draw_results(desk* d, sel_gui_rect mn, int32_t y) {
     int32_t mg = lpx(d, HOME_MARGIN), rh = lpx(d, 48), top = y, bottom = mn.y + mn.h;
     uint32_t text = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
@@ -13374,7 +13420,12 @@ static void online_draw_results(desk* d, sel_gui_rect mn, int32_t y) {
     }
     y -= lpx_q16(d, search_scroll_q16(d)); /* the hits scroll inside the body under the chips */
     if (d->on_state == 1u && d->on_n == 0u) {
-        draw_empty_state(d, mn, y, "Searching");
+        search_skel_draw(d, mn, y, 0u); /* I1396: skeleton rows while the source answers, as in the library scope */
+        return;
+    }
+    if (d->on_state == 2u && d->on_n == 0u && d->on_unsynced) { /* the catalogue has no synced rows: say so and offer the sync */
+        draw_empty_state(d, mn, y, "Not synced yet");
+        search_sync_button(d, rect_of(mn.x + mg, y + lpx(d, 36), lpx(d, 120), lpx(d, 32)), d->scope, "Sync");
         return;
     }
     if (d->on_state == 2u && d->on_n == 0u) {
@@ -13849,34 +13900,7 @@ static void draw_search(desk* d) {
     }
     if (d->search_wait && !desk_scope_online(d)) { /* I1231: the previous query's rows go at once; placeholders say the new one is out */
         /* I1552 (Johan 2026-11-27 "fail spinner"): skeleton rows only, no spinner or Searching label above them */
-        if (d->spinner_first_frame == ~0u) {
-            d->spinner_first_frame = d->frames; /* the first loading frame after the fire (dump: first_frame_after_fire) */
-        }
-        { /* I1396: placeholder rows (or tiles, in the Grid and Cover Flow modes) while the query is out */
-            int32_t sy = y, bottom = mn.y + mn.h;
-            d->skel_rows = 0u;
-            d->skel_tiles = 0u;
-            if (v != NULL && (v->style == (uint32_t)SEL_VIEW_STYLE_GRID || v->style == (uint32_t)SEL_VIEW_STYLE_COVERFLOW)) {
-                int32_t pad = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_TILE_PAD]), gap = lpx(d, GRID_GAP), art = lpx(d, GRID_ART);
-                int32_t tw = art + 2 * pad, th = pad + art + lpx(d, HOME_TILE_TEXT_GAP) + lpx(d, HOME_TITLE_H) + lpx(d, HOME_META_H) + pad;
-                uint32_t cols = lib_grid_cols(d, mn), c;
-                int32_t ty;
-                for (ty = sy; ty + th <= bottom && d->skel_tiles < 64u; ty += th + gap) {
-                    for (c = 0; c < cols; c++) {
-                        skel_tile(d, rect_of(mn.x + lpx(d, LIB_MARGIN) + (int32_t)c * (tw + gap) + pad, ty + pad, art, art), lpx(d, HOME_TITLE_H));
-                        d->skel_tiles++;
-                    }
-                }
-            } else {
-                int32_t rh = lpx(d, SONG_ROW_H);
-                for (; sy + rh <= bottom && d->skel_rows < 64u; sy += rh) {
-                    skel_row(d, rect_of(mn.x + mg, sy, mn.w - 2 * mg, rh), d->skel_rows);
-                    d->skel_rows++;
-                }
-            }
-        }
-        d->search_skel += d->skel_rows + d->skel_tiles;
-        d->search_cleared++;
+        search_skel_draw(d, mn, y, v != NULL ? v->style : 0u);
         d->search_drawn = 0;
     } else if (desk_scope_online(d)) { /* I406a: an online source: its hits, not the library's groups */
         online_draw_results(d, mn, y);
@@ -14016,11 +14040,7 @@ static void draw_search(desk* d) {
                     if (sel_uim_search_action(r->key) != 0u || (group == 4u && r->key != NULL && strncmp(r->key, "sync:", 5) == 0)) { /* I1053b: the Sync button of a Not synced section, no song row; I1481: Add Folder / Sync Sources of the empty-library section */
                         int act = sel_uim_search_action(r->key) != 0u;
                         sel_gui_rect br = rect_of(mn.x + mg, y + lpx(d, 4), lpx(d, act ? 160 : 120), rh - lpx(d, 8));
-                        if (d->search_sync_n < 16u) {
-                            snprintf(d->search_sync[d->search_sync_n].id, sizeof d->search_sync[0].id, "%s", act ? r->key : r->key + 5);
-                            d->search_sync[d->search_sync_n++].rect = br;
-                        }
-                        draw_button(d, br, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]), act ? t : "Sync", 13, ARGB(d->theme.token[SEL_GUI_TOKEN_PANEL]));
+                        search_sync_button(d, br, act ? r->key : r->key + 5, act ? t : "Sync");
                         y += lpx(d, SEARCH_ROW_H);
                         drawn_all++;
                         continue;
