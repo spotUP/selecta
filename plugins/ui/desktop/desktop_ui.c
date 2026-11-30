@@ -9923,7 +9923,8 @@ static void draw_tvpage(desk* d) {
     ar = tv_r(&L, 96, 156, 600, 600);
     tv_cover_shadow(d, ar, rad);
     (void)tv_fade_begin(d, &fd, ar, el, 0u, 1000u);
-    if (cover_draw(d, ar, st->song.path, rad)) {
+    d->video_on = st->song.video_url != NULL; /* 8C4F, TV design 5.1: a video song plays its frames in the cover area */
+    if (video_draw(d, ar, rad) || cover_draw(d, ar, st->song.path, rad)) {
         d->pc_page = 0;
     } else {
         song_platform_cover(d, ar, st->song.path, tv_ext(st->song.path, ext, sizeof ext) ? ext : f->title, &d->pc_page);
@@ -10530,16 +10531,8 @@ static void tv_overlay(desk* d, const sel_tv_layout* L, int scene) {
     const sel_host* ch = sel_engine_plugin_host(d->engine);
     uint32_t now = ch->clock_ms(ch), key = 2166136261u, p = tv_playing(st), nx = p < st->queue_count ? p + 1u : 0u;
     uint32_t pos = st->song.position_ms, dur = st->song.duration_ms;
-    const char* s;
     char title[160], by[160];
-    for (s = st->song.path != NULL ? st->song.path : ""; *s != '\0'; s++) {
-        key = (key ^ (uint8_t)*s) * 16777619u;
-    }
-    /* D4F7: a YouTube pipe drops song.path for a frame while it reopens; that is the same song, not a new one, so the
-     * key holds and the toast shows once per song start instead of restarting its fade on every flip. */
-    if (st->song.path == NULL || st->song.path[0] == '\0') {
-        key = d->tv_toast_key;
-    }
+    key = sel_tv_song_key(d->tv_toast_key, st->song.path); /* D4F7/8C4F: an empty path on a pipe reopen holds the key */
     if (key != d->tv_toast_key) {
         d->tv_wake_ms = now; /* LOOK7: a new song shows the Visualizer lower third again */
     }
@@ -10582,11 +10575,8 @@ static void draw_tvscene(desk* d) {
     int32_t q = 65536;
     { /* LOOK8: a song change inside a scene starts the Now Playing enter; a scene change has its own fade */
         const sel_state* st = sel_engine_state(d->engine);
-        uint32_t key = 2166136261u;
-        const char* s;
-        for (s = st->song.path != NULL ? st->song.path : ""; *s != '\0'; s++) {
-            key = (key ^ (uint8_t)*s) * 16777619u;
-        }
+        /* 8C4F: the D4F7 hold missed this key, so every YouTube pipe reopen restarted the Now Playing enter */
+        uint32_t key = sel_tv_song_key(d->tv_song_key, st->song.path);
         if (key != d->tv_song_key) {
             d->tv_song_ms = scene == d->tv_shown && d->tv_song_key != 0u ? (now != 0u ? now : 1u) : 0u;
             d->tv_song_key = key;
