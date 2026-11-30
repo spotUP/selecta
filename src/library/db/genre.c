@@ -153,7 +153,7 @@ static uint32_t row_fields(uint32_t op) {
     case SEL_PARTY_LIST: return 3u;
     case SEL_FORMAT_LIST: return 2u;
     case SEL_LIBRARY_ITEMS: return 11u;
-    case SEL_COLLECTION: return 8u; /* I994d1: + songs.added, songs.duration_ms */
+    case SEL_COLLECTION: return 9u; /* I994d1: + songs.added, songs.duration_ms; I1392g: + songs.genre (sel_library_collection_op f[8]) */
     default: return 0u;
     }
 }
