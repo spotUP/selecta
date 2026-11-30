@@ -50,9 +50,23 @@ static int formats(const char* plugin, uint32_t count) {
     return 1;
 }
 
-/* --manifest-c <out>: the registry's descriptors written as generated C (I1193b-M2, src/core/manifest_dump.c).
- * A descriptor that already names a SEL_PLUGIN_MODULE is itself a manifest and is skipped. */
-static int manifest_c(const char* path, uint32_t count) {
+/* --manifest-c <out> [hand-split plugin name...]: the registry's descriptors written as generated C (I1193b-M2,
+ * src/core/manifest_dump.c). A descriptor that already names a SEL_PLUGIN_MODULE is itself a manifest and is skipped; so is
+ * a module whose plugin has a hand-split manifest unit (M3, the names after <out>), whose entry is listed instead. */
+static int is_hand_split(const char* origin, const char* const* names, uint32_t n) {
+    const char* slash = origin != NULL ? strrchr(origin, '/') : NULL;
+    const char* file = slash != NULL ? slash + 1 : origin;
+    uint32_t i;
+    for (i = 0; file != NULL && i < n; i++) {
+        size_t l = strlen(names[i]);
+        if (strncmp(file, "sel_", 4) == 0 && strncmp(file + 4, names[i], l) == 0 && file[4 + l] == '.') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int manifest_c(const char* path, uint32_t count, const char* const* hand, uint32_t hand_n) {
     const sel_tag** descs = (const sel_tag**)calloc(count + 1u, sizeof(*descs));
     const char** modules = (const char**)calloc(count + 1u, sizeof(*modules));
     uint32_t i, n = 0;
@@ -67,7 +81,7 @@ static int manifest_c(const char* path, uint32_t count) {
         const sel_tag* d = sel_registry_get(i);
         const char* origin = sel_registry_origin(i);
         const char* slash = origin != NULL ? strrchr(origin, '/') : NULL;
-        if (sel_tag_find(d, SEL_PLUGIN_MODULE, 0) != 0) {
+        if (sel_tag_find(d, SEL_PLUGIN_MODULE, 0) != 0 || is_hand_split(origin, hand, hand_n)) {
             continue;
         }
         descs[n] = d;
@@ -79,7 +93,7 @@ static int manifest_c(const char* path, uint32_t count) {
         fprintf(stderr, "cannot write %s\n", path);
         rc = 1;
     } else {
-        rc = sel_manifest_dump_c(out, descs, modules, n) == 0 ? 0 : 1;
+        rc = sel_manifest_dump_c_ex(out, descs, modules, n, hand, hand_n) == 0 ? 0 : 1;
         if (fclose(out) != 0) {
             rc = 1;
         }
@@ -111,7 +125,7 @@ int sel_cli_plugins(int argc, char** argv) {
     }
     n = sel_registry_init_machine(sel_host_default(), machine);
     if (argc > 1 && strcmp(argv[0], "--manifest-c") == 0) {
-        return manifest_c(argv[1], n);
+        return manifest_c(argv[1], n, (const char* const*)argv + 2, (uint32_t)(argc - 2));
     }
     if (argc > 0 && strcmp(argv[0], "--lint") == 0) {
         sel_lint_report r;

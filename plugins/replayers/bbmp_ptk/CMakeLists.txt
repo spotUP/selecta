@@ -21,7 +21,7 @@ if(SEL_AMIGA)
   target_compile_definitions(bbmp_ptk_engine PRIVATE ${BBPK_DEFS})
   set_target_properties(bbmp_ptk_engine PROPERTIES CXX_STANDARD 17)
   # I427e: an on-demand LoadSeg module (Players/sel_bbmp_ptk); the registry links only probe.c as the manifest.
-  sel_add_plugin(bbmp_ptk 1 adapter.c shim.cpp probe.c AMIGA_MANIFEST probe.c
+  sel_add_plugin(bbmp_ptk 1 adapter.c shim.cpp probe.c MANIFEST probe.c
     THIRD_PARTY_INCLUDES "${BBPK_DIR};${CMAKE_CURRENT_SOURCE_DIR}/ptk_win;${CMAKE_CURRENT_SOURCE_DIR}/ptk_zlib;${PROJECT_SOURCE_DIR}/third_party/miniz")
   target_compile_options(sel_seg_bbmp_ptk PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w>)
   target_compile_definitions(sel_seg_bbmp_ptk PRIVATE ${BBPK_DEFS})

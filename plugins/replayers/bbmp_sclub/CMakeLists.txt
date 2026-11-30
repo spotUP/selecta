@@ -4,7 +4,7 @@
 enable_language(CXX)
 set(BBSCLUB_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_sclub")
 if(SEL_AMIGA) # I1503A: LoadSeg module Players/sel_bbmp_sclub, the registry links manifest.c only
-  sel_add_plugin(bbmp_sclub 1 adapter.c shim.cpp AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBSCLUB_DIR}")
+  sel_add_plugin(bbmp_sclub 1 adapter.c shim.cpp MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBSCLUB_DIR}")
   target_compile_options(sel_seg_bbmp_sclub PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   set_target_properties(sel_seg_bbmp_sclub PROPERTIES CXX_STANDARD 17)
   target_link_libraries(sel_seg_bbmp_sclub PRIVATE stdc++ m)

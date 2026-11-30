@@ -9,7 +9,7 @@ if(SEL_AMIGA) # I1503A: LoadSeg module; needs libvgm's static libs, which are ab
   if(NOT TARGET vgm-player)
     return()
   endif()
-  sel_add_plugin(bbmp_vgemm 1 adapter.c shim.cpp gme_compat.cpp "${BBVGE_DIR}/vgemm_engine.cpp" AMIGA_MANIFEST manifest.c
+  sel_add_plugin(bbmp_vgemm 1 adapter.c shim.cpp gme_compat.cpp "${BBVGE_DIR}/vgemm_engine.cpp" MANIFEST manifest.c
     THIRD_PARTY_INCLUDES "${BBVGE_DIR}" "${LIBVGM_DIR}")
   target_include_directories(sel_seg_bbmp_vgemm BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/compat")
   target_compile_options(sel_seg_bbmp_vgemm PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)

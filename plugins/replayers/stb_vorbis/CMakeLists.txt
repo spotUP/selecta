@@ -9,7 +9,7 @@ set_target_properties(selecta_stb_vorbis PROPERTIES COMPILE_OPTIONS "-Wall")
 # I427e4: on the Amiga the decoder is the LoadSeg module Players/sel_stb_vorbis (adapter.c + selecta_stb_vorbis, FPU
 # objects); the registry links only the probe.c manifest (plain integer C, no FPU flags; the hively pattern, ea6eed5a).
 if(SEL_AMIGA)
-  sel_add_plugin(stb_vorbis 1 adapter.c probe.c AMIGA_MANIFEST probe.c
+  sel_add_plugin(stb_vorbis 1 adapter.c probe.c MANIFEST probe.c
     THIRD_PARTY_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/stb_vorbis")
   target_link_libraries(sel_seg_stb_vorbis PRIVATE selecta_stb_vorbis m)
   set(_sv_fpu -O2 -m68881 -ffast-math -include "${CMAKE_CURRENT_SOURCE_DIR}/fpu_math.h")

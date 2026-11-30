@@ -25,4 +25,4 @@ add_custom_command(OUTPUT "${KPL_C}"
   COMMAND "${CMAKE_COMMAND}" -DIN="${KPL_BIN}" -DOUT="${KPL_C}" -P "${CMAKE_CURRENT_SOURCE_DIR}/bin2c.cmake"
   DEPENDS "${KPL_BIN}" "${CMAKE_CURRENT_SOURCE_DIR}/bin2c.cmake"
   COMMENT "Embedding KPlayer v33")
-sel_add_plugin(kplayer 1 adapter.c modwalk.c probe.c "${KPL_C}" AMIGA_MANIFEST probe.c)
+sel_add_plugin(kplayer 1 adapter.c modwalk.c probe.c "${KPL_C}" MANIFEST probe.c)

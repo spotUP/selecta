@@ -15,7 +15,7 @@ set_target_properties(selecta_mdxmini PROPERTIES C_STANDARD 11 C_EXTENSIONS ON P
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
   # I1503A: an on-demand LoadSeg module Players/sel_mdxmini; the registry links only probe.c as the manifest (the arkos pattern).
-  sel_add_plugin(mdxmini 1 adapter.c probe.c AMIGA_MANIFEST probe.c)
+  sel_add_plugin(mdxmini 1 adapter.c probe.c MANIFEST probe.c)
   target_link_libraries(sel_seg_mdxmini PRIVATE selecta_mdxmini m)
 else()
   sel_add_plugin(mdxmini 1 MODULE adapter.c probe.c)

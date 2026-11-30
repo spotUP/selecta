@@ -10,7 +10,7 @@ set(GT_SRC "${GT_DIR}/gplay.c" "${GT_DIR}/gsong.c" "${GT_DIR}/gtable.c" ${GT_RES
 if(SEL_AMIGA)
   set(GOATTRACKER_T sel_seg_goattracker)
   set(GOATTRACKER_KIND "")
-  set(GOATTRACKER_MANIFEST AMIGA_MANIFEST probe.c)
+  set(GOATTRACKER_MANIFEST MANIFEST probe.c)
   set(GOATTRACKER_CXXLIBS stdc++ m)
 else()
   set(GOATTRACKER_T sel_module_goattracker)

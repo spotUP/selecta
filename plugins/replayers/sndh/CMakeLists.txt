@@ -7,7 +7,7 @@ set(SEL_SNDH_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/sc68/libsc68" "${PROJEC
   "${PROJECT_SOURCE_DIR}/third_party/sc68/config")
 if(SEL_AMIGA)
   # I1503A: an on-demand LoadSeg module Players/sel_sndh; the registry links only probe.c as the manifest (the arkos pattern).
-  sel_add_plugin(sndh 1 adapter.c probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES ${SEL_SNDH_INCLUDES})
+  sel_add_plugin(sndh 1 adapter.c probe.c MANIFEST probe.c THIRD_PARTY_INCLUDES ${SEL_SNDH_INCLUDES})
   target_link_libraries(sel_seg_sndh PRIVATE selecta_sc68 m)
   return()
 endif()

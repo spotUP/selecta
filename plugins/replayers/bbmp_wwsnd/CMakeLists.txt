@@ -4,7 +4,7 @@
 enable_language(CXX)
 set(BBWW_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_wwsnd")
 if(SEL_AMIGA) # I1503A: LoadSeg module Players/sel_bbmp_wwsnd, the registry links manifest.c only
-  sel_add_plugin(bbmp_wwsnd 1 adapter.c shim.cpp "${BBWW_DIR}/wwsnd_engine.cpp" AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBWW_DIR}")
+  sel_add_plugin(bbmp_wwsnd 1 adapter.c shim.cpp "${BBWW_DIR}/wwsnd_engine.cpp" MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBWW_DIR}")
   target_compile_options(sel_seg_bbmp_wwsnd PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   set_target_properties(sel_seg_bbmp_wwsnd PROPERTIES CXX_STANDARD 17)
   target_link_libraries(sel_seg_bbmp_wwsnd PRIVATE stdc++ m)

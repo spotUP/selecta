@@ -66,6 +66,13 @@ if(APPLE AND SELECTA_PLUGIN_LINK STREQUAL "MODULE")
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:selecta_core>" "${_sel_frameworks_dir}/"
     VERBATIM)
   set_property(TARGET selecta APPEND PROPERTY BUILD_RPATH "@executable_path/../Frameworks")
+  # I1193b-M3: the manifest module is not in the module list (it depends on selecta-cli, which depends on that list).
+  if(NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+    add_dependencies(selecta_bundle_modules sel_manifest)
+    add_custom_command(TARGET selecta_bundle_modules POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:sel_manifest>" "${_sel_plugins_dir}/"
+      VERBATIM)
+  endif()
   foreach(_m IN LISTS _sel_bundle_mods)
     add_custom_command(TARGET selecta_bundle_modules POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${_m}>" "${_sel_plugins_dir}/"

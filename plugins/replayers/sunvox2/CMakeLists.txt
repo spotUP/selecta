@@ -32,5 +32,5 @@ target_compile_definitions(sunvox2_engine PRIVATE $<$<COMPILE_LANGUAGE:C>:alloca
 set_source_files_properties("${SV2_DIR}/sunvox_lib/main/sunvox_lib.cpp" PROPERTIES COMPILE_DEFINITIONS "SUNVOX_EXPORT=extern \"C\"")
 
 # amiga_stubs.cpp: single-thread pthread/semaphore stand-ins, __atomic_*_4, select and snet/svideo init (see its header).
-sel_add_plugin(sunvox2 1 adapter.c probe.c amiga_stubs.cpp AMIGA_MANIFEST probe.c)
+sel_add_plugin(sunvox2 1 adapter.c probe.c amiga_stubs.cpp MANIFEST probe.c)
 target_link_libraries(sel_seg_sunvox2 PRIVATE sunvox2_engine stdc++ m)

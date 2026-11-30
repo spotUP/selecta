@@ -1,6 +1,6 @@
 /* bbmp_ntgs Amiga manifest (I1503A): the static hook facts the registry links on the Amiga. The engine lives in the LoadSeg module
  * Players/sel_bbmp_ntgs (adapter.c). This format has no extension, so the manifest carries a head-only probe; the module's own
- * probe and loader still run when the song opens. Built only via AMIGA_MANIFEST. */
+ * probe and loader still run when the song opens. Built only via MANIFEST. */
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 #include <string.h>

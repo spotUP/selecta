@@ -146,7 +146,7 @@ add_custom_command(OUTPUT "${{HN_C}}"
   COMMAND "${{CMAKE_COMMAND}}" -DIN="${{HN_BIN}}" -DOUT="${{HN_C}}" -DNAME={name} -P "${{CMAKE_CURRENT_SOURCE_DIR}}/../hippo_native/bin2c.cmake"
   DEPENDS "${{HN_BIN}}" "${{CMAKE_CURRENT_SOURCE_DIR}}/../hippo_native/bin2c.cmake"
   COMMENT "Embedding {name}")
-sel_add_plugin({name} 1 adapter.c ../hippo_native/hn_common.c probe.c "${{HN_C}}" AMIGA_MANIFEST probe.c)
+sel_add_plugin({name} 1 adapter.c ../hippo_native/hn_common.c probe.c "${{HN_C}}" MANIFEST probe.c)
 """)
 gate = "\n# Hippo native players wrapped for the Amiga (I1503H batch B): LoadSeg modules, HW kind, kplayer pattern.\nif(SEL_AMIGA)\n" + \
        "".join(f"  add_subdirectory(replayers/{p[0]})\n" for p in P) + "endif()\n"

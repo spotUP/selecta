@@ -9,7 +9,7 @@ target_link_libraries(selecta_arkos PUBLIC selecta_archive)
 # player is the LoadSeg module Players/sel_arkos; the registry links only the probe.c manifest (the dr_flac pattern).
 set(AYUMI_DIR "${PROJECT_SOURCE_DIR}/third_party/ayumi")
 if(SEL_AMIGA)
-  sel_add_plugin(arkos 1 adapter.c at3_player.c "${AYUMI_DIR}/ayumi.c" probe.c AMIGA_MANIFEST probe.c
+  sel_add_plugin(arkos 1 adapter.c at3_player.c "${AYUMI_DIR}/ayumi.c" probe.c MANIFEST probe.c
     THIRD_PARTY_INCLUDES "${AYUMI_DIR}")
   target_link_libraries(sel_seg_arkos PRIVATE selecta_arkos m)
 else()

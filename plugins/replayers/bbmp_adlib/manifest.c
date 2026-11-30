@@ -1,6 +1,6 @@
 /* bbmp_adlib Amiga manifest (I1503A): the static hook facts the registry links on the Amiga. No PROBE tag on purpose: the engine
  * lives in the LoadSeg module Players/sel_bbmp_adlib (adapter.c), loaded on the first probe of a song whose name the EXTENSIONS
- * claim (src/core/plugin_resolve.c sel_plugin_probe), which then runs the real probe. Built only via AMIGA_MANIFEST. */
+ * claim (src/core/plugin_resolve.c sel_plugin_probe), which then runs the real probe. Built only via MANIFEST. */
 #include <selecta/plugin.h>
 #include <selecta/replayer.h>
 

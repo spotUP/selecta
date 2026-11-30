@@ -24,7 +24,7 @@ set_target_properties(selecta_psgplay PROPERTIES C_STANDARD 11 C_EXTENSIONS ON P
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
   # I1503A: an on-demand LoadSeg module Players/sel_psgplay; the registry links only probe.c as the manifest.
-  sel_add_plugin(psgplay 1 adapter.c probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${PSG_DIR}/include" "${PSG_DIR}/lib/toslibc/include")
+  sel_add_plugin(psgplay 1 adapter.c probe.c MANIFEST probe.c THIRD_PARTY_INCLUDES "${PSG_DIR}/include" "${PSG_DIR}/lib/toslibc/include")
   target_link_libraries(sel_seg_psgplay PRIVATE selecta_psgplay m)
 else()
   sel_add_plugin(psgplay 1 MODULE adapter.c probe.c THIRD_PARTY_INCLUDES "${PSG_DIR}/include" "${PSG_DIR}/lib/toslibc/include")

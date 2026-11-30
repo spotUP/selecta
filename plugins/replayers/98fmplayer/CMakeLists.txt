@@ -16,7 +16,7 @@ set_target_properties(selecta_98fmplayer PROPERTIES C_STANDARD 11 C_EXTENSIONS O
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
-  sel_add_plugin(fmp98 1 adapter.c probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${FMP98_DIR}")
+  sel_add_plugin(fmp98 1 adapter.c probe.c MANIFEST probe.c THIRD_PARTY_INCLUDES "${FMP98_DIR}")
   target_link_libraries(sel_seg_fmp98 PRIVATE selecta_98fmplayer m)
 else()
   sel_add_plugin(fmp98 1 MODULE adapter.c probe.c THIRD_PARTY_INCLUDES "${FMP98_DIR}")

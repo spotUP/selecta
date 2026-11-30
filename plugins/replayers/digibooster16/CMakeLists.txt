@@ -26,4 +26,4 @@ add_custom_command(OUTPUT "${HN_C}"
   COMMAND "${CMAKE_COMMAND}" -DIN="${HN_BIN}" -DOUT="${HN_C}" -DNAME=digibooster16 -P "${CMAKE_CURRENT_SOURCE_DIR}/../hippo_native/bin2c.cmake"
   DEPENDS "${HN_BIN}" "${CMAKE_CURRENT_SOURCE_DIR}/../hippo_native/bin2c.cmake"
   COMMENT "Embedding digibooster16")
-sel_add_plugin(digibooster16 1 adapter.c ../hippo_native/hn_common.c probe.c "${HN_C}" "${HN_RELOC_C}" AMIGA_MANIFEST probe.c)
+sel_add_plugin(digibooster16 1 adapter.c ../hippo_native/hn_common.c probe.c "${HN_C}" "${HN_RELOC_C}" MANIFEST probe.c)

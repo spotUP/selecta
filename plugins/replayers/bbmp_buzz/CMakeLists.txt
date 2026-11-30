@@ -4,7 +4,7 @@
 set(BBBUZZ_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_buzz")
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
-  sel_add_plugin(bbmp_buzz 1 adapter.c probe.c "${BBBUZZ_DIR}/buzz_engine.c" AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${BBBUZZ_DIR}")
+  sel_add_plugin(bbmp_buzz 1 adapter.c probe.c "${BBBUZZ_DIR}/buzz_engine.c" MANIFEST probe.c THIRD_PARTY_INCLUDES "${BBBUZZ_DIR}")
   set_source_files_properties("${BBBUZZ_DIR}/buzz_engine.c" PROPERTIES COMPILE_OPTIONS "-w")
   target_link_libraries(sel_seg_bbmp_buzz PRIVATE m)
 else()

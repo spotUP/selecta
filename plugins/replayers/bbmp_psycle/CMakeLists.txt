@@ -39,7 +39,7 @@ if(SEL_AMIGA)
       python3 "${BBPSY_DIR}/bbmp/build_plugins.py" "${BBPSY_WORK}" "${BBPSY_MACH}" "${BBPSY_DIR}/bbmp/compat"
     DEPENDS "${BBPSY_DIR}/bbmp/build_plugins.py" "${BBPSY_DIR}/bbmp/compat/plugin.hpp" "${BBPSY_DIR}/bbmp/compat/amiga.hpp"
     COMMENT "bbmp_psycle: building the native Psycle machines into the Amiga module (several minutes)" VERBATIM)
-  sel_add_plugin(bbmp_psycle 1 adapter.c probe.c ${BBPSY_ENGINE} "${BBPSY_MACH}/bbpsy_machines.cpp" AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES ${BBPSY_INC})
+  sel_add_plugin(bbmp_psycle 1 adapter.c probe.c ${BBPSY_ENGINE} "${BBPSY_MACH}/bbpsy_machines.cpp" MANIFEST probe.c THIRD_PARTY_INCLUDES ${BBPSY_INC})
   # SEL_AMIGA for C too: adapter.c guards dladdr with it. SHELL: keeps CMake from de-duplicating the second -include.
   target_compile_definitions(sel_seg_bbmp_psycle PRIVATE SEL_AMIGA)
   target_compile_options(sel_seg_bbmp_psycle PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w -fpermissive -fexceptions -frtti -DWINAMP_PLUGIN>

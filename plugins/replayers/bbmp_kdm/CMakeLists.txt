@@ -4,7 +4,7 @@
 set(BBKDM_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_kdm")
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
-  sel_add_plugin(bbmp_kdm 1 adapter.c probe.c "${BBKDM_DIR}/kdm_engine.c" AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${BBKDM_DIR}")
+  sel_add_plugin(bbmp_kdm 1 adapter.c probe.c "${BBKDM_DIR}/kdm_engine.c" MANIFEST probe.c THIRD_PARTY_INCLUDES "${BBKDM_DIR}")
   target_link_libraries(sel_seg_bbmp_kdm PRIVATE m)
 else()
   sel_add_plugin(bbmp_kdm 1 MODULE adapter.c probe.c "${BBKDM_DIR}/kdm_engine.c" THIRD_PARTY_INCLUDES "${BBKDM_DIR}")

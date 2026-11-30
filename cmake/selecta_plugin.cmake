@@ -120,7 +120,7 @@ function(sel_add_seg seg name kind out_dir)
 endfunction()
 
 function(sel_add_plugin name kind)
-  cmake_parse_arguments(PARSE_ARGV 2 SELP "MODULE;STATIC;SEG_IMPORTS" "" "AMIGA_MANIFEST;THIRD_PARTY_INCLUDES")
+  cmake_parse_arguments(PARSE_ARGV 2 SELP "MODULE;STATIC;SEG_IMPORTS" "" "MANIFEST;THIRD_PARTY_INCLUDES")
   set(sources ${SELP_UNPARSED_ARGUMENTS})
   if(NOT sources)
     message(FATAL_ERROR "sel_add_plugin(${name}): no sources")
@@ -129,10 +129,10 @@ function(sel_add_plugin name kind)
 
   # Amiga on-demand module (I427e, plugin-loader-sdk D8): the plugin becomes a LoadSeg hunk file
   # Players/sel_<name> (target sel_seg_<name>; link the plugin's own libraries to it), and sel_plugin_<name>
-  # shrinks to the manifest unit (AMIGA_MANIFEST: static tags + probe, compiled with SEL_PLUGIN_MANIFEST) that the
+  # shrinks to the manifest unit (MANIFEST: static tags + probe, compiled with SEL_PLUGIN_MANIFEST) that the
   # registry links. The module links no selecta_core (D6): it reaches the host through the sel_host table only.
   set(seg_manifest OFF)
-  if(SEL_AMIGA AND SELP_AMIGA_MANIFEST)
+  if(SEL_AMIGA AND SELP_MANIFEST)
     set(seg_imports "")
     if(SELP_SEG_IMPORTS)
       set(seg_imports IMPORTS)
@@ -140,7 +140,7 @@ function(sel_add_plugin name kind)
     sel_add_seg(sel_seg_${name} ${name} ${kind} "${CMAKE_BINARY_DIR}/Players" ${seg_imports}
       SOURCES ${sources} INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}" ${SELP_THIRD_PARTY_INCLUDES})
     set_property(GLOBAL APPEND PROPERTY SEL_SEG_MODULES sel_seg_${name})
-    set(sources ${SELP_AMIGA_MANIFEST})
+    set(sources ${SELP_MANIFEST})
     set(seg_manifest ON)
   endif()
 
@@ -171,6 +171,17 @@ function(sel_add_plugin name kind)
     else()
       set_target_properties(${mod} PROPERTIES SUFFIX ".so")
       target_link_options(${mod} PRIVATE "-Wl,--version-script=${PROJECT_SOURCE_DIR}/cmake/sel_module.map")
+    endif()
+    if(builtin AND SELP_MANIFEST)
+      # I1193b-M3: the hand-split manifest unit (real probe, no module load) is compiled into sel_manifest beside the
+      # generated entries, as on the Amiga; its entry function is named per plugin like the static form.
+      add_library(sel_manifestunit_${name} OBJECT ${SELP_MANIFEST})
+      target_include_directories(sel_manifestunit_${name} PRIVATE "${PROJECT_SOURCE_DIR}/include"
+        "${PROJECT_SOURCE_DIR}/plugins/shared" "${CMAKE_CURRENT_SOURCE_DIR}" ${SELP_THIRD_PARTY_INCLUDES})
+      target_compile_definitions(sel_manifestunit_${name} PRIVATE SEL_PLUGIN_MANIFEST
+        SEL_PLUGIN_ENTRY=sel_manifest_entry_${name} SEL_PLUGIN_KIND_BUILD=${kind})
+      set_property(TARGET sel_manifestunit_${name} PROPERTY POSITION_INDEPENDENT_CODE ON)
+      set_property(GLOBAL APPEND PROPERTY SEL_MANIFEST_UNITS ${name})
     endif()
     if(builtin)
       set_target_properties(${mod} PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${SEL_BUILTIN_MODULE_DIR}")

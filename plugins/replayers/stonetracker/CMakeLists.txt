@@ -37,7 +37,7 @@ else()
 endif()
 
 if(SEL_AMIGA)
-  sel_add_plugin(stonetracker 1 adapter.c probe.c AMIGA_MANIFEST probe.c)
+  sel_add_plugin(stonetracker 1 adapter.c probe.c MANIFEST probe.c)
   target_link_libraries(sel_seg_stonetracker PRIVATE stonetracker_host m)
 else()
   set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")

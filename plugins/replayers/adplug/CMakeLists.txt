@@ -19,7 +19,7 @@ if(SEL_AMIGA)
   # I1503A: m68k gcc 6.5 ICEs on -fPIC; the engine throws, so exceptions stay on.
   set_target_properties(adplug_engine PROPERTIES POSITION_INDEPENDENT_CODE OFF)
   target_compile_options(adplug_engine PRIVATE -fexceptions)
-  sel_add_plugin(adplug 1 adapter.c shim.cpp AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${ADPLUG_DIR}" "${BINIO_DIR}")
+  sel_add_plugin(adplug 1 adapter.c shim.cpp MANIFEST manifest.c THIRD_PARTY_INCLUDES "${ADPLUG_DIR}" "${BINIO_DIR}")
   target_include_directories(sel_seg_adplug PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   target_compile_options(sel_seg_adplug PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   target_link_libraries(sel_seg_adplug PRIVATE adplug_engine stdc++ m)

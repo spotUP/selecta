@@ -4,7 +4,7 @@
 enable_language(CXX)
 set(BBMGB_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_mgb")
 if(SEL_AMIGA) # I1503A: LoadSeg module Players/sel_bbmp_mgb, the registry links manifest.c only; gme is linked into the module
-  sel_add_plugin(bbmp_mgb 1 adapter.c shim.cpp "${BBMGB_DIR}/gbt_engine.cpp" AMIGA_MANIFEST manifest.c
+  sel_add_plugin(bbmp_mgb 1 adapter.c shim.cpp "${BBMGB_DIR}/gbt_engine.cpp" MANIFEST manifest.c
     THIRD_PARTY_INCLUDES "${BBMGB_DIR}" "${PROJECT_SOURCE_DIR}/third_party")
   target_compile_options(sel_seg_bbmp_mgb PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   set_target_properties(sel_seg_bbmp_mgb PROPERTIES CXX_STANDARD 17)

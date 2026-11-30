@@ -19,7 +19,7 @@ target_compile_options(xmp_engine PRIVATE -w)
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
-  sel_add_plugin(xmp 1 adapter.c probe.c AMIGA_MANIFEST probe.c THIRD_PARTY_INCLUDES "${LIBXMP_DIR}/include")
+  sel_add_plugin(xmp 1 adapter.c probe.c MANIFEST probe.c THIRD_PARTY_INCLUDES "${LIBXMP_DIR}/include")
   target_link_libraries(sel_seg_xmp PRIVATE xmp_engine m)
 else()
   sel_add_plugin(xmp 1 MODULE adapter.c probe.c THIRD_PARTY_INCLUDES "${LIBXMP_DIR}/include")

@@ -28,4 +28,4 @@ add_custom_command(OUTPUT "${HN_C}"
   COMMAND "${CMAKE_COMMAND}" -DIN="${HN_BIN}" -DOUT="${HN_C}" -DNAME=hippelcoso -P "${CMAKE_CURRENT_SOURCE_DIR}/../hippo_native/bin2c.cmake"
   DEPENDS "${HN_BIN}" "${CMAKE_CURRENT_SOURCE_DIR}/../hippo_native/bin2c.cmake"
   COMMENT "Embedding hippelcoso")
-sel_add_plugin(hippelcoso 1 adapter.c ../hippo_native/hn_common.c probe.c "${HN_C}" AMIGA_MANIFEST probe.c)
+sel_add_plugin(hippelcoso 1 adapter.c ../hippo_native/hn_common.c probe.c "${HN_C}" MANIFEST probe.c)

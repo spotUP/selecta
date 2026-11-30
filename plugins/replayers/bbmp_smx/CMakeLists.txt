@@ -3,7 +3,7 @@
 enable_language(CXX)
 set(BBSMX_DIR "${PROJECT_SOURCE_DIR}/third_party/bbmp_smx")
 if(SEL_AMIGA) # I1503A: LoadSeg module Players/sel_bbmp_smx, the registry links manifest.c only
-  sel_add_plugin(bbmp_smx 1 adapter.c shim.cpp "${BBSMX_DIR}/smx_engine.cpp" "${BBSMX_DIR}/emu2212.c" AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBSMX_DIR}")
+  sel_add_plugin(bbmp_smx 1 adapter.c shim.cpp "${BBSMX_DIR}/smx_engine.cpp" "${BBSMX_DIR}/emu2212.c" MANIFEST manifest.c THIRD_PARTY_INCLUDES "${BBSMX_DIR}")
   target_compile_options(sel_seg_bbmp_smx PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fexceptions> $<$<COMPILE_LANGUAGE:CXX>:-w>)
   set_target_properties(sel_seg_bbmp_smx PROPERTIES CXX_STANDARD 17)
   target_link_libraries(sel_seg_bbmp_smx PRIVATE stdc++ m)

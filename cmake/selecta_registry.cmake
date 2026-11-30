@@ -107,3 +107,38 @@ if(SEL_AMIGA)
   list(REMOVE_ITEM _sel_cli_plugins ${_sel_gui_only})
 endif()
 sel_make_registry(selecta_registry_cli registry_list_cli.c ${_sel_cli_plugins})
+
+# I1193b-M3: the plugin manifest, one module sel_manifest.<dylib|so> beside the built-in modules. selecta-cli dumps every built-in
+# module's descriptor as C (plugins --manifest-c, M2); the hand-split MANIFEST units (probe.c built with SEL_PLUGIN_MANIFEST)
+# are compiled in as they are and their plugins named to the dump so it skips their modules. Any module relink reruns the
+# dump. The CLI and the app bundle copy it separately from the module lists (those feed the dump's own dependencies).
+# Include after add_subdirectory(apps): needs selecta-cli.
+function(sel_make_manifest)
+  if(SEL_AMIGA OR EMSCRIPTEN OR WIN32 OR NOT SELECTA_PLUGIN_LINK STREQUAL "MODULE")
+    return()
+  endif()
+  get_property(_mods GLOBAL PROPERTY SEL_BUILTIN_MODULES)
+  get_property(_hand GLOBAL PROPERTY SEL_MANIFEST_UNITS)
+  set(_gen "${PROJECT_BINARY_DIR}/generated/manifest_gen.c")
+  set(_objs "")
+  foreach(_h IN LISTS _hand)
+    list(APPEND _objs "$<TARGET_OBJECTS:sel_manifestunit_${_h}>")
+  endforeach()
+  add_custom_command(OUTPUT "${_gen}"
+    COMMAND "${CMAKE_COMMAND}" -E env SELECTA_NO_MANIFEST=1 "SELECTA_BUILTIN_MODULES_DIR=${SEL_BUILTIN_MODULE_DIR}"
+      "$<TARGET_FILE:selecta-cli>" plugins --manifest-c "${_gen}" ${_hand}
+    DEPENDS selecta-cli ${_mods}
+    COMMENT "Generating plugin manifest" VERBATIM)
+  add_library(sel_manifest MODULE "${_gen}" ${_objs})
+  target_include_directories(sel_manifest PRIVATE "${PROJECT_SOURCE_DIR}/include")
+  target_link_libraries(sel_manifest PRIVATE selecta_core)
+  set_target_properties(sel_manifest PROPERTIES PREFIX "" OUTPUT_NAME "sel_manifest"
+    LIBRARY_OUTPUT_DIRECTORY "${SEL_BUILTIN_MODULE_DIR}" SUFFIX "${CMAKE_SHARED_MODULE_SUFFIX}")
+  if(APPLE)
+    set_target_properties(sel_manifest PROPERTIES SUFFIX ".dylib")
+    target_link_options(sel_manifest PRIVATE "-Wl,-exported_symbol,_sel_manifest_entries")
+  else()
+    set_target_properties(sel_manifest PROPERTIES SUFFIX ".so")
+  endif()
+  add_custom_target(sel_manifest_all ALL DEPENDS sel_manifest)
+endfunction()

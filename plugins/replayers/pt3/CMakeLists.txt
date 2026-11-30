@@ -3,7 +3,7 @@
 # the LoadSeg module Players/sel_pt3; the registry links only the probe.c manifest (the arkos pattern).
 set(AYUMI_DIR "${PROJECT_SOURCE_DIR}/third_party/ayumi")
 if(SEL_AMIGA)
-  sel_add_plugin(pt3 1 adapter.c pt3_player.c "${AYUMI_DIR}/ayumi.c" probe.c AMIGA_MANIFEST probe.c
+  sel_add_plugin(pt3 1 adapter.c pt3_player.c "${AYUMI_DIR}/ayumi.c" probe.c MANIFEST probe.c
     THIRD_PARTY_INCLUDES "${AYUMI_DIR}")
   target_link_libraries(sel_seg_pt3 PRIVATE m)
 else()

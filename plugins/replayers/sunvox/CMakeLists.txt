@@ -19,7 +19,7 @@ endif()
 if(SEL_AMIGA)
   # Soft-float objects: no -m68881 (see pxtone, minimp3).
   set_target_properties(sunvox_engine PROPERTIES EXCLUDE_FROM_ALL OFF)
-  sel_add_plugin(sunvox 1 adapter.c probe.c AMIGA_MANIFEST probe.c)
+  sel_add_plugin(sunvox 1 adapter.c probe.c MANIFEST probe.c)
   target_link_libraries(sel_seg_sunvox PRIVATE sunvox_engine stdc++ m)
 else()
   set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")

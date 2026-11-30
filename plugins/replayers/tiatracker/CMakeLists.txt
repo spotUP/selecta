@@ -23,7 +23,7 @@ endif()
 
 set(SEL_MODULE_OUTPUT_DIR "${CMAKE_BINARY_DIR}/modules")
 if(SEL_AMIGA)
-  sel_add_plugin(tiatracker 1 adapter.c AMIGA_MANIFEST manifest.c THIRD_PARTY_INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}")
+  sel_add_plugin(tiatracker 1 adapter.c MANIFEST manifest.c THIRD_PARTY_INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}")
   target_link_libraries(sel_seg_tiatracker PRIVATE selecta_tiatracker stdc++ m)
 else()
 sel_add_plugin(tiatracker 1 MODULE adapter.c THIRD_PARTY_INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}")
