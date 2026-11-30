@@ -1654,6 +1654,10 @@ if(NOT SEL_AMIGA)
   add_executable(sidregs_test viz/sidregs_test.c)
   target_include_directories(sidregs_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/shared")
   add_test(NAME viz-sidregs COMMAND sidregs_test all)
+  # I1522-LOOK7: Voice Lanes (piano roll) surface test, the plugin source included like sidregs.
+  add_executable(lanes_test viz/lanes_test.c)
+  target_include_directories(lanes_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/shared")
+  add_test(NAME viz-lanes COMMAND lanes_test)
   # I1052: Krakatoa Smoke portable core (grids, knobs, beats, knob coverage); builds without the GPU part.
   add_executable(krk_core_test viz/krk_core_test.c "${PROJECT_SOURCE_DIR}/plugins/viz/krakatoa/core/krk_core.c")
   target_include_directories(krk_core_test PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/viz/krakatoa")

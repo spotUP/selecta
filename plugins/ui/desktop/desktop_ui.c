@@ -185,7 +185,7 @@ typedef struct pls_meta_row {
 #define SEARCH_SCOPE_LIBRARY "@library" /* I1019f: the scope of the Library source chip (the library alone, no From sections) */
 struct desk;
 static int desk_scope_online(const struct desk* d);
-#define DESK_VIZ_MAX 7u /* I434j3: the visualizer plugins the desktop lists: scope, levels, spectrum, SID PatternScope; I1052: Krakatoa (Mac); I1386: + host-drawn Cover Art */
+#define DESK_VIZ_MAX 8u /* I1522-LOOK7: + Voice Lanes; I434j3: the visualizer plugins the desktop lists: scope, levels, spectrum, SID PatternScope; I1052: Krakatoa (Mac); I1386: + host-drawn Cover Art */
 #define DESK_DEV_MAX 16u /* I1039: output devices the picker lists */
 #define DESK_COVER_CACHE 12 /* I845: distinct covers on one screen (queue, shelves, grid) */
 
@@ -8638,7 +8638,7 @@ static int viz_host_position(void* user, uint32_t* order) {
 }
 
 static void viz_load(desk* d) {
-    static const char* const ids[] = {"viz_scope", "viz_levels", "viz_spectrum", "viz_sidregs", "viz_krakatoa"}; /* I285g-4: sized by its entries, not VIZ_MAX: host-drawn slots (Cover Art, Video) left NULL ids that crashed the lookup */
+    static const char* const ids[] = {"viz_scope", "viz_levels", "viz_spectrum", "viz_sidregs", "viz_krakatoa", "viz_lanes"}; /* I285g-4: sized by its entries, not VIZ_MAX: host-drawn slots (Cover Art, Video) left NULL ids that crashed the lookup */
     uint32_t i;
     d->viz_n = 0u;
     for (i = 0; d->find_plugin != NULL && i < sizeof ids / sizeof ids[0]; i++) {
@@ -9915,7 +9915,11 @@ static void draw_tvpage(desk* d) {
         tv_text(d, &L, tv_r(&L, 216, 872, 464, 30), buf, 0, 24, muted, 0);
     }
     if (st->song.path != NULL && tv_viz_real(d, 0u) < d->viz_n) { /* the voice strip: always a plugin effect, never the cover again */
-        viz_draw_area_bg(d, tv_r(&L, 760, 796, 1064, 112), tv_viz_real(d, 0u), tv_glass(d, tv_r(&L, 760, 796, 1064, 112), surf, 72), rad);
+        uint32_t sv = tv_viz_real(d, 0u), i;
+        for (i = 0; i < d->viz_n; i++) { /* I1522-LOOK7, mockup #lanesc: Voice Lanes (its small form) when it loaded */
+            sv = strcmp(d->viz_id[i], "viz_lanes") == 0 ? i : sv;
+        }
+        viz_draw_area_bg(d, tv_r(&L, 760, 796, 1064, 112), sv, tv_glass(d, tv_r(&L, 760, 796, 1064, 112), surf, 72), rad);
     }
     d->tv_parts++;
     tv_bar(d, tv_r(&L, 96, 944, 1728, 8), pos, dur, ARGB(d->theme.token[SEL_GUI_TOKEN_TRACK]), hi);
