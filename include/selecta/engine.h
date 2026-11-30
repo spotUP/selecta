@@ -785,7 +785,8 @@ uint32_t sel_engine_library_items(sel_engine* e, uint32_t kind_mask, uint32_t of
 /* I787: the same list read off the calling thread. _post starts one read of `kind_mask` (rows from 0, at most `max`) and returns 1,
  * or 0 when a read is already in flight or there is no library. _busy: 1 from a post until its result is taken. _take: when the
  * result is ready, copies at most `max` rows to out, writes the mask it answered, the row count and the whole-list total, frees
- * the job and returns 1; else returns 0 at once. out NULL discards the result. Without a thread (Amiga) _post answers in its own call. The draw path never
+ * the job and returns 1; else returns 0 at once. A read the library failed (busy, out of memory) frees the job, logs
+ * `library_items_read_failed rc <code>` and returns -1 with n 0: the caller keeps the list it shows (MAC-SIDEBAR-FLASH). out NULL discards the result. Without a thread (Amiga) _post answers in its own call. The draw path never
  * waits: it posts, keeps the old list, and takes the result on a later frame. */
 int sel_engine_library_items_post(sel_engine* e, uint32_t kind_mask, uint32_t max);
 /* I1551: the same read kept to the rows whose name holds `match` (ASCII case-insensitive, NULL or "" = every row; up to 63 bytes),
