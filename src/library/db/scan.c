@@ -3,6 +3,7 @@
  * updates its rows in place (the song key is unique), so a scan is idempotent. */
 #include "db_internal.h"
 #include "schema.h"
+#include "selecta/platform.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -10,9 +11,10 @@
 static const char SQL_FILE[] =
     "INSERT OR REPLACE INTO files(source, path, format, artist, name, md5, size) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)";
 #define SAME_FILE "COALESCE(excluded.md5 = md5, excluded.size = size, 0)"
+#define NEW_GENRE "excluded.genre IS NOT NULL AND excluded.genre_prov >= genre_prov"
 static const char SQL_SONG[] =
-    "INSERT INTO songs(key, source, path, name, artist, format, year, duration_ms, md5, size, added, album, publisher)"
-    " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)"
+    "INSERT INTO songs(key, source, path, name, artist, format, year, duration_ms, md5, size, added, album, publisher, genre, genre_prov)"
+    " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
     " ON CONFLICT(key) DO UPDATE SET name="
     /* I1314a2: the same file scanned again without a title, author or length keeps what a play filled (user.c
      * SEL_USER_META_FILL): the scan had nothing better. Same file = same md5 when both are known (the md5 pass runs later, so
@@ -27,8 +29,31 @@ static const char SQL_SONG[] =
     " duration_ms=CASE WHEN " SAME_FILE " AND excluded.duration_ms IS NULL THEN duration_ms ELSE excluded.duration_ms END,"
     " md5=excluded.md5, size=excluded.size,"
     /* I1521a: a source without group keeps what an earlier sync or the uadedb bake wrote */
-    " publisher=COALESCE(excluded.publisher, publisher)";
+    " publisher=COALESCE(excluded.publisher, publisher),"
+    /* I1392a-8C4F: precedence user edit (tag.genre) > source or file tag (3) > DEViLBOX lookup (2) > format family (1). A scan
+     * row's genre replaces the stored one only at the same or a higher rank; the right-hand sides read the old genre_prov. */
+    " genre=" SEL_SONG_TAG_KEEP_AT(genre, "excluded.key", "CASE WHEN " NEW_GENRE " THEN excluded.genre ELSE genre END")
+    ", genre_prov=CASE WHEN " NEW_GENRE " THEN excluded.genre_prov ELSE genre_prov END";
 #undef SAME_FILE
+#undef NEW_GENRE
+
+/* I1392o-8C4F: the fallback genre of a song no source, tag or lookup names: its format family. Tracker and Amiga formats are
+ * "Amiga", SID is "C64", other chip formats are "Chip", plain music files (MP3, FLAC, WAV) have none (NULL). The name's own
+ * file part decides, so an Amiga prefix ("mod.x") is seen. Stored at genre_prov 1: any real genre replaces it. */
+const char* sel_genre_of_family(const char* path) {
+    const char* base = path != NULL ? strrchr(path, '/') : NULL;
+    uint32_t fam;
+
+    if (path == NULL) return NULL;
+    fam = sel_platform_of_name(base != NULL ? base + 1 : path);
+    switch (fam) {
+    case SEL_PLATFORM_FAMILY_MUSIC: return NULL;
+    case SEL_PLATFORM_FAMILY_AMIGA:
+    case SEL_PLATFORM_FAMILY_PC_TRACKER: return "Amiga";
+    case SEL_PLATFORM_FAMILY_COMMODORE_64: return "C64";
+    default: return "Chip";
+    }
+}
 
 static void bind_text(sqlite3_stmt* st, int i, const char* s) {
     if (s != NULL && s[0] != '\0') {
@@ -193,6 +218,17 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
         sqlite3_bind_int64(ss, 11, b->now);
         bind_text(ss, 12, r->album);
         bind_text(ss, 13, r->publisher);
+        {
+            int prov = 3;
+            const char* genre = r->genre;
+
+            if (genre == NULL || genre[0] == '\0') {
+                genre = sel_genre_of_family(r->path);
+                prov = 1;
+            }
+            bind_text(ss, 14, genre);
+            sqlite3_bind_int(ss, 15, genre != NULL ? prov : 0);
+        }
         rc = sqlite3_step(ss);
         if (rc != SQLITE_DONE) {
             break;
@@ -720,6 +756,7 @@ void sel_library_annotate(sel_library* lib, const sel_annotate_batch* b, sel_mes
     sqlite3_stmt* su = NULL;
     sqlite3_stmt* sf = NULL;
     sqlite3_stmt* sk = NULL;
+    sqlite3_stmt* sg = NULL;
     int rc;
     int done = 0;
     uint32_t i, j;
@@ -739,6 +776,12 @@ void sel_library_annotate(sel_library* lib, const sel_annotate_batch* b, sel_mes
     if (rc == SQLITE_OK) {
         rc = sqlite3_prepare_v2(lib->db, "INSERT OR REPLACE INTO stickers(key, name, value) VALUES(?1, ?2, ?3)", -1,
                                 &sk, NULL);
+    }
+    if (rc == SQLITE_OK) {
+        rc = sqlite3_prepare_v2(lib->db,
+                                "UPDATE songs SET genre=?2, genre_prov=3 WHERE key=?1 AND genre_prov<=3"
+                                " AND NOT EXISTS(SELECT 1 FROM stickers WHERE key=?1 AND name='tag.genre')",
+                                -1, &sg, NULL);
     }
     for (i = 0; rc == SQLITE_OK && i < b->count; i++) {
         const sel_annotation* a = &b->items[i];
@@ -779,12 +822,23 @@ void sel_library_annotate(sel_library* lib, const sel_annotate_batch* b, sel_mes
                 rc = SQLITE_ERROR;
                 break;
             }
+            /* I1392a-8C4F: a source's "genre" note (Hippo, UHC) is the song's genre at rank 3, under a user edit. */
+            if (strcmp(a->stickers[j].name, "genre") == 0 && a->stickers[j].value != NULL && a->stickers[j].value[0] != '\0') {
+                sqlite3_reset(sg);
+                sqlite3_bind_text(sg, 1, key, -1, SQLITE_STATIC);
+                sqlite3_bind_text(sg, 2, a->stickers[j].value, -1, SQLITE_STATIC);
+                if (sqlite3_step(sg) != SQLITE_DONE) {
+                    rc = SQLITE_ERROR;
+                    break;
+                }
+            }
         }
         done++;
     }
     sqlite3_finalize(su);
     sqlite3_finalize(sf);
     sqlite3_finalize(sk);
+    sqlite3_finalize(sg);
     if (rc == SQLITE_OK) {
         rc = sqlite3_exec(lib->db, "COMMIT", NULL, NULL, NULL);
     } else {

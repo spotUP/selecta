@@ -22,7 +22,7 @@
 
 static int op_next(sqlite3* db, const sel_genre_op* op, int64_t* id) {
     sqlite3_stmt* st = NULL;
-    int rc = sqlite3_prepare_v2(db, "SELECT id, key, path FROM songs WHERE source = 'local' AND id > ?1 ORDER BY id LIMIT 1",
+    int rc = sqlite3_prepare_v2(db, "SELECT id, key, path FROM songs WHERE source = 'local' AND genre_prov < 3 AND id > ?1 ORDER BY id LIMIT 1",
                                 -1, &st, NULL);
 
     *id = 0;
@@ -96,7 +96,7 @@ void sel_library_genre_op(sel_library* lib, const sel_genre_op* op, sel_message*
         found = rc == SQLITE_OK;
     } else if (op->op == SEL_GENRE_APPLY) {
         rc = op_exec(lib->db,
-                     "UPDATE songs SET genre = ?2 WHERE key = ?1 AND NOT EXISTS"
+                     "UPDATE songs SET genre = ?2, genre_prov = 2 WHERE key = ?1 AND genre_prov <= 2 AND NOT EXISTS"
                      " (SELECT 1 FROM stickers WHERE key = ?1 AND name = 'tag.genre')",
                      op, 0);
         found = rc == SQLITE_OK && sqlite3_changes(lib->db) > 0;

@@ -282,7 +282,11 @@ typedef struct sel_scan_row {
     int32_t duration_ms; /* 0 = unknown */
     int32_t year;        /* 0 = unknown */
     const char* publisher; /* I1521a: group or publisher, NULL or "" = keep the stored value */
+    const char* genre;     /* I1392a: source or file tag genre (rank 3); NULL or "" = format-family fallback (rank 1) */
 } sel_scan_row;
+
+/* I1392o: the format-family fallback genre of a path ("Amiga", "C64", "Chip"), NULL for plain music files. */
+const char* sel_genre_of_family(const char* path);
 
 typedef struct sel_scan_batch {
     const sel_scan_row* rows;
@@ -355,7 +359,7 @@ enum {
 };
 
 /* Schema version this build writes (PRAGMA user_version after migration). */
-#define SEL_LIB_SCHEMA_VERSION 32
+#define SEL_LIB_SCHEMA_VERSION 33
 /* I625a8e: file name of the prebuilt empty database (tools/library_template_bake.c). sel_library_open copies it, from the directory
  * of the database path, when that database does not exist, instead of running the 65 DDL statements of SCHEMA_FINAL. */
 #define SEL_LIBTEMPLATE_NAME "library-template.db"

@@ -4137,6 +4137,12 @@ if(NOT SEL_AMIGA)
   target_link_libraries(library_scan_composers_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-scan-composers COMMAND library_scan_composers_test)
   set_tests_properties(library-scan-composers PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_scan_composers_ok")
+  # I1392a/o-8C4F: songs.genre precedence (user edit > source tag > lookup > format family).
+  add_executable(library_genre_source_test library/genre_source_test.c)
+  target_include_directories(library_genre_source_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(library_genre_source_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-genre-source COMMAND library_genre_source_test)
+  set_tests_properties(library-genre-source PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "library_genre_source_ok")
   # I1521a-VGMCHIP: the chips a VGM/VGZ header names.
   add_executable(library_vgm_chips_test library_vgm_chips_test.c)
   target_include_directories(library_vgm_chips_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
