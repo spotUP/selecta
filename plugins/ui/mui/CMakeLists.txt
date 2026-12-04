@@ -12,7 +12,10 @@ target_include_directories(mui_map PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/map" PRIV
 # failure text (MUI-P1-4, MUI-P1-6). The host build has no MUI calls and always reports the library as absent.
 sel_add_plugin(mui_ui 5 mui_ui.c)
 target_include_directories(sel_plugin_mui_ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/map" "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast")
-target_sources(sel_plugin_mui_ui PRIVATE "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast.c" "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast_amiga.c")
+target_sources(sel_plugin_mui_ui PRIVATE "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast.c")
+if(SEL_AMIGA) # the ARexx sender; the host gets stubs from boingcast.c
+  target_sources(sel_plugin_mui_ui PRIVATE "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast_amiga.c")
+endif()
 target_link_libraries(sel_plugin_mui_ui PUBLIC mui_map)
 # I1305c: the sdk-isolation compile of mui_ui.c clears every include directory, but mui_map.h includes "mui_aa.h" (a class package
 # header under plugins/shared, an allowed root); give that compile the package roots sel_mcc_static exports (src/map, src, include).

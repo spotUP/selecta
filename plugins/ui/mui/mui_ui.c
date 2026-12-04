@@ -102,7 +102,6 @@ static void mui_libs_close(void) {
 #include "mui_listview_class.h"
 #include "mui_keys_class.h"
 #include "mui_scrollgroup_class.h"
-#include "boingcast.h"
 #include <selecta/uimodel/viewcmds.h>
 #define SEL_MAKE_ID(a, b, c, d) (((ULONG)(a) << 24) | ((ULONG)(b) << 16) | ((ULONG)(c) << 8) | (ULONG)(d))
 
@@ -113,6 +112,7 @@ static void mui_libs_close(void) {
  * the first tag, the rest of the list is stack garbage, and the Window object never opens (I508). */
 #undef MUI_NewObject
 #endif
+#include "boingcast.h" /* outside the Amiga block: mui_state holds a bc_follow on every target (host stubs in boingcast.c) */
 
 /* MUI-P1-4: a distinct error on stderr (the shell keeps the text UI) and, on the Amiga, an EasyRequest. */
 static void mui_report(mui_fail why, const char* detail);
