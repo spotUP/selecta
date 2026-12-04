@@ -12626,6 +12626,10 @@ int sel_engine_library_items_busy(sel_engine* e) {
     return __atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) != 0;
 }
 
+int sel_engine_library_items_ready(sel_engine* e) {
+    return __atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) == 2;
+}
+
 int sel_engine_library_items_take(sel_engine* e, uint32_t* kind_mask, sel_engine_library_item* out, uint32_t max, uint32_t* n,
                                   uint32_t* total) {
     uint32_t got;

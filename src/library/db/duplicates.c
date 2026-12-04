@@ -528,7 +528,13 @@ static int strings_fill_id(sel_library* lib, int64_t id) {
     size_t size = 0, n = 0;
     uint32_t i, cnt;
     FILE* f;
-    int rc = sqlite3_prepare_v2(lib->db, "SELECT key, path FROM songs WHERE id = ?1 AND source = 'local'", -1, &st, NULL);
+    int missing;
+    /* IDLE-REDRAW-8C4F: a song that has its row is not asked again. The FTS table has no unique key, so a second INSERT
+     * added a duplicate row and a commit (a library change, a redraw) each time the idle pass met the song again. */
+    int rc = sqlite3_prepare_v2(lib->db,
+                                "SELECT key, path FROM songs WHERE id = ?1 AND source = 'local'"
+                                " AND NOT EXISTS (SELECT 1 FROM song_strings WHERE key = songs.key)",
+                                -1, &st, NULL);
 
     if (rc != SQLITE_OK) return rc;
     sqlite3_bind_int64(st, 1, id);
@@ -550,6 +556,7 @@ static int strings_fill_id(sel_library* lib, int64_t id) {
             data = NULL;
         }
     }
+    missing = f == NULL;
     if (f != NULL) fclose(f);
     cnt = data != NULL && lib->registry_count != NULL && lib->registry_get != NULL ? lib->registry_count() : 0u;
     for (i = 0; i < cnt && n == 0; i++) {
@@ -565,6 +572,10 @@ static int strings_fill_id(sel_library* lib, int64_t id) {
         if (fn != NULL) n = fn(data, size, text, STRINGS_MAX);
     }
     free(data);
+    if (missing) { /* IDLE-REDRAW-8C4F: a missing file is no answer; the pass meets it again (no md5) and writes nothing */
+        free(text);
+        return SQLITE_OK;
+    }
     rc = sqlite3_prepare_v2(lib->db, "INSERT INTO song_strings(key, text) VALUES(?1, ?2)", -1, &st, NULL);
     if (rc == SQLITE_OK) {
         sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);

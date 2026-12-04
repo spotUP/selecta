@@ -689,7 +689,7 @@ typedef struct desk {
     char side_post_text[64]; /* I1551: the name filter the posted read used (the typed lf_text) */
     uint32_t side_fails; /* MAC-SIDEBAR-FLASH: failed list reads in a row (the rows on screen stayed) */
     uint32_t side_fail_total; /* failed list reads since start, for the stats dump (side_fails resets on success) */
-    uint32_t side_loaded, side_inflight, side_post_mask, side_posts, side_takes, side_flight_frames, side_flight_frames_seen; /* I787: async list read: in flight, its mask, posts, takes, frames drawn while in flight (sentinels) */
+    uint32_t side_loaded, side_inflight, side_post_mask, side_posts, side_takes, side_same_takes, side_flight_frames, side_flight_frames_seen; /* I787: async list read: in flight, its mask, posts, takes, frames drawn while in flight (sentinels) */
     uint32_t side_open_n, side_open_tries; /* I646: the sidebar count a just created playlist brings the list to (0 = none pending), frames waited */
     uint32_t shelf_open;                                   /* I617: the 1-based shelf the Shelf page shows in full, 0 when none */
     int32_t shelf_back_y_q16;                              /* I617: the Home scroll kept while the Shelf page is open */
@@ -12087,6 +12087,7 @@ static const char* library_dump_build(desk* d) {
         o = dump_put(d, o, "srcpaint gen=%u painted=%u\n", (unsigned)d->src_gen, (unsigned)d->src_painted);
         o = dump_put(d, o, "sidelib_async posts=%u takes=%u inflight=%u flight_frames=%u\n", (unsigned)d->side_posts, (unsigned)d->side_takes,
                      (unsigned)d->side_inflight, (unsigned)d->side_flight_frames);
+        o = dump_put(d, o, "sidelib_same takes=%u\n", (unsigned)d->side_same_takes); /* IDLE-REDRAW-8C4F: identical answers, no repaint */
         o = dump_put(d, o, "sidelib_fails n=%u total=%u\n", (unsigned)d->side_fails, (unsigned)d->side_fail_total);
         o = dump_put(d, o, "briefs_async posts=%u takes=%u inflight=%u\n", (unsigned)d->brf_posts, (unsigned)d->brf_takes, (unsigned)d->brf_inflight);
         o = dump_put(d, o, "sidelib draws=%u rows=%u items=%u opens=%u y=%d max=%d item_calls=%u lib_touch_calls=%u\n", (unsigned)d->side_draws, (unsigned)d->side_rows,
@@ -16209,17 +16210,24 @@ static uint32_t side_lib_want(const desk* d) {
 static void side_lib_apply(desk* d, uint32_t got);
 
 /* I787: takes the finished read, if there is one. The list on screen stays until then. A result for a mask nobody wants any more
- * (the chip moved on) is dropped and the list is read again. Returns 1 when a list was applied. */
+ * (the chip moved on) is dropped and the list is read again. Returns 1 when a list was applied and differs from the rows shown. */
 static int side_lib_take(desk* d) {
-    uint32_t m = 0u, got = 0u, total = 0u;
-    int fresh, took;
+    uint32_t m = 0u, got = 0u, total = 0u, was_n = d->side_n;
+    int fresh, took, same;
+    sel_engine_library_item* was = NULL;
 
     if (!d->side_inflight) {
         return 0;
     }
     fresh = d->side_post_mask == side_lib_want(d) && strcmp(d->side_post_text, d->lf_text) == 0 && d->side_items != NULL; /* I1551: typed filter too */
+    /* IDLE-REDRAW-8C4F: the rows shown before the take; an identical answer paints nothing new (as the SOURCES rows) */
+    if (fresh && d->side_loaded && was_n > 0u && sel_engine_library_items_ready(d->engine)) {
+        was = malloc((size_t)was_n * sizeof *was);
+        if (was != NULL) memcpy(was, d->side_items, (size_t)was_n * sizeof *was);
+    }
     took = sel_engine_library_items_take(d->engine, &m, fresh ? d->side_items : NULL, d->side_cap, &got, &total);
     if (took == 0) {
+        free(was);
         return 0;
     }
     d->side_inflight = 0u;
@@ -16229,6 +16237,7 @@ static int side_lib_take(desk* d) {
          * retries reach the full list after a transient failure; a lasting one stops there instead of a read every frame. */
         d->side_fail_total++;
         if (d->side_fails++ < SIDE_LIB_RETRIES) d->side_stale = 1u;
+        free(was);
         return 0;
     }
     d->side_fails = 0u;
@@ -16248,7 +16257,10 @@ static int side_lib_take(desk* d) {
         }
     }
     side_lib_apply(d, got);
-    return 1;
+    same = was != NULL && d->side_n == was_n && memcmp(was, d->side_items, (size_t)was_n * sizeof *was) == 0;
+    free(was);
+    if (same) d->side_same_takes++;
+    return !same;
 }
 
 /* I787: the sidebar list is a cached model and the read runs off the drawing thread (a category query on a big library takes seconds).
