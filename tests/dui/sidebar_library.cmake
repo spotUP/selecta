@@ -55,13 +55,14 @@ endif()
 dui_registered_sources(nsrc "${w1}")
 math(EXPR want "6 + ${nsrc}")
 expect_eq("library items" "${w1_items}" "${want}")
-# 800 high fits fewer rows than the registry lists; the pinned rows and the playlists lead and must all draw.
-if(w1_rows LESS 6 OR w1_rows GREATER w1_items)
-  message(FATAL_ERROR "library rows: got ${w1_rows}, expected 6 to ${w1_items}")
+# 800 high fits fewer rows than the registry lists. Nine chips (Genres, I1392e) wrap to five chip rows, which leaves room
+# for the three pinned rows and the first playlist; those lead and must draw.
+if(w1_rows LESS 4 OR w1_rows GREATER w1_items)
+  message(FATAL_ERROR "library rows: got ${w1_rows}, expected 4 to ${w1_items}")
 endif()
 
-# 2. A click on row 1 opens that playlist on the Playlists page.
-sl_centre(c1 "${w1}" 4)
+# 2. A click on the first playlist row (row 3, "alpha", the last row in view) opens it on the Playlists page.
+sl_centre(c1 "${w1}" 3)
 file(WRITE "${WORK}/click.txt" "click ${c1}\nwait 100\n")
 dui_run(w2 ${common} --canvas 1280x800 --input "${WORK}/click.txt")
 sl_parse(w2 "${w2}")
@@ -80,7 +81,7 @@ dui_run(n2 ${common} --canvas 899x700 --input "${WORK}/click2.txt")
 sl_parse(n2 "${n2}")
 expect_eq("narrow opens" "${n2_opens}" "1")
 
-# 4. A list longer than the sidebar scrolls with the wheel under the pointer, clamped to its maximum; a short list does not
+# 4. (1280x800: at 600 high the five chip rows push the first row below the list region.) A list longer than the sidebar scrolls with the wheel under the pointer, clamped to its maximum; a short list does not
 # take the wheel (the main region keeps it).
 set(db2 "${WORK}/long.db")
 set(mk --exec "QUEUE_ADD ${WORK}/one.mod")
@@ -91,13 +92,13 @@ dui_run(seed2 --ui desktop --backend mem --view home --canvas 1280x600 --clock f
 set(long ${common})
 list(REMOVE_ITEM long "${db}")
 list(APPEND long "${db2}")
-dui_run(l1 ${long} --canvas 1280x600 --input "${WORK}/idle.txt")
+dui_run(l1 ${long} --canvas 1280x800 --input "${WORK}/idle.txt")
 sl_parse(l1 "${l1}")
 math(EXPR want "17 + ${nsrc}")
 expect_eq("long items" "${l1_items}" "${want}")
 sl_centre(c3 "${l1}" 0)
 file(WRITE "${WORK}/wheel.txt" "move ${c3}\nwheel 0 -3\nwait 100\n")
-dui_run(l2 ${long} --canvas 1280x600 --input "${WORK}/wheel.txt")
+dui_run(l2 ${long} --canvas 1280x800 --input "${WORK}/wheel.txt")
 if(NOT "${l2}" MATCHES "sidelib draws=[0-9]+ rows=[0-9]+ items=[0-9]+ opens=[0-9]+ y=([0-9]+) max=([0-9]+)")
   message(FATAL_ERROR "no sidelib line in:\n${l2}")
 endif()
@@ -161,7 +162,7 @@ endif()
 
 # 7. I649: a right-click on a sidebar row opens the Rename/Delete menu at the pointer, over the sidebar, not at the main region's
 # left edge. Invariant: a floating menu is placed in window coordinates at the pointer, clamped to the window only.
-sl_centre(c7 "${w1}" 4)
+sl_centre(c7 "${w1}" 3)
 string(REPLACE " " ";" c7_xy "${c7}")
 list(GET c7_xy 0 c7x)
 file(WRITE "${WORK}/rclick.txt" "move ${c7}\nrclick ${c7}\nwait 50\n")
