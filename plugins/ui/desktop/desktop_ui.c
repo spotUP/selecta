@@ -6092,6 +6092,12 @@ static int queue_pointer(desk* d, const sel_gui_input* ev) {
         d->queue_cmds++;
         return desk_send(d, line);
     }
+    if ((st->queue[row].flags & SEL_QUEUE_FLAG_DIVIDER) == 0u) { /* I1541: a single click selects the row (the Enter target); a double click plays it (song_row_dblclick) */
+        d->q_focus = row;
+        d->repaint = 1;
+        d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+        return 1;
+    }
     return 0;
 }
 
@@ -19551,7 +19557,9 @@ static int select_pointer(desk* d, const sel_gui_input* ev) {
             sel_uim_selset_extend(&d->sel, r->list_index);
         } else {
             sel_uim_selset_select_one(&d->sel, r->list_index);
-            return 0; /* a plain click goes on to focus and play as before */
+            d->repaint = 1; /* I1541: the tint shows at once, also where the click falls through unused (Queue, Search rows) */
+            d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+            return 0; /* a plain click goes on to focus (a double click plays) */
         }
         draw_home(d);
         return 1;
