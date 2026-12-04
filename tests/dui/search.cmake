@@ -209,7 +209,8 @@ set(sq "key /\nkey s\nkey c\nkey r\nkey o\nkey l\nkey l\nkey s\nkey o\nkey n\nke
 function(scroll_run tag script)
   file(REMOVE_RECURSE "${WORK}/cfg")
   file(WRITE "${WORK}/${tag}.txt" "${script}")
-  dui_run(o --db "${sdb}" --ui desktop --backend mem --view library --canvas 1280x400 --clock fixed --stats --input "${WORK}/${tag}.txt")
+  # 1280x600: the source and facet chip rows fill a 400 high page, no result row drew there.
+  dui_run(o --db "${sdb}" --ui desktop --backend mem --view library --canvas 1280x600 --clock fixed --stats --input "${WORK}/${tag}.txt")
   string(REGEX MATCHALL "searchrow [0-9]+ [-0-9]+ [-0-9]+ [0-9]+ [0-9]+ key=[^\n]*" rows "${o}")
   set(keys "")
   foreach(r IN LISTS rows)
@@ -221,27 +222,21 @@ function(scroll_run tag script)
 endfunction()
 scroll_run(scroll0 "${sq}")
 if(NOT "${scroll0_out}" MATCHES "search scroll y=0 max=([0-9]+) wheels=0 follows=" OR CMAKE_MATCH_1 LESS 1)
-  message(FATAL_ERROR "at 1280x400 the 16 scroll hits must overflow the results body (offset 0, maximum above 0):\n${scroll0_out}")
+  message(FATAL_ERROR "at 1280x600 the 16 scroll hits must overflow the results body (offset 0, maximum above 0):\n${scroll0_out}")
 endif()
 scroll_run(scroll1 "${sq}move 700 300\nwheel 0 -400\nwait 200\n")
 if(NOT "${scroll1_out}" MATCHES "search scroll y=([0-9]+) max=([0-9]+) wheels=([0-9]+) follows=" OR CMAKE_MATCH_3 LESS 1 OR NOT CMAKE_MATCH_1 EQUAL CMAKE_MATCH_2 OR CMAKE_MATCH_1 LESS 1)
   message(FATAL_ERROR "a wheel on the Search page must scroll the results to the end:\n${scroll1_out}")
 endif()
 # The end of the list holds the From sections (one per searchable source, I1024a added Internet Archive), so the rows drawn
-# at the very end may all be From rows. Three notches (96 px each, rows are 32 px) from the top must bring in a song row that was hidden.
+# at the very end may all be From rows. The Songs section folds to three rows (I1406), and those three are all in view at
+# the top, so three notches (96 px each, MODLAND-WHEEL-8C4F) scroll them away: the song rows drawn must change.
 scroll_run(scroll2 "${sq}move 700 300\nwheel 0 -3\nwait 200\n")
 if(NOT "${scroll2_out}" MATCHES "search scroll y=([0-9]+) max=[0-9]+ wheels=([0-9]+) follows=" OR CMAKE_MATCH_1 LESS 1 OR CMAKE_MATCH_2 LESS 1)
   message(FATAL_ERROR "three wheel notches on the Search page must scroll the results:\n${scroll2_out}")
 endif()
-set(newrow "")
-foreach(k IN LISTS scroll2_keys)
-  list(FIND scroll0_keys "${k}" at)
-  if(at EQUAL -1)
-    set(newrow "${k}")
-  endif()
-endforeach()
-if(newrow STREQUAL "")
-  message(FATAL_ERROR "the scrolled Search page draws no song row the unscrolled page did not (before: ${scroll0_keys}; after three notches: ${scroll2_keys}):\n${scroll2_out}")
+if("${scroll0_keys}" STREQUAL "" OR "${scroll2_keys}" STREQUAL "${scroll0_keys}")
+  message(FATAL_ERROR "three notches must move the drawn song rows (before: ${scroll0_keys}; after: ${scroll2_keys}):\n${scroll2_out}")
 endif()
 
 # I1012 (Johan 2026-11-02 Mac): Back from a page opened out of a Search result did not return to the Search page with what it showed. The
