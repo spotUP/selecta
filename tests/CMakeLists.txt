@@ -1440,6 +1440,10 @@ if(NOT SEL_AMIGA)
   add_test(NAME arexx-scripts COMMAND arexx_test scripts ${PROJECT_SOURCE_DIR}/dist/amiga/rexx)
   add_test(NAME arexx-message-line COMMAND arexx_test msgline)
   add_test(NAME arexx-queue-argnames COMMAND arexx_test argnames)
+  # BOINGCAST-AMIGA: BoingCast ARexx client reply parsing (the port send is Amiga-only).
+  add_executable(boingcast_test engine/boingcast_test.c ../plugins/shared/boingcast/boingcast.c)
+  target_include_directories(boingcast_test PRIVATE ${PROJECT_SOURCE_DIR}/plugins/shared/boingcast)
+  add_test(NAME boingcast-parse COMMAND boingcast_test)
   set_tests_properties(arexx-dispatch-reach arexx-dispatch-rc arexx-port-names arexx-batch arexx-hook arexx-scripts arexx-message-line arexx-queue-argnames PROPERTIES TIMEOUT 60 LABELS engine
                        PASS_REGULAR_EXPRESSION "arexx_test [a-z]+ ok")
   # M4-AX-2-1: the commands.def build check accepts the real table and rejects a row without a label and one whose

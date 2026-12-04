@@ -102,6 +102,7 @@ static void mui_libs_close(void) {
 #include "mui_listview_class.h"
 #include "mui_keys_class.h"
 #include "mui_scrollgroup_class.h"
+#include "boingcast.h"
 #include <selecta/uimodel/viewcmds.h>
 #define SEL_MAKE_ID(a, b, c, d) (((ULONG)(a) << 24) | ((ULONG)(b) << 16) | ((ULONG)(c) << 8) | (ULONG)(d))
 
@@ -473,6 +474,8 @@ typedef struct mui_state {
     long src_pick;
     char src_rowbuf[128];
 #endif
+    bc_follow bc_f; /* BOINGCAST-AMIGA: last TITLE sent */
+    int bc_on;      /* 1 after a successful Stream to connect, until Stop */
 } mui_state;
 
 #ifdef SEL_MUI_NATIVE
@@ -520,6 +523,7 @@ static const uint32_t g_tool_which[MUI_TOOL_BTNS] = {P4_LIKE, P4_QREMOVE, P4_QCL
 #define CTL_SM_BASE 0x2500L /* MUI-P4-6: Song menu items, CTL_SM_BASE + item */
 #define MUI_NAME_LINK 0xFFFFu /* I285n2i: name_for value of the Add Online Link URL prompt (no P4 action uses it) */
 #define CTL_PREF_BASE 0x2600L /* MUI-P4-10: Settings gadgets, CTL_PREF_BASE + pref row */
+#define CTL_STREAM 0x2122L /* Output > Stream to... (BOINGCAST-AMIGA) */
 #define CTL_ADD_FOLDER 0x2121L /* Library > Add Folder... (I1473h), outside the MENU_ID_BASE + row range */
 #define CTL_CLIP_COPY 0x2120L /* Edit > Copy Song Title (MUI-P5-6), outside the MENU_ID_BASE + row range */
 #define CTL_PANE_BASE 0x2130L /* I735: View > Visualizer Page, Pattern Page: CTL_PANE_BASE + mui_pane (MUI_PANE_VIZ, MUI_PANE_TRACKER) */
@@ -729,6 +733,16 @@ static Object* mui_menu_strip(void) {
             DoMethod(lib, OM_ADDMEMBER, add);
             DoMethod(add, MUIM_Notify, MUIA_Menuitem_Trigger, MUIV_EveryTime, MUIV_Notify_Application, 2,
                      MUIM_Application_ReturnID, (ULONG)CTL_ADD_FOLDER);
+        }
+    }
+    if (bc_present()) {
+        /* BOINGCAST-AMIGA: Output > Stream to... exists only while the BoingCast port is up (checked when the menu is built). */
+        Object* out = menu_child(strip, 1, "Output", NULL, t_name, t_obj, &nt, "Output");
+        Object* st = MUI_NewObject((char*)MUIC_Menuitem, MUIA_Menuitem_Title, (ULONG) "Stream to...", TAG_DONE);
+        if (out != NULL && st != NULL) {
+            DoMethod(out, OM_ADDMEMBER, st);
+            DoMethod(st, MUIM_Notify, MUIA_Menuitem_Trigger, MUIV_EveryTime, MUIV_Notify_Application, 2,
+                     MUIM_Application_ReturnID, (ULONG)CTL_STREAM);
         }
     }
     {
@@ -4241,6 +4255,9 @@ static void mui_col_grid_input(mui_state* s, const mui_grid_input* in) {
 static void mui_refresh(mui_state* s) {
     const sel_state* st = sel_engine_state(s->engine);
     const sel_uim_frame* f;
+    if (s->bc_on) {
+        (void)bc_title_follow(&s->bc_f, 1, s->uim.frame.artist, s->uim.frame.title); /* BOINGCAST-AMIGA */
+    }
     uint32_t attrs, a, i;
     const sel_view_state* v;
     if (st == NULL) {
@@ -4587,6 +4604,61 @@ static int mui_drop_send(mui_state* s, const char* path, int is_dir) {
         return 1;
     }
     return 0;
+}
+
+/* BOINGCAST-AMIGA: Output > Stream to...: one requester with the status line and a button per BoingCast receiver (at most
+ * BC_MAX_RECEIVERS), plus Stop while streaming and Cancel. Needs the AHI output; the UI task blocks for the ARexx replies. */
+static void mui_stream_ask(mui_state* s) {
+    bc_receivers r;
+    bc_status st;
+    struct EasyStruct es;
+    char text[160], gad[BC_MAX_RECEIVERS * (BC_NAME_MAX + 1u) + 32u], l1[300];
+    unsigned i, first = 0;
+    LONG pick;
+    if (!bc_present()) {
+        mui_requester("BoingCast is not running");
+        return;
+    }
+    if (!bc_output_ok(sel_engine_state(s->engine)->output)) {
+        mui_requester("Streaming needs AHI output");
+        return;
+    }
+    if (!bc_list(&r)) {
+        mui_requester("BoingCast found no receivers");
+        return;
+    }
+    gad[0] = '\0';
+    if (bc_get_status(&st) && st.state == BC_STREAMING) {
+        snprintf(text, sizeof text, "Streaming to %s", st.receiver);
+        strcat(gad, "Stop Streaming|");
+        first = 1;
+    } else {
+        snprintf(text, sizeof text, "Stream to a receiver (%s)", bc_state_name(st.state));
+    }
+    for (i = 0; i < r.n; i++) {
+        strcat(gad, r.name[i]);
+        strcat(gad, "|");
+    }
+    strcat(gad, "Cancel");
+    es.es_StructSize = sizeof es;
+    es.es_Flags = 0;
+    es.es_Title = (UBYTE*)"Selecta";
+    es.es_TextFormat = (UBYTE*)"%s";
+    es.es_GadgetFormat = (UBYTE*)gad;
+    pick = EasyRequest(NULL, &es, NULL, (ULONG)mui_l1(l1, sizeof l1, text)); /* 1..n left to right, 0 = the last (Cancel) */
+    if (pick <= 0) {
+        return;
+    }
+    if (first == 1u && pick == 1) {
+        s->bc_on = !bc_stop() && s->bc_on;
+        snprintf(s->status_buf, sizeof s->status_buf, "%s", s->bc_on ? "Stop failed" : "Streaming stopped");
+    } else {
+        const char* name = r.name[(unsigned)pick - 1u - first];
+        s->bc_on = bc_connect(name);
+        s->bc_f.last[0] = '\0';
+        snprintf(s->status_buf, sizeof s->status_buf, s->bc_on ? "Streaming to %s" : "Could not stream to %s", name);
+    }
+    mui_toast_show(&s->toast, s->status_buf, 0, mui_now_ms());
 }
 
 /* I1473h: Add Folder, the Mac desk_add_folder: an asl.library drawer requester, the pick is scanned like a drawer drop. */
@@ -6147,6 +6219,8 @@ static void mui_control_fire(mui_state* s, LONG id) {
         mui_pref_fire(s, (uint32_t)(id - CTL_PREF_BASE));
     } else if (id >= CTL_P4_BASE && id < CTL_P4_BASE + (LONG)P4_COUNT) {
         mui_p4_fire(s, (uint32_t)(id - CTL_P4_BASE));
+    } else if (id == CTL_STREAM) {
+        mui_stream_ask(s);
     } else if (id == CTL_ADD_FOLDER) {
         mui_add_folder_ask(s);
     } else if (id == CTL_CLIP_COPY) {

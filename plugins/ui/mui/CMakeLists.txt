@@ -11,12 +11,13 @@ target_include_directories(mui_map PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/map" PRIV
 # Registered on every target: a missing MUI keeps the descriptor (present flag 0) so --ui mui reaches mui_open and its
 # failure text (MUI-P1-4, MUI-P1-6). The host build has no MUI calls and always reports the library as absent.
 sel_add_plugin(mui_ui 5 mui_ui.c)
-target_include_directories(sel_plugin_mui_ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/map")
+target_include_directories(sel_plugin_mui_ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/map" "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast")
+target_sources(sel_plugin_mui_ui PRIVATE "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast.c" "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast_amiga.c")
 target_link_libraries(sel_plugin_mui_ui PUBLIC mui_map)
 # I1305c: the sdk-isolation compile of mui_ui.c clears every include directory, but mui_map.h includes "mui_aa.h" (a class package
 # header under plugins/shared, an allowed root); give that compile the package roots sel_mcc_static exports (src/map, src, include).
 target_include_directories(sel_sdkcheck_mui_ui PRIVATE "${SELECTA_UPMCC_DIR}/include" "${SELECTA_UPMCC_DIR}/src"
-  "${SELECTA_UPMCC_DIR}/src/map" "${SELECTA_UPMCC_DIR}/src/class" "${CMAKE_CURRENT_SOURCE_DIR}/map")
+  "${SELECTA_UPMCC_DIR}/src/map" "${SELECTA_UPMCC_DIR}/src/class" "${CMAKE_CURRENT_SOURCE_DIR}/map" "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast")
 # UPMCC-RESYNC: the plugin gets UP_MCC_STATIC_CTORS from sel_mcc_static (PUBLIC); without it up.h takes the client inline path, which
 # clashes with mui_ui.c's MUI macros. The isolation compile must see the same up.h branch and C standard as the real one.
 target_compile_definitions(sel_sdkcheck_mui_ui PRIVATE UP_MCC_STATIC_CTORS)
