@@ -904,6 +904,7 @@ static int desk_set_scale(desk* d, int32_t scale_q16);
 static void desk_relayout(desk* d);
 static void desk_rt_push(desk* d, const sel_route_entry* to); /* I1286: drl_open_q pushes a drill level */
 static void side_wide_toggle(desk* d);
+static int song_tile_click(desk* d, const sel_gui_input* ev); /* I1541b: used by the song list click handler above its definition */
 enum { SIDE_HDR_PLUS = 1, SIDE_HDR_WIDE = 2, SIDE_HDR_COUNT = 2 }; /* I609: Your Library header controls */
 static sel_gui_rect side_hdr_rect(const desk* d, uint32_t which);
 static sel_gui_rect side_hdr_title_rect(const desk* d);
