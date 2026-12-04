@@ -148,14 +148,15 @@ if(NOT s12500_hash STREQUAL want)
 endif()
 
 # 8c4f: a logged-out vote opens the login and sends nothing, local songs too; these checks rate, so the run is logged in.
-file(WRITE "${WORK}/cfg/devilbox.token" "test-token\n")
-file(WRITE "${WORK}/cfg/devilbox.user" "tester\n")
+# 8C4F-REGRESS-12: the token goes in after np_rate_run wipes cfg; written before it, every run was logged out and the click opened the login.
 function(np_rate_run tag input)
   set(view home)
   if(ARGC GREATER 2)
     set(view "${ARGV2}")
   endif()
   file(REMOVE_RECURSE "${WORK}/cfg" "${WORK}/${tag}.db")
+  file(WRITE "${WORK}/cfg/devilbox.token" "test-token\n")
+  file(WRITE "${WORK}/cfg/devilbox.user" "tester\n")
   file(WRITE "${WORK}/${tag}.txt" "${input}")
   dui_run(o --db "${WORK}/${tag}.db" --ui desktop --backend mem --view ${view} --canvas 1280x800 --clock fixed --stats
     --exec "LIBRARY_SCAN ${fx}" --exec "OPEN ${fx}/ambient.mod" --exec "SEEK 1000" --input "${WORK}/${tag}.txt")
