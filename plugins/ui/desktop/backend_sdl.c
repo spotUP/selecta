@@ -53,6 +53,9 @@ struct desk_sdl {
     desk_sdl* tv;              /* I1390b3: the TV screen window, a second desk_sdl with its own renderer; NULL when closed */
     uint32_t tv_events;        /* DESK_SDL_TV_* seen by desk_sdl_poll since desk_sdl_tv_events last read them */
     uint32_t tv_key;           /* I1522 T20: the last key pressed on the TV window, 0 once read */
+    desk_sdl_redraw_fn redraw; /* RESIZE-STRETCH-8C4F: lays out and presents at a new size from inside a live resize */
+    void* redraw_ud;
+    int in_redraw;
 };
 
 static int make_texture(desk_sdl* b, int32_t w, int32_t h) {
@@ -284,9 +287,41 @@ static void sdl_destroy(desk_sdl* b) { /* the window, its renderer, texture, son
     SDL_free(b);
 }
 
+/* RESIZE-STRETCH-8C4F: a live resize (macOS, Windows) runs the OS modal loop inside SDL_PumpEvents, so desk_sdl_poll does not
+ * return until the drag ends and the OS stretches the old frame to each new window size. SDL sends a live-resize
+ * SDL_EVENT_WINDOW_EXPOSED (data1 1) to event watches on the main thread during that loop: lay out and present there. */
+static bool SDLCALL live_resize_watch(void* userdata, SDL_Event* ev) {
+    desk_sdl* b = (desk_sdl*)userdata;
+    if (ev->type == SDL_EVENT_WINDOW_EXPOSED && ev->window.data1 == 1 && ev->window.windowID == SDL_GetWindowID(b->window) &&
+        b->redraw != NULL && !b->in_redraw) {
+        int pw = 0, ph = 0;
+        SDL_GetWindowSizeInPixels(b->window, &pw, &ph);
+        if (pw > 0 && ph > 0 && (pw != b->w || ph != b->h || desk_sdl_scale(b) != b->scale)) {
+            b->in_redraw = 1; /* the redraw resizes and presents, which may pump events again */
+            b->redraw(b->redraw_ud, pw, ph);
+            b->in_redraw = 0;
+        }
+    }
+    return true;
+}
+
+void desk_sdl_set_live_redraw(desk_sdl* b, desk_sdl_redraw_fn fn, void* userdata) {
+    if (b->redraw != NULL) {
+        SDL_RemoveEventWatch(live_resize_watch, b);
+    }
+    b->redraw = fn;
+    b->redraw_ud = userdata;
+    if (fn != NULL && !b->headless) {
+        SDL_AddEventWatch(live_resize_watch, b);
+    }
+}
+
 void desk_sdl_close(desk_sdl* b) {
     if (b == NULL) {
         return;
+    }
+    if (b->redraw != NULL) {
+        SDL_RemoveEventWatch(live_resize_watch, b);
     }
     desk_sdl_tv_close(b);
     sdl_destroy(b);

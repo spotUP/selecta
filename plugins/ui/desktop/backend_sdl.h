@@ -64,6 +64,11 @@ void desk_sdl_note_cost(desk_sdl* b, uint64_t start_ns);
  * (window pixel size changed by the user or by a scale change; *w and *h are the new size), DESK_SDL_ACTIVITY or
  * DESK_SDL_NONE. */
 int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h);
+/* RESIZE-STRETCH-8C4F: fn lays out and presents at w x h pixels (the DESK_SDL_RESIZE path). It runs from an SDL event watch
+ * while the OS holds the main thread in a live window resize, so the window follows the drag instead of stretching the old
+ * frame. NULL turns it off. */
+typedef void (*desk_sdl_redraw_fn)(void* userdata, int32_t w, int32_t h);
+void desk_sdl_set_live_redraw(desk_sdl* b, desk_sdl_redraw_fn fn, void* userdata);
 uint32_t desk_sdl_ticks(void);
 /* Live input (I242, I268): desk_sdl_poll maps SDL mouse button, motion, wheel and pinch events (and the
  * back and forward buttons as a swipe), key presses and typed text through sel_gui_input_map and queues the result. This pops the oldest queued

@@ -21760,6 +21760,15 @@ static int desk_resize(desk* d, int32_t w, int32_t h) {
     return 0;
 }
 
+#if defined(SELECTA_DESKTOP_SDL) && !defined(SELECTA_DESKTOP_RTG) && !defined(SELECTA_DESKTOP_AGA)
+/* RESIZE-STRETCH-8C4F: the DESK_SDL_RESIZE path of desk_turn, run from inside a live window resize. */
+static void desk_live_resize(void* userdata, int32_t w, int32_t h) {
+    desk* d = (desk*)userdata;
+    desk_set_density(d, desk_sdl_scale(d->sdl));
+    desk_resize(d, w, h);
+}
+#endif
+
 static void* desk_open(const sel_ui_open_args* a) {
     const char* backend = desk_opt(a, "--backend");
     desk* d;
@@ -21961,6 +21970,9 @@ static void* desk_open(const sel_ui_open_args* a) {
             return NULL;
         }
         d->live = d->input == NULL && !desk_sdl_headless(d->sdl);
+#if !defined(SELECTA_DESKTOP_RTG) && !defined(SELECTA_DESKTOP_AGA)
+        desk_sdl_set_live_redraw(d->sdl, desk_live_resize, d); /* RESIZE-STRETCH-8C4F */
+#endif
     }
 #endif
     if (desk_set_scale(d, desk_scale_for(d, d->canvas->w, cvh(d)))) { /* the zoom (fit on rtg and aga) applies before the first frame */
