@@ -99,11 +99,37 @@ static void reach_check(const shot* t) {
           (unsigned)t->s.h, hi);
 }
 
+/* The widest row of colour v inside [x0, x1) x [y0, y1): its block widths, shortest and count. A block cut by the
+ * window's left or right edge is not counted. */
+static void runs_of(const shot* t, int x0, int x1, int y0, int y1, uint8_t v, int* shortest, int* count) {
+    int x, y, best = y0, most = -1;
+    for (y = y0; y < y1; y++) {
+        int c = (int)count_in(t, x0, y, x1, y + 1, v);
+        if (c > most) {
+            most = c;
+            best = y;
+        }
+    }
+    *shortest = 1 << 30;
+    *count = 0;
+    for (x = x0; x < x1;) {
+        int len = 0;
+        while (x + len < x1 && at(t, x + len, best) == v) {
+            len++;
+        }
+        if (len > 0 && x > x0 && x + len < x1) {
+            *shortest = len < *shortest ? len : *shortest;
+            (*count)++;
+        }
+        x += len > 0 ? len : 1;
+    }
+}
+
 int main(void) {
     const sel_tag* d = sel_plugin_entry(1u);
     sel_viz_frame* f = calloc(1, sizeof *f);
     shot full, small, retina;
-    uint32_t seq, prims = 0;
+    uint32_t seq, k, prims = 0;
     int yp, ys;
     shot_make(&full, 640u, 240u);
     shot_make(&small, 1064u, 112u);
@@ -182,6 +208,41 @@ int main(void) {
     (void)draw(f, &small);
     CHECK(count_in(&small, 300, 0, 1064, 112, PRIMARY) + count_in(&small, 300, 0, 1064, 112, SECONDARY) == 0u,
           "small without lookahead: nothing far right of the now line");
+    /* 8c4f (Johan, TV mode: "the beat markers looks fine to the right of the playhead to the left of it they are thin
+     * lines"): past blocks are as wide as lookahead blocks. Small form 1064 x 112, two lanes of 56. Voice 0: a drum hit
+     * every row (6 blocks) that sounds for one block only; voice 1: a held note from block 1000 with block 1020 never
+     * drawn (the UI skipped it). At block 1040, 2 blocks into the row, lookahead: the drum in every row. A row is 28 px,
+     * a block 23 (28 less the 5 px gap) on both sides of the now line (x 265..266); the hit 2 blocks ago is the lit one. */
+    {
+        int pw, pn, fw, fn, hw, hn;
+        memset(f, 0, sizeof *f);
+        f->voice_count = 2u;
+        for (seq = 1000u; seq <= 1040u; seq++) {
+            f->seq = seq;
+            f->pitch_q8[0] = (seq - 1000u) % 6u == 0u ? 440u << 8 : 0u;
+            f->note_on[0] = (uint8_t)((seq - 1000u) % 6u == 0u);
+            f->pitch_q8[1] = 330u << 8;
+            f->note_on[1] = (uint8_t)(seq == 1000u);
+            if (seq == 1040u) {
+                f->ahead_rows = 8u;
+                f->ahead_row_q8 = 6u * 256u;
+                f->ahead_phase_q8 = 2u * 256u;
+                for (k = 0u; k < 8u; k++) {
+                    f->ahead_pitch_q8[k][0] = 440u << 8;
+                }
+            }
+            if (seq != 1020u) {
+                (void)draw(f, &small);
+            }
+        }
+        runs_of(&small, 0, 265 - 28, 0, 56, SECONDARY, &pw, &pn);
+        runs_of(&small, 268, 1064, 0, 56, PRIMARY, &fw, &fn);
+        printf("lanes small: past drum blocks %d, shortest %d px; future %d, shortest %d px\n", pn, pw, fn, fw);
+        CHECK(pn >= 4 && fn >= 4, "drum blocks on both sides (past %d, future %d)", pn, fn);
+        CHECK(pw >= fw - 1 && pw <= fw + 1, "past drum blocks %d px wide, future %d px: same width", pw, fw);
+        runs_of(&small, 0, 265, 56, 112, SECONDARY, &hw, &hn);
+        CHECK(hn == 1, "held note across a skipped block: one block, not %d", hn);
+    }
     free(retina.px);
     free(f);
     free(full.px);
