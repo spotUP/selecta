@@ -1,0 +1,371 @@
+# Triage of open ledger rows 2026-12-04 (agent 8c4f)
+
+Method and limits: automated, not a row-by-row read. Verdict = a hash in the row is on main (git rev-list main) plus keyword scan for open-check words. No row was ticked or marked superseded: no row had both a main hash and a recorded pass without an open twin/check word, and no row named a replacement. 229 NEEDS-CHECK means code is on main but a check word (pending, NOT BUILT, FAIL, open, WAITING) is in the row; many may in fact be done and need a human read. OPEN rows carry no main hash; next step is the first open-looking clause in the row. Track = majority of Amiga/MUI vs Mac words in the first 500 chars, so a few twins are misfiled.
+
+Counts: 356 open rows, 0 DONE, 0 SUPERSEDED, 229 NEEDS-CHECK, 127 OPEN. Format: line | ID | title | verdict | model
+
+## Mac UI
+- L9 | I285u | I285u FIX COMMITTED (cache lost playlist flag, engine.c format_is_playlist), nee | OPEN | opus
+- L112 | - | RETEST-B10-8C4F 2026-11-30 Mac build 10: test 1 vote locked logged out PASS (Joh | OPEN | opus
+- L130 | - | RETEST-REST-8C4F 2026-11-30: Johan did not report on Sources (Mixcloud Search on | OPEN | sonnet
+- L156 | I839 | MAC-MIXCLOUD-JAMENDO 2026-11-30 (Johan "mixcloud jamendo show 0 entries and no s | OPEN | opus
+- L158 | - | MAC-ARCHIVE-177 2026-11-30 (Johan "inernet archive shows only 177 songs and beac | OPEN | opus
+- L161 | I1521 | MAC-ARCHIVE-CATEGORIES 2026-11-30 (Johan "internet archive has audio books and m | OPEN | opus
+- L162 | - | MAC-MODULESPL-FEW 2026-11-30 (Johan "moduels.pl shows very few songs as well"):  | OPEN | sonnet
+- L192 | - | MAC-MODLAND-SEARCH-NO-SKELETON 2026-11-30 (Johan "modland -> search \"mortimer t | OPEN | sonnet
+- L204 | I1540 | ROUND-8C4F 2026-11-29 (Johan "Build + 2 agents"): Mac build build/sdl from main  | OPEN | opus
+- L213 | I1560 | I1560 Library Albums in left column says "nothing here yet" in Johan library (Jo | OPEN | sonnet
+- L214 | I1561 | I1561 TV party shelf = shared playlist where users can add songs (Johan 2026-11- | OPEN | opus
+- L260 | - | MACTEST-D4F7 Johan live Mac steps 2026-11-27 (build from main 4cc4d1d93, pid 399 | OPEN | sonnet
+- L321 | I1522 | I1522-FSCRASH Mac crash on switching to TV fullscreen with 13:24 build (Johan 20 | OPEN | opus
+- L344 | I1522 | TV player UI over the AirPlay video stream (I1522) (Johan 2026-11-25: "build an  | OPEN | sonnet
+- L514 | I1488e | I1488e MERGED main (unbuilt, Mac check pending) DEFECT (Johan 2026-11-22): loadi | OPEN | sonnet
+- L648 | I1390 | I1390 (Mac track) AirPlay screen on Apple TV like iTunes: Johan 2026-11-15 (verb | OPEN | opus
+- L667 | I1391 | I1391 (general track; Mac, text, MUI) DLNA songs show file names and no cover: J | OPEN | sonnet
+- L670 | I1393 | I1393 (Mac track) Check whether the DLNA sync put every DLNA song in the play qu | OPEN | opus
+- L673 | I1395 | I1395 (general track; Mac, text, MUI) The sidebar shows Artists and Composers as | OPEN | sonnet
+- L676 | I1397 | I1397 (Johan 2026-11-15 chose: new Radios list fed by one shared station table,  | OPEN | sonnet
+- L683 | I1400e | I1400e Johan 2026-11-15 (verbatim): "wow its instant now like it should be are a | OPEN | opus
+- L697 | I1417s | I1417s artist page shows long skeleton loader before songs (Johan 2026-11-27 Mac | OPEN | sonnet
+- L2974 | I285l | I285l (MERGED 2026-11-24, Mac slider test by Johan open; Amiga exemption RULES 4 | OPEN | sonnet
+- L2975 | I285o | I285o YOUTUBE CHAPTERS, THUMBNAILS, LYRICS (Johan 2026-11-24 chose): chapter mar | OPEN | sonnet
+- L3016 | - | RETEST-ONE-BY-ONE-8C4F 2026-11-30: Johan "ask me to test each item", step by ste | OPEN | sonnet
+- L76 | I285g | I285g video playback (design addendum: auto quality first) ROW 3 CODED 2026-11-2 | OPEN | opus
+- L89 | - | 8C4F-REGRESS-12 2026-12-04: build 12d green (c6e054f5e) but 3 ctests fail: dui-n | OPEN | opus
+- L125 | - | FOLLOWUP-TWINS-8C4F 2026-11-30: text UI + MUI twins for the 8c4f Mac fixes not y | OPEN | sonnet
+- L126 | - | FOLLOWUP-SCROLLBARS-8C4F 2026-11-30: other Mac lists still missing the restored  | OPEN | sonnet
+- L127 | I269a | FOLLOWUP-I269A-8C4F 2026-11-30: Mac note dots (I269a) (source: handoff thoughts/ | OPEN | sonnet
+- L186 | - | SIDECAP-BUILD-TEST 2026-11-30: resume branch fix/8c4f-sidebar-cap (ccd8033fc): m | OPEN | opus
+- L198 | - | DUI-NOWPLAYING-GOLDEN-DRIFT 2026-11-30: dui-nowplaying golden fails on main too  | OPEN | opus
+- L199 | - | MAC-BROWSE-TILES-SEARCH-ONLY 2026-11-30: follow-up of MAC-MIXCLOUD-SIDEBAR-COUNT | OPEN | sonnet
+- L200 | - | MAC-DRILL-SONG-PAGE-200 2026-11-30 (agent a0b5ebea, report agent-reports/8c4f-mo | OPEN | sonnet
+- L274 | - | CTFIX-D4F7 five failing Mac ctests after combined build (findings agent-reports/ | OPEN | opus
+- L506 | I1459 | I1459 MERGED 66a9e200 2026-11-18 (27740fbc; test dui-cover-download-spinner gree | OPEN | opus
+- L584 | I1329l | I1329l (Amiga track, verify first) Mac changes the hook guard cannot see: I1235  | OPEN | opus
+- L681 | I1399b | I1399b (Mac) Pixel-check the 8 desktop goldens I1399 re-blessed blind (coverflow | OPEN | opus
+- L3004 | - | LIST-FILTERS-D4F7a (2026-11-27 ac6daa96 CODED: branch worktree-agent-ac6daa964f7 | OPEN | sonnet
+- L3005 | - | LIST-FILTERS-D4F7b Mac Queue page filter (same pattern as a) | OPEN | sonnet
+- L3022 | - | NOWPLAYING-REBLESS-8C4F 2026-12-04: dui-nowplaying hash 95d72d4157ca5753 vs dcc4 | OPEN | opus
+- L7 | I285q | I285q login via browser cookies: CODE DONE on branch worktree-agent-ae33a6663c18 | NEEDS-CHECK | -
+- L8 | I285t | CODED, MERGED (08a57c32, 899f2a81), syntax-clean, Mac test open: thoughts/spot/a | NEEDS-CHECK | -
+- L11 | I285t | CODED, MERGED (899f2a81), Mac test open: thoughts/spot/agent-reports/mac-ui-I285 | NEEDS-CHECK | -
+- L18 | I285k | I285k playlists: STEP 2 MERGED 2026-11-24 (host tests youtube-search, youtube-pl | NEEDS-CHECK | -
+- L55 | I1540 | I1540 [MERGED local main f1b31c6d3 2026-11-27 (compile fix 8705a5203: desk_click | NEEDS-CHECK | -
+- L58 | I1542 | I1542 hover row action icons like Spotify (Johan via makerelease 2026-11-27): pl | NEEDS-CHECK | -
+- L64 | I1531 | I1531-DLNACOVER beach ball when playing DLNA music (Johan 2026-11-25: "when play | NEEDS-CHECK | -
+- L96 | - | RETEST8-SRC-8C4F 2026-11-30 Mac source pages (Johan build 8): Mixcloud still "18 | NEEDS-CHECK | -
+- L101 | - | KRAKATOA-TV-8C4F 2026-11-30: Johan "there is no krakatoa visualizer in tv mode". | NEEDS-CHECK | -
+- L102 | I1469 | VOTE-LOGGEDOUT-8C4F 2026-11-30: [STARTED 2026-11-30 opus agent aaeda363 with VOT | NEEDS-CHECK | -
+- L103 | I1469 | VOTE-HOVER-FLICKER-8C4F 2026-11-30: [STARTED 2026-11-30 opus agent aaeda363, sam | NEEDS-CHECK | -
+- L106 | - | MERGE-8C4F-B10 2026-11-30: MERGED local main 34d3c9b9b: vote-live 98742e138 (Joh | NEEDS-CHECK | -
+- L111 | - | VIZ-FULLWIDTH-8C4F 2026-11-30: Levels/Spectrum bars span full component width in | NEEDS-CHECK | -
+- L113 | - | MODLAND-SCROLL-8C4F 2026-11-30: Mac Sources > Modland list shows no scrollbar (J | NEEDS-CHECK | -
+- L119 | - | TV-LEVELS-SPECTRUM-COLOURS-8C4F 2026-11-30: [STARTED opus agent a666dec5, branch | NEEDS-CHECK | -
+- L121 | - | KEY-HIGHLIGHT-8C4F 2026-11-30: Johan live Mac retest of Collection keyboard nav  | NEEDS-CHECK | -
+- L122 | I1392g | AMINET-CRASH-8C4F 2026-11-30: [STARTED attempt 2 opus agent a5b3656c, fixture +  | NEEDS-CHECK | -
+- L146 | - | COVER-FUZZY-8C4F 2026-11-30 (Johan verbatim: "i still dont see many covers, does | NEEDS-CHECK | -
+- L147 | - | MAC-COVER-SCRAPER 2026-11-29 (Johan verbatim: "very few albums shows covers our  | NEEDS-CHECK | -
+- L151 | I1389 | MAC-SIDEBAR-ALBUMS-MISSING 2026-11-29 (Johan verbatim: "albums shows very far fr | NEEDS-CHECK | -
+- L152 | - | MAC-SIDEBAR-PLAYLISTS-MISSING 2026-11-29 (Johan "if i click the playlist item in | NEEDS-CHECK | -
+- L153 | - | MAC-SIDEBAR-LIBRARY-LINK 2026-11-29 (Johan "i would like to have a link to the l | NEEDS-CHECK | -
+- L184 | - | MAC-MIXCLOUD-SEARCHONLY-FAIL 2026-11-30 (Johan Mac retest on main a6ee82d46: Mix | NEEDS-CHECK | -
+- L185 | - | MAC-ARCHIVE-SIDEBAR-GONE 2026-11-30 (Johan "i dont see archive.org in the sideba | NEEDS-CHECK | -
+- L187 | - | MAC-RATING-LIST-OVERLAP 2026-11-30 (Johan "the ratings in the list are covered b | NEEDS-CHECK | -
+- L189 | - | MAC-YOUTUBE-LIST-FLASH 2026-11-30 (Johan "if i click sources -> youtube it first | NEEDS-CHECK | -
+- L195 | I1522 | MAC-TV-PIANOROLL-MISSING 2026-11-30 (Johan: "the piano roll like view is missing | NEEDS-CHECK | -
+- L207 | I1560 | I1560 Albums sidebar empty text drew before the chip read finished, desktop_ui.c | NEEDS-CHECK | -
+- L209 | I1556 | I1556 (was I1549, ID clash) Formats browse empty in Johan's library (Johan 2026- | NEEDS-CHECK | -
+- L211 | I1558 | I1558 Radios and Streams show as two odd playlist categories with one playlist e | NEEDS-CHECK | -
+- L233 | - | VIEWSW-D4F7 List / Grid / Cover Flow chooser on every song list (Johan 2026-11-2 | NEEDS-CHECK | -
+- L244 | - | RADIOLIST-D4F7 Radios page lists wrong (Johan 2026-11-27 Mac step 6 FAIL: "radio | NEEDS-CHECK | -
+- L245 | - | HVSCFILTER-D4F7 HVSC category page filter does nothing when typing; drop the one | NEEDS-CHECK | -
+- L250 | - | SYNC-AGAIN-D4F7 Johan 2026-11-27 live Mac (build 59d5edec8): start-up asks again | NEEDS-CHECK | -
+- L251 | I1540 | YT-IDS-D4F7 Johan 2026-11-27 live Mac d08d57602: YouTube rows show random letter | NEEDS-CHECK | -
+- L252 | I1547 | TURRAN-YEAR-D4F7 Johan 2026-11-27 live Mac d08d57602: Turran sync works (I1547 P | NEEDS-CHECK | -
+- L253 | - | RADIO-BLACK-D4F7 Johan 2026-11-27 live Mac d08d5760: "clicking a radio in teh ra | NEEDS-CHECK | -
+- L254 | I1235 | FILTER-ALL-D4F7 Johan 2026-11-27: "all lists needs earch filtering". Extend the  | NEEDS-CHECK | -
+- L256 | - | YT-SEEK-D4F7 Johan 2026-11-27 step 12 live Mac d08d5760: seek slider handle PASS | NEEDS-CHECK | -
+- L257 | - | YT-VIDEO-D4F7 Johan 2026-11-27 live Mac d08d5760: "i searched music roffe ruff d | NEEDS-CHECK | -
+- L259 | I1547 | I1547 [MERGED main 2a5f891d7 2026-11-27; built pending sdl3.rc, Johan live check | NEEDS-CHECK | -
+- L279 | I1548 | I1548 [MERGED main 7d9744800 2026-11-27; built pending sdl3.rc, Johan live check | NEEDS-CHECK | -
+- L319 | I1522 | I1522-FPS TV fullscreen mode slow, not 60 fps on Mac (Johan 2026-11-26 'tv mode  | NEEDS-CHECK | -
+- L322 | I1390d | I1390d-CRASH Mac crash when output switches from AirPlay to computer speakers wh | NEEDS-CHECK | -
+- L323 | I1522 | I1522-YTNAME4 Johan Mac LOCAL 2026-11-25 22:00: names FAIL on build/sdl 21:16 of | NEEDS-CHECK | -
+- L363 | I1500 | ASAP I1500 (Johan 2026-11-23, Mac): "i am logged in but i cant vote" = Now Playi | NEEDS-CHECK | -
+- L425 | I1488 | I1488 backfill DONE (4ea67772 I1488c on main, ctest library-cover-photo-backfill | NEEDS-CHECK | -
+- L426 | I1486c | I1486c CODE ON MAIN 6a4bf044, syntax clean 2026-11-24, needs build + Mac check ( | NEEDS-CHECK | -
+- L427 | I1486 | I1486 NEXT: Mac desktop Sync Sources says "Nothing to sync" too (Johan pick 2026 | NEEDS-CHECK | -
+- L430 | I1472 | I1472 no further code 2026-11-24 (84721dce on main; lead 2 = driver artifact, ag | NEEDS-CHECK | -
+- L432 | I1473n | I1473n [MERGED local main 64920f407 2026-11-27, branch bc89cf1a3 agent a129fef8, | NEEDS-CHECK | -
+- L447 | I1473g8b5 | I1473g8b5 MERGED main (probe-x bd743685) 2026-11-20; dui-coverflow-input + 4 flo | NEEDS-CHECK | -
+- L460 | - | POST-MERGE-DUI-8 2026-11-30: 8 dui failures after the 8c4f merges. Done 1/8: dui | NEEDS-CHECK | -
+- L467 | I1472 | I1472 Johan Mac FAIL 2026-11-20 ("username is still disabled"); live hunt DONE ( | NEEDS-CHECK | -
+- L477 | I1470 | I1470 MERGED main 1961b0b2, BUILT, devilbox-keystore + devilbox-account + dui-ac | NEEDS-CHECK | -
+- L481 | I1456 | I1456 MAC+TEXT DONE 2026-11-18 (42993399, tests text-ui-search-chips + dui-searc | NEEDS-CHECK | -
+- L487 | I1465 | I1465 DESIGN DONE + Johan answers 2026-11-20 (thoughts/shared/designs/2026-11-20 | NEEDS-CHECK | -
+- L492 | I1465b5 | I1465b5 MERGED main 2a061742 (0a76b532), BUILT + library-folder-art PASS 2026-11 | NEEDS-CHECK | -
+- L497 | I1465f | I1465f RETRY FIX main 9ddba198 2026-11-21: failed GB64 fetch no longer stamps dz | NEEDS-CHECK | -
+- L513 | I1488d | I1488d MERGED main a09d0538 (unbuilt app, Mac check pending; cause was per-album | NEEDS-CHECK | -
+- L528 | I774t | I774t Mac song info: Johan 2026-11-17 found the Amiga sections (Credits, Other S | NEEDS-CHECK | -
+- L644 | I1387b | I1387b (general track; Mac, text, MUI) Tidy song names in the places I1387 left  | NEEDS-CHECK | -
+- L645 | I1388 | I1388 (Mac track, then text + MUI per RULES 0b) Rating stars: Johan 2026-11-14 ( | NEEDS-CHECK | -
+- L672 | I1394 | I1394 (general track; Mac, text, MUI) The sidebar has no Formats entry: Johan 20 | NEEDS-CHECK | -
+- L674 | I1396 | I1396 (Mac track first, then text + MUI) Skeleton loaders: Johan 2026-11-15 aske | NEEDS-CHECK | -
+- L675 | I1398 | I1398 (merged f8a204ad; Mac click check open; episodes order by name, newest-fir | NEEDS-CHECK | -
+- L678 | I1399c | I1399c (desktop MERGED 2026-11-15, 8f1a9de2, report agent-reports/I1399c.md; nev | NEEDS-CHECK | -
+- L682 | I1400 | I1400 (Mac, defect, related I1044/I906h) Johan 2026-11-15 (verbatim): "the first | NEEDS-CHECK | -
+- L687 | I1408 | I1408 (Mac, text, MUI) Johan 2026-11-16 (verbatim): "i cant click into albums in | NEEDS-CHECK | -
+- L698 | I1418 | I1418 (Mac search, AMP source) MERGED d0e47e9e 2026-11-16 (empty title -> module | NEEDS-CHECK | -
+- L703 | I1422 | I1422 FADE MERGED e5e74f03 (5 s pages, ~400 ms crossfade; dui-np-message-paging  | NEEDS-CHECK | -
+- L2999 | I851 | LIST-FILTERS-D4F7 search filter on every list: Artists, Playlists, source pages  | NEEDS-CHECK | -
+- L3014 | - | VOTE-LOGGEDOUT-8C4F-LIVEFAIL 2026-11-30: [STARTED 2026-11-30 opus agent aa389017 | NEEDS-CHECK | -
+- L3023 | - | MODLAND-JUMP-8C4F 2026-12-04: Modland list jumps to top while scrolling (Johan b | NEEDS-CHECK | -
+- L53 | I1546 | [CODED 2026-11-27 878b: agent a8f44f5f reported, commit 846a74750 branch i1546-u | NEEDS-CHECK | -
+- L59 | I1542 | [STARTED text twin 2026-11-27 opus agent a1f34a5c, branch i1388l-text, report ag | NEEDS-CHECK | -
+- L81 | I285g | I285g-5-f2 CODED 2026-11-25 agent ad13e0e5: hang cause = swap thrash + low disk  | NEEDS-CHECK | -
+- L88 | I1287 | 8C4F-REGRESS-12 2026-12-04: 3 Mac ctests failing on main c6e054f5e (agent-report | NEEDS-CHECK | -
+- L90 | - | NP-SPINNER-8C4F 2026-12-04: Now Playing (Mac desktop) big spinner while the play | NEEDS-CHECK | -
+- L91 | I1319c | BUILD7-8C4F 2026-11-30: combined Mac build 7 on main df95c041e queued; resume wh | NEEDS-CHECK | -
+- L95 | - | PLPAGE-COLUMNS-ADD-8C4F-CTEST 2026-11-30: resume when /private/tmp/claude-501/-U | NEEDS-CHECK | -
+- L98 | - | RETEST8-RATE-8C4F 2026-11-30 Mac rating only takes clicks in the middle column,  | NEEDS-CHECK | -
+- L115 | I1231b | IDLE-REDRAW-8C4F 2026-11-30: Mac Home redraws song area 2-3 frames ~1/s with no  | NEEDS-CHECK | -
+- L116 | - | IDLE-FRAMES2-8C4F 2026-12-04: dui-list-key-frames still 13 idle frames on main f | NEEDS-CHECK | -
+- L135 | I1419 | POST-MERGE-DUI-8 2026-11-30: after combined build 4 (main 64f8f9717) 8 dui ctest | NEEDS-CHECK | -
+- L242 | - | CTFIX8-D4F7 8 ctests fail after Mac build 2026-11-27 (engine-source-drill, engin | NEEDS-CHECK | -
+- L243 | - | CTFIX8-D4F7 [CODED de1271ebb: engine Radios seed dropped (collection-page, live- | NEEDS-CHECK | -
+- L286 | - | CATALOGUE-UTF8 [MERGED local main 2026-11-27 ahead of 878b combined Mac build; c | NEEDS-CHECK | -
+- L391 | I1504d | I1504d merged to main (commit 'Make the stereo stage follow PREF_SET of mix.ster | NEEDS-CHECK | -
+- L424 | I1223f | I1223f PART DONE (branch worktree-agent-a6c8da0515f3a0724 commit bf2afafd, unmer | NEEDS-CHECK | -
+- L443 | I1473g8b1 | I1473g8b1 MERGED main 8eaf050e (probe-y f348b180) 2026-11-20; uim-flow-geom + du | NEEDS-CHECK | -
+- L463 | - | RETEST8-RATE-8C4F 2026-11-30 (agent a4f15b58): Now Playing rating marks clickabl | NEEDS-CHECK | -
+- L534 | I1442b | I1442b Source drill pages (Formats, Artists, filter field) in text UI and MUI as | NEEDS-CHECK | -
+- L633 | I1382 | I1382 (general track, defect) CI host job red: run 43605594240 (main 61a81907) g | NEEDS-CHECK | -
+- L701 | I1420 | I1420 MERGED a6ca764c (e3b0abc4): composer page query drove a LEFT JOIN scan of  | NEEDS-CHECK | -
+- L2972 | I285j3 | I285j3 YOUTUBE LAZY DESCRIPTION (split from I285j): none of Mac, text UI, MUI ha | NEEDS-CHECK | -
+- L3010 | - | CTFIX-D4F7 [CODED a1560ef1: a64287de1 Radios seed skipped under --exec (main.c:9 | NEEDS-CHECK | -
+- L3012 | - | POST-MERGE-DUI-8 goldens sub-row 2026-11-30 (agent abba4cc6): NOT compared, bloc | NEEDS-CHECK | -
+
+## text UI
+- L255 | - | RADIO-CHIP-D4F7 Johan 2026-11-27 step 10: Modules.pl Radio is in the radio lists | NEEDS-CHECK | -
+- L450 | I1474 | I1474 MERGED main 1b470266, BUILT + nppanel/mui/integration/text-ui PASS 2026-11 | NEEDS-CHECK | -
+- L480 | I1455 | I1455 MAC DONE via I1459 (dui-cover-download-spinner green on b59d3d48); MUI twi | NEEDS-CHECK | -
+- L504 | I1465t | I1465t MERGED main f9dec760, BUILT, text-ui-meta-panel + text-ui-search-chips PA | NEEDS-CHECK | -
+- L626 | I1367 | I1367 Text UI twin of I1359 + I623: Esc with nothing open asks "Quit Selecta?" b | NEEDS-CHECK | -
+- L677 | I1399 | I1399 (MERGED 986f824d 2026-11-15, report agent-reports/I1399.md: kind table src | NEEDS-CHECK | -
+- L707 | I1416 | I1416 (all platforms, snappy UI) Johan 2026-11-16 (verbatim): "everything that c | NEEDS-CHECK | -
+- L3007 | - | LIST-FILTERS-D4F7d Text UI twin: "/" on every collection page sends COLLECTION_V | NEEDS-CHECK | -
+
+## Amiga/MUI
+- L35 | I285p | I285p other sites via yt-dlp: DESIGN written thoughts/shared/designs/2026-11-24- | OPEN | opus
+- L48 | I1521 | Browse online sources by artist, format and more, like bbmp (I1521) (general tra | OPEN | opus
+- L237 | I1542 | UPMCC-DECIDE [NEEDS JOHAN] Selecta MCC fork vs up-mcc: full resync / port Cycle  | OPEN | sonnet
+- L239 | I1522e | PI-TV-BUTTON Selecta start/stop control for the Apple TV picture (amiga_tv.py is | OPEN | sonnet
+- L240 | - | TLS-IBROWSE Johan tests SSL relay from IBrowse on real Replay: proxy 192.168.0.7 | OPEN | sonnet
+- L241 | I1522e | I1522e-STEPS 2026-11-28 d4f7: step 1 reboot PASS (amiga-cam active, health ok, 7 | OPEN | sonnet
+- L333 | I1530 | Optional Raspberry Pi helper for Amiga Selecta (I1530) (Johan 2026-11-25: "revis | OPEN | sonnet
+- L357 | I285g | I285g YOUTUBE VIDEO PLAYBACK [Johan answered D1-D7 2026-11-23, doc section 10: q | OPEN | opus
+- L393 | I1496b3 | ASAP I1496b3 (2026-11-22): fixed demo (c9353b1 on i1491a2, local only, scratchpa | OPEN | opus
+- L394 | I1496b | ASAP I1496b: stock UP-Demo HOLD kills fs-uae on rig 2 (main classes) AND rig 4 ( | OPEN | opus
+- L397 | I1496 | ASAP (Johan 2026-11-22 "fixed asap"): I1496 UP-Cycle freeze (reported by packer  | OPEN | opus
+- L398 | I1497 | ASAP (Johan 2026-11-22 "fixed asap"): I1497 Packer (amiga/) consumes up-mcc as s | OPEN | sonnet
+- L401 | I1490 | I1490 MCC repo: github.com/spotUP/up-mcc CREATED PUBLIC 2026-11-22 (main 0a6a7b8 | OPEN | opus
+- L402 | I1491 | I1491 UP-MCC covers ALL visual MUI 3.8 components, not Selecta-specific (Johan 2 | OPEN | opus
+- L404 | I1490b | I1490b Selecta consumes up-mcc: OWNER Selecta (musicplayer-33) since 2026-11-23: | OPEN | opus
+- L405 | I1491 | I1491 decisions (Johan 2026-11-22): slim first, twin everything visible (incl. B | OPEN | opus
+- L406 | I1490b | I1490b U4 = up-mcc PR #5 (i1490b-u4), U5 = PR #6 (i1490b-u5): host-verified (32/ | OPEN | sonnet
+- L408 | I1490b | I1490b state 2026-11-23 (agent-reports/I1490b-next.md): up-mcc main c556119, no  | OPEN | sonnet
+- L419 | I1491i | I1491i flat twins Bitmap, Bodychunk, Dtpic (Johan: twin everything visible). Aft | OPEN | sonnet
+- L434 | I1473g | I1473g (Amiga) MUI cover grid not on any screen: mui_canvas_set_grid has no call | OPEN | opus
+- L452 | I1477 | I1477-80-RIG Amiga MUI rig round (Johan 2026-11-24 chose it): Amiga build from m | OPEN | sonnet
+- L470 | I1473g8b | I1473g8b MUI Cover Flow on the canvas, RTG + AGA (D6 answer). Design note DONE t | OPEN | opus
+- L517 | I1223g | I1223g Beepola rig 2 FAIL 2026-11-22 (agent-reports/I1223e-rig-check.md): with G | OPEN | opus
+- L519 | I1447 | I1447 vtcon rig.py: --ram only applies Z3_MB when M060 set (line ~1555), so --a1 | OPEN | opus
+- L570 | I427e6 | I427e6 (rig, after I427e1-4) one rig 2 run (--ram 256) timing selecta start befo | OPEN | sonnet
+- L589 | I1308b | I1308b AGA desktop: Home content area draws plain white behind the sync dialog ( | OPEN | sonnet
+- L590 | I1332 | I1332 Amiga: poison.emod (EMOD, Quadra Composer) plays "VERY low" on rig 2 with  | OPEN | sonnet
+- L617 | I1356 | I1356 [WAITING creep retest 2026-11-30: Johan answered "Ask creep to retest", re | OPEN | sonnet
+- L620 | I1361 | I1361 MUI: clicking the Library icon in the top search field makes the window fl | OPEN | opus
+- L622 | I1363 | I1363 [WAITING creep retest 2026-11-30: Johan answered "Ask creep to retest", re | OPEN | sonnet
+- L623 | I1364 | I1364 [WAITING creep retest 2026-11-30: Johan answered "Ask creep to retest", re | OPEN | opus
+- L2977 | I1419 | I1419 FINISH YOUTUBE VIDEO LOOKUP FOR EVERY SONG PLAYED IN SELECTA (Johan 2026-1 | OPEN | opus
+- L105 | - | LANES-LAYOUT-8C4F 2026-11-30 [agent a7dd1815 FIX on branch fix/8c4f-lanes-layout | OPEN | opus
+- L117 | - | AMIGA-XM-REQUESTER-8C4F 2026-11-30: [STARTED 2026-11-30 opus agent a6086bc1, rig | OPEN | opus
+- L149 | - | PSY-AMIGA-ORDERROW 2026-11-30 (from a1ea13a3, agent-reports/8c4f-psy-rig3.md): p | OPEN | sonnet
+- L400 | I1485 | I1485 Amiga text UI check 2026-11-23: UNVERIFIED, rig never booted (rig.py start | OPEN | opus
+- L403 | I1490b | I1490b-S1 up-mcc CI + release workflows: branch s1-ci (1b65a7d) pushed, PR opene | OPEN | opus
+- L410 | I1491a | I1491a slim class libraries: PARTIAL 2026-11-22, up-mcc branch i1491a (d3bcc7a), | OPEN | sonnet
+- L418 | I1491g | I1491g Coloradjust, Palette, Pendisplay, Poppen. After b, d, e. [TRIAGE 2026-11- | OPEN | sonnet
+- L420 | I1491h | I1491h Popscreen + package close (autodoc, dist, demo). After e, f, g, i. [TRIAG | OPEN | sonnet
+- L471 | I1473g9 | I1473g9 MUI grid + Cover Flow rig check, one run, both screens (doc 10 row 9, se | OPEN | sonnet
+- L485 | I1473g9 | I1473g9 PARTIAL 2026-11-20 (report agent-reports/I1473g9-rig-check.md): RTG grid | OPEN | sonnet
+- L486 | I1473g9b | I1473g9b PARTIAL RIG not run batch-end rig 2026-11-22 (agent-reports/batch-end-r | OPEN | opus
+- L501 | I1473i | I1473i RIG 5 2026-11-20: LIBRARY_BROWSE RAM:mm + VIEW_SOURCE browse lists .. + t | OPEN | sonnet
+- L531 | I774q | I774q uade-tools Amiga rig batch R17, full set installed (D1). Last. [TRIAGE 202 | OPEN | sonnet
+- L575 | I1329a | I1329a (Amiga track) MUI multi-select in every song list, MUI twin of I632: Shif | OPEN | opus
+- L576 | I1329b | I1329b (Amiga track) MUI Settings ROM slots (install, reset, source text) over s | OPEN | sonnet
+- L577 | I1329c | I1329c (Amiga track) MUI Your Library sort (sel_uim_lsort_*), chip arrow step (l | OPEN | sonnet
+- L578 | I1329d | I1329d (Amiga track, after I1336/I1344/I1361) MUI Search groups and hidden zero- | OPEN | sonnet
+- L579 | I1329e | I1329e (Amiga track) MUI Now Playing panel draws from sel_uim_np_lines/np_find ( | OPEN | sonnet
+- L580 | I1329f | I1329f (Amiga track) MUI Queue page group dividers and titles (sel_engine_queue_ | OPEN | sonnet
+- L581 | I1329g | I1329g (Amiga track) MUI Tracker page sample list (sel_engine_sample_get) and tr | OPEN | sonnet
+- L582 | I1329j | I1329j (Amiga track) MUI command lines and texts from the shared model: rating ( | OPEN | sonnet
+- L583 | I1329k | I1329k (Amiga track) MUI Home shelves from sel_uim_home_shelves and tile clicks  | OPEN | sonnet
+- L586 | I1326 | I1326 nuade: other players may carry the same m68k-amigaos-gcc 6.5 -O2 miscompil | OPEN | opus
+- L597 | I1337c | I1337c Rig-check I1337b leftovers: name prompt for Rename, New Playlist, New Fol | OPEN | opus
+- L679 | I1399a | I1399a (MERGED 2026-11-15, report agent-reports/I1399a.md: MUI canvas draws kind | OPEN | sonnet
+- L716 | I1378d | I1378d (Amiga track, Sonnet, after a) mui_ui as seg module, selecta and selecta- | OPEN | sonnet
+- L717 | I1378e | I1378e (Amiga track, Sonnet, after b-d) amiga-image-budget ctest (size + nm abse | OPEN | sonnet
+- L718 | I1378f | I1378f (Amiga track, optional, after a) source plugins as seg modules (~80 KB).  | OPEN | sonnet
+- L2971 | I285s | I285s CAT RAVE MUI TWIN (RULES 4a; from I285r): MUI source page lists Cat Rave 1 | OPEN | sonnet
+- L2997 | I285v | I285v-RIG MUI playlist-page rig check (Amiga, end batch): import a YouTube playl | OPEN | sonnet
+- L10 | I285v | TEXT UI TWIN DONE branch mac-I285v-text commit 6b7abb02 unmerged, syntax clean ( | NEEDS-CHECK | -
+- L57 | I1541 | I1541 AUDIT double click plays in every list (Johan via makerelease 2026-11-27:  | NEEDS-CHECK | -
+- L110 | I895 | BOINGCAST-AMIGA 2026-12-04 Johan chose "Use it + ARexx picker": Amiga AirPlay 2/ | NEEDS-CHECK | -
+- L120 | - | SID-SCOPE-ONLY-SID-8C4F 2026-11-30: [STARTED opus agent a666dec5, same branch] J | NEEDS-CHECK | -
+- L141 | - | ROUND-8C4F-AMIGA 2026-11-29 (Johan "Build + rig check", "Sonnet triage"): Amiga  | NEEDS-CHECK | -
+- L201 | - | COMBINED-8C4F 2026-11-30: four cold worktree builds queued (mixjam, archive, ami | NEEDS-CHECK | -
+- L208 | I1540 | NIGHT-D4F7 overnight run 2026-11-28 02:03-06:00: Johan OK for queued builds (bui | NEEDS-CHECK | -
+- L280 | I1530f | PI-FINISH-D4F7 finish Pi helper (Johan 2026-11-27 "rpi stuff finished? if not se | NEEDS-CHECK | -
+- L362 | I1404 | MERGE of Johan's other-account worktrees 2026-11-23 (Johan: verify and merge): i | NEEDS-CHECK | -
+- L392 | I1502b | I1502b R1-R4 MERGED 2026-11-23 (R3+R4 2a39e4ff: canvas overlay + mui_ui wiring,  | NEEDS-CHECK | -
+- L428 | I1469t | I1469t MERGED main 3be2963c, BUILT + text-ui-account PASS 2026-11-20 (build/sdl) | NEEDS-CHECK | -
+- L451 | I1475 | I1475 FIX MERGED a17873f9 + test 0ed8ad56, BUILT host+Amiga, tests PASS 2026-11- | NEEDS-CHECK | -
+- L453 | I1477 | I1477 FIX MERGED 33a85696 (+1be1021b), BUILT, mui tests PASS 2026-11-20; on rig  | NEEDS-CHECK | -
+- L454 | I1478 | I1478 FIX MERGED 33a85696, BUILT, mui tests PASS 2026-11-20; on rig 3, Johan che | NEEDS-CHECK | -
+- L455 | I1479 | I1479 FIX MERGED 33a85696, BUILT, mui tests PASS 2026-11-20; on rig 3, Johan che | NEEDS-CHECK | -
+- L456 | I1483 | I1483 MERGED, BUILT 8ca99a88 + mui tests pass, rig 3 check open (MUI ShortHelp p | NEEDS-CHECK | text
+- L474 | I1482 | I1482 MERGED main f3499972 (a7fea5ca) 2026-11-21: cause was the MUI col page tit | NEEDS-CHECK | -
+- L484 | I1463c | I1463c MERGED main 0c0b14d0 (75b166d5, 3115bb55), BUILT host + Amiga, mui 195/19 | NEEDS-CHECK | -
+- L499 | I1473h | I1473h RIG 5 2026-11-20: Library > Add Folder... ASL requester PASS; scan result | NEEDS-CHECK | -
+- L505 | I1465m | I1465m MERGED main 9fc60af8; Amiga build fixed 869a8c09 (MUI get macro), test cr | NEEDS-CHECK | -
+- L585 | I1328 | I1328 Amiga MUI: no feedback while the startup sync scans all sources (Johan 202 | NEEDS-CHECK | -
+- L587 | I1308 | I1308 AGA desktop (Johan on rig 2, 2026-11-11 verbatim: "the sync your sources d | NEEDS-CHECK | -
+- L594 | I1336 | I1336 MUI Search seems dead (Johan verbatim: "the search seems dead as well", ri | NEEDS-CHECK | -
+- L596 | I1337 | I1337 MUI shows a permanent "Type a command" String field in the tool row (Johan | NEEDS-CHECK | -
+- L612 | I1343 | I1343 UP-MCC classes do not open on OS 3.1, work on 3.2 (Johan 2026-11-12, repor | NEEDS-CHECK | -
+- L613 | I1349 | I1349 [WAITING creep retest 2026-11-30: Johan answered "Ask creep to retest", re | NEEDS-CHECK | -
+- L615 | I1351 | I1351 MUI sidebar scroll bar is the stock MUI Scrollgroup bar, not our AAScrolle | NEEDS-CHECK | -
+- L616 | I1354 | I1354 Esc on main MUI window quits Selecta with no requester: Esc not in shared  | NEEDS-CHECK | -
+- L621 | I1362 | I1362 MUI sidebar Your Library + (Create Playlist) and > (Expand) are dead on cl | NEEDS-CHECK | -
+- L624 | I1365 | I1365 MERGED 2026-11-13 (4fe619c7 via merge before effd919a): palette MUIA_Windo | NEEDS-CHECK | -
+- L625 | I1366 | I1366 MERGED 2026-11-13 effd919a (78eef9bf + 96e11990): Close button left of top | NEEDS-CHECK | -
+- L627 | I1369 | I1369 MERGED 2026-11-13 372c78e5 (dcc9b5ec: header title in mui_dialog_window us | NEEDS-CHECK | -
+- L669 | I1392 | I1392 (general track; Mac, text, MUI) Genres are not shown anywhere as a filter: | NEEDS-CHECK | -
+- L700 | I1429 | I1429 (Mac, rating; Amiga twin check) Johan 2026-11-16 (verbatim): "i cant rate  | NEEDS-CHECK | -
+- L705 | I1423 | I1423 MUI Backspace MERGED 7d3ad6cc (788961af): Selecta_Keys RAWKEY 127 sends CT | NEEDS-CHECK | -
+- L723 | I1352b | I1352b Uncovered silent paths from I1352: src/engine/loader_seg.c LoadSeg fail,  | NEEDS-CHECK | -
+- L729 | I1339 | I1339 (CODE ON MAIN 87e0dca5 2026-11-12: Play with song row selected and nothing | NEEDS-CHECK | -
+- L730 | I1340 | I1340 MERGED fd3c67ae (2026-11-13; report agent-reports/I1340.md): AHI decode +  | NEEDS-CHECK | -
+- L60 | - | [PARTIAL 2026-11-27 opus agent afd45db1: commit 6530ff8ce on branch i1388l-mui ( | NEEDS-CHECK | -
+- L61 | - | I1388L-MUIGRID [MERGED 14a27575d 2026-11-27 878b, rows 1-5 by sonnet aef28413 (r | NEEDS-CHECK | -
+- L238 | I1542 | UPMCC-RESYNC resume when /private/tmp/claude-501/-Users-spot-Code-MusicPlayer/d4 | NEEDS-CHECK | -
+- L422 | I1484 | I1484 MERGED RIG UNVERIFIED batch-end rig 2026-11-22 (agent-reports/batch-end-ri | NEEDS-CHECK | -
+- L429 | I1469m | I1469m MERGED main 321b5766 2026-11-20 (contract test conflict kept both); 5 cou | NEEDS-CHECK | -
+- L433 | I1473m | I1473m MERGED main 63d2cd6d, BUILT + mui-canvas-geom PASS 2026-11-20, mui-grid g | NEEDS-CHECK | -
+- L435 | I1473g1 | I1473g1 MERGED main 35af4dad, BUILT + uim-grid-geom/dui-grid-coverflow/mui-grid/ | NEEDS-CHECK | -
+- L436 | I1473g2 | I1473g2 MERGED main b66ef68c, BUILT build/sdl + mui-grid-tiles/mui-grid/mui-canv | NEEDS-CHECK | -
+- L437 | I1473g4 | I1473g4 MERGED main (probe-x 60bdd260) 2026-11-20; agent: mui-grid/tiles/art/can | NEEDS-CHECK | -
+- L438 | I1473g5 | I1473g5 MERGED main ab9f26d0 (probe-x f536152d) 2026-11-20; agent: mui-grid-aga  | NEEDS-CHECK | -
+- L439 | I1473g6 | I1473g6 MERGED main 596d6765 (probe-x 4d3c739b) 2026-11-20; host + Amiga build c | NEEDS-CHECK | -
+- L440 | I1473g7 | I1473g7 MERGED main 7040130a (probe-x ace93cce) 2026-11-20; mui-grid-input + mui | NEEDS-CHECK | -
+- L441 | I1473g8 | I1473g8 MERGED main 123e18e7 (probe-x 10553221 + f842bef2) 2026-11-20; 15/15 aff | NEEDS-CHECK | -
+- L444 | I1473g8b2 | I1473g8b2 MERGED main 93cf4856 (probe-y 94d1bf83) 2026-11-20; 12/12 affected tes | NEEDS-CHECK | -
+- L445 | I1473g8b3 | I1473g8b3 MERGED main (probe-y 203981b3) 2026-11-20; 13/13 affected + mui-grid-a | NEEDS-CHECK | -
+- L446 | I1473g8b4 | I1473g8b4 MERGED main (probe-x ae39caa5) 2026-11-20; probe-x mui 195/195 + uim-f | NEEDS-CHECK | -
+- L448 | I1473g8b6 | I1473g8b6 MERGED main 4ea8d749 (probe-y 97286788) 2026-11-20; main host + Amiga  | NEEDS-CHECK | -
+- L457 | I1481c | I1481c MERGED 821345bf, BUILT 8ca99a88 + tests pass, rig 3 check open: top searc | NEEDS-CHECK | -
+- L472 | I1473h | I1473h-vamos MERGED 254f7c50, BUILT 8ca99a88 + text-ui vamos tests pass: AslBase | NEEDS-CHECK | -
+- L475 | I1480 | I1480 MERGED main 94fcae03 (98729e06), NOT BUILT; ctest mui-sidebar-row new; rig | NEEDS-CHECK | -
+- L476 | I1481 | I1481 Mac MERGED main bec30d78 (658134b1), NOT BUILT; tests uim-search-group + s | NEEDS-CHECK | -
+- L479 | I1454 | I1454 READ 2026-11-19 (agent-reports/I1454-mui-read.md): mui-cover-image red was | NEEDS-CHECK | -
+- L510 | I1466 | I1466 MERGED main f524d809 (c1f695e7) 2026-11-20; Amiga cross build + rig check  | NEEDS-CHECK | -
+- L562 | I1313d | I1313d MUI shows "Players Turned Off" (split from I1313c). Build it in plugins/u | NEEDS-CHECK | -
+- L565 | I1314a | I1314a (after I1314 part 1) Play-time row update: when a song plays and the play | NEEDS-CHECK | -
+- L572 | I1306b | I1306b RIG NOT CHECKED 2026-11-18 (empty library on rig; needs scan + Collection | NEEDS-CHECK | -
+- L573 | I1321 | I1321 Rig batch rerun 2026-11-12 run 1 (agent-reports/rig-batch-2026-11-12.md):  | NEEDS-CHECK | -
+- L588 | I1308e | I1308e MUI on Amiga: the sync offer window never opens on a fresh start (I1308 r | NEEDS-CHECK | -
+- L598 | I1337d | I1337d MUI at 800x600: sidebar Create button sits at y=620 (offscreen, cannot be | NEEDS-CHECK | -
+- L602 | I1345 | I1345 MERGED c256038f (2026-11-13): chips used MUI_AA_ROLE_TOGGLE (AACheck draws | NEEDS-CHECK | -
+- L618 | I1358 | I1358 MUI aga256 640x256 regression on main 2e4cd6f9: Sync popup opens, after 'N | NEEDS-CHECK | -
+- L619 | I1359 | I1359 Possible: Esc x2 while the MUI Sync popup is active ends Selecta (rig 7 20 | NEEDS-CHECK | -
+- L628 | I1370 | I1370 MERGED 2026-11-13 bdae61ad (7570d6c9; report agent-reports/I1370.md): rig  | NEEDS-CHECK | -
+- L629 | I1371 | I1371 (agent started 2026-11-13, Amiga slot, sonnet worktree, rig 8, report agen | NEEDS-CHECK | -
+- L642 | I1386t | I1386t MERGED main 2026-11-21 (ca0db09c), agent host test text-ui-layout-viz cas | NEEDS-CHECK | -
+- L643 | I1386m | I1386m MERGED RIG UNVERIFIED batch-end rig 2026-11-22 (agent-reports/batch-end-r | NEEDS-CHECK | -
+- L647 | I1389 | I1389 MERGED main 2026-11-21 (7a21bc93; text UI live PASS 2026-11-22: :OPEN hipp | NEEDS-CHECK | -
+- L680 | I1399d | I1399d (MUI + AGA, mui-matches-rich-ui) Make covers visible on Amiga: MUI Now Pl | NEEDS-CHECK | -
+- L715 | I1416c | I1416c (all platforms, after I1415 engine merge) file reads on song start and ga | NEEDS-CHECK | -
+- L720 | I1368 | I1368 MERGED 2026-11-13 (70d80bea + c636f02f; report agent-reports/I1368.md): se | NEEDS-CHECK | -
+- L721 | I1360 | I1360 MUI Command Palette: Esc does not close it while its string field is activ | NEEDS-CHECK | -
+- L722 | I1355 | I1355 MUI panel face paints over children past 64 holes (MUI_AA_PAINT_MAX_HOLES, | NEEDS-CHECK | -
+- L724 | I1347 | I1347 part merged a1e39ad2 (cherry-pick c486e517): configure-time check for the  | NEEDS-CHECK | -
+- L725 | I1348 | I1348 PART MERGED 77333bb4 (2026-11-13, report agent-reports/I1348.md): start-up | NEEDS-CHECK | -
+- L2970 | I285i | I285i AMIGA YOUTUBE HOST RELAY: host yt-dlp serves plain MP3/OGG over HTTP, AmiT | NEEDS-CHECK | -
+- L2998 | I285v | AMIGA16 FORMAT-TRUNCATION: plugins/ui/mui/mui_ui.c lines 2412, 3111, 3500, 3995, | NEEDS-CHECK | -
+- L3006 | - | LIST-FILTERS-D4F7c MUI 3.8 twin: show s->col_find on every collection page with  | NEEDS-CHECK | -
+- L3008 | - | LIST-FILTERS-D4F7e [CODED a1be15bb: MUI 4e37cc868, text 524aec483 + text_pages_f | NEEDS-CHECK | -
+
+## general
+- L62 | I1543 | I1543 Jams support (Johan via makerelease 2026-11-27, todo): shared listening se | OPEN | opus
+- L63 | I1544 | I1544 party playlists every guest can add to the queue of (Johan via makerelease | OPEN | opus
+- L284 | - | TICK-D4F7-B five more agents close open rows easy-to-hard (Johan 2026-11-27 "sen | OPEN | sonnet
+- L287 | - | BUILDBAR-FIX2 buildq-bars error "$.process.run(/usr/bin/python3) aborted: still  | OPEN | opus
+- L326 | - | BLINKMOFOBLINK jump mode (Johan 2026-11-25: "can we add an option to make it jum | OPEN | opus
+- L532 | I774j | I774j DEViLBOX side of the uade-tools import: Johan 2026-11-17 "tell the devilbo | OPEN | opus
+- L3011 | - | SMALLBUILD-D4F7 Johan 2026-11-27 "can we do smaller builds? most stuff should no | OPEN | opus
+- L128 | - | FOLLOWUP-SID-NTSC-8C4F 2026-11-30: SID NTSC clock handling (source: handoff thou | OPEN | sonnet
+- L129 | - | FOLLOWUP-SCROLLBAR-REVERT-PROOF-8C4F 2026-11-30: proof that the scrollbar revert | OPEN | opus
+- L511 | I1445 | I1445 Mirror push by another session (code-b5, 2026-11-17, handoff /Users/spot/C | OPEN | sonnet
+- L713 | I1416m | I1416m (all platforms) Measure first: debug build, library-wait guard in log mod | OPEN | sonnet
+- L16 | I285z2 | YOUTUBE SLOW START (Johan 2026-11-24 "long delay after i click play"): measured  | NEEDS-CHECK | -
+- L19 | I285n2 | I285n2 merge online YouTube row with its saved-file row (Johan 2026-11-24 "Merge | NEEDS-CHECK | -
+- L34 | I285o | I285o DESIGN written thoughts/shared/designs/2026-11-24-i285o-chapters-thumbs-ly | NEEDS-CHECK | -
+- L56 | I1540 | I1540-HANG YouTube single-click beach ball root cause (agent a2d247b5 report age | NEEDS-CHECK | -
+- L114 | - | LANES-DRAFT-8C4F 2026-11-30: Johan "voice lanes are still super broken check the | NEEDS-CHECK | -
+- L118 | - | LANES-STILL-DEAD-8C4F 2026-11-30: [Johan 2026-11-30 answer: "i see them in am mo | NEEDS-CHECK | -
+- L170 | - | MAC-ONLINE-SEARCH-LIVE 2026-11-30 (Johan test 3: "FAIL both"): Mixcloud and Jame | NEEDS-CHECK | -
+- L246 | - | YTTITLE-D4F7 YouTube rows show the URL id instead of the title all over Selecta  | NEEDS-CHECK | -
+- L247 | - | TOASTFLICK-D4F7 now-playing toast flickers a lot while a YouTube song plays (Joh | NEEDS-CHECK | -
+- L249 | - | SYNC-SPEED-D4F7 in-app AMP sync 20x slower than CLI (Johan 2026-11-27 "still fet | NEEDS-CHECK | -
+- L283 | - | TICK-D4F7 four agents close open rows easy-to-hard (Johan 2026-11-27 "send 4 age | NEEDS-CHECK | -
+- L301 | - | ACF5-PORT re-port persistent yt-dlp resolver (branch worktree-agent-acf5e2e8c1d5 | NEEDS-CHECK | -
+- L533 | I1443 | I1443 C64 demo songs list as Unknown artist/group (Johan 2026-11-17, verbatim: " | NEEDS-CHECK | -
+- L688 | I1415 | I1415 (all platforms, play feedback) Johan 2026-11-16 (verbatim): "can we add pr | NEEDS-CHECK | -
+- L2973 | I285k | I285k YOUTUBE PLAYLISTS [Johan chose scope 2026-11-24: URL import AND playlist h | NEEDS-CHECK | -
+- L2976 | I285p | I285p OTHER SITES VIA yt-dlp (Johan 2026-11-24 chose): SoundCloud, Bandcamp and  | NEEDS-CHECK | -
+- L133 | I1193b | DLNA-TIMEOUT-8C4F 2026-11-30: ctest dlna is not a hang and needs no LAN/NAS (all | NEEDS-CHECK | -
+- L290 | I1530 | PIFIND-878B Pi helper Find + install fixes (agent-reports/I1530-pi-live.md). [x] | NEEDS-CHECK | -
+- L356 | - | YT-RESOLVE-CACHE failed YouTube video resolve not cached: each open/seek reruns  | NEEDS-CHECK | -
+- L358 | - | a409871 (file names model) MERGED 1b97100c. i694b (web OPFS) CONDITIONAL: web pr | NEEDS-CHECK | -
+- L671 | - | DLNA-8C4F-BUILD resume when main combined build of fix/8c4f-dlna-tags-queue pass | NEEDS-CHECK | -
+- L714 | I1416a | I1416a MERGED e5ff4eeb (05b0e0e8) 2026-11-16, unbuilt on main: stream/station re | NEEDS-CHECK | -
+- L3003 | - | YT-SEEK-QUEUE-D4F7 (2026-11-27 opus agent ae0ff648 code-only, report agent-repor | NEEDS-CHECK | -
+
+## format gaps
+- L278 | - | AMIGA5-D4F7 Amiga build 4 failed 2026-11-27 (amiga4.rc=1): furnace C++ "exceptio | OPEN | opus
+- L361 | I285c | RUNNING 2026-11-23: ac9798236bd834051 I285c-ui (YouTube no results, build in hea | OPEN | sonnet
+- L367 | I1503 | I1503 PT3 spec check 2026-11-23: NO change. Open spec fetch (git.applefritter.co | OPEN | opus
+- L496 | I1465e | I1465e MERGED hippoplayer.se main af84836 2026-11-20, NOT PUSHED: server 97.75.8 | OPEN | sonnet
+- L699 | I1418b | I1418b AMP unreachable from Selecta (Johan 2026-11-27 Mac check 3: "could not re | OPEN | opus
+- L2991 | - | I1503H-C9-PRIO (Johan 2026-11-24: kplayer first for FLT4): on branch i1503h-c9 s | OPEN | opus
+- L389 | I1503 | I1503 PT3 mix 2026-11-23: branch worktree-agent-a788bc53535b2c4fd commit 8a92294 | OPEN | sonnet
+- L421 | I1487 | I1487 DEPLOYED 2026-11-21: nginx 1.30.7 active, hippoplayer.se main af84836 push | OPEN | sonnet
+- L525 | I774h | I774h uade-tools strings (songdb/sources/strings): full-text search over sample  | OPEN | opus
+- L2985 | - | I1503H-C4 PARTIAL (2026-11-24, 1cb61f3a headers: xmaplay060 + hippelcoso + sampl | OPEN | opus
+- L2986 | - | I1503H-C5 DBM0 WRAP + PS3M MIXER ADAPTER + P61A/PRETRACKER (2026-11-24 from C3): | OPEN | sonnet
+- L2992 | I1503 | Agents running 2026-11-24: a1c74fb6 build driver (result agent-reports/I1503A-bu | OPEN | sonnet
+- L3015 | - | AMIGA-XM-RIG-8C4F 2026-11-30: [STARTED 2026-11-30 sonnet agent a6bbf906] Amiga b | OPEN | sonnet
+- L134 | - | AMIGA-GO-8C4F 2026-11-30: Johan said go (AskUserQuestion): Amiga build (libvgm z | NEEDS-CHECK | -
+- L142 | I1560 | ROUND-8C4F-MAC 2026-11-29 (Johan "do the mac checks while it runs", "Quit it"):  | NEEDS-CHECK | -
+- L368 | I1503 | I1503 ZXTUNE AY FORMATS ON THE AMIGA (Johan 2026-11-24: "we use plugins for this | NEEDS-CHECK | -
+- L372 | - | I1503A ALL PLAYERS ON THE AMIGA (Johan 2026-11-24, RULES 4a): inventory thoughts | NEEDS-CHECK | -
+- L390 | I1503 | STANDING I1503 (Johan 2026-11-23: "keep an agent always running porting the miss | NEEDS-CHECK | -
+- L515 | I1223f | I1223f MERGED (Mac desktop): SUPPORT_GET command, Settings 'Support Files' row + | NEEDS-CHECK | -
+- L518 | I1223e | I1223e MERGED UNBUILT 2026-11-22 (agent-reports/I1223e-beepola-support.md): rp_c | NEEDS-CHECK | -
+- L530 | I774o | I774o uade-tools server rows R12-R15 on hippoplayer.se (design thoughts/shared/d | NEEDS-CHECK | -
+- L640 | I1383b | I1383b (merged 4be36146 2026-11-15; Johan Mac PASS 2026-11-15 "No player for PT3 | NEEDS-CHECK | -
+- L684 | I1400f | I1400f Johan 2026-11-15: "i searched jormas now and it was slow". Measured: modu | NEEDS-CHECK | -
+- L2981 | - | I1503H HIPPOPLAYER-68K NATIVE PLAYERS AS PLUGINS (Johan 2026-11-24 picked "Wrap  | NEEDS-CHECK | -
+- L138 | - | AMIGA-XMAPLAY060-MERGE 2026-11-30: merged a730bf3d5 to main 2026-11-30 (branch d | NEEDS-CHECK | -
+- L364 | I1503 | I1503 PT3 2026-11-23: ref render saved thoughts/spot/agent-reports/I1503-pt3-ref | NEEDS-CHECK | -
+- L2980 | - | a6c5de5f I1503A T3a zxtune Amiga port STARTED 2026-11-24 sonnet code-only, branc | NEEDS-CHECK | -
