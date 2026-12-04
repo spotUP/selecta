@@ -63,12 +63,13 @@ static void buf_rewind(void* ctx) { ((scrape_buf*)ctx)->len = 0; }
  * NP-SPINNER-8C4F (Johan, Mac build 11, 2026-12-04: "now playing in desktop mode shows a big spinner now"): the flag was global, so the
  * once-per-start album pass (scrape_step over every album still without a cover, MusicBrainz paced and retried) spun the big Now Playing
  * spinner over a coverless playing song for minutes, though none of those GETs was for it. The flag now carries WHOSE cover is on the wire:
- * g_target is the hash of the song key the running scrape works for (a song turn: dz_step / ds_step of one song), or of the last song turn's
- * song while the album pass fetches that song's album (g_turn_album), else 0; g_fetching is g_target while a GET runs, 0 otherwise.
- * sel_library_cover_fetching compares it with the asked song's key. One job thread runs every scrape GET, so plain atomic stores are enough.
+ * g_target is the hash of the song key the running scrape works for (a song turn: dz_step / ds_step of one song), else 0; g_target_album is
+ * the albums.id the album pass works on, else 0; g_fetching / g_fetching_album are those two while a GET runs, 0 otherwise.
+ * sel_library_cover_fetching matches the asked song's key or its album id (8C4F-REGRESS-12: the album pass may fetch the playing song's
+ * album before any song turn runs, and song turns never run with Demozoo off, so the album is compared at read time, not bound by a turn).
+ * One job thread writes all four; each is a separate relaxed atomic (a reader may see the pair one GET apart: one frame of spinner).
  * SELECTA_SCRAPE_HOLD_MS (test knob) keeps the flag up that long per GET. */
-static uint32_t g_target, g_fetching, g_turn_hash;
-static int64_t g_turn_album;
+static uint32_t g_target, g_fetching, g_target_album, g_fetching_album;
 
 /* FNV-1a of a song key, never 0 (0 means "no song"). */
 static uint32_t key_hash(const char* key) {
@@ -81,12 +82,14 @@ static uint32_t key_hash(const char* key) {
 /* The song whose cover the next GETs fetch: its key (NULL = none, an album of no shown song). */
 static void scrape_target(const char* key) {
     __atomic_store_n(&g_target, key != NULL && key[0] != '\0' ? key_hash(key) : 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_target_album, 0u, __ATOMIC_RELAXED);
 }
 
-int sel_library_cover_fetching(sel_library* lib, const char* ref) {
+int sel_library_cover_fetching(sel_library* lib, const char* ref, uint32_t album) {
     char key[SEL_SONG_KEY_MAX];
     uint32_t f;
 
+    if (lib != NULL && album != 0u && __atomic_load_n(&g_fetching_album, __ATOMIC_RELAXED) == album) return 1;
     if (lib == NULL || ref == NULL || (f = __atomic_load_n(&g_fetching, __ATOMIC_RELAXED)) == 0u || !sel_song_key_of(ref, key, sizeof key)) return 0;
     return f == key_hash(key);
 }
@@ -106,11 +109,13 @@ static int scrape_get(const char* url, scrape_buf* b, sel_scrape_stats* st) {
     b->len = 0;
     st->requests++;
     __atomic_store_n(&g_fetching, __atomic_load_n(&g_target, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
+    __atomic_store_n(&g_fetching_album, __atomic_load_n(&g_target_album, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
 #if !defined(__amigaos__) && !defined(AMIGA)
     if (getenv("SELECTA_SCRAPE_HOLD_MS") != NULL) usleep((useconds_t)atol(getenv("SELECTA_SCRAPE_HOLD_MS")) * 1000u);
 #endif
     e = sel_http_request_retry(&req, buf_sink, b, &res, 2u, buf_rewind, NULL);
     __atomic_store_n(&g_fetching, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_fetching_album, 0, __ATOMIC_RELAXED);
     if (e != SEL_HTTP_OK) return -1;
     if (res.status == 200 && b->len > 0) return 1;
     if (res.status == 200 || res.status == 404 || (res.status >= 400 && res.status < 500 && res.status != 429)) return 0;
@@ -311,8 +316,9 @@ static int scrape_step(sel_library* lib, int64_t* after, sel_scrape_stats* st) {
     id = art_request(lib, &op);
     if (id == 0) return 0;
     *after = id;
-    /* NP-SPINNER-8C4F: only the album of the last song turn's song spins that song's cover; every other album is no shown song's */
-    __atomic_store_n(&g_target, g_turn_album != 0 && id == g_turn_album ? g_turn_hash : 0u, __ATOMIC_RELAXED);
+    /* 8C4F-REGRESS-12: the album pass spins the cover of whichever playing song has this album (matched at read time) */
+    __atomic_store_n(&g_target, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_target_album, (uint32_t)id, __ATOMIC_RELAXED);
     n = (const char*)names;
     {
         char raw[400];
@@ -791,8 +797,6 @@ static int dz_step(sel_library* lib, const char* own, sel_scrape_stats* st) {
     op.op = SEL_ART_FIND;
     op.ref = own;
     alb = art_request(lib, &op);
-    g_turn_album = alb; /* NP-SPINNER-8C4F: the album pass spins this song's cover while it fetches this album (job thread only) */
-    g_turn_hash = key_hash(own);
     if (alb != 0 && dz_has(lib, alb, "cover", NULL, 0) > 0) { /* real art, or screenshots already cached */
         if (alb == id && dz_has(lib, id, "dz_more3", NULL, 0) <= 0 && csdb_cover(lib, key, id, st) >= 0) { /* I1454: a SID cover cached before the rotation gets the CSDb shots once the CSDb answer is in; dz_more2: old dz_more rows were written without one; dz_more3 (I1465f): dz_more2 rows were written before the GameBase64 still */
             dz_put(lib, id, "dz_more3", "1", 1);

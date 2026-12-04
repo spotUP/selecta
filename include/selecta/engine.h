@@ -459,8 +459,9 @@ typedef void (*sel_event_sink)(void* ctx, const sel_message* evt);
  * CLI, --exec) pumps through this until the running scan has answered; 0 when no scan runs. */
 int sel_engine_scan_busy(const sel_engine* e);
 /* I1459: 1 while the cover of song `ref` (the playing song's path) is being fetched over the network (library scraper); the desktop cover
- * spinner shows from fetch start to decode end. NP-SPINNER-8C4F: a fetch for any other song or album (the album pass) is 0. */
-int sel_engine_cover_fetching(const sel_engine* e, const char* ref);
+ * spinner shows from fetch start to decode end. NP-SPINNER-8C4F: a fetch for any other song or album (the album pass) is 0; the
+ * album pass fetching this song's own album is 1 (8C4F-REGRESS-12). UI/pump thread only (it fills the art id cache). */
+int sel_engine_cover_fetching(sel_engine* e, const char* ref);
 /* I1469: account log in / create account on a worker (the UI never waits on the network). post: 0 while one runs.
  * take: 1 once the result is in (ok, and the server's error text). user: the logged-in name, 0 when logged out.
  * wanted: 1 when no one is logged in: every vote needs a login, local songs too (8c4f). */

@@ -726,8 +726,9 @@ const char* sel_dz_pick(const char* js, const char* fam, const char** end);
 void sel_library_scrape_set_enabled(sel_library* lib, int on);
 void sel_library_scrape_kick(sel_library* lib);
 /* I1459: 1 while a cover scrape GET (MusicBrainz, Cover Art Archive, iTunes, Demozoo, DeepSID) for the cover of song `ref` (a path, URL or
- * song key) is on the wire; the cover spinner shows it. NP-SPINNER-8C4F: a GET for another song or another album is 0. */
-int sel_library_cover_fetching(sel_library* lib, const char* ref);
+ * song key) or for its album `album` (albums.id, 0 = unknown) is on the wire; the cover spinner shows it. NP-SPINNER-8C4F: a GET for
+ * another song or another album is 0. */
+int sel_library_cover_fetching(sel_library* lib, const char* ref, uint32_t album);
 int sel_library_scrape_poll(sel_library* lib);
 void sel_library_scrape_wait(sel_library* lib);
 void sel_library_scrape_stats(sel_library* lib, sel_scrape_stats* out);

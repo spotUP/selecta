@@ -6418,8 +6418,11 @@ int sel_engine_scan_busy(const sel_engine* e) {
     return e->scan_running || e->sync_running || e->search_running || search_queued(e); /* the scan and the sync share the one library task slot (I527) */
 }
 
-int sel_engine_cover_fetching(const sel_engine* e, const char* ref) {
-    return e != NULL && sel_library_cover_fetching(e->lib, ref);
+/* 8C4F-REGRESS-12: the song's album id comes from the I906d art cache (a miss queues the rd_art read and answers 0 until it lands), so
+ * an album-pass GET of the playing song's album spins it with no library call on the UI thread. Pump/UI thread only, like view_art_id. */
+static uint32_t view_art_id(void* ctx, const char* path);
+int sel_engine_cover_fetching(sel_engine* e, const char* ref) {
+    return e != NULL && ref != NULL && sel_library_cover_fetching(e->lib, ref, e->lib != NULL ? view_art_id(e, ref) : 0u);
 }
 
 static int scan_cancelled_cb(void* ctx) {
