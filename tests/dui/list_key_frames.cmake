@@ -42,6 +42,10 @@ if(NOT rc EQUAL 0)
   message(FATAL_ERROR "loading the fixture failed: ${err}")
 endif()
 set(ENV{SELECTA_SDL_TEST_LIVE} 1)
+# 8C4F-REGRESS-12: offline. With the network up the first launch on the fresh fixture db stores a real DeepSID list (ds_list, ~43 KB) about
+# 2 s in; that real library write repaints (correctly, IDLE-FRAMES2-8C4F), so the no-key baseline counted 3 frames that came from the network,
+# not from idle redraws. Measured: scrape on 3 frames after the cut, SELECTA_ART_SCRAPE=off 0.
+set(ENV{SELECTA_ART_SCRAPE} off)
 set(ENV{SELECTA_SOCKET} "${WORK}/dui-list-key-frames.sock")
 
 function(live tag timed)
