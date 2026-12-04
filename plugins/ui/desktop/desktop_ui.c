@@ -15915,10 +15915,27 @@ static int32_t side_chip_band_w(const desk* d) {
     return side_lib_header_rect(d).w - 2 * lpx(d, 12);
 }
 
-/* The rows the six chips take at the current sidebar width. The bitmap tier keeps its single label (6-row chips would be too small to read side by side, I669): one row. */
+static int32_t side_chip_pitch(const desk* d) {
+    return lpx(d, HOME_CHIP_H) + lpx(d, SIDE_CHIP_GAP);
+}
+
+/* I669: the single label with chevrons stands in for the chip rows on the bitmap tier (chips too small to read side by side) and when
+ * the wrapped rows would leave the library list under three List rows (a short window: 900x700 kept a 20 px list under five chip rows). */
+static int side_chip_label_mode(const desk* d) {
+    sel_gui_rect sb = region_rect(d, "sidebar"), h = side_lib_header_rect(d);
+    int32_t x, row, room;
+    if (desk_bitmap_text(d)) {
+        return 1;
+    }
+    side_chip_place(d, side_chip_band_w(d), SIDE_CHIPS - 1u, &x, &row);
+    room = sb.y + sb.h - (h.y + h.h) - lpx(d, HOME_CHIP_H + 8) - row * side_chip_pitch(d) - lpx(d, 36); /* less the chips and the tool row */
+    return row > 0 && room < 3 * lpx(d, 48);
+}
+
+/* The rows the chips take at the current sidebar width; the single label takes one. */
 static int32_t side_chip_rows(const desk* d) {
     int32_t x, row;
-    if (desk_bitmap_text(d)) {
+    if (side_chip_label_mode(d)) {
         return 1;
     }
     side_chip_place(d, side_chip_band_w(d), SIDE_CHIPS - 1u, &x, &row);
@@ -15927,12 +15944,9 @@ static int32_t side_chip_rows(const desk* d) {
 
 /* I678d: the second-level By You chip of Playlists takes a row of its own under the chips (desktop tiers; the label tier has no room). */
 static int side_chip_sub_row(const desk* d) {
-    return d->side_chip == 1u && !desk_bitmap_text(d);
+    return d->side_chip == 1u && !side_chip_label_mode(d);
 }
 
-static int32_t side_chip_pitch(const desk* d) {
-    return lpx(d, HOME_CHIP_H) + lpx(d, SIDE_CHIP_GAP);
-}
 
 static int32_t side_chips_h(const desk* d) {
     if (region_rect(d, "sidebar").w <= lpx(d, 120)) {
@@ -15951,7 +15965,7 @@ static sel_gui_rect side_chip_band(desk* d, int* overflow) {
     sel_gui_rect r = side_chips_rect(d);
     int32_t pad = lpx(d, 12), cv = lpx(d, HOME_CHIP_H), gap = lpx(d, 4);
     sel_gui_rect b = rect_of(r.x + pad, r.y, r.w - 2 * pad, r.h);
-    *overflow = desk_bitmap_text(d);
+    *overflow = side_chip_label_mode(d);
     if (*overflow) {
         b = rect_of(b.x + cv + gap, b.y, b.w - 2 * (cv + gap), b.h);
     }
@@ -15961,7 +15975,7 @@ static sel_gui_rect side_chip_band(desk* d, int* overflow) {
 /* I831: whether the left button of the label is the x; the shared rule (sel_uim_lfilter_left_clears) applies to the bitmap tier's label only.
  * I1221: the chip row has no x; the chip in force clears by a click on it again. */
 static int side_chip_left_clear(desk* d) {
-    return desk_bitmap_text(d) && sel_uim_lfilter_left_clears(d->side_chip);
+    return side_chip_label_mode(d) && sel_uim_lfilter_left_clears(d->side_chip);
 }
 
 static sel_gui_rect side_chip_chevron(desk* d, int right) {

@@ -51,9 +51,9 @@ function(check_canvas canvas)
   separate_arguments(xy_l UNIX_COMMAND "${xy}")
   list(GET xy_l 1 cy)
   if(cy GREATER 600)
-    # The chips now leave a 20 px list region (rows start at y 608, region ends 628) and alpha's row top is 752. A mouse notch
-    # scrolls 96 px (MODLAND-WHEEL-8C4F), which jumps past that window, so send a trackpad delta: 9.5 units of 16 px = 152 px
-    # puts alpha's centre at 624, inside the region. The pointer must be over the list for the wheel to reach it.
+    # Since SIDEBAR-TESTS-8C4F a short sidebar shows the single chip label instead of five wrapped chip rows, so the list keeps
+    # at least three rows. A trackpad delta (9.5 units of 16 px = 152 px; a mouse notch is 96 px, MODLAND-WHEEL-8C4F) brings a
+    # row below the region up; the list clamps at its end. The pointer must be over the list for the wheel to reach it.
     set(scroll "move 100 616\nwheel 0 -9.5\nwait 200\n")
     file(WRITE "${WORK}/idle.txt" "wait 100\n${scroll}")
     dui_run(idle_${canvas} ${common} --input "${WORK}/idle.txt")
