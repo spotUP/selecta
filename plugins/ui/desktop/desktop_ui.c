@@ -6241,6 +6241,7 @@ static void pls_reload(desk* d) {
  * is brf_ver); pls_briefs_follow takes it on a later turn, applies it when the page has not been rebuilt since, and redraws only then. */
 static void col_rebuild(desk* d);
 static void col_cover_refresh(desk* d);
+static uint32_t col_scroll_max(desk* d, sel_gui_rect mn);
 
 static void pls_briefs_want(desk* d) {
     size_t len = 0;
@@ -6482,8 +6483,14 @@ static void pls_reload_run(desk* d) {
     }
     col_rebuild(d);
     col_cover_refresh(d);
-    if (d->pls_scroll >= d->pls_vn) {
-        d->pls_scroll = 0u;
+    /* MODLAND-JUMP-8C4F: pls_scroll is a row SLOT over col_rows (drill rows, songs, shelves), not a song index: bounding it by pls_vn (0 on a
+     * drill level such as Modland's groups) sent every re-read of a scrolled list to the top. A re-read keeps the place; a shorter list clamps.
+     * A read the engine has not answered yet (pls_stale) holds no rows, so it leaves the place for the read that does. */
+    if (!d->pls_stale) {
+        uint32_t smax = col_scroll_max(d, panel_rect(d, "main"));
+        if (d->pls_scroll > smax) {
+            d->pls_scroll = smax;
+        }
     }
     if (d->col_ready && d->held_n > 0u) { /* I1290: the keys pressed while the page loaded act now, in order, on the rows that are here */
         uint32_t hk, hn = d->held_n;
