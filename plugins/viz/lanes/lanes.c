@@ -1,5 +1,5 @@
 /* Voice Lanes viz plugin (I1522-LOOK7, 8c4f; TV mockup tools/tv-mockup/index.html drawLanes): a piano roll, one lane
- * per voice (at most 12), each note a rounded block one pattern row long at its pitch, scrolling right to left across a
+ * per voice (at most 12), each note a rounded block of the mockup's row width at its pitch, scrolling right to left across a
  * "now" line at 30 percent of the width (25 in the small form). Left of it the history: the sounding note bright with a
  * glow, past notes dim. Right of it the notes still to come, from the replayer's lookahead (RP_VIZ_AHEAD, the frame's
  * ahead_* fields; tracker formats via libopenmpt); a replayer without one leaves the right side empty. Full form: lane
@@ -54,7 +54,7 @@ static int slot_ok(uint32_t seq) { return seq != 0u && vl_ring[seq & (VL_HIST - 
 static uint32_t render(const sel_viz_frame* f, sel_surface* s, const sel_viz_colors* c) {
     const sel_viz_pen* pen = s->pen;
     uint32_t v, n, k, i, prims = 0, rows;
-    int32_t W = (int32_t)s->w, H = (int32_t)s->h, full, top, bot, lh, x0, clip, nowx, ppb, rowpx, gap, pad, bh, rad, g;
+    int32_t W = (int32_t)s->w, H = (int32_t)s->h, full, top, bot, lh, x0, clip, nowx, ppb, blk, gap, pad, bh, rad, g;
     int32_t lo = 0xFFFF, hi = 0;
     uint32_t on_px, future, past, glow;
     vs_clear(s, c->background);
@@ -78,10 +78,13 @@ static uint32_t render(const sel_viz_frame* f, sel_surface* s, const sel_viz_col
     clip = full ? x0 + W * 300 / 1920 : 0;   /* the label column: no note starts left of it */
     nowx = W * (full ? 30 : 25) / 100;
     ppb = full ? W * 256 * 7 / 1500 : W * 256 * 9 / 2000; /* px per block, Q8: 56 px/row x 8 rows/s at 1920 (30 small) */
-    rowpx = rows > 0u ? (int32_t)((f->ahead_row_q8 * (uint32_t)ppb) >> 16) : ppb * 50 / 8 / 256;
+    /* Block width: the mockup's row (ppr 56 of 1920, 30 of 1064; its fake song plays 8 rows a second), never the
+     * song's own row. A song with short rows (speed 2 at 130 BPM: a row is 1.9 blocks, 5 px in a 616 px strip) drew
+     * every block, past and future, 3 px wide (8c4f, Johan build 12d: "the beat markers are just thin lines now"). */
+    blk = ppb * 50 / 8 / 256;
     gap = full ? W * 8 / 1920 : W * 5 / 1064;
     gap = gap < 1 ? 1 : gap;
-    rowpx = rowpx < gap + 2 ? gap + 2 : rowpx;
+    blk = blk < gap + 2 ? gap + 2 : blk;
     on_px = pen != NULL ? pen->text : c->primary;
     future = pen != NULL ? pen->mix(pen->ctx, c->background, c->primary, 218u) : c->primary; /* mockup: 0.85 alpha */
     past = pen != NULL ? pen->mix(pen->ctx, c->background, c->primary, 72u) : c->secondary;  /* mockup: 0.28 alpha */
@@ -118,7 +121,10 @@ static uint32_t render(const sel_viz_frame* f, sel_surface* s, const sel_viz_col
     rad = rad > bh / 2 ? bh / 2 : rad;
     g = full ? bh / 2 : 2;
     for (v = 0; v < n && lh > 2; v++) {
-        int32_t y0 = top + (int32_t)v * lh, start = -1, cur = 0, span = lh - 2 * pad - bh;
+        int32_t nx[VL_HIST + SEL_VIZ_AHEAD_ROWS], lit = -1;
+        uint16_t nn[VL_HIST + SEL_VIZ_AHEAD_ROWS];
+        uint32_t cnt = 0u, past_n, j;
+        int32_t y0 = top + (int32_t)v * lh, cur = 0, span = lh - 2 * pad - bh;
         span = span < 0 ? 0 : span;
         if (v > 0u) {
             vs_rect(s, x0, y0 - 1, W - 2 * x0, full ? 2 : 1, c->grid);
@@ -129,42 +135,22 @@ static uint32_t render(const sel_viz_frame* f, sel_surface* s, const sel_viz_col
             (void)snprintf(name, sizeof name, "Channel %u", (unsigned)(v + 1u));
             prims += pen->draw_text(pen->ctx, x0, y0 + (lh - pen->line_h) / 2, clip - x0 - gap, name, pen->muted, 0) > 0u;
         }
-        /* Past: oldest (i 0) to newest (i VL_HIST - 1); a note runs while its semitone holds and no new sample starts.
-         * Each note is a block one row long at its start, the width of a lookahead block (mockup drawLanes: every
-         * block is ppr - gap wide, past ones only dimmer). How long the sample sounded does not shorten it: a drum
-         * hit is silent after a block or two and drew as a 2 px sliver left of the now line while the same hit right
-         * of it was a full row (8c4f, Johan: "to the left of it they are thin lines"). Only the lane's next note
-         * starting inside the row ends a block sooner, so blocks never overlap. A missing slot (the UI skipped a
-         * block: the engine's triple buffer keeps only the newest frame) continues the running note instead of
-         * ending it and starting a second block mid-note. The pass at i == VL_HIST closes the run still sounding;
-         * inside its first row it is the "on" note: bright, glowing, across the now line. */
-        for (i = 0; i <= VL_HIST; i++) {
+        /* The lane's note starts, left to right. Past: oldest (i 0) to newest; a note runs while its semitone holds
+         * and no new sample starts. A missing slot (the UI skipped a block: the engine's triple buffer keeps only the
+         * newest frame) continues the running note instead of starting a second block mid-note. The note still
+         * sounding less than a block width after its start is the "on" one: bright, glowing, across the now line. */
+        for (i = 0; i < VL_HIST; i++) {
             uint32_t q = f->seq - (VL_HIST - 1u - i);
-            int ok = i < VL_HIST && slot_ok(q);
-            int32_t nt = ok ? vl_ring[q & (VL_HIST - 1u)].note[v] : (i < VL_HIST && start >= 0 ? cur : 0);
-            int on = ok && vl_ring[q & (VL_HIST - 1u)].on[v];
-            if (start >= 0 && (nt != cur || on)) {
-                int32_t xa = nowx - (int32_t)(((VL_HIST - 1u - (uint32_t)start) * (uint32_t)ppb) >> 8);
-                int32_t run = (int32_t)((((uint32_t)i - (uint32_t)start) * (uint32_t)ppb) >> 8);
-                int32_t y = y0 + pad + (hi - cur) * span / (hi - lo);
-                int lit = i == VL_HIST && nowx - xa < rowpx;
-                int32_t w = (nt != 0 && run < rowpx ? run : rowpx) - gap; /* cut short only by the next note */
-                w = w < 2 ? 2 : w;
-                if (xa >= clip && xa < W) {
-                    if (lit) {
-                        bar(s, xa - g < 0 ? 0 : xa - g, y - g, w + 2 * g - (xa - g < 0 ? g - xa : 0), bh + 2 * g, rad + g, glow);
-                        prims++;
-                    }
-                    bar(s, xa, y, xa + w > W ? W - xa : w, bh, rad, lit ? on_px : past);
-                    prims++;
-                }
-                start = -1;
+            int ok = slot_ok(q);
+            int32_t nt = ok ? vl_ring[q & (VL_HIST - 1u)].note[v] : cur;
+            if (nt != 0 && (nt != cur || (ok && vl_ring[q & (VL_HIST - 1u)].on[v]))) {
+                nx[cnt] = nowx - (int32_t)(((VL_HIST - 1u - i) * (uint32_t)ppb) >> 8);
+                nn[cnt++] = (uint16_t)nt;
             }
-            if (nt != 0 && start < 0) {
-                start = (int32_t)i;
-                cur = nt;
-            }
+            cur = nt;
         }
+        past_n = cnt;
+        lit = cur != 0 && cnt > 0u && nowx - nx[cnt - 1u] < blk ? (int32_t)cnt - 1 : -1;
         /* Future: the replayer's upcoming rows (RP_VIZ_AHEAD); row k starts (k + 1) * row - phase blocks from now. */
         for (k = 0; k < rows && v < SEL_VIZ_AHEAD_VOICES; k++) {
             int32_t nt = semitone(f->ahead_pitch_q8[k][v]);
@@ -173,10 +159,26 @@ static uint32_t render(const sel_viz_frame* f, sel_surface* s, const sel_viz_col
                 break;
             }
             if (nt != 0) {
-                int32_t w = rowpx - gap;
-                bar(s, xa, y0 + pad + (hi - nt) * span / (hi - lo), xa + w > W ? W - xa : w, bh, rad, future);
+                nx[cnt] = xa;
+                nn[cnt++] = (uint16_t)nt;
+            }
+        }
+        /* Every block is blk - gap wide (mockup drawLanes: ppr - gap, past ones only dimmer), whatever the song's row
+         * length or how long the sample sounded; only the lane's next note starting sooner cuts it, so blocks never
+         * overlap. */
+        for (j = 0; j < cnt; j++) {
+            int32_t xa = nx[j], w = (j + 1u < cnt && nx[j + 1u] - xa < blk ? nx[j + 1u] - xa : blk) - gap;
+            int32_t y = y0 + pad + (hi - (int32_t)nn[j]) * span / (hi - lo);
+            w = w < 2 ? 2 : w;
+            if (xa < clip || xa >= W) {
+                continue;
+            }
+            if ((int32_t)j == lit) {
+                bar(s, xa - g < 0 ? 0 : xa - g, y - g, w + 2 * g - (xa - g < 0 ? g - xa : 0), bh + 2 * g, rad + g, glow);
                 prims++;
             }
+            bar(s, xa, y, xa + w > W ? W - xa : w, bh, rad, (int32_t)j == lit ? on_px : j < past_n ? past : future);
+            prims++;
         }
     }
     vs_rect(s, nowx - 1, top, 2, H - top - bot, pen != NULL ? pen->mix(pen->ctx, c->background, pen->text, 140u) : c->accent);
