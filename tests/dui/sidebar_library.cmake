@@ -75,7 +75,7 @@ endif()
 dui_run(n1 ${common} --canvas 899x700 --input "${WORK}/idle.txt")
 sl_parse(n1 "${n1}")
 expect_eq("narrow rows (I972b: the sidebar runs full height from the window top, so the viewport holds the sixth row)" "${n1_rows}" "6")
-sl_centre(c2 "${n1}" 4)
+sl_centre(c2 "${n1}" 3) # alpha, the row step 2 opened: the Recents order checked in step 11 starts with it
 file(WRITE "${WORK}/click2.txt" "click ${c2}\nwait 100\n")
 dui_run(n2 ${common} --canvas 899x700 --input "${WORK}/click2.txt")
 sl_parse(n2 "${n2}")

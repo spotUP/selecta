@@ -17752,10 +17752,12 @@ static unsigned hover_region_mask(const desk* d, sel_gui_rect box) {
         if (rect_inside(box, panel)) {
             static const char* const names[] = { "sidebar", "main", "detail", "player" };
             static const int ids[] = { HR_SIDEBAR, HR_MAIN, HR_DETAIL, HR_PLAYER };
+            int32_t ring = d->shadow_ready ? (int32_t)d->shadow.radius : 0; /* the shadow ring lies outside the panel */
+            sel_gui_rect under = rect_of(panel.x - ring, panel.y - ring, panel.w + 2 * ring, panel.h + 2 * ring);
             unsigned m = 0u;
             size_t k;
             for (k = 0; k < sizeof ids / sizeof ids[0]; k++) {
-                if (sel_gui_rect_intersects(panel, region_rect(d, names[k]))) {
+                if (sel_gui_rect_intersects(under, region_rect(d, names[k]))) {
                     m |= 1u << ids[k];
                 }
             }
@@ -17773,6 +17775,9 @@ static void hover_paint_region(desk* d, int region) {
     } else if (region == HR_DETAIL) { /* the Now Playing panel: the like heart */
         draw_nowplaying(d);
     } else if (region == HR_PLAYER) { /* the transport buttons are draw_button boxes too */
+        if (d->sm_open) { /* I655: a song menu over the bar shades its cover and title block too, so that block is repainted under it */
+            draw_player_left(d);
+        }
         draw_transport(d);
     } else if (region == HR_MAIN && !d->home) {
         draw_home(d);
