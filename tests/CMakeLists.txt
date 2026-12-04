@@ -1444,6 +1444,8 @@ if(NOT SEL_AMIGA)
   add_executable(boingcast_test engine/boingcast_test.c ../plugins/shared/boingcast/boingcast.c)
   target_include_directories(boingcast_test PRIVATE ${PROJECT_SOURCE_DIR}/plugins/shared/boingcast)
   add_test(NAME boingcast-parse COMMAND boingcast_test)
+  add_test(NAME boingcast-output-verb COMMAND pcm_route_test verb)
+  set_tests_properties(boingcast-output-verb PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "pcm_route: ok")
   set_tests_properties(arexx-dispatch-reach arexx-dispatch-rc arexx-port-names arexx-batch arexx-hook arexx-scripts arexx-message-line arexx-queue-argnames PROPERTIES TIMEOUT 60 LABELS engine
                        PASS_REGULAR_EXPRESSION "arexx_test [a-z]+ ok")
   # M4-AX-2-1: the commands.def build check accepts the real table and rejects a row without a label and one whose

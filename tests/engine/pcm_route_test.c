@@ -219,6 +219,13 @@ int main(int argc, char** argv) {
         CHECK(g_switches == 1u);
         CHECK(strcmp(g_switch_id, "paula14") == 0);
         CHECK(strcmp(sel_engine_state(eng)->output, "paula14") == 0);
+    } else if (strcmp(mode, "verb") == 0) { /* BOINGCAST-AMIGA: the OUTPUT verb swaps the open output at runtime */
+        play(dir, "b.vox", "paula,ahi", 1);
+        CHECK(g_switches == 0u);
+        run("OUTPUT ahi");
+        CHECK(g_switches == 1u && strcmp(g_switch_id, "ahi") == 0 && strcmp(sel_engine_state(eng)->output, "ahi") == 0);
+        run("OUTPUT ahi"); /* same id: no second swap */
+        CHECK(g_switches == 1u);
     } else {
         play(dir, "b.vox", "paula,ahi", 1);
         CHECK(sel_engine_routed_direct(eng) == 1u); /* sentinel: the voice song really went to the sink */

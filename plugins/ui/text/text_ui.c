@@ -65,7 +65,7 @@ enum { TUI_INFO_NONE = 0, TUI_INFO_NOWPLAYING = 1, TUI_INFO_SONGINFO = 2 };
 #define TUI_PGV_MAX 64u /* I1388L: Collection page lines a Grid or Cover Flow draw holds */
 
 /* Menu items (I1190): the song menu in sel_uim_song_menu_label order, the playlist menu, and the playlist picker. */
-enum { MN_PLAY, MN_NEXT, MN_QUEUE, MN_ADDPL, MN_REMOVE, MN_RENAME, MN_DELETE, MN_NEWFOLDER, MN_NEWPL, MN_PLPICK, MN_SRCPICK, MN_QUIT, MN_LOGOUT, MN_LINK, MN_UNLINK, MN_SAVE, MN_RATE, MN_RATEPICK, MN_STREAMPICK, MN_STREAMSTOP };
+enum { MN_PLAY, MN_NEXT, MN_QUEUE, MN_ADDPL, MN_REMOVE, MN_RENAME, MN_DELETE, MN_NEWFOLDER, MN_NEWPL, MN_PLPICK, MN_SRCPICK, MN_QUIT, MN_LOGOUT, MN_LINK, MN_UNLINK, MN_SAVE, MN_RATE, MN_RATEPICK, MN_STREAMPICK, MN_STREAMSTOP, MN_STREAMAHI };
 
 typedef struct tui {
     sel_engine* engine;
@@ -1631,7 +1631,7 @@ static void tui_menu_playlists(tui* u) {
 }
 
 /* BOINGCAST-AMIGA: the Stream to picker (key B): BoingCast receivers as a menu, plus Stop. Needs the AHI output. */
-static void tui_menu_stream(tui* u) {
+static void tui_menu_stream(tui* u, int ahi_ready) {
     bc_receivers r;
     bc_status st;
     unsigned i;
@@ -1639,13 +1639,16 @@ static void tui_menu_stream(tui* u) {
         snprintf(u->cmd.status, sizeof u->cmd.status, "BoingCast is not running");
         return;
     }
-    if (!bc_output_ok(sel_engine_state(u->engine)->output)) {
-        snprintf(u->cmd.status, sizeof u->cmd.status, "Streaming needs AHI output");
-        return;
-    }
     u->mn_n = 0;
     u->mn_cur = 0;
     u->mn_key[0] = '\0';
+    if (!ahi_ready && !bc_output_ok(sel_engine_state(u->engine)->output)) { /* offer the OUTPUT verb swap, then the receivers */
+        snprintf(u->mn_title, sizeof u->mn_title, "Streaming needs AHI output");
+        tui_menu_add(u, MN_STREAMAHI, "Switch to AHI and stream", 0);
+        u->mn_opens++;
+        u->overlay = 4;
+        return;
+    }
     if (bc_get_status(&st) && st.state == BC_STREAMING) {
         snprintf(u->mn_title, sizeof u->mn_title, "Stream to (streaming: %s)", st.receiver);
         tui_menu_add(u, MN_STREAMSTOP, "Stop Streaming", 0);
@@ -1860,6 +1863,11 @@ static void tui_menu_pick(tui* u) {
         return;
     }
     u->overlay = 0;
+    if (act == (uint32_t)MN_STREAMAHI) {
+        tui_send(u, "OUTPUT ahi");
+        tui_menu_stream(u, 1);
+        return;
+    }
     if (act == (uint32_t)MN_STREAMSTOP) {
         u->bc_on = !bc_stop() && u->bc_on;
         snprintf(u->cmd.status, sizeof u->cmd.status, u->bc_on ? "Stop failed" : "Streaming stopped");
@@ -1999,7 +2007,7 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
         u->lib_mode_on = 0;
         tui_send(u, "VIEW_SOURCE home");
     } else if (strcmp(name, "stream") == 0) {
-        tui_menu_stream(u);
+        tui_menu_stream(u, 0);
     } else if (strcmp(name, "sources") == 0) { /* I1442b: pick a source, then drill Formats / Artists / Platforms */
         u->lib_screen = 0;
         u->lib_mode_on = 0;

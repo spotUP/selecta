@@ -11,7 +11,7 @@ BoingCast (Apache-2.0) is an AHI audio mode plus a commodity that streams AHI ou
 - Test: `tests/engine/boingcast_test.c`, ctest `boingcast-parse`.
 
 ## Limits
-- No auto-switch to AHI: the engine has no UI-callable output switch (`shell_switch_output` is engine-driven). If the open output is not `ahi` (Paula, paula14, Paula-direct native players) the UI says "Streaming needs AHI output". The user picks the BoingCast AHI mode in Settings first. An engine verb for it is a follow-up.
+- Output switch: the existing engine verb `OUTPUT <id>` (commands.def "Select Output") now swaps the open output at runtime through the app's output-switch callback (`switch_output`, the path I532 uses for PCM songs); a failed swap reports `output_switch_failed` and keeps the old output. When the open output is not `ahi`, MUI (requester) and text UI (menu) offer "Switch to AHI and stream": send `OUTPUT ahi`, then continue to the receiver list and CONNECT. The song keeps playing at its engine position; the device is closed and reopened, so a short stretch of audio is dropped. A Paula-direct (voice sink) song stays on Paula until the next song, so it is not streamed. The swap is applied on the engine's next pump, so CONNECT may precede it by one pump. Test: ctest `boingcast-output-verb` (pcm_route_test verb).
 - The menu entry is decided when the menu is built; starting BoingCast later needs a UI restart (text UI checks at key press).
 - Sends block the UI task until BoingCast replies; a hung BoingCast freezes the UI.
 - The STATUS and LIST reply formats are not verified against a running BoingCast (README only): the parser takes one receiver per LIST line and a leading state word (idle, connecting, streaming, error) for STATUS. Check on the rig with BoingCast installed.

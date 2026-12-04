@@ -4619,9 +4619,17 @@ static void mui_stream_ask(mui_state* s) {
         mui_requester("BoingCast is not running");
         return;
     }
-    if (!bc_output_ok(sel_engine_state(s->engine)->output)) {
-        mui_requester("Streaming needs AHI output");
-        return;
+    if (!bc_output_ok(sel_engine_state(s->engine)->output)) { /* offer the OUTPUT verb swap (the engine applies it on its next pump) */
+        struct EasyStruct sw;
+        char l0[160];
+        sw.es_StructSize = sizeof sw;
+        sw.es_Flags = 0;
+        sw.es_Title = (UBYTE*)"Selecta";
+        sw.es_TextFormat = (UBYTE*)"%s";
+        sw.es_GadgetFormat = (UBYTE*)"Switch to AHI and stream|Cancel";
+        if (EasyRequest(NULL, &sw, NULL, (ULONG)mui_l1(l0, sizeof l0, "Streaming needs AHI output")) != 1 || !mui_engine_line(s, "OUTPUT ahi")) {
+            return;
+        }
     }
     if (!bc_list(&r)) {
         mui_requester("BoingCast found no receivers");
