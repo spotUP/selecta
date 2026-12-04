@@ -5,7 +5,7 @@
 # Dump lines: `plcols_calls <n>` (the splitter sentinel) and `plsongcols <i> row_w= cols=<x>:<w>,... title_tw= title_elided=` per drawn row,
 # columns lead, title, artist, album, tail (x relative to the row).
 # Asserts, at 1280x800 and 900x700: the splitter ran (calls > 0), the album and tail columns are absent (width 0), the artist column ends exactly at
-# the row edge, the title is at least 0.6 of (row - lead), and a title that fits its column is not elided.
+# the row edge or, with ratings, at the Rating column (` rate=<x>:<w>` ends the line), the title is at least 0.6 of (row - lead), and a title that fits its column is not elided.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
@@ -42,7 +42,7 @@ dui_run(seed --ui desktop --backend mem --view home --clock fixed --stats --db "
 
 function(check_canvas canvas)
   set(common --ui desktop --backend mem --view home --clock fixed --stats --db "${db}" --canvas ${canvas})
-  # I1372: at 900x700 the Library chips wrap to five rows and "alpha" sits below the sidebar region (y 636, region ends 628, above the
+  # I1372: at 900x700 the Library chips wrap and "alpha" sits below the sidebar region (above the
   # player bar), so it is reachable by scrolling only. When the idle row is below the region, a wheel over the list brings it up.
   set(scroll "")
   file(WRITE "${WORK}/idle.txt" "wait 100\n")
@@ -51,7 +51,10 @@ function(check_canvas canvas)
   separate_arguments(xy_l UNIX_COMMAND "${xy}")
   list(GET xy_l 1 cy)
   if(cy GREATER 600)
-    set(scroll "move 100 560\nwheel 0 -1\nwait 200\n") # one notch is 96 px (MODLAND-WHEEL-8C4F), the six 16 px notches this sent before
+    # The chips now leave a 20 px list region (rows start at y 608, region ends 628) and alpha's row top is 752. A mouse notch
+    # scrolls 96 px (MODLAND-WHEEL-8C4F), which jumps past that window, so send a trackpad delta: 9.5 units of 16 px = 152 px
+    # puts alpha's centre at 624, inside the region. The pointer must be over the list for the wheel to reach it.
+    set(scroll "move 100 616\nwheel 0 -9.5\nwait 200\n")
     file(WRITE "${WORK}/idle.txt" "wait 100\n${scroll}")
     dui_run(idle_${canvas} ${common} --input "${WORK}/idle.txt")
     side_row(xy "${idle_${canvas}}" "alpha")
@@ -91,11 +94,20 @@ function(check_canvas canvas)
     if(NOT alb_w EQUAL 0 OR NOT tail_w EQUAL 0)
       message(FATAL_ERROR "${canvas}: the empty album/tail columns are not absent (album ${alb_w}, tail ${tail_w}): ${l}")
     endif()
-    math(EXPR art_end "${art_x} + ${art_w}")
-    if(NOT art_end EQUAL row_w)
-      message(FATAL_ERROR "${canvas}: the last column ends at ${art_end}, the row at ${row_w}: ${l}")
+    # I1388L: a collection with ratings ends its text at the Rating column (2afda1d0c keeps that left of the hover icons);
+    # without one the text runs to the row edge.
+    if(NOT "${l}" MATCHES " rate=([0-9-]+):([0-9-]+)$")
+      message(FATAL_ERROR "${canvas}: no rate column in ${l}")
     endif()
-    math(EXPR need "(${row_w} - ${lead_w}) * 6 / 10")
+    set(text_end ${row_w})
+    if(CMAKE_MATCH_2 GREATER 0)
+      set(text_end ${CMAKE_MATCH_1})
+    endif()
+    math(EXPR art_end "${art_x} + ${art_w}")
+    if(NOT art_end EQUAL text_end)
+      message(FATAL_ERROR "${canvas}: the last column ends at ${art_end}, the text room at ${text_end} (row ${row_w}): ${l}")
+    endif()
+    math(EXPR need "(${text_end} - ${lead_w}) * 6 / 10")
     if(title_w LESS need)
       message(FATAL_ERROR "${canvas}: title column ${title_w} < 60 percent (${need}) of the room: ${l}")
     endif()

@@ -11895,8 +11895,9 @@ static const char* library_dump_build(desk* d) {
             const sel_gui_atlas* at = desk_font(d, 0, 14);
             int32_t cx[PLS_C_N], cw[PLS_C_N], ttw = at != NULL ? sel_gui_text_width(at, d->pls_title[real], strlen(d->pls_title[real])) : 0;
             pls_cols(d, r.w, cx, cw);
-            o = dump_put(d, o, "plsongcols %u row_w=%d cols=%d:%d,%d:%d,%d:%d,%d:%d,%d:%d title_tw=%d title_elided=%d\n", (unsigned)j, (int)r.w, (int)cx[0], (int)cw[0], (int)cx[1],
-                         (int)cw[1], (int)cx[2], (int)cw[2], (int)cx[3], (int)cw[3], (int)cx[4], (int)cw[4], (int)ttw, ttw > cw[PLS_C_TITLE]);
+            o = dump_put(d, o, "plsongcols %u row_w=%d cols=%d:%d,%d:%d,%d:%d,%d:%d,%d:%d title_tw=%d title_elided=%d rate=%d:%d\n", (unsigned)j, (int)r.w, (int)cx[0], (int)cw[0], (int)cx[1],
+                         (int)cw[1], (int)cx[2], (int)cw[2], (int)cx[3], (int)cw[3], (int)cx[4], (int)cw[4], (int)ttw, ttw > cw[PLS_C_TITLE],
+                         (int)cx[PLS_C_RATE], (int)cw[PLS_C_RATE]); /* I1388L: the text columns end where the rating starts */
         }
         for (j = 0; j < d->rate_n && o + 700u < sizeof d->library_dump; j++) { /* MAC-RATING-DARK: the list rating marks drawn last frame and the clicks they took */
             o = dump_put(d, o, "raterow %u %d %d %d %d stars=%u key=%s\n", (unsigned)j, (int)d->rate_rows[j].r[0].x, (int)d->rate_rows[j].r[0].y,
