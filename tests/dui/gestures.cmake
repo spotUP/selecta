@@ -79,4 +79,7 @@ if(rem EQUAL 0)
   message(FATAL_ERROR "scroll ${px} is a row multiple")
 endif()
 gesture_run(wheel_up songs 40 "wheel 0 -3\nwheel 0 1\n")
-expect("${wheel_up}" scroll_px 32)
+expect("${wheel_up}" scroll_px 192)
+# MODLAND-WHEEL-8C4F: a whole mouse notch scrolls three rows (96 px), as Spotify on the Mac; fractions stay trackpad pixels (above).
+gesture_run(wheel_notch songs 40 "wheel 0 -1\n")
+expect("${wheel_notch}" scroll_px 96)

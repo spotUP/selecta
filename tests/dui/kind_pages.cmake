@@ -312,11 +312,9 @@ if(NOT ks_mh EQUAL 0)
 endif()
 
 # I1421: a shelf scrolled past the top by its heading slot still draws (its cards sit in the slots below): the Albums heading is slot 6 (5 Popular rows
-# and Show more), 7 notches put it at slot -1. `kindshelfdraw n=` counts the shelves the last frame drew; before the fix it was 0.
-set(wheels7 "")
-foreach(n RANGE 1 7)
-  string(APPEND wheels7 "wheel 0 -200\nwait 30\n")
-endforeach()
+# and Show more), 7 slots put it at slot -1. `kindshelfdraw n=` counts the shelves the last frame drew; before the fix it was 0.
+# MODLAND-WHEEL-8C4F: two notches are 6 slots (3 rows a notch), then 24 + 8 trackpad pixels make the seventh 32 px slot.
+set(wheels7 "wheel 0 -2\nwait 30\nwheel 0 -1.5\nwait 30\nwheel 0 -0.5\nwait 30\n")
 open_run(ks4 ks4 5 "Chris Huelsbeck" "resize 1280 520\nwait 200\nmove 640 400\n${wheels7}")
 if(NOT "${ks4}" MATCHES "kindscroll scroll=7 max=[0-9]+ .*kindshelfdraw n=([0-9]+)\n")
   message(FATAL_ERROR "I1421: no scroll=7 / kindshelfdraw lines:\n${ks4}")

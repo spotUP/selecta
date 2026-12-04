@@ -51,7 +51,7 @@ function(check_canvas canvas)
   separate_arguments(xy_l UNIX_COMMAND "${xy}")
   list(GET xy_l 1 cy)
   if(cy GREATER 600)
-    set(scroll "move 100 560\nwheel 0 -1\nwheel 0 -1\nwheel 0 -1\nwheel 0 -1\nwheel 0 -1\nwheel 0 -1\nwait 200\n")
+    set(scroll "move 100 560\nwheel 0 -1\nwait 200\n") # one notch is 96 px (MODLAND-WHEEL-8C4F), the six 16 px notches this sent before
     file(WRITE "${WORK}/idle.txt" "wait 100\n${scroll}")
     dui_run(idle_${canvas} ${common} --input "${WORK}/idle.txt")
     side_row(xy "${idle_${canvas}}" "alpha")
