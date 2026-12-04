@@ -80,3 +80,23 @@ math(EXPR grew "${CMAKE_MATCH_1} - ${q0}")
 if(NOT grew EQUAL 1 OR queued MATCHES "song=[^\n]*banana.mod")
   message(FATAL_ERROR "the add-to-queue icon must grow the queue by 1 without playing (grew ${grew}):\n${queued}")
 endif()
+
+# I1542: the like icon (k 1) rates the hovered song 5 stars without playing it (RATE 5 <key>, the song menu's Rate step at 5): the
+# icon click is counted, the "Rated 5 stars" toast shows, the queue does not grow and the song does not start. banana.mod is a local
+# song, so no login is asked (login_opens stays 0).
+if(NOT "${hov}" MATCHES "rowact 1 (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+)\n")
+  message(FATAL_ERROR "the hovered Search row shows no like icon (no rowact 1 line):\n${hov}")
+endif()
+math(EXPR lx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
+math(EXPR ly "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+sd_run(liked "${typed}move ${x} ${y}\nwait 5\nmove ${lx} ${ly}\nwait 5\nclick ${lx} ${ly}\nwait 20\n")
+if(NOT "${liked}" MATCHES "rowacts drawn=[0-9]+ clicks=([0-9]+)\n" OR NOT CMAKE_MATCH_1 EQUAL 1)
+  message(FATAL_ERROR "the like icon click was not taken (rowacts clicks=${CMAKE_MATCH_1}):\n${liked}")
+endif()
+if(NOT "${liked}" MATCHES "toast_text Rated 5 stars")
+  message(FATAL_ERROR "the like icon must rate the song 5 stars (no 'Rated 5 stars' toast):\n${liked}")
+endif()
+if(NOT "${liked}" MATCHES "playlist_entries=([0-9]+)" OR NOT CMAKE_MATCH_1 EQUAL q0 OR liked MATCHES "song=[^\n]*banana.mod"
+   OR liked MATCHES "login_opens=[1-9]")
+  message(FATAL_ERROR "the like icon must not queue, play or ask for a login:\n${liked}")
+endif()
