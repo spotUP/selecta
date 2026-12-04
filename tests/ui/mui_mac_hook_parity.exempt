@@ -80,6 +80,7 @@ sel_engine_lib_site desktop direct engine read on the Playlists page; MUI reads 
 sel_engine_library_items_busy desktop sidebar lazy library fetch; MUI sidebar reads the view rows
 sel_engine_library_items_post desktop sidebar lazy library fetch
 sel_engine_library_items_take desktop sidebar lazy library fetch
+sel_engine_library_items_ready desktop sidebar skips identical repaints after the posted read answers
 sel_engine_song_briefs_busy desktop direct briefs read; MUI posts through sel_uim_briefs_post and takes with sel_engine_song_briefs_take
 sel_engine_song_briefs_post desktop direct briefs read; MUI posts through sel_uim_briefs_post
 sel_uim_search_group_shown MUI search chip groups twin open, row I1456
