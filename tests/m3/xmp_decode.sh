@@ -20,6 +20,11 @@ awk -v g="$got" -v w=$want_frames 'BEGIN { d = g - w; if (d < 0) d = -d; exit !(
     fail "$2: rendered_frames=$got, want $want_frames +-1%"
 e=$(od -An -v -t d2 -j 44 fd_xmp.wav | tr -s " " "\n" | awk '$1 != "" { s += $1 * $1 } END { printf "%d", s }')
 [ "$e" -gt 1000000 ] || fail "$2: silent output (energy $e)"
+# 8c4f: Voice Lanes feed (RP_VIZ_NOTES): the 4 channels and sounding notes, else the TV lanes stay empty.
+out=$("$cli" render "$2" --output null --seconds 4 --viz-dump fd_xmp.viz 2>/dev/null) || fail "viz render failed: $2"
+[ "$(field "$out" viz_voices)" = 4 ] || fail "lanes: viz_voices=$(field "$out" viz_voices), want 4"
+[ "$(field "$out" viz_dots)" -gt 0 ] || fail "lanes: viz_dots=$(field "$out" viz_dots), want > 0"
+rm -f fd_xmp.viz
 fm=$("$cli" plugins --formats xmp 2>&1) || fail "plugins --formats xmp: $fm"
 for id in liq mgt musx coc fuchs; do
     printf '%s\n' "$fm" | grep -q "^player $id\$" || fail "format $id not listed: $fm"
