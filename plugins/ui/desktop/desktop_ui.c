@@ -6076,7 +6076,7 @@ static int queue_pointer(desk* d, const sel_gui_input* ev) {
         }
     }
     if (queue_tiles_on(d)) {
-        return 0; /* the tiles have no row buttons; the chooser and the flow took their clicks above */
+        return song_tile_click(d, ev); /* the tiles have no row buttons; the chooser and the flow arrows took their clicks above */
     }
     row = queue_row_at(d, mn, ev->x, ev->y);
     if (row < 0) {
@@ -7536,6 +7536,9 @@ static int flow_nav_click(desk* d, int32_t x, int32_t y);
 
 /* I1388L-VIEW: the collection's songs, in the shown order, as Grid or Cover Flow tiles through the Library renderers. */
 static sel_view_row song_tiles[SEL_VIEW_WINDOW_MAX]; /* off the stack; the draw runs on the UI thread only */
+static uint32_t q_tile_at[SEL_VIEW_WINDOW_MAX];       /* I1541b: the queue index each Queue tile shows */
+static sel_gui_rect grid_tile_r[SEL_VIEW_WINDOW_MAX]; /* I1541b: the rect each row of the last Grid was drawn at (w 0: not drawn) */
+static uint32_t grid_tile_n;
 
 /* The first n song_tiles as the Grid or Cover Flow of d->col_view, the selected tile d->col_cur (collections and the Queue). */
 static void draw_song_tiles(desk* d, sel_gui_rect mn, int32_t y0, uint32_t n) {
@@ -7592,6 +7595,7 @@ static void draw_queue_tiles(desk* d, sel_gui_rect mn) {
         song_tiles[n].id = n;
         song_tiles[n].key = song_tiles[n].art_ref = st->queue_text + st->queue[i].path_offset;
         song_tiles[n].text = names[n];
+        q_tile_at[n] = i;
         n++;
     }
     d->q_tile_n = n;
@@ -7632,14 +7636,56 @@ static int view_style_click(desk* d, sel_gui_rect mn, int32_t x, int32_t y, sel_
     if (d->col_view == 2u && flow_nav_click(d, x, y)) {
         return 1;
     }
+    return 0;
+}
+
+/* I1541b: the song tile under (x, y) in the Grid or Cover Flow drawn last (the rects and covers the draw recorded), -1 for none. */
+static int32_t song_tile_at(desk* d, int32_t x, int32_t y) {
+    uint32_t i;
     if (d->col_view == 2u) {
-        int32_t g = sel_uim_flow_hit(d->flow_cv, d->flow_rec_n, x, y, 0);
-        if (g >= 0 && (uint32_t)g != d->col_cur) {
-            col_tile_go(d, (uint32_t)g);
-            return 1;
+        return sel_uim_flow_hit(d->flow_cv, d->flow_rec_n, x, y, 0);
+    }
+    for (i = 0; i < grid_tile_n; i++) {
+        if (in_rect(grid_tile_r[i], x, y)) {
+            return (int32_t)i;
         }
     }
-    return 0;
+    return -1;
+}
+
+static int pls_play_pos(desk* d, uint32_t pos);
+
+/* I1541b: plays tile g of the page showing tiles, the path Enter and a double click share: the Queue entry it shows, or the
+ * collection's song at display position g (the tiles are the shown order). */
+static int song_tile_play(desk* d, uint32_t g) {
+    const sel_state* st = sel_engine_state(d->engine);
+    if (g >= song_tile_n(d)) {
+        return 0;
+    }
+    if (queue_tiles_on(d)) {
+        d->row_plays++;
+        return desk_play_context(d, (uint32_t)SEL_UIM_LIST_QUEUE, 0u, st->queue_version, q_tile_at[g], "");
+    }
+    return pls_play_pos(d, g);
+}
+
+/* I1541b: as the list rows (I1541): a click on a Grid or Cover Flow tile selects it (col_cur, the Enter target; a side cover
+ * glides the flow there), a double click plays it. 1 when a tile took the click. */
+static int song_tile_click(desk* d, const sel_gui_input* ev) {
+    int32_t g = song_tile_at(d, ev->x, ev->y);
+    if (g < 0 || (uint32_t)g >= song_tile_n(d)) {
+        return 0;
+    }
+    if ((uint32_t)g != d->col_cur) {
+        col_tile_go(d, (uint32_t)g);
+    }
+    d->repaint = 1;
+    d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+    if (ev->clicks < 2u) {
+        return 1;
+    }
+    d->double_clicks++;
+    return song_tile_play(d, (uint32_t)g);
 }
 
 /* I1550: a collection's Grid / Cover Flow steps by key like its wheel: Left/Right one tile, Up/Down a Grid row */
@@ -8108,7 +8154,7 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
             }
         }
     }
-    if (col_view_shown(d) && view_style_click(d, mn, ev->x, ev->y, col_style_rect)) { /* I1388L-VIEW */
+    if (col_view_shown(d) && (view_style_click(d, mn, ev->x, ev->y, col_style_rect) || (col_tiles_on(d) && song_tile_click(d, ev)))) { /* I1388L-VIEW, I1541b */
         d->col_search = 0; /* I1550-KEYS: these clicks return before the col_tools block, which drops the find field's keyboard */
         d->pl_edit = 0;
         return 1;
@@ -8212,7 +8258,7 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
             return drl_activate(d, v);
         }
     }
-    for (slot = 0; d->pls_scroll + slot < col_song_rows(d) && pls_row_visible(d, mn, slot); slot++) {
+    for (slot = 0; !col_tiles_on(d) && d->pls_scroll + slot < col_song_rows(d) && pls_row_visible(d, mn, slot); slot++) { /* I1541b: tiles hide the rows */
         sel_gui_rect row = pls_row_rect(d, mn, slot), la, lb;
         uint32_t real = d->pls_ord[d->pls_scroll + slot];
         if (!in_rect(row, ev->x, ev->y)) {
@@ -11426,6 +11472,13 @@ static const char* library_dump_build(desk* d) {
     }
     o = dump_put(d, o, "\n%s", d->flow_snaps);
     o = dump_put(d, o, "grid box %d %d %d %d\n", (int)d->grid_box.x, (int)d->grid_box.y, (int)d->grid_box.w, (int)d->grid_box.h);
+    o = dump_put(d, o, "tilecur %u\n", (unsigned)d->col_cur); /* I1541b: the selected song tile and the drawn Grid tile rects */
+    for (i = 0; i < grid_tile_n; i++) {
+        if (grid_tile_r[i].w > 0) {
+            o = dump_put(d, o, "gridtile %u %d %d %d %d\n", (unsigned)i, (int)grid_tile_r[i].x, (int)grid_tile_r[i].y, (int)grid_tile_r[i].w,
+                         (int)grid_tile_r[i].h);
+        }
+    }
     {
         /* I449: the first section heading's bottom edge and the top of the first tile's shadow (the cover top less the shadow
          * radius), plus the spacing token that gap must reach; shelf mode and the flat tile grid lay out differently. */
@@ -12507,6 +12560,8 @@ static void draw_grid_rows(desk* d, sel_gui_rect mn, const sel_view_state* v, in
     d->grid_cols = cols;
     d->grid_tiles = 0u;
     d->grid_box = rect_of(0, 0, 0, 0);
+    grid_tile_n = v->row_n < (uint32_t)SEL_VIEW_WINDOW_MAX ? v->row_n : (uint32_t)SEL_VIEW_WINDOW_MAX;
+    memset(grid_tile_r, 0, sizeof grid_tile_r);
     for (i = 0; i < v->row_n; i++) {
         uint32_t g = v->window_start + i, row = g / cols, col = g % cols;
         const sel_view_row* r = &v->rows[i];
@@ -12517,6 +12572,9 @@ static void draw_grid_rows(desk* d, sel_gui_rect mn, const sel_view_state* v, in
         }
         t = rect_of(mn.x + lpx(d, LIB_MARGIN) + (int32_t)col * (tw + gap), y0 + (int32_t)(row - first) * (th + gap), tw, th);
         ar = rect_of(t.x + pad, t.y + pad, art, art);
+        if (i < grid_tile_n) {
+            grid_tile_r[i] = t; /* the click hit test reads the drawn rects (song_tile_at) */
+        }
         if (sel) {
             sel_gui_round_rect(d->canvas, rect_of(t.x - 2, t.y - 2, t.w + 4, t.h + 4),
                                lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]) + 2, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]));
@@ -19219,6 +19277,10 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
         col_tile_key(d, ev->code);
         return 1;
     }
+    if (ev->mods == 0u && ev->code == 13u && ((d->pl_page && d->pls_id != 0u && col_tiles_on(d)) || queue_tiles_on(d))) {
+        d->kb_activates++; /* I1541b: Enter plays the selected tile, as a double click on it */
+        return song_tile_play(d, d->col_cur);
+    }
     if (d->songs && songs_list_key(d, ev)) {
         return 1;
     }
@@ -19621,7 +19683,8 @@ static int select_key(desk* d, const sel_gui_input* ev) {
  * playlist and kind pages, the Library lists, the online hits and the Home song tiles check ev->clicks in their own handlers (I1540). */
 static int song_row_dblclick(desk* d, const sel_gui_input* ev) {
     uint32_t i;
-    if (ev->kind != SEL_GUI_IN_CLICK || ev->button != 0u || ev->clicks < 2u || d->songs || (d->page != SEL_UIM_PG_SEARCH && !d->queue_page)) {
+    if (ev->kind != SEL_GUI_IN_CLICK || ev->button != 0u || ev->clicks < 2u || d->songs || (d->page != SEL_UIM_PG_SEARCH && !d->queue_page) ||
+        queue_tiles_on(d)) { /* I1541b: the Queue tiles play through song_tile_click, in the Queue context */
         return 0;
     }
     for (i = 0; i < d->sm_n; i++) {
