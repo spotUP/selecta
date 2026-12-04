@@ -2,7 +2,12 @@
  * sel_*.dylib (macOS) or sel_*.so that exports sel_plugin_entry (include/selecta/plugin.h). Search path, first hit
  * per file name wins: $SELECTA_PLUGIN_PATH (colon list), the app plugin folder (Contents/PlugIns inside a macOS
  * bundle, else <exe dir>/plugins; SELECTA_NO_APP_PLUGINS=1 skips it, I1305d), the user plugin folder (<config dir>/plugins). The Windows LoadLibrary variant
- * lands with the Windows port. */
+ * lands with the Windows port.
+ *
+ * I1193b-M4 (8c4f): when the build's manifest module (sel_manifest.dylib/.so, cmake sel_make_manifest) sits beside
+ * the built-in modules, a module it lists is registered from its manifest entry without a dlopen; the resolver
+ * (sel_plugin_set_resolver, the Amiga loader_seg.c shape) opens it the first time its hooks are used.
+ * SELECTA_NO_MANIFEST=1 (the manifest dump, the manifest tests) or a missing manifest opens every module as before. */
 #include <selecta/engine.h>
 #include <selecta/registry.h>
 
@@ -10,6 +15,7 @@
 
 #include <dirent.h>
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,9 +65,227 @@ static int already_seen(const char* name) {
 extern const char* const sel_registry_builtin_modules[];
 extern const char* const sel_registry_builtin_dir;
 
+/* The manifest (I1193b-M4): one entry per module file name. Only modules found in the manifest's own folder or the
+ * app plugin folder (copies of the same build) use it, so a same-named module from SELECTA_PLUGIN_PATH or the user
+ * folder is still opened for real. */
+typedef struct {
+    char file[NAME_MAX_SEL];
+    sel_plugin_entry_fn fn;
+} manifest_entry;
+static manifest_entry* g_man;
+static unsigned g_man_n;
+static char g_man_dirs[2][PATH_MAX_SEL];
+
+/* Modules opened on demand: manifest hooks -> real hooks (or failed). */
+typedef struct {
+    const sel_tag* manifest;
+    const sel_tag* real;
+    int failed;
+} lazy_module;
+static lazy_module* g_lazy;
+static unsigned g_lazy_n, g_lazy_cap;
+static pthread_mutex_t g_lazy_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static const manifest_entry* manifest_find(const char* path) {
+    const char* slash = strrchr(path, '/');
+    size_t dl = slash != NULL ? (size_t)(slash - path) : 0u;
+    unsigned i;
+    int dir_ok = 0;
+    if (slash == NULL || g_man_n == 0u) {
+        return NULL;
+    }
+    for (i = 0; i < 2u; i++) {
+        if (g_man_dirs[i][0] != '\0' && strlen(g_man_dirs[i]) == dl && strncmp(g_man_dirs[i], path, dl) == 0) {
+            dir_ok = 1;
+        }
+    }
+    for (i = 0; dir_ok && i < g_man_n; i++) {
+        if (strcmp(g_man[i].file, slash + 1) == 0) {
+            return &g_man[i];
+        }
+    }
+    return NULL;
+}
+
+/* Opens sel_manifest.<suffix> from the built-in folders (same order as load_builtin_modules) and indexes its entries
+ * by module file name. Leaves g_man_n 0 (open every module) when absent or switched off. */
+static void manifest_open(void) {
+    const char* off = getenv("SELECTA_NO_MANIFEST");
+    const char* env = getenv("SELECTA_BUILTIN_MODULES_DIR");
+    char app[PATH_MAX_SEL];
+    const char* dirs[3];
+    unsigned nd = 0, i, n;
+    if ((off != NULL && off[0] == '1') || sel_registry_builtin_modules[0] == NULL) {
+        return;
+    }
+    app[0] = '\0';
+    if (sel_app_plugin_dir(app, sizeof app) && (env == NULL || *env == '\0')) {
+        dirs[nd++] = app;
+    }
+    if (env != NULL && *env != '\0') {
+        dirs[nd++] = env;
+    } else if (sel_registry_builtin_dir != NULL) {
+        dirs[nd++] = sel_registry_builtin_dir;
+    }
+    for (i = 0; i < nd; i++) {
+        char path[PATH_MAX_SEL];
+        void* h;
+        void* sym;
+        const sel_plugin_entry_fn* entries;
+        if (snprintf(path, sizeof path, "%s/sel_manifest%s", dirs[i], SEL_MODULE_SUFFIX) >= (int)sizeof path ||
+            access(path, R_OK) != 0) {
+            continue;
+        }
+        h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+        sym = h != NULL ? dlsym(h, "sel_manifest_entries") : NULL;
+        if (sym == NULL) {
+            if (h != NULL) {
+                dlclose(h);
+            }
+            sel_registry_note_rejected(path, "manifest module has no sel_manifest_entries");
+            continue;
+        }
+        entries = (const sel_plugin_entry_fn*)sym;
+        for (n = 0; entries[n] != NULL; n++) {
+        }
+        g_man = (manifest_entry*)calloc(n != 0u ? n : 1u, sizeof *g_man);
+        if (g_man == NULL) {
+            return;
+        }
+        for (n = 0; entries[n] != NULL; n++) {
+            const sel_tag* d = entries[n](SEL_API_VERSION);
+            const char* mod = d != NULL ? (const char*)sel_tag_find(d, SEL_PLUGIN_MODULE, 0) : NULL;
+            size_t ml, sl = strlen(SEL_MODULE_SUFFIX);
+            if (mod == NULL) {
+                continue;
+            }
+            ml = strlen(mod);
+            /* generated entries name the file; hand-split probe.c manifests name the module without the suffix */
+            snprintf(g_man[g_man_n].file, NAME_MAX_SEL, "%s%s", mod,
+                     ml > sl && strcmp(mod + ml - sl, SEL_MODULE_SUFFIX) == 0 ? "" : SEL_MODULE_SUFFIX);
+            g_man[g_man_n++].fn = entries[n];
+        }
+        snprintf(g_man_dirs[0], sizeof g_man_dirs[0], "%s", dirs[i]);
+        snprintf(g_man_dirs[1], sizeof g_man_dirs[1], "%s", app);
+        return; /* the manifest module stays loaded: its tag lists are the registry's descriptors */
+    }
+}
+
+/* Registry walk as loader_seg.c resolve: the manifest descriptor whose TAGS is `hooks`, its origin is the module path. */
+static const sel_tag* lazy_open(const sel_tag* hooks) {
+    uint32_t i, n = sel_registry_count();
+    for (i = 0; i < n; i++) {
+        const sel_tag* desc = sel_registry_get(i);
+        const char* path = sel_registry_origin(i);
+        const char* want_id;
+        const char* real_id;
+        const sel_tag* real;
+        void* h;
+        void* sym;
+        sel_plugin_entry_fn fn;
+        if ((const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0) != hooks) {
+            continue;
+        }
+        if (sel_tag_find(desc, SEL_PLUGIN_MODULE, 0) == 0 || path == NULL) {
+            return hooks; /* a plugin opened at scan time: its hooks are real */
+        }
+        h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+        if (h == NULL) {
+            const char* e = dlerror();
+            char why[400];
+            snprintf(why, sizeof why, "dlopen failed: %.300s", e != NULL ? e : "unknown error");
+            sel_registry_note_rejected(path, why);
+            return NULL;
+        }
+        sym = dlsym(h, "sel_plugin_entry");
+        if (sym == NULL) {
+            sel_registry_note_rejected(path, "no sel_plugin_entry symbol");
+            dlclose(h);
+            return NULL;
+        }
+        memcpy(&fn, &sym, sizeof fn);
+        desc = fn(SEL_API_VERSION);
+        real = desc != NULL ? (const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0) : NULL;
+        real_id = desc != NULL ? (const char*)sel_tag_find(desc, SEL_PLUGIN_ID, 0) : NULL;
+        want_id = (const char*)sel_tag_find(sel_registry_get(i), SEL_PLUGIN_ID, 0);
+        if (real == NULL || real_id == NULL || want_id == NULL || strcmp(real_id, want_id) != 0 ||
+            sel_tag_find(desc, SEL_PLUGIN_VERSION, 0) != sel_tag_find(sel_registry_get(i), SEL_PLUGIN_VERSION, 0)) {
+            sel_registry_note_rejected(path, "module descriptor does not match its manifest (rebuild sel_manifest)");
+            dlclose(h);
+            return NULL;
+        }
+        sel_registry_note_module_load();
+        return real; /* stays loaded: no desktop unloader */
+    }
+    return hooks;
+}
+
+static const sel_tag* resolve(const sel_tag* hooks) {
+    const sel_tag* real;
+    unsigned i;
+    if (hooks == NULL) {
+        return NULL;
+    }
+    pthread_mutex_lock(&g_lazy_lock);
+    for (i = 0; i < g_lazy_n; i++) {
+        if (g_lazy[i].manifest == hooks) {
+            real = g_lazy[i].failed ? NULL : g_lazy[i].real;
+            pthread_mutex_unlock(&g_lazy_lock);
+            return real;
+        }
+        if (g_lazy[i].real == hooks) {
+            pthread_mutex_unlock(&g_lazy_lock);
+            return hooks;
+        }
+    }
+    real = lazy_open(hooks);
+    if (real != hooks) { /* opened or failed: cache it */
+        if (g_lazy_n == g_lazy_cap) {
+            unsigned cap = g_lazy_cap != 0u ? g_lazy_cap * 2u : 64u;
+            lazy_module* grown = (lazy_module*)realloc(g_lazy, cap * sizeof *grown);
+            if (grown != NULL) {
+                g_lazy = grown;
+                g_lazy_cap = cap;
+            }
+        }
+        if (g_lazy_n < g_lazy_cap) {
+            g_lazy[g_lazy_n].manifest = hooks;
+            g_lazy[g_lazy_n].real = real;
+            g_lazy[g_lazy_n].failed = real == NULL;
+            g_lazy_n++;
+        }
+    }
+    pthread_mutex_unlock(&g_lazy_lock);
+    return real;
+}
+
+/* The inverse of resolve: a loaded module's real hooks back to the manifest the registry lists. */
+static const sel_tag* manifest_of(const sel_tag* hooks) {
+    unsigned i;
+    const sel_tag* m = hooks;
+    pthread_mutex_lock(&g_lazy_lock);
+    for (i = 0; i < g_lazy_n && hooks != NULL; i++) {
+        if (g_lazy[i].real == hooks) {
+            m = g_lazy[i].manifest;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_lazy_lock);
+    return m;
+}
+
 /* Returns 1 when the module's entry was added. */
 static int load_module(const char* path, int builtin) {
-    void* h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    const manifest_entry* me = manifest_find(path);
+    void* h;
+    if (me != NULL) { /* registered from the manifest; resolve() opens it on first use */
+        if (!(builtin ? sel_registry_add_builtin_entry(me->fn, path) : sel_registry_add_entry(me->fn, path))) {
+            sel_registry_note_rejected(path, "module table full");
+            return 0;
+        }
+        return 1;
+    }
+    h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     void* sym;
     sel_plugin_entry_fn fn;
     if (h == NULL) {
@@ -83,6 +307,7 @@ static int load_module(const char* path, int builtin) {
         dlclose(h);
         return 0;
     }
+    sel_registry_note_module_load(); /* every real open counts, so `plugins --stats` shows what a run opened */
     return 1;
 }
 
@@ -171,6 +396,10 @@ static void load_builtin_modules(void) {
 void sel_loader_scan(void) {
     const char* env = getenv("SELECTA_PLUGIN_PATH");
     char dir[PATH_MAX_SEL];
+    manifest_open();
+    if (g_man_n != 0u) {
+        sel_plugin_set_resolver(resolve, manifest_of);
+    }
     load_builtin_modules();
     while (env != NULL && *env != '\0') {
         const char* e = strchr(env, ':');

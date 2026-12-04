@@ -355,7 +355,13 @@ uint32_t sel_registry_init_machine(const sel_host* host, const sel_tag* machine)
         return 0;
     }
     g_count = 0;
-    memset(&g_stats, 0, sizeof g_stats);
+    {
+        /* Module loads happen in the scan (eager dlopen) and on demand (resolver); they outlive a re-init. */
+        uint32_t loads = g_stats.module_loads, unloads = g_stats.module_unloads;
+        memset(&g_stats, 0, sizeof g_stats);
+        g_stats.module_loads = loads;
+        g_stats.module_unloads = unloads;
+    }
     g_hidden_n = 0;
     g_hidden_text_used = 0;
     if (g_hidden_text != NULL) {
@@ -369,6 +375,9 @@ uint32_t sel_registry_init_machine(const sel_host* host, const sel_tag* machine)
             continue;
         }
         seen[seen_n++] = (const char*)sel_tag_find(d, SEL_PLUGIN_ID, (uintptr_t) "");
+        if (sel_tag_find(d, SEL_PLUGIN_MODULE, 0) != 0) {
+            g_stats.manifest_entries++;
+        }
         keep(d, "static", machine);
     }
     for (i = 0; i < g_dyn_count; i++) {
@@ -404,6 +413,9 @@ uint32_t sel_registry_init_machine(const sel_host* host, const sel_tag* machine)
             g_stats.builtin_loaded++;
         } else {
             g_stats.dyn_loaded++;
+        }
+        if (sel_tag_find(d, SEL_PLUGIN_MODULE, 0) != 0) {
+            g_stats.manifest_entries++;
         }
         keep(d, g_dyn[i].origin, machine);
     }
@@ -527,6 +539,7 @@ const char* sel_registry_default_backend(const sel_tag* machine) {
 }
 
 uint32_t sel_registry_output_rate(const sel_tag* hooks, const sel_tag* machine) {
+    hooks = hooks != NULL ? sel_plugin_resolve(hooks) : NULL; /* I1193b-M4: the pointer lives in the module */
     sel_out_rate_for_fn fn = hooks ? (sel_out_rate_for_fn)sel_tag_find(hooks, SEL_OUT_RATE_FOR, 0) : NULL;
     uint32_t rate = fn ? fn(machine) : 0u;
     return rate != 0u ? rate : SEL_DEFAULT_OUTPUT_RATE;
@@ -576,6 +589,11 @@ void sel_registry_lint(sel_lint_report* r) {
     for (i = 0; i < g_count; i++) {
         const char* id = (const char*)sel_tag_find(g_desc[i], SEL_PLUGIN_ID, (uintptr_t) "?");
         const sel_tag* sub = (const sel_tag*)sel_tag_find(g_desc[i], SEL_PLUGIN_TAGS, 0);
+        /* Lint the module's real hooks, not the manifest copy: this loads every manifest module (I1193b-M4). */
+        const sel_tag* real = sub != NULL ? sel_plugin_resolve(sub) : NULL;
+        if (real != NULL) {
+            sub = real;
+        }
         lint_list(id, g_desc[i], r);
         if (sub) {
             lint_list(id, sub, r);

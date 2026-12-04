@@ -31,6 +31,7 @@ typedef struct sel_registry_stats {
     uint32_t builtin_missing;    /* built-in modules this build expects but the loader could not load */
     uint32_t module_loads;       /* manifest plugins whose module was loaded on demand (Amiga LoadSeg, I427e) */
     uint32_t module_unloads;     /* modules unloaded again after a scan (I1314b); resident = loads - unloads */
+    uint32_t manifest_entries;   /* accepted plugins registered from a manifest (SEL_PLUGIN_MODULE), module not yet loaded */
 } sel_registry_stats;
 
 /* I1313c: why a plugin is off on this machine. One record per unmet need of a hidden plugin, kept by the machine

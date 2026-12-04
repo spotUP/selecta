@@ -154,11 +154,13 @@ int sel_cli_plugins(int argc, char** argv) {
     if (stats) {
         const sel_registry_stats* st = sel_registry_get_stats();
         printf("registry_total=%u\nfiltered=%u\nhidden_min_cpu=%u\nslow_needs_float=%u\nhidden_needs_fpu=%u\n"
-               "hidden_memory=%u\nhidden_chip=%u\ndyn_loaded=%u\ndyn_rejected=%u\nbuiltin_loaded=%u\nbuiltin_missing=%u\nmodule_loads=%u\n",
+               "hidden_memory=%u\nhidden_chip=%u\ndyn_loaded=%u\ndyn_rejected=%u\nbuiltin_loaded=%u\nbuiltin_missing=%u\nmodule_loads=%u\n"
+               "manifest_entries=%u\n",
                (unsigned)st->total, (unsigned)st->filtered, (unsigned)st->hidden_min_cpu,
                (unsigned)st->slow_needs_float, (unsigned)st->hidden_needs_fpu, (unsigned)st->hidden_memory,
                (unsigned)st->hidden_chip, (unsigned)st->dyn_loaded, (unsigned)st->dyn_rejected,
-               (unsigned)st->builtin_loaded, (unsigned)st->builtin_missing, (unsigned)st->module_loads);
+               (unsigned)st->builtin_loaded, (unsigned)st->builtin_missing, (unsigned)st->module_loads,
+               (unsigned)st->manifest_entries);
         if (machine != NULL) {
             /* The RAM the memory gate compared against, so a test can assert the gate, not a fixed RAM size. */
             printf("free_ram=%lu\n", (unsigned long)sel_tag_find(machine, SEL_MACHINE_FREE_RAM, 0));
