@@ -1,0 +1,3 @@
+# dui-mouse header click (I1541)
+Cause: test clicked header at x=600 meaning the Format column (old split title 0:592, format 592:148 of row_w 740). Since 2afda1d0c / 5a163a5f9 Format is 302:148, Rating 450:142, hover strip 592:148 (blank header, no sort handler: desktop_ui.c ~19882 loops only SONGS_C_N columns). x=600 now lands on the strip, so no sort (top_row 1).
+Fix: section 3 clicks moved 600 -> 380 (middle of Format, safe for a main-pane x offset up to ~70). Strip header intentionally does not sort. Row clicks at x=600 unchanged. Goldens untouched. Not compiled/run; assumes main pane x offset near 0 (unverified).

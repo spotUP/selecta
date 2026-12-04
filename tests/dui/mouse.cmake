@@ -98,12 +98,12 @@ mouse_run(drag "drag 600 198 870 166\n")
 expect("${drag}" drags 1)
 expect("${drag}" playlist_entries 4)
 
-# 3. Header click: ascending, then descending.
-mouse_run(asc "click 600 140\n")
+# 3. Header click on the Format column (row x 302..450; it was 592..740 before the Rating column and hover strip, 2afda1d0c): ascending, then descending.
+mouse_run(asc "click 380 140\n")
 expect("${asc}" sorts 1)
 expect("${asc}" sort_dir 1)
 expect("${asc}" top_row 2)
-mouse_run(desc "click 600 140\nclick 600 140\n")
+mouse_run(desc "click 380 140\nclick 380 140\n")
 expect("${desc}" sorts 2)
 expect("${desc}" sort_dir 2)
 expect("${desc}" top_row 3)
