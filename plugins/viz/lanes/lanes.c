@@ -130,18 +130,25 @@ static uint32_t render(const sel_viz_frame* f, sel_surface* s, const sel_viz_col
             prims += pen->draw_text(pen->ctx, x0, y0 + (lh - pen->line_h) / 2, clip - x0 - gap, name, pen->muted, 0) > 0u;
         }
         /* Past: oldest (i 0) to newest (i VL_HIST - 1); a note runs while its semitone holds and no new sample starts.
-         * Each note is a block one row long (shorter if it stopped sooner) at its start. The pass at i == VL_HIST
-         * closes the run still sounding; inside its first row it is the "on" note: bright, glowing, across the now line. */
+         * Each note is a block one row long at its start, the width of a lookahead block (mockup drawLanes: every
+         * block is ppr - gap wide, past ones only dimmer). How long the sample sounded does not shorten it: a drum
+         * hit is silent after a block or two and drew as a 2 px sliver left of the now line while the same hit right
+         * of it was a full row (8c4f, Johan: "to the left of it they are thin lines"). Only the lane's next note
+         * starting inside the row ends a block sooner, so blocks never overlap. A missing slot (the UI skipped a
+         * block: the engine's triple buffer keeps only the newest frame) continues the running note instead of
+         * ending it and starting a second block mid-note. The pass at i == VL_HIST closes the run still sounding;
+         * inside its first row it is the "on" note: bright, glowing, across the now line. */
         for (i = 0; i <= VL_HIST; i++) {
             uint32_t q = f->seq - (VL_HIST - 1u - i);
-            int32_t nt = i < VL_HIST && slot_ok(q) ? vl_ring[q & (VL_HIST - 1u)].note[v] : 0;
-            int on = i < VL_HIST && slot_ok(q) && vl_ring[q & (VL_HIST - 1u)].on[v];
+            int ok = i < VL_HIST && slot_ok(q);
+            int32_t nt = ok ? vl_ring[q & (VL_HIST - 1u)].note[v] : (i < VL_HIST && start >= 0 ? cur : 0);
+            int on = ok && vl_ring[q & (VL_HIST - 1u)].on[v];
             if (start >= 0 && (nt != cur || on)) {
                 int32_t xa = nowx - (int32_t)(((VL_HIST - 1u - (uint32_t)start) * (uint32_t)ppb) >> 8);
                 int32_t run = (int32_t)((((uint32_t)i - (uint32_t)start) * (uint32_t)ppb) >> 8);
                 int32_t y = y0 + pad + (hi - cur) * span / (hi - lo);
                 int lit = i == VL_HIST && nowx - xa < rowpx;
-                int32_t w = (lit || run > rowpx ? rowpx : run) - gap;
+                int32_t w = (nt != 0 && run < rowpx ? run : rowpx) - gap; /* cut short only by the next note */
                 w = w < 2 ? 2 : w;
                 if (xa >= clip && xa < W) {
                     if (lit) {
