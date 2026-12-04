@@ -22,30 +22,16 @@ static void put_str(FILE* out, const char* s) {
 }
 
 /* One list as `static const sel_tag <name>[]`, nested lists first (as their own arrays named <name>_<n>). */
-static int emit_list(FILE* out, const char* name, const sel_tag* list, const char* module, int top) {
+/* present: name of the descriptor's present-id array to append as SEL_PLUGIN_HOOKS_PRESENT (NULL: none). The TAGS
+ * list gets it too, because sel_hooks_has only sees the hooks list (I1193b-M4). */
+static int emit_list(FILE* out, const char* name, const sel_tag* list, const char* module, int top, const char* present) {
     const sel_tag* it = list;
     const sel_tag* t;
     unsigned nested = 0;
     int have_present = 0;
+    char present_name[112] = "";
     sel_tag_type ty;
 
-    /* pass 1: nested lists and the present-pointer list */
-    while ((t = sel_tag_next(&it)) != NULL) {
-        if (t->tag & SEL_TAG_USER) {
-            continue; /* plugin-private (e.g. a replayer's RP_CONFIG keys): read only by the plugin itself, as the lint skips it */
-        }
-        if (!sel_tag_type_of(t->tag, &ty)) {
-            fprintf(stderr, "manifest-c: unknown tag 0x%08lx in %s\n", (unsigned long)t->tag, name);
-            return -1;
-        }
-        if (ty == SEL_TT_LIST && (const sel_tag*)t->value != NULL) {
-            char sub[96];
-            snprintf(sub, sizeof sub, "%s_%u", name, nested++);
-            if (emit_list(out, sub, (const sel_tag*)t->value, NULL, 0) != 0) {
-                return -1;
-            }
-        }
-    }
     if (top) {
         /* the hooks live in the plugin's TAGS list: list its pointer tags by id */
         const sel_tag* hooks = (const sel_tag*)sel_tag_find(list, SEL_PLUGIN_TAGS, 0);
@@ -62,6 +48,25 @@ static int emit_list(FILE* out, const char* name, const sel_tag* list, const cha
     }
     if (have_present) {
         fputs("    {SEL_TAG_END, 0}};\n", out);
+        snprintf(present_name, sizeof present_name, "%s_present", name);
+    }
+    /* pass 1: nested lists */
+    while ((t = sel_tag_next(&it)) != NULL) {
+        if (t->tag & SEL_TAG_USER) {
+            continue; /* plugin-private (e.g. a replayer's RP_CONFIG keys): read only by the plugin itself, as the lint skips it */
+        }
+        if (!sel_tag_type_of(t->tag, &ty)) {
+            fprintf(stderr, "manifest-c: unknown tag 0x%08lx in %s\n", (unsigned long)t->tag, name);
+            return -1;
+        }
+        if (ty == SEL_TT_LIST && (const sel_tag*)t->value != NULL) {
+            char sub[96];
+            snprintf(sub, sizeof sub, "%s_%u", name, nested++);
+            if (emit_list(out, sub, (const sel_tag*)t->value, NULL, 0,
+                          top && have_present && t->tag == SEL_PLUGIN_TAGS ? present_name : NULL) != 0) {
+                return -1;
+            }
+        }
     }
     fprintf(out, "static const sel_tag %s[] = {\n", name);
     it = list;
@@ -93,7 +98,9 @@ static int emit_list(FILE* out, const char* name, const sel_tag* list, const cha
         fputs("},\n", out);
     }
     if (have_present) {
-        fprintf(out, "    {SEL_PLUGIN_HOOKS_PRESENT, (uintptr_t)%s_present},\n", name);
+        fprintf(out, "    {SEL_PLUGIN_HOOKS_PRESENT, (uintptr_t)%s},\n", present_name);
+    } else if (present != NULL) {
+        fprintf(out, "    {SEL_PLUGIN_HOOKS_PRESENT, (uintptr_t)%s},\n", present);
     }
     fputs("    {SEL_TAG_END, 0}};\n", out);
     return 0;
@@ -112,7 +119,7 @@ int sel_manifest_dump_c_ex(FILE* out, const sel_tag* const* descs, const char* c
         snprintf(name, sizeof name, "m%u", (unsigned)i);
         /* The descriptor holds its hooks under TAGS; present ids belong on the descriptor, the plugin's own list
          * is emitted by the same walk, so the present list lands next to the tags that hold the pointers. */
-        if (emit_list(out, name, descs[i], modules != NULL ? modules[i] : NULL, 1) != 0) {
+        if (emit_list(out, name, descs[i], modules != NULL ? modules[i] : NULL, 1, NULL) != 0) {
             return -1;
         }
         fprintf(out, "static const sel_tag* %s_entry(uint32_t host_api) {\n    (void)host_api;\n    return %s;\n}\n\n",

@@ -574,6 +574,13 @@ if(TARGET sel_manifest)
       "-DMODDIR=${SEL_BUILTIN_MODULE_DIR}" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/manifest_redump.c" "-DHAND=${_sel_hand}"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/plugin_manifest_matches.cmake")
   set_tests_properties(plugin_manifest_matches PROPERTIES PASS_REGULAR_EXPRESSION "plugin_manifest_matches_ok")
+  # I1193b-M4 (8c4f): with the manifest beside the built-in modules a CLI start opens no module; every plugin is
+  # registered from its manifest entry and opened on first use. module_loads counts every real dlopen (scan and
+  # resolver), so reverting the lazy path makes it ~119. An empty XDG_CONFIG_HOME keeps user plugins out.
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/registry_opens_nothing_cfg")
+  sel_cli_test(registry-opens-nothing "plugins --stats" "-DEXPECT_REGEX=module_loads=0[^0-9].*manifest_entries=[1-9]")
+  set_tests_properties(registry-opens-nothing PROPERTIES
+    ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/registry_opens_nothing_cfg")
 endif()
 # The default integration follows the OS preference list and the registry ("none" when not built).
 add_executable(default_integration_test host/default_integration_test.c)

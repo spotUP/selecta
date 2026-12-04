@@ -46,7 +46,26 @@ int sel_hooks_claim_name(const sel_tag* hooks, const char* name) {
 }
 
 int sel_hooks_has(const sel_tag* hooks, uint32_t tag) {
-    return hooks != NULL && sel_tag_find(hooks, tag, 0) != 0;
+    const sel_tag* present;
+    const sel_tag* it;
+    const sel_tag* t;
+
+    if (hooks == NULL) {
+        return 0;
+    }
+    if (sel_tag_find(hooks, tag, 0) != 0) {
+        return 1;
+    }
+    /* A generated manifest's hooks hold no pointers; the dump lists the module's pointer tag ids under
+     * HOOKS_PRESENT inside the TAGS list, so the answer needs no module load (I1193b-M4). */
+    present = (const sel_tag*)sel_tag_find(hooks, SEL_PLUGIN_HOOKS_PRESENT, 0);
+    it = present;
+    while (present != NULL && (t = sel_tag_next(&it)) != NULL) {
+        if (t->tag == tag) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int sel_registry_claims_name(uint32_t (*registry_count)(void), const sel_tag* (*registry_get)(uint32_t), const char* name) {
