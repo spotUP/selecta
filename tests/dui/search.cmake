@@ -228,7 +228,7 @@ if(NOT "${scroll1_out}" MATCHES "search scroll y=([0-9]+) max=([0-9]+) wheels=([
   message(FATAL_ERROR "a wheel on the Search page must scroll the results to the end:\n${scroll1_out}")
 endif()
 # The end of the list holds the From sections (one per searchable source, I1024a added Internet Archive), so the rows drawn
-# at the very end may all be From rows. Three notches (16 px each, rows are 32 px) from the top must bring in a song row that was hidden.
+# at the very end may all be From rows. Three notches (96 px each, rows are 32 px) from the top must bring in a song row that was hidden.
 scroll_run(scroll2 "${sq}move 700 300\nwheel 0 -3\nwait 200\n")
 if(NOT "${scroll2_out}" MATCHES "search scroll y=([0-9]+) max=[0-9]+ wheels=([0-9]+) follows=" OR CMAKE_MATCH_1 LESS 1 OR CMAKE_MATCH_2 LESS 1)
   message(FATAL_ERROR "three wheel notches on the Search page must scroll the results:\n${scroll2_out}")

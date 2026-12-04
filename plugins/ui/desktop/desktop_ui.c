@@ -368,6 +368,7 @@ typedef struct desk {
     uint32_t pls_briefed; /* I1198: 1 once the briefs answer filled pls_title/pls_meta of the current song set */
     uint32_t held_keys[16], held_n, held_replayed; /* I1290: list keys that arrived while the opened page had no rows yet, replayed when it has; keys replayed */
     uint32_t pls_n, pls_stale, pls_scroll, pls_draws, pls_rows; /* songs, reload wanted, first row shown, frames drawn, rows in the last one */
+    int64_t pls_wheel_q16; /* MODLAND-WHEEL-8C4F: wheel pixels (Q16) not yet a whole row slot */
     uint32_t fr_txt[4];      /* I1164a: this frame's text draws inside the sidebar, main, detail and player regions (--stats only) */
     uint32_t fr_pan;         /* I1164a: bit per region whose panel this frame painted (1 sidebar, 2 main, 4 detail, 8 player) */
     int col_ready;           /* I910b: the open collection page holds the engine's page for its kind and key; until then the header shows no count */
@@ -2108,7 +2109,8 @@ static void draw_widgets(desk* d) {
 
 #define TILE_ART 144 /* logical, the default step */
 #define TILE_STEP_DEFAULT 2u
-#define SCROLL_NOTCH 16 /* logical pixels one wheel notch scrolls */
+#define SCROLL_NOTCH 16 /* logical pixels a precise (trackpad) wheel unit scrolls */
+#define WHEEL_NOTCH_PX (3 * SONG_ROW_H) /* MODLAND-WHEEL-8C4F: a mouse wheel notch scrolls three song rows (SONG_ROW_H), as Spotify on the Mac */
 #define TILE_STEPS SEL_UIM_TILE_STEPS /* the tile size steps are shared: uimodel/browse.h */
 #define HOME_MAX_LINES 2
 
@@ -3381,8 +3383,16 @@ static void desk_item_open(desk* d, sel_route_target via, uint32_t kind, uint32_
 }
 
 /* Scrolls the whole Home content by wheel notches (positive = toward the end), clamped to the overflow. */
+/* MODLAND-WHEEL-8C4F: one wheel event (Q16 notches, positive = up) as Q16 logical pixels, for every list. SDL on macOS sends a
+ * mouse notch as a whole number (the ceil of the accelerated delta) and a trackpad as fractions: a notch scrolls three rows,
+ * a trackpad unit SCROLL_NOTCH pixels so the list follows the fingers.
+ * shortcut: a trackpad delta that lands exactly on a whole number scrolls as a notch; upgrade if SDL ever reports precise deltas. */
+static int64_t wheel_px_q16(int32_t dy) {
+    return (int64_t)dy * ((dy & 0xFFFF) == 0 ? WHEEL_NOTCH_PX : SCROLL_NOTCH);
+}
+
 static void home_scroll_y(desk* d, int32_t notches_q16) {
-    int64_t v = (int64_t)d->home_y_q16 + (int64_t)notches_q16 * SCROLL_NOTCH;
+    int64_t v = (int64_t)d->home_y_q16 + wheel_px_q16(notches_q16);
     int32_t max = home_max_y_q16(d);
     d->home_y_q16 = v < 0 ? 0 : (v > max ? max : (int32_t)v);
 }
@@ -13077,7 +13087,7 @@ static int flow_wheel(desk* d, int32_t dy) {
 }
 
 static int lib_wheel(desk* d, int32_t dy) {
-    return lib_scroll_set(d, (int64_t)d->lib_q16 - (int64_t)dy * SCROLL_NOTCH);
+    return lib_scroll_set(d, (int64_t)d->lib_q16 - wheel_px_q16(dy));
 }
 
 /* I541: every Library list scrolls without a wheel. The scrollbar sits in the right margin of the list: a drag sets the
@@ -20022,7 +20032,7 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
     }
     if (ev->kind == SEL_GUI_IN_WHEEL) {
         if (d->np_pair_max_q16 > 0 && in_rect(d->np_pair_view, d->ptr_x, d->ptr_y)) { /* I1274: a Now Playing metadata block taller than its view scrolls */
-            int64_t v = (int64_t)d->np_pair_y_q16 - (int64_t)ev->dy * SCROLL_NOTCH;
+            int64_t v = (int64_t)d->np_pair_y_q16 - wheel_px_q16(ev->dy);
             d->np_pair_y_q16 = v < 0 ? 0 : (v > d->np_pair_max_q16 ? d->np_pair_max_q16 : (int32_t)v);
             d->repaint = 1;
             d->uim.dirty |= SEL_UIM_DIRTY_ALL;
@@ -20030,7 +20040,7 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
         }
         if (side_lib_max_q16(d) > 0 && in_rect(side_lib_view_rect(d), d->ptr_x, d->ptr_y)) { /* I608: a sidebar list longer than its view scrolls under the pointer */
             int32_t max_q16 = side_lib_max_q16(d);
-            int64_t v = (int64_t)d->side_y_q16 - (int64_t)ev->dy * SCROLL_NOTCH;
+            int64_t v = (int64_t)d->side_y_q16 - wheel_px_q16(ev->dy);
             d->side_y_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : (int32_t)v);
             d->repaint = 1;
             d->uim.dirty |= SEL_UIM_DIRTY_ALL;
@@ -20045,19 +20055,19 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
             }
             return 1;
         }
-        if (d->pl_page && d->pls_id != 0u && ev->dy != 0) { /* I633: the playlist's songs scroll a row a notch */
-            if (ev->dy < 0 && d->pls_scroll < col_scroll_max(d, panel_rect(d, "main"))) {
-                d->pls_scroll++;
-            } else if (ev->dy > 0 && d->pls_scroll > 0u) {
-                d->pls_scroll--;
-            }
-            d->repaint = 1;
-            d->uim.dirty |= SEL_UIM_DIRTY_ALL;
-            return 1;
+        if (d->pl_page && d->pls_id != 0u && ev->dy != 0) { /* I633: the collection page (playlists, Modland drills) scrolls by row slots */
+            /* MODLAND-WHEEL-8C4F: was one slot per event whatever the delta, so an accelerated notch or a fast spin still moved one row;
+             * the pixels of wheel_px_q16 now gather into whole SONG_ROW_H slots, the rest kept for the next event. */
+            const int64_t row_q16 = (int64_t)SONG_ROW_H << 16;
+            int64_t steps;
+            d->pls_wheel_q16 -= wheel_px_q16(ev->dy);
+            steps = d->pls_wheel_q16 / row_q16;
+            d->pls_wheel_q16 -= steps * row_q16;
+            return pls_scroll_set(d, (int64_t)d->pls_scroll + steps);
         }
         if (d->si_page) { /* I298: the Song Information list scrolls when its rows overflow the panel */
             int32_t max_q16 = si_max_q16(d);
-            int64_t v = (int64_t)d->si_y_q16 - (int64_t)ev->dy * SCROLL_NOTCH;
+            int64_t v = (int64_t)d->si_y_q16 - wheel_px_q16(ev->dy);
             d->si_y_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : (int32_t)v);
             d->uim.dirty |= SEL_UIM_DIRTY_ALL;
             return 1;
@@ -20070,7 +20080,7 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
         }
         if (d->page == SEL_UIM_PG_SETTINGS) { /* I799a: the Settings column scrolls when the rows overflow the panel */
             int32_t max_q16 = set_max_q16(d);
-            int64_t v = (int64_t)d->set_y_q16 - (int64_t)ev->dy * SCROLL_NOTCH;
+            int64_t v = (int64_t)d->set_y_q16 - wheel_px_q16(ev->dy);
             d->set_y_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : (int32_t)v);
             draw_home(d);
             return 1;
@@ -20078,7 +20088,7 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
         if (d->page == SEL_UIM_PG_SEARCH && search_max_q16(d) > 0) { /* the list results scroll when they overflow the body under the chips */
             int32_t max_q16 = search_max_q16(d);
             d->search_restore = 0; /* the user scrolls: a waiting restore is dropped */
-            int64_t v = (int64_t)d->search_q16 - (int64_t)ev->dy * SCROLL_NOTCH;
+            int64_t v = (int64_t)d->search_q16 - wheel_px_q16(ev->dy);
             d->search_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : (int32_t)v);
             d->search_wheels++;
             draw_home(d);
@@ -20086,7 +20096,7 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
         }
         if (d->page == SEL_UIM_PG_BROWSE) { /* I711: the Browse tiles scroll when they overflow the panel, as the Queue page does */
             int32_t max_q16 = browse_max_q16(d);
-            int64_t v = (int64_t)d->browse_y_q16 - (int64_t)ev->dy * SCROLL_NOTCH;
+            int64_t v = (int64_t)d->browse_y_q16 - wheel_px_q16(ev->dy);
             d->browse_y_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : (int32_t)v);
             d->browse_wheels++;
             draw_home(d);
@@ -20098,7 +20108,7 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
             int64_t v;
             queue_groups_sync(d);
             max_q16 = queue_max_q16(d, mn, sel_engine_state(d->engine));
-            v = (int64_t)d->queue_q16 - (int64_t)ev->dy * SCROLL_NOTCH;
+            v = (int64_t)d->queue_q16 - wheel_px_q16(ev->dy);
             d->queue_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : (int32_t)v);
             draw_home(d);
             return 1;
@@ -20107,7 +20117,7 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
             sel_gui_rect mn = region_rect(d, "main");
             int32_t view_h = px_to_logical(d, mn.y + mn.h - songs_top(d) - lpx(d, SONG_HEADER_H));
             int32_t max_q16 = ((int32_t)d->order_n * SONG_ROW_H - view_h) << 16;
-            int64_t v = (int64_t)d->scroll_q16 - (int64_t)ev->dy * SCROLL_NOTCH;
+            int64_t v = (int64_t)d->scroll_q16 - wheel_px_q16(ev->dy);
             if (max_q16 < 0) {
                 max_q16 = 0;
             }
