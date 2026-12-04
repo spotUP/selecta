@@ -21,6 +21,10 @@ typedef struct xmp_state {
     xmp_context ctx;
     int started;
     uint32_t rate;
+    uint32_t chn;               /* module channels, the note lanes drawn (8c4f) */
+    int viz_pos, viz_row;       /* row seen at the last RP_VIZ_NOTES call */
+    uint32_t viz_pitch[XMP_MAX_CHANNELS];
+    struct xmp_frame_info fi;   /* in the state, not on the audio task's stack (2 KB; small Amiga stacks) */
     char title[XMP_TEXT], format[XMP_TEXT];
     sel_tag meta[4];
 } xmp_state;
@@ -73,6 +77,7 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
         host->mem_free(host, s);
         return NULL;
     }
+    s->chn = mi.mod->chn > 0 ? (uint32_t)mi.mod->chn : 0u;
     copy_text(s->title, mi.mod->name);
     copy_text(s->format, mi.mod->type);
     info->voice_count = 0;
@@ -110,6 +115,8 @@ static int rp_start(void* state, uint32_t subsong, uint32_t rate, const sel_voic
     }
     s->started = 1;
     s->rate = rate;
+    s->viz_pos = -1;
+    memset(s->viz_pitch, 0, sizeof s->viz_pitch);
     return 1;
 }
 
@@ -146,7 +153,44 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[16];
+/* Hz 24.8 of pattern note n (1..120, 1 = C-0); 0 for no note. Same table as the openmpt adapter. */
+static uint32_t note_hz_q8(uint32_t note) {
+    static const uint32_t c0_q8[12] = {4186, 4434, 4698, 4978, 5274, 5588, 5920, 6272, 6645, 7040, 7459, 7902};
+    return note >= 1u && note <= 120u ? c0_q8[(note - 1u) % 12u] << ((note - 1u) / 12u) : 0u;
+}
+
+/* RP_VIZ_NOTES (8c4f): libxmp mixes itself, so the note lanes read its channel info, like the openmpt adapter: on a new
+ * row a channel with a pattern note takes that note (key off, cut and fade clear it); it shows while libxmp's final
+ * volume for the channel is above 0. */
+static uint32_t rp_viz_notes(void* state, uint32_t* pitch_q8, uint8_t* note_on, uint32_t max_voices) {
+    xmp_state* s = (xmp_state*)state;
+    const struct xmp_frame_info* fi = &s->fi;
+    uint32_t n = s->chn < max_voices ? s->chn : max_voices, ch;
+    int fresh;
+    if (!s->started) {
+        return 0;
+    }
+    if (n > XMP_MAX_CHANNELS) n = XMP_MAX_CHANNELS;
+    xmp_get_frame_info(s->ctx, &s->fi);
+    fresh = fi->pos != s->viz_pos || fi->row != s->viz_row;
+    s->viz_pos = fi->pos;
+    s->viz_row = fi->row;
+    for (ch = 0; ch < n; ch++) {
+        const struct xmp_channel_info* ci = &fi->channel_info[ch];
+        uint32_t note = ci->event.note;
+        note_on[ch] = 0;
+        if (fresh && note >= 1u && note <= 120u) {
+            s->viz_pitch[ch] = note_hz_q8(note);
+            note_on[ch] = 1;
+        } else if (fresh && note >= XMP_KEY_OFF) {
+            s->viz_pitch[ch] = 0;
+        }
+        pitch_q8[ch] = ci->volume > 0u ? s->viz_pitch[ch] : 0u;
+    }
+    return n;
+}
+
+static sel_tag g_hooks[17];
 static sel_tag g_desc[5];
 
 #define set xmp_set_tag
@@ -163,6 +207,7 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     set(&g_hooks[k++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
     set(&g_hooks[k++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
     set(&g_hooks[k++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+    set(&g_hooks[k++], SEL_RP_VIZ_NOTES, SEL_TAG_FN(rp_viz_notes));
     set(&g_hooks[k], SEL_TAG_END, 0);
 
     set(&g_desc[0], SEL_PLUGIN_KIND, SEL_PLUGIN_KIND_REPLAYER);

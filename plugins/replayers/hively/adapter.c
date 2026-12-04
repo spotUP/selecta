@@ -37,6 +37,7 @@ typedef struct hvl_state {
     uint64_t frames;
     uint64_t max_frames;
     int ended;
+    int16_t viz_pos, viz_row; /* row seen at the last RP_VIZ_NOTES call (8c4f) */
     int16_t chunk[HVL_CHUNK_FRAMES * 2u];
     sel_tag meta[4];
 } hvl_state;
@@ -116,6 +117,7 @@ static int rp_start(void* state, uint32_t subsong, uint32_t rate, const sel_voic
     s->frames = 0;
     s->max_frames = (uint64_t)rate * HVL_MAX_SECONDS;
     s->ended = 0;
+    s->viz_pos = -1;
     return s->chunk_frames != 0u && s->chunk_frames <= HVL_CHUNK_FRAMES;
 }
 
@@ -182,7 +184,34 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[15];
+/* RP_VIZ_NOTES (8c4f): the replayer mixes itself, so the note lanes read its voices. Pitch comes from the Paula period
+ * the voice plays (slides and vibrato included), scaled so AHX note 1 (period 0x0D60) is C-1 like the tracker shows it;
+ * the waveform length is ignored, the lanes need relative pitch only. note_on = the step under the play cursor has a
+ * note, read once per new row like the openmpt adapter. A voice with volume 0 or switched off is silent. */
+static uint32_t rp_viz_notes(void* state, uint32_t* pitch_q8, uint8_t* note_on, uint32_t max_voices) {
+    hvl_state* s = (hvl_state*)state;
+    struct hvl_tune* ht = s->ht;
+    uint32_t n, ch;
+    int fresh;
+    if (ht == NULL) {
+        return 0;
+    }
+    n = ht->ht_Channels < max_voices ? ht->ht_Channels : max_voices;
+    fresh = ht->ht_PosNr != s->viz_pos || ht->ht_NoteNr != s->viz_row;
+    s->viz_pos = ht->ht_PosNr;
+    s->viz_row = ht->ht_NoteNr;
+    for (ch = 0; ch < n; ch++) {
+        const struct hvl_voice* v = &ht->ht_Voices[ch];
+        note_on[ch] = (uint8_t)(fresh && v->vc_TrackOn
+                                && ht->ht_Tracks[ht->ht_Positions[ht->ht_PosNr].pos_Track[ch]][ht->ht_NoteNr].stp_Note != 0);
+        pitch_q8[ch] = v->vc_TrackOn && v->vc_AudioVolume > 0 && v->vc_AudioPeriod > 0
+                           ? 8372u * 0x0D60u / (uint32_t)v->vc_AudioPeriod /* C-1 = 32.70 Hz in 24.8 */
+                           : 0u;
+    }
+    return n;
+}
+
+static sel_tag g_hooks[16];
 static sel_tag g_desc[5];
 
 static void set(sel_tag* t, uint32_t tag, uintptr_t value) {
@@ -202,6 +231,7 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
         set(&g_hooks[n++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
         set(&g_hooks[n++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
         set(&g_hooks[n++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
+        set(&g_hooks[n++], SEL_RP_VIZ_NOTES, SEL_TAG_FN(rp_viz_notes));
         set(&g_hooks[n], SEL_TAG_END, 0);
     }
 

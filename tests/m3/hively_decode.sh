@@ -26,6 +26,10 @@ for name in "raining stars.ahx" "ahx.raining stars"; do
   e=$(energy fd_hvl.wav)
   [ "$e" -gt "${HVL_ENERGY_MIN:-1000000}" ] || fail "$name: silent output (energy $e)"
 done
+# 8c4f: Voice Lanes feed (RP_VIZ_NOTES): 4 AHX voices and sounding notes, else the TV lanes stay empty.
+out=$("$cli" render "fd_hvl/raining stars.ahx" --output null --seconds 4 --viz-dump fd_hvl.viz 2>/dev/null) || fail "viz render failed"
+[ "$(field "$out" viz_voices)" = 4 ] || fail "lanes: viz_voices=$(field "$out" viz_voices), want 4"
+[ "$(field "$out" viz_dots)" -gt 0 ] || fail "lanes: viz_dots=$(field "$out" viz_dots), want > 0"
 # Not an AHX song: a text file named .ahx is not claimed by hively.
 printf 'this is not an AHX song, only text with the extension\n' > fd_hvl/notahx.ahx
 out=$("$cli" render fd_hvl/notahx.ahx --output fd_hvl_bad.wav --seconds 5 --rate "$rate" 2>&1)
@@ -35,5 +39,5 @@ printf 'THX\000\000\000\017\377' > fd_hvl/corrupt.ahx
 dd if=/dev/zero bs=1 count=4000 >> fd_hvl/corrupt.ahx 2>/dev/null
 out=$("$cli" render fd_hvl/corrupt.ahx --output fd_hvl_bad.wav --seconds 5 --rate "$rate" 2>&1)
 case "$out" in *"Invalid file"*) fail "failed probe printed Invalid file. to stdout" ;; esac
-rm -rf fd_hvl fd_hvl.wav fd_hvl_bad.wav
+rm -rf fd_hvl fd_hvl.wav fd_hvl_bad.wav fd_hvl.viz
 echo "hively_decode_ok frames=$got energy=$e"
