@@ -5,11 +5,14 @@
 #include <exec/memory.h>
 #include <exec/ports.h>
 #include <proto/exec.h>
+/* Own library base: arexx_amiga.c defines the global RexxSysBase, and both land in the selecta executable. The rename
+ * makes proto/rexxsyslib.h and its inline calls use this file's base, so neither file can close the other's. */
+#define RexxSysBase bc_RexxSysBase
 #include <proto/rexxsyslib.h>
 #include <rexx/storage.h>
 #include <string.h>
 
-/* Strong definition, as arexx_amiga.c: keeps the library open here, so a missing rexxsyslib only turns this off. */
+/* Strong definition: keeps the library open here, so a missing rexxsyslib only turns this off. */
 struct RxsLib* RexxSysBase = NULL;
 
 int bc_present(void) {
