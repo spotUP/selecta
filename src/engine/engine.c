@@ -1472,8 +1472,20 @@ static void cmd_TEMPO(sel_engine* e, const sel_message* m) {
     e->state.tempo_percent = t;
 }
 
+static int switch_output(sel_engine* e, const char* id);
+
+/* Select Output. With the app's swap callback (sel_engine_set_output_switch) a different id swaps the open output at runtime: the
+ * song keeps playing (the engine keeps its position; the new output pulls from it, so a stretch of audio is dropped at the swap).
+ * A song handed straight to the voice sink stays on it until the next song. An id the app cannot open leaves the output as it was. */
 static void cmd_OUTPUT(sel_engine* e, const sel_message* m) {
     uint32_t i, n = e->registry_count != NULL && e->registry_get != NULL ? e->registry_count() : 0;
+    if (e->out_switch != NULL && strcmp(e->state.output, m->args[0].v.s) != 0) {
+        if (!switch_output(e, m->args[0].v.s)) {
+            sel_engine_report_error(e, "output_switch_failed", m->args[0].v.s);
+            return;
+        }
+        e->home_output[0] = '\0'; /* a user pick ends the route-driven swap back */
+    }
     copy_str(e->state.output, SEL_OUTPUT_NAME_MAX, m->args[0].v.s);
     for (i = 0; i < n; i++) { /* the output's capability decides the path (SEL_OUT_VOICES: no mixing) */
         const sel_tag* desc = e->registry_get(i);

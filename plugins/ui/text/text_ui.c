@@ -45,6 +45,7 @@ static const sel_uim_side_kind TUI_SIDE_KIND_CHIPS = SEL_UIM_SIDE_CHIPS;
 #include <selecta/library_item.h>
 #include "spawn.h"
 #include "splash.h"
+#include "boingcast.h"
 #include "term.h"
 #include <selecta/uimodel/theme.h>
 #include <selecta/uimodel/viewcmds.h>
@@ -64,7 +65,7 @@ enum { TUI_INFO_NONE = 0, TUI_INFO_NOWPLAYING = 1, TUI_INFO_SONGINFO = 2 };
 #define TUI_PGV_MAX 64u /* I1388L: Collection page lines a Grid or Cover Flow draw holds */
 
 /* Menu items (I1190): the song menu in sel_uim_song_menu_label order, the playlist menu, and the playlist picker. */
-enum { MN_PLAY, MN_NEXT, MN_QUEUE, MN_ADDPL, MN_REMOVE, MN_RENAME, MN_DELETE, MN_NEWFOLDER, MN_NEWPL, MN_PLPICK, MN_SRCPICK, MN_QUIT, MN_LOGOUT, MN_LINK, MN_UNLINK, MN_SAVE, MN_RATE, MN_RATEPICK };
+enum { MN_PLAY, MN_NEXT, MN_QUEUE, MN_ADDPL, MN_REMOVE, MN_RENAME, MN_DELETE, MN_NEWFOLDER, MN_NEWPL, MN_PLPICK, MN_SRCPICK, MN_QUIT, MN_LOGOUT, MN_LINK, MN_UNLINK, MN_SAVE, MN_RATE, MN_RATEPICK, MN_STREAMPICK, MN_STREAMSTOP, MN_STREAMAHI };
 
 typedef struct tui {
     sel_engine* engine;
@@ -175,6 +176,8 @@ typedef struct tui {
     /* I1481b: Sync Sources of the empty-library search. The SOURCES answer fills sync_q with one LIBRARY_SYNC line per switched-on syncable
      * source (tui_on_event); tui_wait sends them and ends the ask once the engine has no SOURCES answer pending. */
     sel_uim_sync_all sync_all;
+    bc_follow bc_f; /* BOINGCAST-AMIGA: last TITLE sent */
+    int bc_on;      /* 1 after a successful Stream to connect, until Stop */
 } tui;
 
 /* ---- commands ---- */
@@ -1627,6 +1630,42 @@ static void tui_menu_playlists(tui* u) {
     tui_menu_playlists_follow(u);
 }
 
+/* BOINGCAST-AMIGA: the Stream to picker (key B): BoingCast receivers as a menu, plus Stop. Needs the AHI output. */
+static void tui_menu_stream(tui* u, int ahi_ready) {
+    bc_receivers r;
+    bc_status st;
+    unsigned i;
+    if (!bc_present()) {
+        snprintf(u->cmd.status, sizeof u->cmd.status, "BoingCast is not running");
+        return;
+    }
+    u->mn_n = 0;
+    u->mn_cur = 0;
+    u->mn_key[0] = '\0';
+    if (!ahi_ready && !bc_output_ok(sel_engine_state(u->engine)->output)) { /* offer the OUTPUT verb swap, then the receivers */
+        snprintf(u->mn_title, sizeof u->mn_title, "Streaming needs AHI output");
+        tui_menu_add(u, MN_STREAMAHI, "Switch to AHI and stream", 0);
+        u->mn_opens++;
+        u->overlay = 4;
+        return;
+    }
+    if (bc_get_status(&st) && st.state == BC_STREAMING) {
+        snprintf(u->mn_title, sizeof u->mn_title, "Stream to (streaming: %s)", st.receiver);
+        tui_menu_add(u, MN_STREAMSTOP, "Stop Streaming", 0);
+    } else {
+        snprintf(u->mn_title, sizeof u->mn_title, "Stream to");
+    }
+    if (bc_list(&r)) {
+        for (i = 0; i < r.n; i++) tui_menu_add(u, MN_STREAMPICK, r.name[i], i);
+    }
+    if (u->mn_n == 0u) {
+        snprintf(u->cmd.status, sizeof u->cmd.status, "No receivers found");
+        return;
+    }
+    u->mn_opens++;
+    u->overlay = 4;
+}
+
 /* I1442b: the Sources picker (key O): the library's sources as a menu; a pick opens that source's drill pages. */
 static void tui_menu_sources(tui* u) {
     u->mn_n = 0;
@@ -1824,6 +1863,22 @@ static void tui_menu_pick(tui* u) {
         return;
     }
     u->overlay = 0;
+    if (act == (uint32_t)MN_STREAMAHI) {
+        tui_send(u, "OUTPUT ahi");
+        tui_menu_stream(u, 1);
+        return;
+    }
+    if (act == (uint32_t)MN_STREAMSTOP) {
+        u->bc_on = !bc_stop() && u->bc_on;
+        snprintf(u->cmd.status, sizeof u->cmd.status, u->bc_on ? "Stop failed" : "Streaming stopped");
+        return;
+    }
+    if (act == (uint32_t)MN_STREAMPICK) {
+        u->bc_on = bc_connect(u->mn_lab[u->mn_cur]);
+        snprintf(u->cmd.status, sizeof u->cmd.status, u->bc_on ? "Streaming to %s" : "Could not stream to %s", u->mn_lab[u->mn_cur]);
+        u->bc_f.last[0] = '\0';
+        return;
+    }
     if (act == (uint32_t)MN_SRCPICK) {
         const sel_engine_library_item* it = &u->mn_pls[u->mn_pl[u->mn_cur]];
         (void)tui_route(u, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, it->key, it->name, "");
@@ -1951,6 +2006,8 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
         u->lib_screen = 0;
         u->lib_mode_on = 0;
         tui_send(u, "VIEW_SOURCE home");
+    } else if (strcmp(name, "stream") == 0) {
+        tui_menu_stream(u, 0);
     } else if (strcmp(name, "sources") == 0) { /* I1442b: pick a source, then drill Formats / Artists / Platforms */
         u->lib_screen = 0;
         u->lib_mode_on = 0;
@@ -3952,6 +4009,7 @@ static int tui_wait(void* state, uint32_t timeout_ms) {
         u->dirty = 1;
     }
     tui_briefs_follow(u);
+    if (u->bc_on) (void)bc_title_follow(&u->bc_f, 1, u->uim.frame.artist, u->uim.frame.title); /* BOINGCAST-AMIGA */
     tui_menu_playlists_follow(u);
     tui_acct_follow(u);
     tui_expand_follow(u);

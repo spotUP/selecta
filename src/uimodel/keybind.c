@@ -14,7 +14,7 @@ static const char* const k_actions[] = {
     "remove_entry", "play_pause", "next_style",   "next_group",    "back",         "switch_view",   "focus_region",
     "subsong_prev", "subsong_next", "page_up",    "page_down",    "mark",       "like",       "add_playlist",
     "library",    "search",       "show_list",    "folders",     "home",
-    "stats",      "c64_sid",    "sources",    "forward",    "lib_mode",   "queue_scope", "settings", "account",
+    "stats",      "c64_sid",    "sources",    "stream",    "forward",    "lib_mode",   "queue_scope", "settings", "account",
     "viz",        "pattern",    "solo",         "voice1",        "voice2",       "voice3",
     "voice4",     "voice5",     "voice6",       "voice7",        "voice8",       "voice9",
 };
@@ -167,7 +167,7 @@ static const struct {
     {"H", "@home"},          {"c", "@lib_mode"},
     {"x", "@queue_scope"},    {"S", "@settings"},   {"A", "@account"}, /* I1469t: Log In, Create Account, Log Out */
     {"e", "@artist_page"},   {"r", "@album_page"},
-    {"w", "@menu"},         {"C", "@c64_sid"},   {"O", "@sources"},
+    {"w", "@menu"},         {"C", "@c64_sid"},   {"O", "@sources"},   {"B", "@stream"},
     {"L", "@like"},         {"P", "@add_playlist"}, /* I1542: the song row actions; Enter Play, a Add to Queue, w More Options */
     {"M-l", "FILTER_LED toggle"},
     /* Context rows. Left and Right page a list and seek when the pattern or viz panel fills the
