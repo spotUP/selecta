@@ -24,6 +24,8 @@ void art_load(desk_art* a, const char* const* titles, uint32_t n);
 int art_pump(desk_art* a);
 /* 1 while a batch runs or titles wait for one. */
 int art_busy(const desk_art* a);
+/* NP-SPINNER-8C4F: 1 while the tile of `title` is queued or decoding (art_busy is any title). */
+int art_pending(const desk_art* a, const char* title);
 /* Batches merged since open (the sentinel that a background batch ran and landed). */
 uint32_t art_batches(const desk_art* a);
 /* I692: 1 when art_load has queued or resolved `title` already (or cannot hold it: table full, key too long), so a caller loads a single title only once. */

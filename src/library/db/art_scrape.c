@@ -59,12 +59,36 @@ static int buf_sink(void* ctx, const void* data, size_t len) {
 
 static void buf_rewind(void* ctx) { ((scrape_buf*)ctx)->len = 0; }
 
-/* I1459: 1 while a scrape GET is on the wire (from request start to the body in hand); the UI cover spinner reads it via sel_library_cover_fetching.
- * One job thread runs every scrape GET, so a plain store is enough. SELECTA_SCRAPE_HOLD_MS (test knob) keeps the flag up that long per GET. */
-static int g_fetching;
+/* I1459: a scrape GET is on the wire (from request start to the body in hand); the UI cover spinner reads it via sel_library_cover_fetching.
+ * NP-SPINNER-8C4F (Johan, Mac build 11, 2026-12-04: "now playing in desktop mode shows a big spinner now"): the flag was global, so the
+ * once-per-start album pass (scrape_step over every album still without a cover, MusicBrainz paced and retried) spun the big Now Playing
+ * spinner over a coverless playing song for minutes, though none of those GETs was for it. The flag now carries WHOSE cover is on the wire:
+ * g_target is the hash of the song key the running scrape works for (a song turn: dz_step / ds_step of one song), or of the last song turn's
+ * song while the album pass fetches that song's album (g_turn_album), else 0; g_fetching is g_target while a GET runs, 0 otherwise.
+ * sel_library_cover_fetching compares it with the asked song's key. One job thread runs every scrape GET, so plain atomic stores are enough.
+ * SELECTA_SCRAPE_HOLD_MS (test knob) keeps the flag up that long per GET. */
+static uint32_t g_target, g_fetching, g_turn_hash;
+static int64_t g_turn_album;
 
-int sel_library_cover_fetching(sel_library* lib) {
-    return lib != NULL && __atomic_load_n(&g_fetching, __ATOMIC_RELAXED);
+/* FNV-1a of a song key, never 0 (0 means "no song"). */
+static uint32_t key_hash(const char* key) {
+    uint32_t h = 2166136261u;
+
+    for (; *key != '\0'; key++) h = (h ^ (uint8_t)*key) * 16777619u;
+    return h != 0u ? h : 1u;
+}
+
+/* The song whose cover the next GETs fetch: its key (NULL = none, an album of no shown song). */
+static void scrape_target(const char* key) {
+    __atomic_store_n(&g_target, key != NULL && key[0] != '\0' ? key_hash(key) : 0u, __ATOMIC_RELAXED);
+}
+
+int sel_library_cover_fetching(sel_library* lib, const char* ref) {
+    char key[SEL_SONG_KEY_MAX];
+    uint32_t f;
+
+    if (lib == NULL || ref == NULL || (f = __atomic_load_n(&g_fetching, __ATOMIC_RELAXED)) == 0u || !sel_song_key_of(ref, key, sizeof key)) return 0;
+    return f == key_hash(key);
 }
 
 /* One GET into `b`. 1 = 200 with a body, 0 = a definite no (404 and other 4xx but 429), -1 = try again later
@@ -81,7 +105,7 @@ static int scrape_get(const char* url, scrape_buf* b, sel_scrape_stats* st) {
     req.user_agent = SCRAPE_UA;
     b->len = 0;
     st->requests++;
-    __atomic_store_n(&g_fetching, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_fetching, __atomic_load_n(&g_target, __ATOMIC_RELAXED), __ATOMIC_RELAXED);
 #if !defined(__amigaos__) && !defined(AMIGA)
     if (getenv("SELECTA_SCRAPE_HOLD_MS") != NULL) usleep((useconds_t)atol(getenv("SELECTA_SCRAPE_HOLD_MS")) * 1000u);
 #endif
@@ -287,6 +311,8 @@ static int scrape_step(sel_library* lib, int64_t* after, sel_scrape_stats* st) {
     id = art_request(lib, &op);
     if (id == 0) return 0;
     *after = id;
+    /* NP-SPINNER-8C4F: only the album of the last song turn's song spins that song's cover; every other album is no shown song's */
+    __atomic_store_n(&g_target, g_turn_album != 0 && id == g_turn_album ? g_turn_hash : 0u, __ATOMIC_RELAXED);
     n = (const char*)names;
     {
         char raw[400];
@@ -765,6 +791,8 @@ static int dz_step(sel_library* lib, const char* own, sel_scrape_stats* st) {
     op.op = SEL_ART_FIND;
     op.ref = own;
     alb = art_request(lib, &op);
+    g_turn_album = alb; /* NP-SPINNER-8C4F: the album pass spins this song's cover while it fetches this album (job thread only) */
+    g_turn_hash = key_hash(own);
     if (alb != 0 && dz_has(lib, alb, "cover", NULL, 0) > 0) { /* real art, or screenshots already cached */
         if (alb == id && dz_has(lib, id, "dz_more3", NULL, 0) <= 0 && csdb_cover(lib, key, id, st) >= 0) { /* I1454: a SID cover cached before the rotation gets the CSDb shots once the CSDb answer is in; dz_more2: old dz_more rows were written without one; dz_more3 (I1465f): dz_more2 rows were written before the GameBase64 still */
             dz_put(lib, id, "dz_more3", "1", 1);
@@ -1199,7 +1227,9 @@ void sel_scrape_job_run(sel_library* lib) {
         memcpy(key, lib->dz_key, sizeof key);
         lib->dz_key[0] = '\0';
         pthread_mutex_unlock(&lib->job_lock);
+        scrape_target(key); /* NP-SPINNER-8C4F: these GETs fetch this song's cover */
         dz_step(lib, key, &d);
+        scrape_target(NULL);
         pthread_mutex_lock(&lib->job_lock);
         add_stats(&lib->scrape_stats, &d);
         lib->job_scrape = 1; /* the album pass (if one is running) goes on after it */
@@ -1211,7 +1241,9 @@ void sel_scrape_job_run(sel_library* lib) {
         memcpy(ref, lib->ds_key, sizeof ref);
         lib->ds_key[0] = '\0';
         pthread_mutex_unlock(&lib->job_lock);
+        scrape_target(ref);
         ds_step(lib, ref, &d);
+        scrape_target(NULL);
         pthread_mutex_lock(&lib->job_lock);
         add_stats(&lib->scrape_stats, &d);
         lib->job_scrape = 1;
@@ -1236,6 +1268,7 @@ void sel_scrape_job_run(sel_library* lib) {
     after = lib->scrape_after;
     pthread_mutex_unlock(&lib->job_lock);
     r = scrape_step(lib, &after, &d);
+    scrape_target(NULL);
     pthread_mutex_lock(&lib->job_lock);
     add_stats(&lib->scrape_stats, &d);
     if (!lib->scrape_pending) lib->scrape_after = after; /* a kick during the album restarts the pass */
@@ -1338,7 +1371,9 @@ int sel_library_scrape_poll(sel_library* lib) {
         memcpy(ref, lib->ds_key, sizeof ref);
         lib->ds_key[0] = '\0';
         memset(&d, 0, sizeof d);
+        scrape_target(ref);
         ds_step(lib, ref, &d);
+        scrape_target(NULL);
         add_stats(&lib->scrape_stats, &d);
         return 1;
     }
@@ -1349,13 +1384,16 @@ int sel_library_scrape_poll(sel_library* lib) {
         memcpy(key, lib->dz_key, sizeof key);
         lib->dz_key[0] = '\0';
         memset(&d, 0, sizeof d);
+        scrape_target(key);
         dz_step(lib, key, &d);
+        scrape_target(NULL);
         add_stats(&lib->scrape_stats, &d);
         return 1;
     }
     if (lib == NULL || !lib->scrape_pending) return 0;
     memset(&d, 0, sizeof d);
     r = scrape_step(lib, &lib->scrape_after, &d);
+    scrape_target(NULL);
     add_stats(&lib->scrape_stats, &d);
     if (r <= 0) lib->scrape_pending = 0;
     return r > 0;

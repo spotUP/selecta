@@ -576,6 +576,10 @@ int art_busy(const desk_art* a) {
     return a != NULL && (a->job != NULL || a->pend_n > 0u || a->bjob != NULL);
 }
 
+int art_pending(const desk_art* a, const char* title) {
+    return a != NULL && title != NULL && in_pending(a, title);
+}
+
 uint32_t art_batches(const desk_art* a) {
     return a != NULL ? a->merged : 0u;
 }
