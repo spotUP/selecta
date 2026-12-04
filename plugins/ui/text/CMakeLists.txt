@@ -1,9 +1,9 @@
 # Text UI: cell grid with diff flush, key parser, theme tokens (pure C99) and
 # the POSIX terminal device (the only file with OS headers, rule 3).
-add_library(selecta_textui STATIC grid.c quote.c sizeprobe.c locale.c "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast.c" "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast_amiga.c")
-# One terminal device and one spawner per OS family (rule 3, rule 7).
+add_library(selecta_textui STATIC grid.c quote.c sizeprobe.c locale.c "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast.c")
+# One terminal device and one spawner per OS family (rule 3, rule 7); the BoingCast ARexx send is Amiga only.
 if(SEL_AMIGA)
-  target_sources(selecta_textui PRIVATE amiga/term.c amiga/spawn.c)
+  target_sources(selecta_textui PRIVATE amiga/term.c amiga/spawn.c "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast_amiga.c")
 else()
   target_sources(selecta_textui PRIVATE posix/term.c posix/spawn.c)
 endif()
