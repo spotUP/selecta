@@ -4019,7 +4019,7 @@ static void mui_sync_card_sync(mui_state* s) {
 static void mui_cover_tick(mui_state* s, const sel_state* st) {
     const sel_song_state* so = &st->song;
     const sel_host* host = sel_engine_plugin_host(s->engine);
-    int pend = so->path != NULL && sel_engine_cover_fetching(s->engine);
+    int pend = so->path != NULL && sel_engine_cover_fetching(s->engine, so->path); /* NP-SPINNER-8C4F: this song's cover only */
     uint32_t shown = 0u;
     s->wait_cap_ms = 0u;
     if (s->np_cover != NULL) {

@@ -2383,11 +2383,14 @@ static const uint32_t* slide_pixels(desk* d, const char* key, int32_t edge, uint
 }
 
 static void draw_search_spinner(desk* d, int32_t cx, int32_t cy, int32_t r);
-/* I1459: a cover is still on its way: the network fetch (library flag) or a decode (art worker). */
-static int cover_pending(desk* d) {
-    int fetching = sel_engine_cover_fetching(d->engine);
+/* I1459: the cover of song `key` is still on its way: its network fetch (library flag) or its tile decode (art worker).
+ * NP-SPINNER-8C4F (Johan, Mac build 11, 2026-12-04: "now playing in desktop mode shows a big spinner now"): both checks were global (any
+ * album of the start-up album pass on the wire, any tile batch of any page), so a playing song with no cover showed the big spinner on the
+ * Now Playing page for as long as the library scraped other albums. Now only this song's own fetch or decode counts. */
+static int cover_pending(desk* d, const char* key) {
+    int fetching = sel_engine_cover_fetching(d->engine, key);
     d->cover_fetch_seen += (uint32_t)fetching;
-    return (d->art != NULL && art_busy(d->art)) || fetching;
+    return art_pending(d->art, key) || fetching;
 }
 /* I1455: the searching spinner of I1231 over a cover area whose image is still on its way (a batch or full-size decode is running). */
 /* I1396: skeleton loaders (Spotify look). While a page, a search or a cover is still loading, its slots show grey placeholder
@@ -17344,7 +17347,7 @@ static void draw_nowplaypage(desk* d) {
         cover_overlay_text(d, ar, st->song.path, f->artist, f->title); /* I1488 */
     } else {
         song_platform_cover(d, ar, st->song.path, f->title, &d->pc_page);
-        if (st->song.path != NULL && cover_pending(d)) cover_spinner(d, ar); /* I1455/I1459: the cover is still downloading or decoding */
+        if (st->song.path != NULL && cover_pending(d, st->song.path)) cover_spinner(d, ar); /* I1455/I1459: the cover is still downloading or decoding */
     }
     x = ar.x + ar.w + mg;
     y = ar.y;
