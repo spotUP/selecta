@@ -1,0 +1,7 @@
+# 8c4f build 13: three failing dui ctests
+
+None of the three failures came from the wheel change alone. They were already broken on main when later features moved the layout: the Genres chip (9 chips wrap to 5 rows), the Radio chip, the rating column, and the folded Songs section.
+
+- dui-search: PASS, c4496a1f0. The golden dated from 2026-11-20. The new frame was rendered through the test dump path and viewed. It differs only by later features: the Genres and Radio chips, rating dots, and the view chooser. The new hash is 8b06979ba0e35f10. The scroll check ran at 1280x400, where no result row fits. It now runs at 1280x600 and checks that three notches scroll the three folded Songs rows away.
+- dui-sidebar-library: still FAILS, 345c34b50 (partial). Rows 0-3 fit at 1280x800, so the steps now use row 3 (alpha), and the long-list wheel step runs at 1280x800. The test now fails at sidebar_library.cmake:289, in the I655 check that compares the menu edge pixels. Not investigated: this may be a real repaint bug or an effect of row 3 sitting at the bottom of the region.
+- dui-row-text-widths: 1280x800 PASS; 900x700 still FAILS, 7451b93fa (partial). The dump now prints the rating column (`rate=x:w`), and the test checks that artist ends at the rating column. At 900x700 the list region is 20 px (608..628). A 96 px notch jumps past it, so the test now sends a 152 px trackpad delta, and alpha draws at y 600 (centre 624). The click still does not open the collection page. Next: check the hit-test region and the click point at 900x700, or make that canvas taller.
