@@ -85,9 +85,9 @@ if(NOT grew EQUAL 1 OR queued MATCHES "song=[^\n]*banana.mod")
   message(FATAL_ERROR "the add-to-queue icon must grow the queue by 1 without playing (grew ${grew}):\n${queued}")
 endif()
 
-# I1542: the like icon (k 1) rates the hovered song 5 stars without playing it (RATE 5 <key>, the song menu's Rate step at 5): the
-# icon click is counted, the "Rated 5 stars" toast shows, the queue does not grow and the song does not start. banana.mod is a local
-# song, so no login is asked (login_opens stays 0).
+# I1542: the like icon (k 1) is a 5 star rating (RATE 5 <key>, the song menu's Rate step at 5). The test runs logged out, and since
+# 98742e138 (Johan 2026-11-30) every vote locks while logged out, local songs too (vote_locked): the icon click is counted and
+# opens the login (login_opens=1), no rating is sent (no "Rated" toast), the queue does not grow and the song does not start.
 if(NOT "${hov}" MATCHES "rowact 1 (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+)\n")
   message(FATAL_ERROR "the hovered Search row shows no like icon (no rowact 1 line):\n${hov}")
 endif()
@@ -97,10 +97,9 @@ sd_run(liked "${typed}move ${x} ${y}\nwait 5\nmove ${lx} ${ly}\nwait 5\nclick ${
 if(NOT "${liked}" MATCHES "rowacts drawn=[0-9]+ clicks=([0-9]+)\n" OR NOT CMAKE_MATCH_1 EQUAL 1)
   message(FATAL_ERROR "the like icon click was not taken (rowacts clicks=${CMAKE_MATCH_1}):\n${liked}")
 endif()
-if(NOT "${liked}" MATCHES "toast_text Rated 5 stars")
-  message(FATAL_ERROR "the like icon must rate the song 5 stars (no 'Rated 5 stars' toast):\n${liked}")
+if(NOT "${liked}" MATCHES "login_opens=1\n" OR "${liked}" MATCHES "toast_text Rated")
+  message(FATAL_ERROR "logged out, the like icon must open the login and rate nothing (want login_opens=1, no 'Rated' toast):\n${liked}")
 endif()
-if(NOT "${liked}" MATCHES "playlist_entries=([0-9]+)" OR NOT CMAKE_MATCH_1 EQUAL q0 OR liked MATCHES "song=[^\n]*banana.mod"
-   OR liked MATCHES "login_opens=[1-9]")
-  message(FATAL_ERROR "the like icon must not queue, play or ask for a login:\n${liked}")
+if(NOT "${liked}" MATCHES "playlist_entries=([0-9]+)" OR NOT CMAKE_MATCH_1 EQUAL q0 OR liked MATCHES "song=[^\n]*banana.mod")
+  message(FATAL_ERROR "the like icon must not queue or play:\n${liked}")
 endif()
