@@ -11480,8 +11480,9 @@ static const char* library_dump_build(desk* d) {
     {   /* I1079d: the songs table split (header columns and the row width), from the same songs_cols the draw uses */
         int32_t sx[SONGS_C_N], sw[SONGS_C_N];
         songs_cols(d, region_rect(d, "main").w, sx, sw);
-        o = dump_put(d, o, "songscols_calls %u\nsongscols row_w=%d title=%d:%d format=%d:%d\n", (unsigned)sel_uim_cols_calls(), (int)region_rect(d, "main").w,
-                     (int)sx[0], (int)sw[0], (int)sx[1], (int)sw[1]);
+        o = dump_put(d, o, "songscols_calls %u\nsongscols row_w=%d title=%d:%d format=%d:%d rating=%d:%d strip=%d\n", (unsigned)sel_uim_cols_calls(),
+                     (int)region_rect(d, "main").w, (int)sx[SONGS_C_TITLE], (int)sw[SONGS_C_TITLE], (int)sx[SONGS_C_FORMAT], (int)sw[SONGS_C_FORMAT],
+                     (int)sx[SONGS_C_RATING], (int)sw[SONGS_C_RATING], (int)lpx(d, ROW_ACT_STRIP_W));
     }
     {
         sel_gui_rect rl = region_rect(d, "sidebar");
