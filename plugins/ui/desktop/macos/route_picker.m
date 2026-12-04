@@ -8,6 +8,7 @@
 
 #import <AVKit/AVKit.h>
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 @interface SelRoutePicker : NSObject <AVRoutePickerViewDelegate>
 @property(nonatomic, strong) AVRoutePickerView* view;
@@ -165,4 +166,14 @@ unsigned sel_route_picker_presents(void* picker) {
 int sel_route_picker_visible(void* picker) {
     SelRoutePicker* p = (__bridge SelRoutePicker*)picker;
     return p.view.superview != nil && !p.view.hidden;
+}
+
+int sel_metal_layer_pin(void* layer) { /* RESIZE-STRETCH-8C4F, see route_picker.h; here because this is the backend's AppKit glue */
+    CALayer* l = (__bridge CALayer*)layer;
+    if (l == nil) {
+        return 0;
+    }
+    l.contentsGravity = [l contentsAreFlipped] ? kCAGravityBottomLeft : kCAGravityTopLeft; /* the names follow the layer's y axis */
+    l.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+    return 1;
 }

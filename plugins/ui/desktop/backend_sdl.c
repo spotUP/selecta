@@ -56,6 +56,8 @@ struct desk_sdl {
     desk_sdl_redraw_fn redraw; /* RESIZE-STRETCH-8C4F: lays out and presents at a new size from inside a live resize */
     void* redraw_ud;
     int in_redraw;
+    int live_resize;           /* a live-resize expose arrived since the last desk_sdl_poll: the OS resize loop holds the main thread */
+    int trace;                 /* SELECTA_RESIZE_TRACE: one stderr line per expose and pixel size event of the main window */
 };
 
 static int make_texture(desk_sdl* b, int32_t w, int32_t h) {
@@ -252,6 +254,14 @@ desk_sdl* desk_sdl_open(int32_t w, int32_t h) {
         desk_sdl_close(b);
         return NULL;
     }
+#ifdef __APPLE__
+    if (!b->headless) { /* RESIZE-STRETCH-8C4F: NULL (no Metal renderer) is ignored */
+        int pinned = sel_metal_layer_pin(SDL_GetRenderMetalLayer(b->renderer));
+        if (getenv("SELECTA_RESIZE_TRACE") != NULL) {
+            fprintf(stderr, "selecta: resize-trace renderer=%s layer_pinned=%d\n", SDL_GetRendererName(b->renderer), pinned);
+        }
+    }
+#endif
     if (SDL_RaiseWindow(b->window)) { /* I501: the window takes focus when it opens, so the first key and click reach it */
         b->raises++;
     }
@@ -288,18 +298,35 @@ static void sdl_destroy(desk_sdl* b) { /* the window, its renderer, texture, son
 }
 
 /* RESIZE-STRETCH-8C4F: a live resize (macOS, Windows) runs the OS modal loop inside SDL_PumpEvents, so desk_sdl_poll does not
- * return until the drag ends and the OS stretches the old frame to each new window size. SDL sends a live-resize
- * SDL_EVENT_WINDOW_EXPOSED (data1 1) to event watches on the main thread during that loop: lay out and present there. */
+ * return until the drag ends. SDL (cocoa: a 60 Hz timer in the resize loop) sends a live-resize SDL_EVENT_WINDOW_EXPOSED
+ * (data1 1) to event watches on the main thread during that loop: lay out and present there. Once that loop is known to
+ * run, a pixel size event redraws at once instead of up to a timer tick later (SDL has sized the Metal drawable before the
+ * watch sees that event; SDL_EVENT_WINDOW_RESIZED comes before it and is too early). The present is still asynchronous, so
+ * the window shows the frame before for a moment at every step: sel_metal_layer_pin keeps macOS from scaling that one. */
 static bool SDLCALL live_resize_watch(void* userdata, SDL_Event* ev) {
     desk_sdl* b = (desk_sdl*)userdata;
-    if (ev->type == SDL_EVENT_WINDOW_EXPOSED && ev->window.data1 == 1 && ev->window.windowID == SDL_GetWindowID(b->window) &&
-        b->redraw != NULL && !b->in_redraw) {
-        int pw = 0, ph = 0;
+    int expose = ev->type == SDL_EVENT_WINDOW_EXPOSED;
+    if ((expose || ev->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) && ev->window.windowID == SDL_GetWindowID(b->window) &&
+        b->redraw != NULL) {
+        int pw = 0, ph = 0, ow = 0, oh = 0, ran = 0;
+        int32_t tw = b->w, th = b->h;
+        uint64_t t0 = SDL_GetTicksNS();
         SDL_GetWindowSizeInPixels(b->window, &pw, &ph);
-        if (pw > 0 && ph > 0 && (pw != b->w || ph != b->h || desk_sdl_scale(b) != b->scale)) {
+        if (expose && ev->window.data1 == 1) {
+            b->live_resize = 1;
+        }
+        if (b->live_resize && (!expose || ev->window.data1 == 1) && !b->in_redraw && pw > 0 && ph > 0 &&
+            (pw != b->w || ph != b->h || desk_sdl_scale(b) != b->scale)) {
             b->in_redraw = 1; /* the redraw resizes and presents, which may pump events again */
             b->redraw(b->redraw_ud, pw, ph);
             b->in_redraw = 0;
+            ran = 1;
+        }
+        if (b->trace) {
+            SDL_GetCurrentRenderOutputSize(b->renderer, &ow, &oh);
+            fprintf(stderr, "selecta: resize-trace ev=%s data=%d,%d live=%d window=%dx%d texture=%dx%d redraw=%d ms=%.1f output=%dx%d\n",
+                    expose ? "expose" : "pixel", (int)ev->window.data1, (int)ev->window.data2, b->live_resize, pw, ph, (int)tw, (int)th, ran,
+                    (double)(SDL_GetTicksNS() - t0) / 1e6, ow, oh);
         }
     }
     return true;
@@ -311,6 +338,7 @@ void desk_sdl_set_live_redraw(desk_sdl* b, desk_sdl_redraw_fn fn, void* userdata
     }
     b->redraw = fn;
     b->redraw_ud = userdata;
+    b->trace = getenv("SELECTA_RESIZE_TRACE") != NULL;
     if (fn != NULL && !b->headless) {
         SDL_AddEventWatch(live_resize_watch, b);
     }
@@ -769,6 +797,7 @@ int desk_sdl_poll(desk_sdl* b, uint32_t timeout_ms, int32_t* w, int32_t* h) {
     SDL_Event ev;
     int result = DESK_SDL_NONE;
     int got;
+    b->live_resize = 0; /* RESIZE-STRETCH-8C4F: back in the app's own loop, so no OS resize loop is running */
     if (timeout_ms > 0u) { /* the loop is about to idle: the events of the turns before are routed and drawn (a tween frame may follow
                             * on the next turn's poll(0), so only a waiting poll closes them); one that drew nothing has no latency */
         b->pending_ns = 0u;

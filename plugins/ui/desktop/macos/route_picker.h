@@ -19,4 +19,10 @@ void sel_route_picker_video_url(void* picker, const char* url);
 /* -1: the stream item failed; 0: no stream; 1: playing on the Mac (no route picked yet); 2: playing on the AirPlay receiver. */
 int sel_route_picker_video_state(void* picker);
 
+/* RESIZE-STRETCH-8C4F: layer is the renderer's CAMetalLayer (SDL_GetRenderMetalLayer; NULL is ignored). A CAMetalLayer scales
+ * its last presented frame to the layer bounds by default, and during a window drag-resize the bounds change before the next
+ * frame can arrive, so every step showed the old frame stretched. Pinned, the old frame stays unscaled at the top left over
+ * black until the frame laid out for the new size is presented. Returns 1 when the layer was pinned. */
+int sel_metal_layer_pin(void* layer);
+
 #endif
