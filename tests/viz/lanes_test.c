@@ -243,6 +243,49 @@ int main(void) {
         runs_of(&small, 0, 265, 56, 112, SECONDARY, &hw, &hn);
         CHECK(hn == 1, "held note across a skipped block: one block, not %d", hn);
     }
+    /* 8c4f (Johan, Mac build 12d, TV mode, his screenshot: "the beat markers are just thin lines now"): the strip he
+     * sees is 616 x 156 device pixels (now line x 153..154, four lanes of 39) and his song has short rows, 1.92 blocks
+     * (speed 2 near 130 BPM), 5 px. Blocks were one song row less the gap wide: 3 px on both sides. They are the
+     * mockup's row wide (30 of 1064: 17 px here, 15 less the 2 px gap) whatever the song's row. Voice 0: a hit every
+     * 4 rows (21 px apart, his beat markers), sounding one block; voice 1: a hit every row, which only has room for
+     * 3 px each and must not merge into one bar. */
+    {
+        shot strip;
+        int pw, pn, fw, fn, dw, dn;
+        uint32_t row = 0u, prev = ~0u;
+        shot_make(&strip, 616u, 156u);
+        memset(f, 0, sizeof *f);
+        f->voice_count = 4u;
+        for (seq = 2000u; seq <= 2100u; seq++) {
+            int fresh;
+            row = (seq - 2000u) * 256u / 492u;
+            fresh = row != prev;
+            prev = row;
+            f->seq = seq;
+            f->pitch_q8[0] = fresh && (row & 3u) == 0u ? 440u << 8 : 0u;
+            f->note_on[0] = (uint8_t)(f->pitch_q8[0] != 0u);
+            f->pitch_q8[1] = fresh ? (330u + (row & 7u) * 20u) << 8 : 0u;
+            f->note_on[1] = (uint8_t)fresh;
+            f->ahead_rows = SEL_VIZ_AHEAD_ROWS;
+            f->ahead_row_q8 = 492u;
+            f->ahead_phase_q8 = (seq - 2000u) * 256u - row * 492u;
+            for (k = 0u; k < SEL_VIZ_AHEAD_ROWS; k++) {
+                f->ahead_pitch_q8[k][0] = ((row + 1u + k) & 3u) == 0u ? 440u << 8 : 0u;
+                f->ahead_pitch_q8[k][1] = (330u + ((row + 1u + k) & 7u) * 20u) << 8;
+            }
+            (void)draw(f, &strip);
+        }
+        CHECK(at(&strip, 153, 20) == ACCENT && at(&strip, 154, 20) == ACCENT, "Johan's strip: now line at x 153..154");
+        runs_of(&strip, 0, 153 - 17, 0, 39, SECONDARY, &pw, &pn);
+        runs_of(&strip, 156, 616, 0, 39, PRIMARY, &fw, &fn);
+        printf("lanes 616x156, 5 px rows: past beat blocks %d, shortest %d px; future %d, shortest %d px\n", pn, pw, fn, fw);
+        CHECK(pn >= 4 && fn >= 10, "beat blocks on both sides (past %d, future %d)", pn, fn);
+        CHECK(pw >= 14 && pw <= 16, "past beat blocks %d px wide, not the mockup's 15", pw);
+        CHECK(fw >= 14 && fw <= 16, "future beat blocks %d px wide, not the mockup's 15", fw);
+        runs_of(&strip, 156, 480, 39, 78, PRIMARY, &dw, &dn); /* the dense lane: 64 rows of 5 px end at x 495 */
+        CHECK(dn >= 10 && dw >= 2 && dw <= 4, "dense lane: %d separate blocks, shortest %d px (want 3 px each, not merged)", dn, dw);
+        free(strip.px);
+    }
     free(retina.px);
     free(f);
     free(full.px);
