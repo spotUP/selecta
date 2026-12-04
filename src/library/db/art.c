@@ -6,6 +6,7 @@
 #include "../song_key.h"
 #include "../source.h"
 #include "../xxh32.h"
+#include "../../core/count.h"
 
 #include <selecta/ui.h>
 
@@ -363,9 +364,22 @@ static int art_kinds(sqlite3* db, const sel_art_op* op) {
     return (int)mask;
 }
 
+/* IDLE-FRAMES2-8C4F: an art op whose commits change nothing a reader sees. A lookup (FIND, META_KEY, SONG_META, DS_KEY) writes only the
+ * song_meta_key cache of sel_meta_key; a scraper bookkeeping stamp (a miss, the dz_more3 done mark, an empty DeepSID list where no rows were
+ * shown before) changes no view either. Counted, each moved library_serial: the UI re-read every model and redrew the whole window, and its
+ * art recheck looked covers up again (13 such commits on the fixture Home view, ctest dui-list-key-frames). A real cover or still counts. */
+static int art_op_is_cache(const sel_art_op* op) {
+    if (op->op == SEL_ART_FIND || op->op == SEL_ART_META_KEY || op->op == SEL_ART_SONG_META || op->op == SEL_ART_DS_KEY) return 1;
+    if (op->op != SEL_ART_PUT || op->kind == NULL) return 0;
+    if (strcmp(op->kind, "scrape_miss") == 0 || strcmp(op->kind, "dz_miss") == 0 || strcmp(op->kind, "dz_more3") == 0) return 1;
+    return strcmp(op->kind, "ds_list") == 0 && op->len == 2u && op->data != NULL && memcmp(op->data, "[]", 2u) == 0;
+}
+
 void sel_library_art_op(sel_library* lib, const sel_art_op* op, sel_message* reply) {
     int v = 0;
+    int cache = art_op_is_cache(op);
 
+    if (cache) SEL_ATOMIC_STORE_REL(&lib->in_cache, 1u);
     if (op->op == SEL_ART_FIND || op->op == SEL_ART_ARTIST) sel_library_test_slow("SELECTA_LIB_ART_SLOW_MS"); /* I906d test knob: view art ids on a busy worker */
     if (op->op == SEL_ART_FIND && op->ref != NULL) {
         v = art_find(lib->db, op);
@@ -390,6 +404,7 @@ void sel_library_art_op(sel_library* lib, const sel_art_op* op, sel_message* rep
     } else if (op->op == SEL_ART_STORE && op->kind != NULL && op->data != NULL) {
         v = art_store(lib->db, op);
     }
+    if (cache) SEL_ATOMIC_STORE_REL(&lib->in_cache, 0u);
     memset(reply, 0, sizeof *reply);
     reply->kind = SEL_MSG_EVT;
     reply->id = SEL_LIB_REQ_ART;
