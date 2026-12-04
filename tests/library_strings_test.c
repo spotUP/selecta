@@ -122,7 +122,8 @@ static void real_module(const char* modpath, const char* song) {
 
 int main(int argc, char** argv) {
     char root[] = "/tmp/selecta_strings_XXXXXX";
-    char db[320], with[320], without[320];
+    char db[320], with[320], without[320], gone[320];
+    int changes;
     sel_library* lib;
     sqlite3_stmt* st = NULL;
     int rows = -1;
@@ -131,6 +132,7 @@ int main(int argc, char** argv) {
     snprintf(db, sizeof db, "%s/library.db", root);
     snprintf(with, sizeof with, "%s/with.mod", root);
     snprintf(without, sizeof without, "%s/without.mod", root);
+    snprintf(gone, sizeof gone, "%s/gone.mod", root);
     put_file(with, "STRGgreetings to the scene");
     put_file(without, "plain bytes no replayer claims");
     g_hooks[0].tag = SEL_RP_PROBE;
@@ -152,11 +154,24 @@ int main(int argc, char** argv) {
     sel_library_set_registry(lib, reg_count, reg_get);
     scan(lib, with);
     scan(lib, without);
+    put_file(gone, "STRGa file that leaves the disk");
+    scan(lib, gone);
+    unlink(gone);
     check(sel_library_hash_local(lib) >= 0, "idle pass");
     if (sqlite3_prepare_v2(lib->db, "SELECT COUNT(*) FROM song_strings", -1, &st, NULL) == SQLITE_OK && sqlite3_step(st) == SQLITE_ROW)
         rows = sqlite3_column_int(st, 0);
     sqlite3_finalize(st);
     check(rows == 2, "one song_strings row per song, empty for the unclaimed file");
+    /* IDLE-REDRAW-8C4F: the next launch's pass meets the missing file again (no md5); it must write nothing, and a song with
+     * a row is not asked again (each extra INSERT was a duplicate row and a library change that redrew the idle UI). */
+    changes = sqlite3_total_changes(lib->db);
+    check(sel_library_hash_local(lib) >= 0, "second idle pass");
+    check(sqlite3_total_changes(lib->db) == changes, "second idle pass writes nothing");
+    rows = -1;
+    if (sqlite3_prepare_v2(lib->db, "SELECT COUNT(*) FROM song_strings", -1, &st, NULL) == SQLITE_OK && sqlite3_step(st) == SQLITE_ROW)
+        rows = sqlite3_column_int(st, 0);
+    sqlite3_finalize(st);
+    check(rows == 2, "no second row for a song, none for a missing file");
 
     /* FTS5 path */
     sel_query_set_fts5(1);
