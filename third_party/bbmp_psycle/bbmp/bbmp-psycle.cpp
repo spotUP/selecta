@@ -124,6 +124,13 @@ int g_out = -1;         // the real stdout; fd 1 is stderr while Psycle's code r
 // In-process (Amiga): g_mem collects the header line and the PCM; otherwise g_out is the pipe.
 std::vector<unsigned char>* g_mem = 0;
 
+// Song position per block, for the player's order/row display. A record is the frame at the block start (from the song start),
+// order, row, pattern. In-process: g_pos gets one record per block of the whole song. Child process: BBMP_PSYCLE_POSFD names a
+// pipe that gets the record of each block before its PCM (one write of 16 bytes, so a reader never sees half a record).
+const int kBlock = 1024;
+std::vector<uint32_t> g_pos;
+int g_posfd = -1;
+
 bool put(const void* data, size_t bytes) {
 	const char* p = static_cast<const char*>(data);
 	if (g_mem) {
@@ -496,7 +503,7 @@ int run(const char* argv0, const char* path, int track, int rate, long long star
 	player.Start(0, 0);
 	PSYT("start-ok");
 	long long skip = start_ms * rate / 1000;
-	const int block = 1024;
+	const int block = kBlock;
 	std::vector<int16_t> pcm(block * 2);
 	long long played = 0;
 	// The end is where Psycle's player stops. A song that jumps back onto the place
@@ -526,6 +533,12 @@ int run(const char* argv0, const char* path, int track, int rate, long long star
 			}
 		}
 		if (ending && (tail >= tail_max || silent >= quiet_for)) break;
+		{
+			const uint32_t at[4] = {static_cast<uint32_t>(played), static_cast<uint32_t>(player._playPosition),
+			                        static_cast<uint32_t>(player._lineCounter), static_cast<uint32_t>(song.playOrder[player._playPosition])};
+			if (g_mem) g_pos.insert(g_pos.end(), at, at + 4);
+			else if (g_posfd >= 0 && skip < block && ::write(g_posfd, at, sizeof at) != static_cast<ssize_t>(sizeof at)) g_posfd = -1;
+		}
 		float* buffer = 0;
 		try {
 			buffer = player.Work(block);
@@ -583,8 +596,13 @@ int run(const char* argv0, const char* path, int track, int rate, long long star
 // In-process render for the Amiga LoadSeg module (no spawn, no pipe): the header line is copied to header (cap bytes, NUL ended),
 // the PCM (s16le stereo) is returned in *pcm (malloc, *bytes long). 1 on a song of one track, else 0. Psycle's objects stay up
 // (process-wide singletons); the module's unload frees the segment.
-extern "C" int bbpsy_render(const char* path, int rate, unsigned char** pcm, size_t* bytes, char* header, size_t cap) {
+// *pos gets the position records (malloc, 4 uint32 per block of 1024 frames, *blocks of them; see g_pos), 0 when out of memory.
+extern "C" int bbpsy_render(const char* path, int rate, unsigned char** pcm, size_t* bytes, char* header, size_t cap,
+                            uint32_t** pos, size_t* blocks) {
 	std::vector<unsigned char> mem;
+	*pos = 0;
+	*blocks = 0;
+	g_pos.clear();
 	g_mem = &mem;
 	const int rc = run("bbmp-psycle", path, 0, rate, 0);
 	g_mem = 0;
@@ -599,6 +617,11 @@ extern "C" int bbpsy_render(const char* path, int rate, unsigned char** pcm, siz
 	if (!*pcm) return 0;
 	std::memcpy(*pcm, &mem[hl + 1], n);
 	*bytes = n;
+	if (!g_pos.empty() && (*pos = static_cast<uint32_t*>(std::malloc(g_pos.size() * sizeof(uint32_t)))) != 0) {
+		std::memcpy(*pos, &g_pos[0], g_pos.size() * sizeof(uint32_t));
+		*blocks = g_pos.size() / 4;
+	}
+	std::vector<uint32_t>().swap(g_pos);
 	return 1;
 }
 #else
@@ -610,6 +633,7 @@ int main(int argc, char* argv[]) {
 	// Whatever Psycle's code or a plugin prints goes to stderr.
 	std::fflush(stdout);
 	g_out = dup(STDOUT_FILENO);
+	if (const char* fd = std::getenv("BBMP_PSYCLE_POSFD")) g_posfd = std::atoi(fd);
 	dup2(STDERR_FILENO, STDOUT_FILENO);
 	run(argv[0], argv[1], std::atoi(argv[2]), std::atoi(argv[3]), argc > 4 ? std::atoll(argv[4]) : 0);
 	// The process ends here, without taking Psycle's objects down.

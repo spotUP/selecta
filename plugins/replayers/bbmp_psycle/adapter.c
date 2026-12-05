@@ -30,7 +30,8 @@ extern char** environ;
 #include <stdlib.h>
 #include <string.h>
 
-int bbpsy_render(const char* path, int rate, unsigned char** pcm, size_t* bytes, char* header, size_t cap); /* bbmp-psycle.cpp */
+int bbpsy_render(const char* path, int rate, unsigned char** pcm, size_t* bytes, char* header, size_t cap, uint32_t** pos,
+                 size_t* blocks); /* bbmp-psycle.cpp */
 
 #ifdef SEL_PSY_TRACE /* debug only: one flushed line per step in DH1:psytrace.log, trap + exit catchers */
 #include <exec/execbase.h>
@@ -140,15 +141,24 @@ typedef struct bbpsy_state {
 #ifdef SEL_AMIGA
     unsigned char* pcm;
     size_t pcm_bytes, pos;
+    uint32_t* blocks; /* 4 per block of BBPSY_BLOCK frames: frame, order, row, pattern (bbmp-psycle.cpp g_pos) */
+    size_t block_count;
 #else
     pid_t pid;
     int fd;
+    int posfd;        /* the helper's position records (BBMP_PSYCLE_POSFD), non-blocking */
+    uint32_t frame;   /* song frame of the next PCM frame read from fd */
+    uint32_t next[4]; /* a record read ahead of the PCM: frame, order, row, pattern */
+    int have_next;
 #endif
+    uint32_t at[3]; /* order, row, pattern of the frames last rendered */
     uint32_t rate;
     uint32_t duration_ms;
     char title[256], author[256], type[96];
     sel_tag meta[5];
 } bbpsy_state;
+
+#define BBPSY_BLOCK 1024u /* frames per position record: bbmp-psycle.cpp kBlock */
 
 #ifndef SEL_AMIGA
 /* <module folder>/bbmp_psycle, or 0 when the module's folder is unknown. */
@@ -172,6 +182,10 @@ static void stop_child(bbpsy_state* s) {
     if (s->fd >= 0) {
         close(s->fd);
         s->fd = -1;
+    }
+    if (s->posfd >= 0) {
+        close(s->posfd);
+        s->posfd = -1;
     }
     if (s->pid > 0) {
         kill(s->pid, SIGKILL);
@@ -227,15 +241,20 @@ static void json_str(const char* line, const char* key, char* out, size_t cap) {
 /* Runs the helper at start_ms; reads its header line. 1 on success (a song of at least one track), else 0. */
 static int run_helper(bbpsy_state* s, uint32_t start_ms) {
     char bin[1200], plugins[1200], rate[16], start[16], line[8192];
+    static char posenv[] = "BBMP_PSYCLE_POSFD=3";
     char* argv[6];
     char** envp;
     size_t ne = 0, i, used = 0;
-    int pfd[2];
+    int pfd[2], ppfd[2];
     posix_spawn_file_actions_t fa;
     stop_child(s);
     snprintf(bin, sizeof bin, "%s/bin/bbmp-psycle", s->home);
     snprintf(plugins, sizeof plugins, "BBMP_PSYCLE_PLUGINS=%s/lib/psycle-plugins", s->home);
     if (access(bin, X_OK) != 0 || pipe(pfd) != 0) {
+        return 0;
+    }
+    if (pipe(ppfd) != 0) {
+        close(pfd[0]); close(pfd[1]);
         return 0;
     }
     snprintf(rate, sizeof rate, "%u", (unsigned)s->rate);
@@ -244,32 +263,44 @@ static int run_helper(bbpsy_state* s, uint32_t start_ms) {
     while (environ[ne] != NULL) {
         ne++;
     }
-    envp = (char**)malloc((ne + 2u) * sizeof *envp);
+    envp = (char**)malloc((ne + 3u) * sizeof *envp);
     if (envp == NULL) {
-        close(pfd[0]); close(pfd[1]);
+        close(pfd[0]); close(pfd[1]); close(ppfd[0]); close(ppfd[1]);
         return 0;
     }
     for (i = 0; i < ne; i++) {
         envp[i] = environ[i];
     }
     envp[ne] = plugins;
-    envp[ne + 1u] = NULL;
+    envp[ne + 1u] = posenv;
+    envp[ne + 2u] = NULL;
     posix_spawn_file_actions_init(&fa);
     posix_spawn_file_actions_adddup2(&fa, pfd[1], 1);
     posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
     posix_spawn_file_actions_addclose(&fa, pfd[0]);
     posix_spawn_file_actions_addclose(&fa, pfd[1]);
+    posix_spawn_file_actions_addclose(&fa, ppfd[0]); /* before the dup2: ppfd[0] may itself be fd 3 */
+    posix_spawn_file_actions_adddup2(&fa, ppfd[1], 3);
+    if (ppfd[1] != 3) {
+        posix_spawn_file_actions_addclose(&fa, ppfd[1]);
+    }
     if (posix_spawn(&s->pid, bin, &fa, NULL, argv, envp) != 0) {
         s->pid = 0;
     }
     posix_spawn_file_actions_destroy(&fa);
     free(envp);
     close(pfd[1]);
+    close(ppfd[1]);
     if (s->pid <= 0) {
         close(pfd[0]);
+        close(ppfd[0]);
         return 0;
     }
     s->fd = pfd[0];
+    s->posfd = ppfd[0];
+    fcntl(s->posfd, F_SETFL, fcntl(s->posfd, F_GETFL) | O_NONBLOCK); /* records run ahead of the PCM; take only what is there */
+    s->frame = (uint32_t)((uint64_t)start_ms * s->rate / 1000u);   /* the helper skips to the same frame */
+    s->have_next = 0;
     while (used + 1u < sizeof line) { /* the header line, byte by byte: the PCM that follows stays in the pipe */
         char c;
         ssize_t n = read(s->fd, &c, 1);
@@ -300,8 +331,10 @@ static int run_helper(bbpsy_state* s, uint32_t start_ms) {
 /* Amiga: renders the whole song in-process; reads the header line the engine wrote. 1 on success. */
 static void stop_child(bbpsy_state* s) {
     free(s->pcm);
+    free(s->blocks);
     s->pcm = NULL;
-    s->pcm_bytes = s->pos = 0;
+    s->blocks = NULL;
+    s->pcm_bytes = s->pos = s->block_count = 0;
 }
 
 static int run_helper(bbpsy_state* s, uint32_t start_ms) {
@@ -311,7 +344,7 @@ static int run_helper(bbpsy_state* s, uint32_t start_ms) {
 #ifdef SEL_PSY_TRACE
     FindTask(NULL)->tc_TrapCode = (APTR)(unsigned long)psyt_trap;
 #endif
-    if (!bbpsy_render(s->file, (int)s->rate, &s->pcm, &s->pcm_bytes, line, sizeof line)) {
+    if (!bbpsy_render(s->file, (int)s->rate, &s->pcm, &s->pcm_bytes, line, sizeof line, &s->blocks, &s->block_count)) {
         PSYT("render-fail");
         return 0;
     }
@@ -365,6 +398,7 @@ static void* rp_open(const sel_song_source* src, const sel_host* host, sel_rp_in
     s->host = host;
 #ifndef SEL_AMIGA
     s->fd = -1;
+    s->posfd = -1;
 #endif
 #ifdef SEL_AMIGA
     { /* the engine reads the song by path: T: is the Amiga temp volume */
@@ -445,6 +479,13 @@ static uint32_t rp_render(void* state, int16_t* out, uint32_t frames) {
         memcpy(out, s->pcm + s->pos, n);
         s->pos += n;
     }
+    if (s->block_count != 0u && s->pos >= 4u) { /* the block of the last frame rendered */
+        size_t b = (s->pos / 4u - 1u) / BBPSY_BLOCK;
+        if (b >= s->block_count) {
+            b = s->block_count - 1u;
+        }
+        memcpy(s->at, s->blocks + b * 4u + 1u, sizeof s->at);
+    }
     return (uint32_t)(n / 4u);
 #else
     size_t want = (size_t)frames * 4u, got = 0;
@@ -457,6 +498,20 @@ static uint32_t rp_render(void* state, int16_t* out, uint32_t frames) {
             break;
         }
         got += (size_t)n;
+    }
+    s->frame += (uint32_t)(got / 4u);
+    for (;;) { /* apply every record whose block has started playing; the helper writes it before that block's PCM */
+        if (!s->have_next) {
+            if (s->posfd < 0 || read(s->posfd, s->next, sizeof s->next) != (ssize_t)sizeof s->next) {
+                break;
+            }
+            s->have_next = 1;
+        }
+        if (s->next[0] >= s->frame) {
+            break;
+        }
+        memcpy(s->at, s->next + 1, sizeof s->at);
+        s->have_next = 0;
     }
     return (uint32_t)(got / 4u);
 #endif
@@ -476,6 +531,14 @@ static int rp_seek(void* state, uint32_t ms) {
 #else
     return run_helper((bbpsy_state*)state, ms);
 #endif
+}
+
+static int rp_position(void* state, sel_rp_position* out) {
+    const bbpsy_state* s = (const bbpsy_state*)state;
+    out->order = s->at[0];
+    out->row = s->at[1];
+    out->pattern = s->at[2];
+    return 1;
 }
 
 static const sel_tag* rp_metadata(void* state) {
@@ -500,7 +563,7 @@ static const sel_tag* rp_metadata(void* state) {
     return s->meta;
 }
 
-static sel_tag g_hooks[14];
+static sel_tag g_hooks[15];
 static sel_tag g_desc[5];
 
 const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
@@ -514,6 +577,7 @@ const sel_tag* SEL_PLUGIN_ENTRY(uint32_t host_api) {
     bbpsy_set_tag(&g_hooks[n++], SEL_RP_START, SEL_TAG_FN(rp_start));
     bbpsy_set_tag(&g_hooks[n++], SEL_RP_RENDER, SEL_TAG_FN(rp_render));
     bbpsy_set_tag(&g_hooks[n++], SEL_RP_SEEK, SEL_TAG_FN(rp_seek));
+    bbpsy_set_tag(&g_hooks[n++], SEL_RP_POSITION, SEL_TAG_FN(rp_position));
     bbpsy_set_tag(&g_hooks[n++], SEL_RP_METADATA, SEL_TAG_FN(rp_metadata));
     bbpsy_set_tag(&g_hooks[n], SEL_TAG_END, 0);
 

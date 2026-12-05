@@ -4,6 +4,7 @@
 # checksum, never committed (tests/m3/fixtures/bbmp_psycle.SOURCE). Exit 77 = skipped (no network).
 # Asserts per song: sentinel `replayer=bbmp_psycle`, the WAV is not silent (PSYCLE_ENERGY_MIN raises the floor for red
 # proofs), and rendered frames equal the song length from 2 s below to 8 s above (the helper plays the reverb tail out) (PSYCLE_MIN_SECONDS, when set, replaces the floor).
+# Also asserts the replayer reports a song position (order/row not 0/0 after 3 s of acidate.psy).
 # Layout: PSYCLE_ISOLATED=<dir> renders with SELECTA_PLUGIN_PATH=<dir> only (red proof: an empty dir must fail).
 # usage: psycle_decode.sh <selecta-cli>
 set -u
@@ -33,4 +34,12 @@ s2=$(fetch "$M/acidate.psy" 4ac811a8ea0392b9dfc85a3e9677aed86efbc33739649a9efa14
 [ -z "${PSYCLE_ISOLATED:-}" ] || export SELECTA_PLUGIN_PATH=$PSYCLE_ISOLATED
 check "$s1" 85
 check "$s2" 54
+# PSY-AMIGA-ORDERROW: RP_POSITION follows the song; 3 s into acidate.psy the order/row is no longer 0/0.
+printf 'OPEN %s\n@render 44100\n@render 44100\n@render 44100\n@position\n' "$s2" > fd_psy_pos.sel
+pos=$("$cli" script fd_psy_pos.sel 2>/dev/null | grep '^SNAPSHOT' | tail -1)
+rm -f fd_psy_pos.sel
+case "$pos" in
+  *" order=0 row=0 "*|"") fail "acidate.psy: no song position after 3 s: '$pos'" ;;
+esac
+echo "position $pos"
 echo psycle_decode_ok
