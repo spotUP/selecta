@@ -3586,8 +3586,11 @@ static int song_menu_chap(const desk* d) {
 
 static int song_menu_count(const desk* d) {
     /* I633: a playlist row adds Remove from Playlist (I1179: the count is shared with the MUI) */
-    return song_menu_chap_base(d) + (song_menu_chap(d) ? 2 : 0) + 1; /* I1388L: Rate is the last item */
+    return song_menu_chap_base(d) + (song_menu_chap(d) ? 2 : 0) + (d->sm_ref.removable ? 1 : 0) + 1; /* I1388L: Rate is the last item */
 }
+
+/* CLEAR-QUEUE-MENU-8C4F: a queue entry's menu offers Clear Queue just before Rate (QUEUE_CLEAR drops every queued song). */
+static int song_menu_clear_k(const desk* d) { return d->sm_ref.removable ? song_menu_count(d) - 2 : -1; }
 
 /* I1388L: the Rate item opens step 7, No Rating then 1..5 stars, and rates the menu's song without playing it. */
 static int song_menu_rate_k(const desk* d) { return song_menu_count(d) - 1; }
@@ -3600,6 +3603,9 @@ static const char* rate_menu_label(int32_t k) {
 static const char* song_menu_label(const desk* d, int32_t k) {
     if (k == song_menu_rate_k(d)) {
         return "Rate";
+    }
+    if (k == song_menu_clear_k(d)) {
+        return desk_action_by_id("queue_clear")->label;
     }
     if (song_menu_chap(d) && k >= song_menu_chap_base(d)) {
         return desk_action_by_id(k == song_menu_chap_base(d) ? "chapter_next" : "chapter_prev")->label;
@@ -4743,6 +4749,12 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
                 d->sm_pl_adds++;
                 d->side_stale = 1u; /* a new playlist joins the sidebar list */
                 desk_toast(d, text);
+            } else if (k == song_menu_clear_k(d)) { /* CLEAR-QUEUE-MENU-8C4F */
+                desk_send(d, "QUEUE_CLEAR");
+                d->sm_open = 0;
+                desk_toast(d, "Queue cleared");
+                draw_home(d);
+                return 1;
             } else if (song_menu_chap(d) && k >= song_menu_chap_base(d)) { /* 8c4f: Next / Previous Chapter seek the playing song */
                 desk_send(d, k == song_menu_chap_base(d) ? "CHAPTER_NEXT" : "CHAPTER_PREV");
                 d->menu_picks[0]++;
