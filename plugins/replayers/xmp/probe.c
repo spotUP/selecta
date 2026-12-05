@@ -48,7 +48,7 @@ int xmp_probe(const uint8_t* data, size_t size, const char* name) {
     if (size >= 14u && memcmp(data, "Liquid Module:", 14) == 0) {
         return SEL_PROBE_YES;
     }
-    if (size >= 32u && data[0] == 0x00 && memcmp(data + 1, "MGT", 3) == 0 && be32(data + 5) == 0xbd4d4353u) { /* 00 MGT, flag, BD MCS */
+    if (size >= 32u && memcmp(data, "MGT", 3) == 0 && be32(data + 4) == 0xbd4d4353u) { /* "MGT", version, BD "MCS" (libxmp mgt_test) */
         return SEL_PROBE_YES;
     }
     if (memcmp(data, "MUSX", 4) == 0) { /* Archimedes Tracker */
