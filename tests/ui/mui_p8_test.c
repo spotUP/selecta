@@ -253,8 +253,9 @@ static void test_window_keys(void) {
     CHECK(action == expect, "%u action rows, mui_keys_build has %u handler keys", (unsigned)action, (unsigned)expect);
     /* 28 at I1171; I1184 added M-1..M-5 (repeat off/all/one, shuffle on/off) to the shared action table: 33;
        I1186 keyed the six VIEW_STYLE rows (M-6..M-0, M-c): 39; I1249 efe09613 added the Krakatoa Smoke visualizer
-       row (C-9) to the shared action table: 40; c7220a9e added the Cover Art visualizer row: 41. */
-    CHECK(action == 41u, "%u action rows, want 41", (unsigned)action);
+       row (C-9) to the shared action table: 40; c7220a9e added the Cover Art visualizer row: 41; de1569ecc added TV Mode (C-0): 42; 56dc7ee89 added Next/Previous
+       Chapter (S-Right, S-Left): 44. */
+    CHECK(action == 44u, "%u action rows, want 44", (unsigned)action);
     CHECK(door == 4u && pane == 2u, "%u door rows, %u pane rows, want 4 and 2", (unsigned)door, (unsigned)pane);
     CHECK(mui_key_hits() - hits0 >= action + door + pane, "hit sentinel %u", (unsigned)(mui_key_hits() - hits0));
     CHECK(fired > 0u, "no row found by its own key");
@@ -767,8 +768,11 @@ static void test_fill_height(void) {
  * (I685w run 5). The desktop buttons carry no outline, so the only aa_round_frame left in the button face path is the focus ring. */
 static void test_button_edge(void) {
     static const char* cls = MCC_DIR "/src/class/mui_aabtn_class.c";
-    CHECK(file_count(cls, "d->m.radius, d->aa.tok[SEL_GUI_TOKEN_TEXT_MUTED]);") == 0, "aabtn_draw still frames a button in TEXT_MUTED (grey outline)");
-    CHECK(file_count(cls, "aa_round_frame(&d->aa, rp, l, t, w, h, d->m.radius, d->aa.tok[SEL_GUI_TOKEN_FOCUS_RING]);") == 1,
+    /* the face radius is the local rad since flat square buttons became circles (rad = w / 2); the I1349 aa_low_outline edge on
+       screens of 8 colours or fewer is a separate, deliberate call and not matched here */
+    CHECK(file_count(cls, "d->m.radius, d->aa.tok[SEL_GUI_TOKEN_TEXT_MUTED]);") == 0 && file_count(cls, " rad, d->aa.tok[SEL_GUI_TOKEN_TEXT_MUTED]);") == 0,
+          "aabtn_draw still frames a button in TEXT_MUTED (grey outline)");
+    CHECK(file_count(cls, "aa_round_frame(&d->aa, rp, l, t, w, h, rad, d->aa.tok[SEL_GUI_TOKEN_FOCUS_RING]);") == 1,
           "the focus ring frame is gone from aabtn_draw");
     CHECK(file_count(cls, "aa_round_frame(&d->aa, rp, l, t, w, h,") == 1, "aabtn_draw frames a button with something besides the focus ring");
 }
@@ -804,7 +808,8 @@ static void test_offer_never(void) {
  * song rows read the title from the shared posted song_briefs model (uimodel/briefs.h, the text UI's too) before the file name, and the
  * shown page posts its read. mui_ui.c is Amiga only, so the wiring is read from its source like offer-card. */
 static void test_col_titles(void) {
-    CHECK(src_count("r = sel_uim_briefs_title(&s->col_brf, pg, (uint32_t)row);") == 1, "mui_col_row does not read the catalogued title");
+    /* I1388L-mui (6530ff8ce): the list row maps to the stored row of the engine's sorted, filtered order first */
+    CHECK(src_count("r = sel_uim_briefs_title(&s->col_brf, pg, stored);") == 1, "mui_col_row does not read the catalogued title");
     CHECK(src_count("(void)sel_uim_briefs_post(&s->col_brf, s->engine, pg);") == 1, "the shown collection page posts no song_briefs read");
     CHECK(src_count("mui_col_briefs(s, pg, col);") == 1, "the route sync does not follow the song_briefs read");
 }

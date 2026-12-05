@@ -1594,16 +1594,18 @@ static void test_sidebar(void) {
     snprintf(it[1].creator, sizeof it[1].creator, "You"); it[1].songs = 3;
     it[2].kind = SEL_LIB_ITEM_ALBUM; snprintf(it[2].name, sizeof it[2].name, "Chip Tunes"); snprintf(it[2].sub, sizeof it[2].sub, "Virgill"); it[2].songs = 9;
     in.items = it; in.item_n = 3; in.filter = "";
-    /* header (S4) and the doors (S3): Browse Folders is gone, the shared rule says so for the desktop too */
+    /* header (S4) and the doors (S3): Browse Folders is a labelled sidebar row again (a17d5dc6b, MAC-SIDEBAR-LIBRARY-LINK),
+       MUI shows it like the Mac */
     mui_sidebar_build(&in, &m);
     CHECK(mui_sidebar_builds() == builds + 1u, "sentinel %u", (unsigned)mui_sidebar_builds());
     CHECK(strcmp(m.title, "Your Library") == 0 && strcmp(m.create, "Create Playlist") == 0 && strcmp(m.expand, "Expand Library") == 0, "header '%s' '%s' '%s'", m.title, m.create, m.expand);
     for (i = 0; i < m.door_n; i++) {
         folders += strcmp(sel_uim_door_at(m.door[i])->page, "folders") == 0;
     }
-    CHECK(m.door_n == 6u && folders == 0 && !sel_uim_door_shown_in(2, 0, 1) && sel_uim_door_shown_in(2, 0, 0), "doors %u folders %d", (unsigned)m.door_n, folders);
-    /* chips (S5): the six kinds, all shown while none is selected; a selected chip hides the others and offers the clear X */
-    CHECK(strcmp(m.chip[0], "Playlists") == 0 && strcmp(m.chip[5], "Local Files") == 0 && m.chip_shown[0] && m.chip_shown[5] && !m.chip_clear, "chips");
+    CHECK(m.door_n == 7u && folders == 1 && sel_uim_door_shown_in(2, 0, 1) && sel_uim_door_shown_in(2, 0, 0), "doors %u folders %d", (unsigned)m.door_n, folders);
+    /* chips (S5): all shown while none is selected; a selected chip hides the others and offers the clear X.
+       I1395 dropped Composers (merged into Artists), so Local Files moved from index 5 to 4. */
+    CHECK(strcmp(m.chip[0], "Playlists") == 0 && strcmp(m.chip[4], "Local Files") == 0 && m.chip_shown[0] && m.chip_shown[4] && !m.chip_clear, "chips");
     /* rows (S6): the Mac subtitle formatter, kind mark, and the Expand columns (S7) */
     CHECK(m.row_n == 3u && strcmp(m.row[0].title, "Liked Songs") == 0 && strcmp(m.row[0].subtitle, "Playlist \xe2\x80\xa2 12 songs") == 0 && strcmp(m.row[2].subtitle, "Album \xe2\x80\xa2 Virgill") == 0,
           "rows %u '%s' '%s'", (unsigned)m.row_n, m.row[0].subtitle, m.row[2].subtitle);

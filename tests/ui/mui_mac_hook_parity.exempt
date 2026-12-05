@@ -3,8 +3,6 @@
 # stale line). Gap table: thoughts/shared/research/2026-11-14-mui-mac-gap-table.md. I1329a-k are proposed rows there.
 
 # --- Gaps: a Mac feature with no MUI twin yet ---
-sel_engine_sync_progress gap I1328: MUI shows no sync card / progress while the startup sync runs
-sel_engine_sync_cancel gap I1328: no Cancel on a running sync in MUI
 sel_engine_scan_progress gap I1328: no scan progress in MUI
 sel_engine_scan_info gap I1328: scan result toast (desktop desk_on_event) has no MUI twin
 sel_uim_selset_bind gap I1329a: multi-select in song lists (I632) has no MUI twin
@@ -51,6 +49,14 @@ sel_uim_sysfile_text gap I1329j: missing system file dialog (sample bank / ROM a
 sel_uim_home_shelves differs I1329k: Home shelves split ("the one split every UI shares", I1189); MUI splits its own
 sel_uim_tip_viz_close gap I1173: Visual layout close button (I1248); MUI has no Visual layout
 sel_uim_set_layout gap I1173: desktop layout mode apply (Full, Window, Mini, Visual)
+sel_uim_genre_line gap I1392: Genres chip rows (Mac/text) have no MUI twin yet
+sel_uim_genrechip_label gap I1392: Genres chip label not shown in MUI yet
+sel_uim_genre_next gap I1392: Genres chip paging not in MUI yet
+sel_uim_genre_count gap I1392: Genres chip count not in MUI yet
+sel_uim_drill_radio_line gap I1521a: browse context row Play Random From Here (DRILL_RADIO) not in MUI yet
+sel_engine_tv_frame gap I1522: TV mode is Mac first, no MUI twin yet
+sel_engine_tv_stream_url gap I1522: TV mode stream URL is Mac first, no MUI twin yet
+sel_uim_chapter_at gap I285o8: MUI chapter marks coded on branch, up-mcc slider pending
 
 # --- Not gaps: desktop pixel layout, dumps and self-checks, or MUI reaches the same data another way ---
 sel_uim_actions_check desktop --actions self-check print; the action table itself is shared (mui_menu_build)
@@ -79,9 +85,9 @@ sel_engine_lib_nowait desktop direct engine read on the Playlists page; MUI read
 sel_engine_lib_site desktop direct engine read on the Playlists page; MUI reads rows from sel_engine_state
 sel_engine_library_items_busy desktop sidebar lazy library fetch; MUI sidebar reads the view rows
 sel_engine_library_items_post desktop sidebar lazy library fetch
+sel_engine_library_items_post_match desktop sidebar lazy library fetch (match filter), same as sel_engine_library_items_post
 sel_engine_library_items_take desktop sidebar lazy library fetch
 sel_engine_library_items_ready desktop sidebar skips identical repaints after the posted read answers
 sel_engine_song_briefs_busy desktop direct briefs read; MUI posts through sel_uim_briefs_post and takes with sel_engine_song_briefs_take
 sel_engine_song_briefs_post desktop direct briefs read; MUI posts through sel_uim_briefs_post
 sel_uim_search_group_shown MUI search chip groups twin open, row I1456
-sel_uim_src_hint twin I1502a: MUI shows the same missing-helper hint through sel_uim_src_hint_any (mui_ui.c:3971); the Mac asks per scoped source row, MUI takes the first row with a hint
