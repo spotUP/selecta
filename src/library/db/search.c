@@ -535,7 +535,7 @@ static void collect(sel_library* lib, const char* arm, const char* arm_idx, cons
 }
 
 /* I1408: albums.id of the song's album ("" when it has none), the seventh meta field; the Search Albums rows carry it so a click opens the album page. */
-#define ALB_ID(t) "(SELECT id FROM albums a WHERE a.name = " #t ".album AND a.artist IS " #t ".artist ORDER BY a.id LIMIT 1)"
+#define ALB_ID(t) SEL_ALBUM_ID_SQL(#t)
 
 /* Fills job->meta with title, artist, format, duration, album, copies and albums.id for each key collected into job->out.
  * A row that does not fit, or has no match, gets seven empty fields so the rows stay aligned. */
