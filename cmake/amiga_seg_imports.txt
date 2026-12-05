@@ -67,3 +67,7 @@ sel_engine_tv_frame
 sel_engine_tv_stream_url
 sel_engine_library_items_post_match
 sel_engine_library_items_ready
+sel_engine_jam
+sel_engine_jam_url
+sel_jam_added_by
+sel_jam_guest_find

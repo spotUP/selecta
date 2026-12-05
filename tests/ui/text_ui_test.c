@@ -9,6 +9,8 @@
 #include <selecta/registry.h>
 #include <selecta/ui.h>
 
+#include "jam.h"
+
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -350,6 +352,53 @@ int main(int argc, char** argv) {
             h.close(ui);
         }
         dump_path = NULL;
+    }
+
+    /* I1544e: the Jam panel and the Added by column. A jam with one guest and one of their songs in the queue: J shows
+     * the code, the guest and the Kick hint; Escape closes it and the queue row names the guest. */
+    {
+        static char dump[8192], keys5[1024], dpath5[1024], pool[4096];
+        sel_jam* jam;
+        uint32_t i, gid;
+        int r = 0, panel = 0, by = 0;
+        snprintf(keys5, sizeof keys5, "%s/text_ui_jam.keys", argv[1]);
+        snprintf(dpath5, sizeof dpath5, "%s/text_ui_jam.dump", argv[1]);
+        f = fopen(keys5, "wb");
+        if (f == NULL) {
+            return 2;
+        }
+        fprintf(f, "Space\nwait 60\nJ\nwait 200\nEscape\nwait 5000\n");
+        fclose(f);
+        CHECK(sel_engine_send_line(e, "JAM_START", pool, sizeof pool) == 0, "jam: JAM_START refused");
+        CHECK(sel_engine_send_line(e, "QUEUE_ADD /jam/test.mod", pool, sizeof pool) == 0, "jam: QUEUE_ADD refused");
+        CHECK(sel_engine_send_line(e, "VIEW_SHOW queue", pool, sizeof pool) == 0, "jam: VIEW_SHOW refused");
+        sel_engine_pump(e, NULL, NULL);
+        jam = sel_engine_jam(e);
+        gid = sel_jam_join(jam, "Anna");
+        CHECK(jam->active && gid != 0u, "jam: no session or guest");
+        if (jam->active && gid != 0u && sel_engine_state(e)->queue_count > 0u) {
+            jam->added[0].entry_id = sel_engine_state(e)->queue[sel_engine_state(e)->queue_count - 1u].id; /* test poke: the row is Anna's */
+            jam->added[0].guest_id = gid;
+            jam->added_count = 1u;
+        }
+        remove(dpath5);
+        dump_path = dpath5;
+        ui = open_ui(host, e, &h, keys5);
+        CHECK(ui != NULL, "jam: open failed");
+        if (ui != NULL) {
+            for (i = 0; r >= 0 && i < 60u; i++) {
+                r = h.wait(ui, TURN_MS);
+                read_dump(dump, sizeof dump);
+                panel |= strstr(dump, "Code  ") != NULL && strstr(dump, "Anna") != NULL && strstr(dump, "Kick Guest") != NULL;
+                by |= strstr(dump, "by Anna") != NULL && strstr(dump, "Kick Guest") == NULL;
+            }
+            CHECK(panel, "jam: J did not show the Jam panel with the code and the guest");
+            CHECK(by, "jam: the queue row did not show 'by Anna' after Escape");
+            h.close(ui);
+        }
+        dump_path = NULL;
+        (void)sel_engine_send_line(e, "JAM_END", pool, sizeof pool);
+        sel_engine_pump(e, NULL, NULL);
     }
 
     sel_engine_destroy(e);

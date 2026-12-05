@@ -651,6 +651,7 @@ if(NOT SEL_AMIGA)
   # shell (it hung when the shell passed timeout 0).
   add_executable(text_ui_test ui/text_ui_test.c)
   target_link_libraries(text_ui_test PRIVATE selecta_registry)
+  target_include_directories(text_ui_test PRIVATE ${PROJECT_SOURCE_DIR}/src/engine ${PROJECT_SOURCE_DIR}/src/library) # I1544e: jam.h
   add_test(NAME text-ui-keys-wait COMMAND text_ui_test "${CMAKE_CURRENT_BINARY_DIR}")
   set_tests_properties(text-ui-keys-wait PROPERTIES TIMEOUT 30)
 endif()
