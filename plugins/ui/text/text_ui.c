@@ -377,6 +377,10 @@ static void tui_subsong(tui* u, int delta) {
     const sel_state* s = sel_engine_state(u->engine);
     char line[48];
     int32_t to = (int32_t)s->song.subsong + delta;
+    if (sel_uim_chapter_actions_enabled(&s->song)) { /* 8c4f: a song with chapters takes [ and ] as chapter jumps, else they stay subsong keys */
+        tui_send(u, delta < 0 ? "CHAPTER_PREV" : "CHAPTER_NEXT");
+        return;
+    }
     if (s->song.path == NULL || to < 0 || (uint32_t)to >= s->song.subsong_count) {
         return;
     }

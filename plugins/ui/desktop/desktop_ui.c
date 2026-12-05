@@ -3569,9 +3569,17 @@ static int song_menu_local(const desk* d) {
 
 static int song_menu_link_base(const desk* d) { return (int)sel_uim_song_menu_n(d->sm_ref.pl_id != 0u); }
 
+/* 8c4f: the first item after the links; Next / Previous Chapter, offered when the menu's song is the playing one and has chapters. */
+static int song_menu_chap_base(const desk* d) { return song_menu_link_base(d) + (song_menu_local(d) ? 2 : 0); }
+
+static int song_menu_chap(const desk* d) {
+    const sel_song_state* s = &sel_engine_state(d->engine)->song;
+    return s->path != NULL && strcmp(s->path, d->sm_ref.path) == 0 && sel_uim_chapter_actions_enabled(s);
+}
+
 static int song_menu_count(const desk* d) {
     /* I633: a playlist row adds Remove from Playlist (I1179: the count is shared with the MUI) */
-    return song_menu_link_base(d) + (song_menu_local(d) ? 2 : 0) + 1; /* I1388L: Rate is the last item */
+    return song_menu_chap_base(d) + (song_menu_chap(d) ? 2 : 0) + 1; /* I1388L: Rate is the last item */
 }
 
 /* I1388L: the Rate item opens step 7, No Rating then 1..5 stars, and rates the menu's song without playing it. */
@@ -3585,6 +3593,9 @@ static const char* rate_menu_label(int32_t k) {
 static const char* song_menu_label(const desk* d, int32_t k) {
     if (k == song_menu_rate_k(d)) {
         return "Rate";
+    }
+    if (song_menu_chap(d) && k >= song_menu_chap_base(d)) {
+        return desk_action_by_id(k == song_menu_chap_base(d) ? "chapter_next" : "chapter_prev")->label;
     }
     if (song_menu_local(d) && k >= song_menu_link_base(d)) {
         return sel_uim_link_label((uint32_t)(k - song_menu_link_base(d)));
@@ -4725,6 +4736,12 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
                 d->sm_pl_adds++;
                 d->side_stale = 1u; /* a new playlist joins the sidebar list */
                 desk_toast(d, text);
+            } else if (song_menu_chap(d) && k >= song_menu_chap_base(d)) { /* 8c4f: Next / Previous Chapter seek the playing song */
+                desk_send(d, k == song_menu_chap_base(d) ? "CHAPTER_NEXT" : "CHAPTER_PREV");
+                d->menu_picks[0]++;
+                d->sm_open = 0;
+                draw_home(d);
+                return 1;
             } else if (song_menu_local(d) && k >= song_menu_link_base(d)) { /* I285n2i: Add / Remove Online Link */
                 char line[1200];
                 if (k == song_menu_link_base(d)) { /* the search field takes the URL; its Return links it (desk_key search branch) */
