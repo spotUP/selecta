@@ -100,6 +100,18 @@ int main(void) {
         check(uses, "genre group-by uses songs_genre");
     }
 
+    sql(db, "INSERT INTO songs(key, source, path, name, artist, album, added) VALUES('local:e1','local','e1.mod','e1','','Lonely Album',10)");
+    got = 0; /* ALBUM-ID-NULL-ARTIST-8C4F: albums.artist is NULL for an empty artist; the drill and count must still find the song */
+    n = (uint32_t)sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM), 0, rows, 32u, &total);
+    for (i = 0; i < n; i++)
+        if (strcmp(rows[i].name, "Lonely Album") == 0) {
+            check(rows[i].songs == 1u, "empty-artist album counts its song");
+            check(sel_library_collection(lib, SEL_LIB_ITEM_ALBUM, rows[i].key, SEL_COLL_SONGS, count_row, &got) == 1 && got == 1,
+                  "empty-artist song appears in its album drill");
+            break;
+        }
+    check(i < n, "empty-artist album listed");
+
     sel_library_close(lib);
     unlink(path);
     rmdir(dir);

@@ -55,7 +55,7 @@ static int art_find_song(sqlite3* db, const sel_art_op* op) {
 
     if (!sel_song_key_of(op->ref, key, sizeof key) || !sel_song_key_split(key, source, sizeof source, path, sizeof path)) return 0;
     if (sqlite3_prepare_v2(db,
-                           "SELECT a.id FROM songs s JOIN albums a ON a.name = s.album AND a.artist IS s.artist"
+                           "SELECT a.id FROM songs s JOIN albums a ON a.name = s.album AND a.artist IS NULLIF(s.artist,'')"
                            " AND (a.source IS NULL OR a.source = s.source)"
                            " WHERE (s.source = ?1 AND s.path = ?2) OR s.key = ?3 ORDER BY a.id LIMIT 1",
                            -1, &st, NULL) != SQLITE_OK) return 0;
