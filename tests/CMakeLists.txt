@@ -581,6 +581,13 @@ if(TARGET sel_manifest)
   sel_cli_test(registry-opens-nothing "plugins --stats" "-DEXPECT_REGEX=module_loads=0[^0-9].*manifest_entries=[1-9]")
   set_tests_properties(registry-opens-nothing PROPERTIES
     ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/registry_opens_nothing_cfg")
+  # M4 regression (DLNA-TIMEOUT-8C4F): a song whose name no manifest claims (a DLNA stream URL without an extension)
+  # must still open the unopened modules and content-probe them; the name-only gate left it at no_replayer.
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/m3/stream/sine.mp3" "${CMAKE_CURRENT_BINARY_DIR}/lazy_noext/sine" COPYONLY)
+  sel_cli_test(lazy-probe-no-extension "play ${CMAKE_CURRENT_BINARY_DIR}/lazy_noext/sine --output null --seconds 1"
+    "-DEXPECT_REGEX=^callbacks=[0-9]+ frames=44100 ")
+  set_tests_properties(lazy-probe-no-extension PROPERTIES
+    ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/registry_opens_nothing_cfg")
 endif()
 # The default integration follows the OS preference list and the registry ("none" when not built).
 add_executable(default_integration_test host/default_integration_test.c)

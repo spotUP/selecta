@@ -119,9 +119,17 @@ const char* sel_plugin_owner_id(uint32_t (*count)(void), const sel_tag* (*get)(u
     return "?";
 }
 
-int sel_plugin_probe(const sel_tag** hooks, const uint8_t* data, size_t size, const char* path) {
+static int probe_hooks(const sel_tag** hooks, const uint8_t* data, size_t size, const char* path, int deep) {
     sel_rp_probe_fn probe = *hooks != NULL ? (sel_rp_probe_fn)sel_tag_find(*hooks, SEL_RP_PROBE, 0) : NULL;
-    if (probe == NULL && g_resolver != NULL && path != NULL) {
+    if (probe == NULL && g_resolver != NULL && deep) {
+        /* Content-only formats (an mp3 stream URL without an extension, .mgt for xmp) have no name claim: the play
+         * path opens the module and asks its probe once the cheap name pass found no owner. */
+        const sel_tag* real = sel_plugin_resolve(*hooks);
+        probe = real != NULL ? (sel_rp_probe_fn)sel_tag_find(real, SEL_RP_PROBE, 0) : NULL;
+        if (probe != NULL) {
+            *hooks = real;
+        }
+    } else if (probe == NULL && g_resolver != NULL && path != NULL) {
         /* A manifest whose probe lives in its module (nuade: the probe asks every player, I427e4) loads the module
          * only for a song whose name its EXTENSIONS claim, so a scan of other formats never pays for it. */
         const char* name = path;
@@ -140,4 +148,12 @@ int sel_plugin_probe(const sel_tag** hooks, const uint8_t* data, size_t size, co
         }
     }
     return probe != NULL ? probe(data, size, path) : SEL_PROBE_NO;
+}
+
+int sel_plugin_probe(const sel_tag** hooks, const uint8_t* data, size_t size, const char* path) {
+    return probe_hooks(hooks, data, size, path, 0);
+}
+
+int sel_plugin_probe_deep(const sel_tag** hooks, const uint8_t* data, size_t size, const char* path) {
+    return probe_hooks(hooks, data, size, path, 1);
 }
