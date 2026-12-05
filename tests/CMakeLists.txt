@@ -5283,6 +5283,12 @@ set_tests_properties(library-items-small-heap PROPERTIES LABELS m3 TIMEOUT 300 P
   target_link_libraries(jam_party_reach_test PRIVATE selecta_shared_jam selecta_core selecta_library)
   add_test(NAME jam-party-reach COMMAND jam_party_reach_test)
   set_tests_properties(jam-party-reach PROPERTIES LABELS m3 TIMEOUT 30 PASS_REGULAR_EXPRESSION "jam_party_reach_ok")
+  # I1543a: remote protocol over loopback: wrong token refused, AUTH, a command answered, IDLE wakes on QUEUE_CHANGED.
+  add_executable(remote_proto_test engine/remote_proto_test.c ${PROJECT_SOURCE_DIR}/apps/common/ctlexec.c)
+  target_include_directories(remote_proto_test PRIVATE ${PROJECT_SOURCE_DIR}/apps/common ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(remote_proto_test PRIVATE selecta_shared_remote selecta_library selecta_registry selecta_core ${CMAKE_THREAD_LIBS_INIT})
+  add_test(NAME remote-proto COMMAND remote_proto_test)
+  set_tests_properties(remote-proto PROPERTIES LABELS m3 TIMEOUT 60 PASS_REGULAR_EXPRESSION "remote_proto_ok")
   add_executable(start_alloc_test engine/start_alloc_test.c)
   target_include_directories(start_alloc_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
   target_compile_definitions(start_alloc_test PRIVATE BUDGET_KB=3200)

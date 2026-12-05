@@ -133,6 +133,7 @@
     X(OPTION)                                                                                 \
     X(COMMANDS)                                                                               \
     X(EVENTS)                                                                                 \
+    X(AUTH) X(IDLE)                                                                           \
     X(TAGTYPES)                                                                               \
     X(BEGIN)                                                                                  \
     X(END)                                                                                    \
@@ -1898,6 +1899,24 @@ static void cmd_EVENTS(sel_engine* e, const sel_message* m) {
         char line[SEL_RESULT_LINE_MAX + 1u];
         snprintf(line, sizeof line, "%s %s", sel_evt_name(i), sel_evt_args(i));
         emit_result(e, line);
+    }
+}
+
+/* I1543a: AUTH and IDLE on a local channel (control socket, ARexx, CLI). Those are trusted already, so AUTH is accepted; the
+ * TCP remote server (plugins/shared/remote/remote_proto.c) checks the token and parks IDLE itself before a line reaches the
+ * engine. Here IDLE only checks the event names and returns at once: a one-line channel cannot wait. */
+static void cmd_AUTH(sel_engine* e, const sel_message* m) {
+    (void)e;
+    (void)m;
+}
+
+static void cmd_IDLE(sel_engine* e, const sel_message* m) {
+    uint32_t i;
+    for (i = 0; i < m->argc; i++) {
+        if (!sel_evt_by_name(m->args[i].v.s, NULL)) {
+            sel_engine_report_error(e, "unknown_event", m->args[i].v.s);
+            return;
+        }
     }
 }
 
