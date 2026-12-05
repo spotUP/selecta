@@ -2657,6 +2657,13 @@ static void tui_player_bar(tui* u, uint32_t y, uint32_t rows) {
     for (i = 0; i < bw && 8u + i < cols; i++) {
         txt_grid_put(&u->grid, 8u + i, y + 1u, i < fill ? 0x2588u : 0x2500u, f->no_seek ? dim : nm);
     }
+    { /* I285o7: a chapter start is a cross in the bar */
+        uint16_t mk[SEL_CHAPTERS_MAX];
+        uint32_t k, nm_marks = sel_uim_chapter_marks(&sel_engine_state(u->engine)->song, bw, mk, SEL_CHAPTERS_MAX);
+        for (k = 0; k < nm_marks && 8u + mk[k] < cols; k++) {
+            txt_grid_put(&u->grid, 8u + mk[k], y + 1u, 0x253Cu, f->no_seek ? dim : nm);
+        }
+    }
     tui_bar_text(u, y + 1u, f->length[0] ? f->length : "-:--", 9u + bw, 8, nm);
     tui_bar_text(u, y + 1u, loading ? ld : f->status, 18u + bw, cols > 19u + bw ? cols - 19u - bw : 1u, dim);
 }

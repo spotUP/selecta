@@ -136,11 +136,14 @@ int main(void) {
         n = sel_uim_chapter_marks(&sg, 7u, mk, 16u);
         CHECK(n == 5u && mk[0] == 1u && mk[1] == 2u && mk[2] == 3u && mk[3] == 4u && mk[4] == 5u); /* 314/1862*7=1, 571->2, 819->3, 1087->4, 1395->5, 1584->5 merged */
         CHECK(sel_uim_chapter_marks(&sg, 100u, mk, 2u) == 2u);
+        CHECK(strcmp(sel_uim_chapter_at(&sg, 0u), "Parc Ranger") == 0 && strcmp(sel_uim_chapter_at(&sg, 314000u), "Andromeda") == 0
+              && strcmp(sel_uim_chapter_at(&sg, 1861000u), "Send In The Clones") == 0);
         sg.duration_ms = 0u;
         CHECK(sel_uim_chapter_marks(&sg, 100u, mk, 16u) == 0u);
         sg.chapter_count = 0u;
         sg.duration_ms = 1862000u;
         CHECK(sel_uim_chapter_marks(&sg, 100u, mk, 16u) == 0u);
+        CHECK(sel_uim_chapter_at(&sg, 5000u) == NULL);
 
         memset(&st, 0, sizeof st);
         st.ctx_name = "";

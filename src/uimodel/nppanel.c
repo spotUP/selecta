@@ -43,6 +43,15 @@ uint32_t sel_uim_chapter_marks(const sel_song_state* song, uint32_t width, uint1
     return n;
 }
 
+const char* sel_uim_chapter_at(const sel_song_state* song, uint32_t pos_ms) {
+    const char* t = NULL;
+    uint32_t i;
+    for (i = 0; i < song->chapter_count && song->chapters[i].start_ms <= pos_ms; i++) {
+        t = song->chapters[i].title;
+    }
+    return t;
+}
+
 uint32_t sel_uim_np_lines(const sel_uim* m, const sel_state* st, sel_engine* e, sel_uim_np_line* out, uint32_t max) {
     uint32_t n = 0, k, first, pairs = 0;
     const char* ctx = st->ctx_name; /* I994e: the engine names the context the playing song started from */

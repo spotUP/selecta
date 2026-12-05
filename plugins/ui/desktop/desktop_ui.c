@@ -1576,6 +1576,17 @@ static uint32_t open_bar_q16(const desk* d) {
     return t > 65536u ? 131072u - t : t;
 }
 
+/* I285o6: a 1 px tick per chapter start across the seek bar, the text token mixed halfway into the track token. Drawn after
+ * draw_bar on every paint (draw_bar repaints the whole bar), so a partial dirty span keeps the ticks. */
+static void draw_chapter_ticks(desk* d, sel_gui_rect box) {
+    uint16_t mk[SEL_CHAPTERS_MAX];
+    uint32_t i, n = sel_uim_chapter_marks(&sel_engine_state(d->engine)->song, (uint32_t)box.w, mk, SEL_CHAPTERS_MAX);
+    uint32_t ink = desk_mix(d->theme.token[SEL_GUI_TOKEN_TRACK], d->theme.token[SEL_GUI_TOKEN_TEXT], 32768);
+    for (i = 0; i < n; i++) {
+        sel_gui_fill_rect(d->canvas, rect_of(box.x + mk[i], box.y, 1, box.h), ARGB(ink));
+    }
+}
+
 /* knob: a TEXT-token handle (diameter lpx 12) centred at the fill end, clamped to the bar ends, drawn even at fill 0
  * (I285t); the margin and the dirty span widen to its radius so a partial repaint leaves no trail. */
 static void draw_bar(desk* d, sel_gui_rect box, uint32_t q16, int32_t* prev, int knob) {
@@ -1867,6 +1878,7 @@ static void draw_widget(desk* d, uint32_t bit) {
             d->open_bar_draws++;
         }
         draw_bar(d, seek_bar_rect(d), d->seek_drag >= 0 ? (uint32_t)d->seek_drag : d->seek_hold ? seek_hold_q16(d) : f->progress_q16, &d->seek_fill, 1);
+        draw_chapter_ticks(d, seek_bar_rect(d));
         draw_frame_text(d, rect_of(x0 + tw - lw, y0, lw, lpx(d, 16)), f->length, 12, len_changed);
         snprintf(d->seek_length, sizeof d->seek_length, "%s", f->length);
         d->home_parts |= HP_SEEK;
@@ -15913,6 +15925,7 @@ static sel_gui_rect side_lib_header_rect(const desk* d) {
  * squares; the icon-only rail keeps the width toggle alone, centred, and the bitmap (Amiga) tier only the plus: it has no
  * wider layout. A zero rectangle is a control that is not drawn. */
 #define TIP_HDR_BASE (TIP_CTL_BASE + (int32_t)CTL_COUNT)
+#define TIP_SEEK_BASE (TIP_HDR_BASE + 32) /* I285o6: the seek bar of a chaptered song; its tooltip names the chapter under the pointer */
 #define TIP_ROW_BASE (TIP_HDR_BASE + 16) /* I1542: the hover action icons of a list row (row_act_at + 1) */
 
 static sel_gui_rect side_hdr_rect(const desk* d, uint32_t which) {
@@ -17604,7 +17617,16 @@ static int desk_draw_tip(desk* d) {
     door = d->tip_shown - 1 - (int32_t)TRANSPORT_COUNT;
     pad = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_SPACING]);
     w = sel_gui_text_width(at, d->tip_text, strlen(d->tip_text)) + 2 * pad;
-    if (d->tip_shown > TIP_ROW_BASE) { /* I1542: the box sits above the row's action icon, inside the canvas */
+    if (d->tip_shown >= TIP_SEEK_BASE) { /* I285o6: the box sits above the seek bar at the pointer, inside the canvas */
+        b = seek_bar_rect(d);
+        box = rect_of(d->ptr_x - w / 2, b.y - lpx(d, TIP_H + 8), w, lpx(d, TIP_H));
+        if (box.x < 0) {
+            box.x = 0;
+        }
+        if (box.x + box.w > lpx(d, (int32_t)d->layout.width)) {
+            box.x = lpx(d, (int32_t)d->layout.width) - box.w;
+        }
+    } else if (d->tip_shown > TIP_ROW_BASE) { /* I1542: the box sits above the row's action icon, inside the canvas */
         if (row_act_at(d, d->ptr_x, d->ptr_y, NULL, &b) < 0) {
             return 0;
         }
@@ -17716,6 +17738,9 @@ static int desk_tip_pointer(desk* d, int32_t x, int32_t y) {
             }
         }
     }
+    if (btn == 0 && x >= 0 && sel_engine_state(d->engine)->song.chapter_count > 0u && in_rect(seek_bar_rect(d), x, y)) {
+        btn = TIP_SEEK_BASE; /* I285o6 */
+    }
     if (btn == 0 && x >= 0) { /* I609: the Your Library header controls */
         int32_t k = side_hdr_at(d, x, y);
         btn = k > 0 ? TIP_HDR_BASE + k : 0;
@@ -17765,7 +17790,15 @@ static void desk_tip_tick(desk* d) {
     if (d->tip_btn <= 0 || d->tip_shown > 0 || d->now_ms < d->tip_since + TIP_DELAY_MS) {
         return;
     }
-    if (d->tip_btn > TIP_ROW_BASE) { /* I1542: a list row's hover action icon */
+    if (d->tip_btn >= TIP_SEEK_BASE) { /* I285o6: the chapter under the pointer on the seek bar */
+        const sel_song_state* sg = &sel_engine_state(d->engine)->song;
+        sel_gui_rect sb = seek_bar_rect(d);
+        const char* t = sb.w > 0 ? sel_uim_chapter_at(sg, (uint32_t)((uint64_t)(d->ptr_x < sb.x ? 0 : d->ptr_x - sb.x) * sg->duration_ms / (uint32_t)sb.w)) : NULL;
+        if (t == NULL) {
+            return;
+        }
+        snprintf(d->tip_text, sizeof d->tip_text, "%s", t);
+    } else if (d->tip_btn > TIP_ROW_BASE) { /* I1542: a list row's hover action icon */
         snprintf(d->tip_text, sizeof d->tip_text, "%s", row_act_label(d->tip_btn - TIP_ROW_BASE - 1));
     } else if (d->tip_btn > TIP_HDR_BASE) { /* I609: a Your Library header control: its full label */
         snprintf(d->tip_text, sizeof d->tip_text, "%s", side_hdr_label(d, (uint32_t)(d->tip_btn - TIP_HDR_BASE)));
