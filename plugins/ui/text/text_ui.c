@@ -3984,6 +3984,21 @@ static void tui_on_event(void* state, const sel_message* evt) {
                      evt->argc > 1 ? evt->args[1].v.s : "");
         }
     }
+    if (u->sync_all.wait != 0u) { /* I1555-VIS: a Sync Sources outcome (path LIBRARY_RESULT or ERROR sync_failed/sync_busy); the summary names the failures */
+        const char* name = NULL;
+        int failed = 0;
+        char text[192];
+        if (evt->id == SEL_EVT_LIBRARY_RESULT && evt->argc > 0 && evt->args[0].type == SEL_ARG_TAGS && sel_tag_find(evt->args[0].v.t, SEL_SRC_KEY, 0) == 0) {
+            name = (const char*)sel_tag_find(evt->args[0].v.t, SEL_SRC_PATH, (uintptr_t)"");
+        } else if (evt->id == SEL_EVT_ERROR && evt->argc > 1 && evt->args[0].type == SEL_ARG_STR && evt->args[1].type == SEL_ARG_STR &&
+                   (strcmp(evt->args[0].v.s, "sync_failed") == 0 || strcmp(evt->args[0].v.s, "sync_busy") == 0)) {
+            name = evt->args[1].v.s;
+            failed = 1;
+        }
+        if (name != NULL && sel_uim_sync_all_outcome(&u->sync_all, name, failed) && sel_uim_sync_all_summary(&u->sync_all, text, sizeof text) != 0u) {
+            snprintf(u->cmd.status, sizeof u->cmd.status, "%s", text);
+        }
+    }
     u->dirty = 1; /* every event can change what the snapshot shows */
 }
 

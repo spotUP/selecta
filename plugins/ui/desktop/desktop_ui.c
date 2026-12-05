@@ -791,6 +791,7 @@ typedef struct desk {
     sel_uim_offer nag;       /* the sync offer (I527, I602): the shared model of src/uimodel/sources.c (I1182), which lists its rows, their ticks and whether it was shown */
     uint32_t sync_pending;   /* bit i set: a LIBRARY_SYNC for source row i is queued or running; cleared by its outcome (I582) */
     uint32_t sync_failed;    /* bit i set: the last sync of source row i ended in ERROR sync_failed or sync_busy (I582) */
+    sel_uim_sync_all sync_all; /* I1555-VIS: the Sync Sources run; its end toasts the failed sources (shared with the text UI and MUI) */
     uint32_t nag_syncs;      /* sources the offer's Sync button sent LIBRARY_SYNC for (the test's sentinel) */
     int nag_asked;           /* the launch SOURCES request was sent (I527) */
     uint32_t nagdlg_opens;   /* sentinel: sync offer dialogs opened */
@@ -12890,12 +12891,15 @@ static int search_sync_start(desk* d, const char* id) {
     }
     if (act == 2u) { /* I1481: Sync Sources = every remote source the engine can sync */
         uint32_t started = 0u;
+        sel_uim_sync_all_start(&d->sync_all);
         for (k = 0; k < d->src_n; k++) {
-            if (sel_uim_src_syncable(&d->src[k])) {
+            sel_uim_sync_all_row(&d->sync_all, &d->src[k]); /* the shared pick: switched-on syncable remotes, as the text UI and MUI */
+            if (d->sync_all.n > started) {
                 src_sync_send(d, k);
                 started++;
             }
         }
+        (void)sel_uim_sync_all_done(&d->sync_all, 0); /* the rows are already here: arm the run's outcome wait */
         if (started == 0u) { /* I1486: nothing syncable, same words as the text UI and MUI */
             desk_toast(d, sel_uim_sync_all_status(0u));
         }
@@ -12926,8 +12930,10 @@ static int sync_row_find(const desk* d, uint32_t mask, const char* name) {
     return -1;
 }
 
-/* A sync outcome for one row (I582): clears pending, marks failed, asks SOURCES so the due flags follow. */
-static void sync_row_done(desk* d, int row, int failed) {
+/* A sync outcome for one row (I582): clears pending, marks failed, asks SOURCES so the due flags follow. 1 when it ended a Sync
+ * Sources run (I1555-VIS: the caller then toasts sel_uim_sync_all_summary after the per-source toast). */
+static int sync_row_done(desk* d, int row, int failed) {
+    int ended = sel_uim_sync_all_outcome(&d->sync_all, d->src[row].key, failed);
     d->sync_pending &= ~(1u << row);
     if (failed) {
         d->sync_failed |= 1u << row;
@@ -12937,6 +12943,7 @@ static void sync_row_done(desk* d, int row, int failed) {
     d->src_wait = 1;
     desk_send(d, "SOURCES");
     d->repaint = 1;
+    return ended;
 }
 
 /* Stores the per-source snooze (library.sync_snoozed, I582) of the banner rows left unticked at Sync: "id:days" for them and
@@ -22095,17 +22102,18 @@ static void desk_on_event(void* state, const sel_message* evt) {
     }
     /* I550: the SOURCES reply that follows a LIBRARY_SYNC only means the request was queued, never that the sync worked.
      * The outcome is the engine's own completion: a path LIBRARY_RESULT (success) or ERROR sync_failed/sync_busy (failure). */
+    int sync_ended = 0; /* I1555-VIS: this outcome ended a Sync Sources run */
     if (evt->id == SEL_EVT_LIBRARY_RESULT && !src_row && d->sync_pending != 0u && evt->argc > 0 && evt->args[0].type == SEL_ARG_TAGS) {
         int row = sync_row_find(d, d->sync_pending, (const char*)sel_tag_find(evt->args[0].v.t, SEL_SRC_PATH, (uintptr_t)""));
         if (row >= 0) {
-            sync_row_done(d, row, 0);
+            sync_ended = sync_row_done(d, row, 0);
         }
     }
     if (evt->id == SEL_EVT_ERROR && d->sync_pending != 0u && evt->argc > 1 && evt->args[0].type == SEL_ARG_STR && evt->args[1].type == SEL_ARG_STR
         && (strcmp(evt->args[0].v.s, "sync_failed") == 0 || strcmp(evt->args[0].v.s, "sync_busy") == 0)) {
         int row = sync_row_find(d, d->sync_pending, evt->args[1].v.s);
         if (row >= 0) {
-            sync_row_done(d, row, 1);
+            sync_ended = sync_row_done(d, row, 1);
         }
     }
     if (evt->id == SEL_EVT_LIBRARY_RESULT && !src_row && !d->scan_pending && d->src_syncing[0] != '\0') {
@@ -22122,6 +22130,12 @@ static void desk_on_event(void* state, const sel_message* evt) {
         desk_toast(d, msg);
         d->src_syncing[0] = '\0';
         d->repaint = 1;
+    }
+    if (sync_ended) { /* I1555-VIS: after the per-source toast, so the run's failure summary is the one left on screen */
+        char msg[192];
+        if (sel_uim_sync_all_summary(&d->sync_all, msg, sizeof msg) != 0u) {
+            desk_toast(d, msg);
+        }
     }
     if (evt->id == SEL_EVT_ERROR && d->scan_pending) { /* no_library, scan_failed or scan_busy */
         d->scan_pending--;

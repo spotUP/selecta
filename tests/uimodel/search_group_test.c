@@ -144,6 +144,42 @@ int main(void) {
         sel_uim_sync_all_row(&s, &r);
         CHECK(sel_uim_sync_all_done(&s, 0) == 1 && s.n == 1u && strcmp(sel_uim_sync_all_status(s.n), "Syncing sources") == 0);
     }
+    { /* I1555-VIS: a Sync Sources run with one failing source ends with one summary naming it; an all-good run says nothing extra */
+        sel_uim_sync_all s;
+        sel_uim_src_row a, b;
+        char sum[160];
+        memset(&a, 0, sizeof a);
+        snprintf(a.kind, sizeof a.kind, "remote");
+        a.enabled = 1;
+        a.syncable = 1;
+        b = a;
+        snprintf(a.key, sizeof a.key, "modland");
+        snprintf(a.name, sizeof a.name, "Modland");
+        snprintf(a.path, sizeof a.path, "https://m");
+        snprintf(b.key, sizeof b.key, "jamendo");
+        snprintf(b.name, sizeof b.name, "Jamendo");
+        snprintf(b.path, sizeof b.path, "https://j");
+        sel_uim_sync_all_start(&s);
+        sel_uim_sync_all_row(&s, &a);
+        sel_uim_sync_all_row(&s, &b);
+        CHECK(sel_uim_sync_all_done(&s, 0) == 1 && s.n == 2u);
+        CHECK(sel_uim_sync_all_outcome(&s, "https://other", 1) == 0); /* not part of the run */
+        CHECK(sel_uim_sync_all_outcome(&s, "https://m", 1) == 0);     /* ERROR sync_failed names the path; Jamendo still runs */
+        CHECK(sel_uim_sync_all_outcome(&s, "https://j", 0) == 1);     /* the last outcome ends the run */
+        CHECK(sel_uim_sync_all_summary(&s, sum, sizeof sum) != 0u && strcmp(sum, "Sync Sources done: 1 failed (Modland)") == 0);
+        CHECK(sel_uim_sync_all_outcome(&s, "https://j", 0) == 0);     /* ends once */
+        sel_uim_sync_all_start(&s);
+        sel_uim_sync_all_row(&s, &a);
+        sel_uim_sync_all_row(&s, &b);
+        CHECK(sel_uim_sync_all_done(&s, 0) == 1);
+        CHECK(sel_uim_sync_all_outcome(&s, "jamendo", 1) == 0); /* ERROR sync_busy names the key */
+        CHECK(sel_uim_sync_all_outcome(&s, "https://m", 1) == 1);
+        CHECK(sel_uim_sync_all_summary(&s, sum, sizeof sum) != 0u && strcmp(sum, "Sync Sources done: 2 failed (Modland, Jamendo)") == 0);
+        sel_uim_sync_all_start(&s);
+        sel_uim_sync_all_row(&s, &a);
+        CHECK(sel_uim_sync_all_done(&s, 0) == 1 && sel_uim_sync_all_outcome(&s, "https://m", 0) == 1);
+        CHECK(sel_uim_sync_all_summary(&s, sum, sizeof sum) == 0u);
+    }
     char tiny[8];
     CHECK(sel_uim_search_group("Songs (12)") == 1u);
     CHECK(sel_uim_search_group("Albums (3)") == 2u);
