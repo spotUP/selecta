@@ -8,6 +8,7 @@
 #    the window (rows == window), and the rows built so far stay under three windows while the source holds 4000 songs.
 # 3. A click on the first crumb (the source name) goes back up to the root level.
 # 4. VIEWSW-D4F7: the view chooser (`collection_views chooser=`) shows on the song drill level only, not on the root or group levels.
+# 8. MAC-DRILL-SONG-PAGE-200: a song level over the window (Modland, 250 songs by one artist) ends with Next; Next opens songs 201 and up.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
@@ -34,6 +35,12 @@ string(CONCAT seed "${seed}; "
   "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300) "
   "INSERT INTO songs(key, source, path, name, artist, album, format, added) "
   "SELECT 'modland:' || i, 'modland', '/m/' || i || '.x', 'M ' || i, 'Artist ' || i, '', 'Zfmt' || char(97 + (i - 1) / 26) || char(97 + (i - 1) % 26), 1 FROM n")
+# MAC-DRILL-SONG-PAGE-200: one Modland artist with 250 songs in the format "Aabig", which sorts first, so the Zfmtl.. formats of
+# section 6 still sit past the first window. The artist's song page holds more than SEL_DRILL_WINDOW songs.
+string(CONCAT seed "${seed}; "
+  "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 250) "
+  "INSERT INTO songs(key, source, path, name, artist, album, format, added) "
+  "SELECT 'modland:big' || printf('%03d', i), 'modland', '/m/big' || i || '.mod', 'Big ' || printf('%03d', i), 'Big Artist', '', 'Aabig', 1 FROM n")
 execute_process(COMMAND "${SQLITE3}" -cmd "PRAGMA trusted_schema=ON" "${db}" "${seed}" RESULT_VARIABLE rc ERROR_VARIABLE err)
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "seeding the drill source failed: ${err}")
@@ -263,3 +270,27 @@ drill_field(rows "${a1}" rows)
 expect_eq("artists found past the first window (999)" "${rows}" "1")
 drill_field(shown "${a1}" shown)
 expect_eq("artists shown past the first window (999)" "${shown}" "1")
+
+# 8. MAC-DRILL-SONG-PAGE-200 (a Modland artist with 383 songs stopped at 200, no Next row): a song level longer than the window ends with
+# the group levels' Next row, and Next opens the second window. Modland root, Formats, Aabig, Big Artist: page 3 with 250 songs.
+# The drill line's pager= counts the Previous / Next rows after the songs, song0= names the first song row of the window.
+set(big "${chip}click ${ml_xy}\nwait 100\nclick ${row0}\nwait 100\nclick ${row0}\nwait 100\nclick ${row0}\nwait 100\n")
+file(WRITE "${WORK}/b0.txt" "${big}")
+fresh()
+dui_run(b0 ${common} --input "${WORK}/b0.txt")
+drill_field(pg "${b0}" page)
+expect_eq("the big artist lists its songs" "${pg}" "3")
+drill_field(pager "${b0}" pager)
+expect_eq("a Next row after the first 200 songs" "${pager}" "1")
+drill_field(song0 "${b0}" song0)
+expect_eq("the first window starts at the first song" "${song0}" "[modland:big001]")
+# End focuses the last row (Next), Enter opens the second window: songs 201..250 and a Previous row, no Next.
+file(WRITE "${WORK}/b1.txt" "${big}key end\nkey enter\nwait 100\n")
+fresh()
+dui_run(b1 ${common} --input "${WORK}/b1.txt")
+drill_field(skip "${b1}" skip)
+expect_eq("Next skips the first window" "${skip}" "200")
+drill_field(song0 "${b1}" song0)
+expect_eq("the second window starts at song 201" "${song0}" "[modland:big201]")
+drill_field(pager "${b1}" pager)
+expect_eq("the last window has only the Previous row" "${pager}" "1")
