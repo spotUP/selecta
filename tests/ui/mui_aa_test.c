@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <stdint.h>
+#include "qrcodegen.h" /* I1544f: the encoder the Jam window QR uses */
 #include "mui_aa.h"
 #include "mui_icons.h"
 #include "mui_map.h"
@@ -440,7 +442,15 @@ static void test_jam_source(void) {
     CHECK(count_of(ui, "\"Start Jam\"") >= 1 && count_of(ui, "\"End Jam\"") >= 2 && count_of(ui, "\"Kick\"") >= 1 && count_of(ui, "\"Jam\"") == 1, "Jam labels");
     CHECK(count_of(ui, "Added by %s") == 1 && count_of(ui, "sel_jam_added_by(") == 1, "queue rows lack the Added by suffix");
     CHECK(count_of(ui, "mui_make_button_i(\"Start Jam\"") == 1 && count_of(ui, "CTL_JAM_TOGGLE") >= 3, "Queue scope row Start Jam button");
+    CHECK(count_of(ui, "mui_qrarea_new()") == 1 && count_of(ui, "mui_qrarea_set(") == 1, "Jam window QR area not wired");
     free(ui);
+    { /* the join URL's QR matrix is non-empty and its side is a valid encoder size (21 + 4 * (version - 1)), finder corner set */
+        static uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
+        int n = qrcodegen_encodeText("http://192.168.100.100:8080/j/0123456789abcdef", tmp, qr, qrcodegen_Ecc_MEDIUM, qrcodegen_VERSION_MIN,
+                                     qrcodegen_VERSION_MAX, qrcodegen_Mask_AUTO, true) ? qrcodegen_getSize(qr) : 0;
+        CHECK(n >= 21 && n <= 177 && (n - 17) % 4 == 0, "QR matrix empty or size not an encoder size");
+        CHECK(qrcodegen_getModule(qr, 0, 0) && !qrcodegen_getModule(qr, 7, 0), "QR finder pattern");
+    }
 }
 
 /* I667l mui-balance-source: no stock Balance left in mui_ui.c, both dividers come from one AABalance constructor, the class is freed at

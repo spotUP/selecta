@@ -103,6 +103,7 @@ static void mui_libs_close(void) {
 #include <selecta/gui/gui_draw.h>
 #include "mui_listview_class.h"
 #include "mui_keys_class.h"
+#include "mui_qrarea_class.h"
 #include "mui_scrollgroup_class.h"
 #include <selecta/uimodel/viewcmds.h>
 #define SEL_MAKE_ID(a, b, c, d) (((ULONG)(a) << 24) | ((ULONG)(b) << 16) | ((ULONG)(c) << 8) | (ULONG)(d))
@@ -317,6 +318,8 @@ typedef struct mui_state {
     Object* jam_win;                /* I1544f: the Jam window (URL, code, guests, Kick, End Jam), built on the first JAM_START */
     Object* jam_btn;                /* the Queue scope row Start Jam / End Jam toggle */
     Object *jam_code, *jam_url, *jam_count, *jam_end;
+    Object* jam_qr; /* the join QR (mui_qrarea_class.c), shown while the jam has an address */
+    int jam_qr_on;
     Object *jam_row[MUI_JAM_ROWS], *jam_name[MUI_JAM_ROWS], *jam_kick[MUI_JAM_ROWS];
     Object* jam_root;
     int jam_want;                   /* the window should be open (JAM_START sent); cleared when its close button was used */
@@ -4920,7 +4923,7 @@ static void mui_stats_window(mui_state* s) {
 
 /* I1544f: the Jam window (the Mac jam panel's twin): join code, URL, guest count, up to MUI_JAM_ROWS guests with a Kick button each
  * (JAM_KICK <id>) and End Jam (JAM_END). Built on the first JAM_START, then shown or hidden; mui_jam_sync fills it from the engine's
- * sel_jam. The QR is not drawn here (no bitmap path in this plugin; see the report). */
+ * sel_jam. The QR is the Selecta_QrArea class (RectFill modules). */
 static void mui_jam_window(mui_state* s) {
     uint32_t k;
     if (s->jam_win == NULL) {
@@ -4934,6 +4937,10 @@ static void mui_jam_window(mui_state* s) {
         s->jam_count = mui_aatext_sized("", "32 guests", MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT, 0);
         DoMethod(root, OM_ADDMEMBER, s->jam_code);
         DoMethod(root, OM_ADDMEMBER, s->jam_url);
+        s->jam_qr = mui_qrarea_new(); /* the Mac panel's QR, same encoder; hidden until the jam has an address */
+        if (s->jam_qr != NULL) {
+            DoMethod(root, OM_ADDMEMBER, s->jam_qr);
+        }
         DoMethod(root, OM_ADDMEMBER, s->jam_count);
         for (k = 0; k < MUI_JAM_ROWS; k++) {
             s->jam_row[k] = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE);
@@ -4993,6 +5000,15 @@ static void mui_jam_sync(mui_state* s) {
     mui_text_raw(s->jam_code, s->jam_buf[0]);
     mui_text_raw(s->jam_url, s->jam_buf[1]);
     mui_text_raw(s->jam_count, s->jam_buf[2]);
+    if (s->jam_qr != NULL) { /* re-encodes and redraws only when the URL changed; hidden when no URL (or the jam ended) */
+        int now = mui_qrarea_set(s->jam_qr, jam->active ? url : NULL) > 0;
+        if (now != s->jam_qr_on) {
+            DoMethod(s->jam_root, MUIM_Group_InitChange);
+            set(s->jam_qr, MUIA_ShowMe, now ? TRUE : FALSE);
+            DoMethod(s->jam_root, MUIM_Group_ExitChange);
+            s->jam_qr_on = now;
+        }
+    }
     n = jam->active ? (jam->guest_count < MUI_JAM_ROWS ? jam->guest_count : MUI_JAM_ROWS) : 0u;
     if (n != s->jam_shown) {
         DoMethod(s->jam_root, MUIM_Group_InitChange);
@@ -6929,6 +6945,7 @@ static void mui_close(void* state) {
         s->np_cover = s->bar_cover = NULL;
         mui_canvas_class_free();
         mui_vizarea_class_free();
+        mui_qrarea_class_free();
         mui_aawrap_free(); /* I685f: the list hooks, after the objects are gone */
         mui_aatext_class_free();
         mui_aapanel_class_free();
