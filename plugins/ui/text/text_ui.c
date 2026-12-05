@@ -45,9 +45,9 @@ static const sel_uim_side_kind TUI_SIDE_KIND_CHIPS = SEL_UIM_SIDE_CHIPS;
 #include <selecta/library_item.h>
 #include "spawn.h"
 #include "splash.h"
-#include "boingcast.h"
+#include "boingcast/boingcast.h"
 #include "term.h"
-#include "jam.h" /* I1544e: jam session, guests, "Added by" */
+#include <selecta/jam.h> /* I1544e: jam session, guests, "Added by" */
 #include <selecta/uimodel/theme.h>
 #include <selecta/uimodel/viewcmds.h>
 

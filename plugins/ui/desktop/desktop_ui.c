@@ -10,7 +10,7 @@
 #include <selecta/plugin.h>
 #include <selecta/registry.h>
 #include <selecta/engine.h>
-#include "jam.h" /* I1544d: jam session, guests, "Added by" */
+#include <selecta/jam.h> /* I1544d: jam session, guests, "Added by" */
 #ifndef SEL_DESKTOP_NO_QR
 #include "qrcodegen.h" /* I1544d: join QR, third_party/qrcodegen (MIT) */
 #endif

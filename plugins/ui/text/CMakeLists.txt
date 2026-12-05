@@ -22,11 +22,5 @@ else()
   sel_add_plugin(text_ui 5 text_ui.c)
   target_link_libraries(sel_plugin_text_ui PUBLIC selecta_textui)
 endif()
-# I1544e: the Jam panel reads the engine's jam state (src/engine/jam.h and its net/http_token.h).
-if(SEL_AMIGA)
-  target_include_directories(sel_seg_text_ui PRIVATE "${PROJECT_SOURCE_DIR}/src/engine" "${PROJECT_SOURCE_DIR}/src/library")
-else()
-  target_include_directories(sel_plugin_text_ui PRIVATE "${PROJECT_SOURCE_DIR}/src/engine" "${PROJECT_SOURCE_DIR}/src/library")
-endif()
 # keys, bindings, command line, palette and theme live in src/uimodel (DUI-P1-5), shared with the desktop UI.
 target_link_libraries(selecta_textui PUBLIC selecta_core selecta_uimodel)

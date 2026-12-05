@@ -8,14 +8,14 @@
 
 #include <stdint.h>
 
+#include <selecta/jam.h> /* the session structs and the UI lookups */
+
 #include "net/http_token.h"
 #include "queue.h"
 
-#define SEL_JAM_GUESTS_MAX 32
-#define SEL_JAM_NAME_MAX 32
-#define SEL_JAM_ADDED_MAX 256 /* map rows; rows of entries no longer in the queue are pruned when it fills */
-#define SEL_JAM_WAITING_MAX 3 /* waiting songs per guest (decision 11.3) */
-#define SEL_JAM_CODE_LEN 6
+#if SEL_JAM_TOKEN_LEN != SEL_HTTP_TOKEN_LEN
+#error "include/selecta/jam.h SEL_JAM_TOKEN_LEN must equal SEL_HTTP_TOKEN_LEN"
+#endif
 
 #define SEL_JAM_E_ENTROPY -1 /* no unguessable token: no session */
 #define SEL_JAM_E_GUEST -2   /* unknown guest id */
@@ -24,28 +24,6 @@
 #define SEL_JAM_E_FULL -5    /* queue or map full */
 #define SEL_JAM_E_ENTRY -6   /* no such queue entry */
 
-typedef struct sel_jam_guest {
-    uint32_t id; /* 1.. never reused within a session; 0 is the host */
-    uint32_t adds;
-    char name[SEL_JAM_NAME_MAX];
-} sel_jam_guest;
-
-typedef struct sel_jam_added {
-    uint32_t entry_id;
-    uint32_t guest_id;
-} sel_jam_added;
-
-typedef struct sel_jam {
-    int active;
-    char token[SEL_HTTP_TOKEN_LEN + 1];
-    char code[SEL_JAM_CODE_LEN + 1]; /* typed join code, from an alphabet without 0/O and 1/I */
-    sel_jam_guest guests[SEL_JAM_GUESTS_MAX];
-    uint32_t guest_count;
-    uint32_t next_guest_id;
-    sel_jam_added added[SEL_JAM_ADDED_MAX];
-    uint32_t added_count;
-} sel_jam;
-
 /* Clears the session and makes a fresh token and join code. 0, or SEL_JAM_E_ENTROPY (session stays inactive). */
 int sel_jam_start(sel_jam* j);
 /* Ends the session; the token dies with it. */
@@ -53,10 +31,6 @@ void sel_jam_end(sel_jam* j);
 
 /* Adds a guest (name cut to SEL_JAM_NAME_MAX - 1 bytes). Returns the guest id, 0 when the list is full or no session. */
 uint32_t sel_jam_join(sel_jam* j, const char* name);
-const sel_jam_guest* sel_jam_guest_find(const sel_jam* j, uint32_t guest_id);
-
-/* Guest id that added this queue entry, 0 for the host (or not a session row). */
-uint32_t sel_jam_added_by(const sel_jam* j, uint32_t entry_id);
 
 /* `from` is the first waiting position (the row after the one playing; 0 when nothing plays). */
 uint32_t sel_jam_waiting(const sel_jam* j, const sel_queue* q, uint32_t from, uint32_t guest_id);
