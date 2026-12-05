@@ -12,7 +12,7 @@
 #include <selecta/engine.h>
 #include <selecta/jam.h> /* I1544d: jam session, guests, "Added by" */
 #ifndef SEL_DESKTOP_NO_QR
-#include "jam_qr.h" /* I1544d, I1544g: join QR, shared encode over third_party/qrcodegen (MIT) */
+#include "jam/jam_qr.h" /* I1544d, I1544g: join QR, shared encode over third_party/qrcodegen (MIT) */
 #endif
 #include <selecta/library_item.h>
 #include <selecta/format_label.h>
