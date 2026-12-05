@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "net/net.h"
+#include "source.h" /* src/library registry: sel_source_count, sel_source_get */
 #include "qrcodegen.h"
 
 #define JAM_SEARCH_HITS 30u
