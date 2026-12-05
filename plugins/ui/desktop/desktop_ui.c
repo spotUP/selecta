@@ -649,8 +649,8 @@ typedef struct desk {
     char tip_text[SEL_UIM_TIP_MAX];
     uint32_t gestures;       /* pinch and swipe events handled (DUI-P3-4) */
     uint32_t tile_step;      /* index into g_tile_steps: the tile size token step, pinch moves it */
-    int32_t lib_q16;         /* Library page scroll offset in logical pixels, Q16: the composer list, a drilldown, or the engine view's top row (I303) */
-    int32_t queue_q16;       /* Queue page scroll offset in logical pixels, Q16 (I258), as the songs list's scroll_q16 */
+    int64_t lib_q16;         /* 8C4F: 64-bit (677k rows x 48 px is past int32 in Q16). Library page scroll offset in logical pixels, Q16: the composer list, a drilldown, or the engine view's top row (I303) */
+    int64_t queue_q16;       /* 8C4F: 64-bit, past ~800 rows the Q16 offset left int32. Queue page scroll offset in logical pixels, Q16 (I258), as the songs list's scroll_q16 */
     int32_t scroll_q16;      /* songs list scroll offset in logical pixels, Q16: precise wheel deltas are fractions of a pixel */
     int32_t hist[16];        /* view history (DUI-P3-4): the open_tile of each visited view, 0 = home */
     uint32_t hist_n, hist_pos;
@@ -1122,7 +1122,7 @@ static int32_t lpx(const desk* d, int32_t logical) {
 
 /* A logical Q16 length (a scroll offset) in whole canvas pixels, rounded down: the one helper for the q16 scroll
  * sites (I458). For an integer scale it is (q16 * scale) >> 16, as before. */
-static int32_t lpx_q16(const desk* d, int32_t q16) {
+static int32_t lpx_q16(const desk* d, int64_t q16) {
     return (int32_t)(((int64_t)q16 * d->scale_q16) >> 32);
 }
 
@@ -5678,14 +5678,14 @@ static sel_gui_rect queue_btn_rect(desk* d, sel_gui_rect mn, uint32_t k) {
 }
 
 /* Largest Queue scroll offset in logical pixels, Q16: the rows' height beyond the room under the list top (I258). */
-static int32_t queue_max_q16(desk* d, sel_gui_rect mn, const sel_state* st) {
+static int64_t queue_max_q16(desk* d, sel_gui_rect mn, const sel_state* st) {
     int32_t max = (int32_t)(d->qf_on ? d->qf_shown : st->queue_count + (d->qg.valid ? d->qg.headers : 0u)) * QUEUE_ROW_H - px_to_logical(d, mn.h - lpx(d, page_y(d, QUEUE_LIST_Y)));
-    return max > 0 ? max << 16 : 0;
+    return max > 0 ? (int64_t)max << 16 : 0;
 }
 
 /* The scroll offset in device pixels, clamped to the queue (it shrinks when entries are removed). */
 static int32_t queue_scroll_px(desk* d, sel_gui_rect mn) {
-    int32_t max = queue_max_q16(d, mn, sel_engine_state(d->engine));
+    int64_t max = queue_max_q16(d, mn, sel_engine_state(d->engine));
     if (d->queue_q16 > max) {
         d->queue_q16 = max;
     }
@@ -11490,8 +11490,8 @@ static const char* library_dump_build(desk* d) {
                          (int)bh.y, (int)bh.w, (int)bh.h, (unsigned)d->pls_scroll, (unsigned)col_scroll_max(d, panel_rect(d, "main")), (unsigned)d->pls_bar_draws);
         }
         if (lib_bar_rects(d, &bt, &bh)) { /* I541: the Library scrollbar, and where the list is scrolled to */
-            o = dump_put(d, o, "libbar %d %d %d %d handle %d %d %d %d q16 %d draws %u\n", (int)bt.x, (int)bt.y, (int)bt.w, (int)bt.h, (int)bh.x, (int)bh.y,
-                         (int)bh.w, (int)bh.h, (int)d->lib_q16, (unsigned)d->lib_bar_draws);
+            o = dump_put(d, o, "libbar %d %d %d %d handle %d %d %d %d q16 %lld draws %u\n", (int)bt.x, (int)bt.y, (int)bt.w, (int)bt.h, (int)bh.x, (int)bh.y,
+                         (int)bh.w, (int)bh.h, (long long)d->lib_q16, (unsigned)d->lib_bar_draws);
         } else {
             o = dump_put(d, o, "libbar none\n");
         }
@@ -13158,7 +13158,7 @@ static void desk_composer_open(desk* d, const char* canon, const char* display) 
 
 /* Largest Library scroll offset in logical pixels, Q16: the UI-drawn list's content height minus the room under the list
  * top, or for the engine view modes the rows beyond its window. */
-static int32_t lib_max_q16(desk* d, const sel_state* st) {
+static int64_t lib_max_q16(desk* d, const sel_state* st) {
     sel_gui_rect mn = panel_rect(d, "main");
     int32_t max;
     if (lib_ui_list(d, st)) {
@@ -13166,7 +13166,7 @@ static int32_t lib_max_q16(desk* d, const sel_state* st) {
     } else {
         max = ((int32_t)st->view->row_count - (int32_t)st->view->window_rows) * LIB_ROW_H;
     }
-    return max > 0 ? max << 16 : 0;
+    return max > 0 ? (int64_t)max << 16 : 0;
 }
 
 /* A wheel over the Library page (DUI-P3-4, DUI-P4-3): the Songs pattern, a clamped Q16 pixel offset. The UI-drawn lists
@@ -13174,8 +13174,8 @@ static int32_t lib_max_q16(desk* d, const sel_state* st) {
  * VIEW_CURSOR on the row that brings the wanted top row into the window (the view keeps its cursor in view). */
 static int lib_scroll_set(desk* d, int64_t v) {
     const sel_state* st = sel_engine_state(d->engine);
-    int32_t max_q16 = lib_max_q16(d, st);
-    d->lib_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : (int32_t)v);
+    int64_t max_q16 = lib_max_q16(d, st);
+    d->lib_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : v);
     if (!lib_ui_list(d, st)) {
         uint32_t top = (uint32_t)(d->lib_q16 >> 16) / LIB_ROW_H, last = st->view->row_count > 0u ? st->view->row_count - 1u : 0u;
         uint32_t cur = top > st->view->window_start ? top + st->view->window_rows - 1u : top;
@@ -13246,7 +13246,7 @@ enum { LIB_BAR_X = 18, LIB_BAR_W = 12, LIB_BAR_MIN_H = 24 };
 
 /* The handle of a vertical scrollbar: its height is the view's share of the content (never under LIB_BAR_MIN_H) and it
  * sits at pos / max of the free track. Shared by the Library bar and the Now Playing metadata bar (I1277). */
-static sel_gui_rect bar_handle_rect(desk* d, sel_gui_rect track, int32_t content, int32_t view, int32_t pos_q16, int32_t max_q16) {
+static sel_gui_rect bar_handle_rect(desk* d, sel_gui_rect track, int32_t content, int32_t view, int64_t pos_q16, int64_t max_q16) {
     int32_t hh = (int32_t)((int64_t)track.h * view / (content > 0 ? content : 1));
     hh = hh < lpx(d, LIB_BAR_MIN_H) ? lpx(d, LIB_BAR_MIN_H) : hh;
     hh = hh > track.h ? track.h : hh;
@@ -13262,7 +13262,8 @@ static void bar_paint(desk* d, sel_gui_rect t, sel_gui_rect h) {
 static int lib_bar_rects(desk* d, sel_gui_rect* track, sel_gui_rect* handle) {
     const sel_state* st = sel_engine_state(d->engine);
     sel_gui_rect mn;
-    int32_t max, top, view, content;
+    int64_t max;
+    int32_t top, view, content;
     if (d->page != SEL_UIM_PG_FOLDERS || lib_grid_on(st) || st->composers == NULL) {
         return 0;
     }
@@ -13274,7 +13275,7 @@ static int lib_bar_rects(desk* d, sel_gui_rect* track, sel_gui_rect* handle) {
     top = lib_list_top(d, mn, st);
     *track = rect_of(mn.x + mn.w - lpx(d, LIB_BAR_X), top, lpx(d, LIB_BAR_W), mn.y + mn.h - top);
     content = (int32_t)(lib_ui_list(d, st) ? lib_list_n(st) : st->view->row_count) * LIB_ROW_H;
-    view = content - (max >> 16);
+    view = content - (int32_t)(max >> 16);
     *handle = bar_handle_rect(d, *track, content, view, d->lib_q16, max);
     return 1;
 }
@@ -13356,7 +13357,7 @@ static int pls_bar_rects(desk* d, sel_gui_rect* track, sel_gui_rect* handle) {
     if (track->h <= 0) {
         return 0;
     }
-    *handle = bar_handle_rect(d, *track, (int32_t)(rows > vis ? rows : vis), (int32_t)vis, (int32_t)(d->pls_scroll << 16), (int32_t)(max << 16));
+    *handle = bar_handle_rect(d, *track, (int32_t)(rows > vis ? rows : vis), (int32_t)vis, (int64_t)d->pls_scroll << 16, (int64_t)max << 16);
     return 1;
 }
 
@@ -18282,9 +18283,9 @@ static void side_cur_follow(desk* d, uint32_t i) {
     sel_gui_rect v = side_lib_view_rect(d), r = side_lib_row_rect(d, i);
     int64_t max = side_lib_max_q16(d);
     if (r.y < v.y) {
-        d->side_y_q16 -= px_to_logical_ceil(d, v.y - r.y) << 16;
+        d->side_y_q16 -= (int64_t)px_to_logical_ceil(d, v.y - r.y) << 16;
     } else if (r.y + r.h > v.y + v.h) {
-        d->side_y_q16 += px_to_logical_ceil(d, r.y + r.h - (v.y + v.h)) << 16;
+        d->side_y_q16 += (int64_t)px_to_logical_ceil(d, r.y + r.h - (v.y + v.h)) << 16;
     }
     d->side_y_q16 = d->side_y_q16 < 0 ? 0 : (d->side_y_q16 > max ? max : d->side_y_q16);
 }
@@ -19086,12 +19087,12 @@ static int list_nav_key(uint32_t code) {
 }
 
 /* The scroll offset (Q16 logical pixels) that brings the row at top..top+h inside a view of view_h pixels. */
-static int32_t list_scroll_into(int32_t q16, int32_t top, int32_t h, int32_t view_h) {
+static int64_t list_scroll_into(int64_t q16, int32_t top, int32_t h, int32_t view_h) {
     if (top < q16 >> 16) {
-        return top << 16;
+        return (int64_t)top << 16;
     }
     if (top + h > (q16 >> 16) + view_h) {
-        return (top + h - view_h) << 16;
+        return (int64_t)(top + h - view_h) << 16;
     }
     return q16;
 }
@@ -19124,7 +19125,7 @@ static int songs_list_key(desk* d, const sel_gui_input* ev) {
     d->row_focus = to;
     max_q16 = (last + 1) * SONG_ROW_H - view_h;
     max_q16 = max_q16 < 0 ? 0 : max_q16 << 16;
-    d->scroll_q16 = list_scroll_into(d->scroll_q16, d->row_focus * SONG_ROW_H, SONG_ROW_H, view_h);
+    d->scroll_q16 = (int32_t)list_scroll_into(d->scroll_q16, d->row_focus * SONG_ROW_H, SONG_ROW_H, view_h);
     d->scroll_q16 = d->scroll_q16 > max_q16 ? max_q16 : d->scroll_q16;
     d->arrows++;
     draw_home(d);
@@ -19187,7 +19188,8 @@ static const char* lib_ui_row(const sel_state* st, int32_t idx, int32_t* total) 
 static int lib_ui_key(desk* d, const sel_gui_input* ev) {
     const sel_state* st = sel_engine_state(d->engine);
     sel_gui_rect mn = panel_rect(d, "main");
-    int32_t view_h = px_to_logical(d, mn.y + mn.h - lib_list_top(d, mn, st)), n, to, max_q16;
+    int32_t view_h = px_to_logical(d, mn.y + mn.h - lib_list_top(d, mn, st)), n, to;
+    int64_t max_q16;
     const char* p;
     (void)lib_ui_row(st, 0, &n);
     if (ev->mods != 0u || n == 0) {
@@ -19352,7 +19354,7 @@ static int search_list_step(desk* d, const sel_view_state* v, int first, int dir
             row_top -= 32;
             rh += 32;
         }
-        d->search_q16 = list_scroll_into(d->search_q16, row_top < 0 ? 0 : row_top, rh, view_h);
+        d->search_q16 = (int32_t)list_scroll_into(d->search_q16, row_top < 0 ? 0 : row_top, rh, view_h);
         d->search_q16 = d->search_q16 > max_q16 ? max_q16 : d->search_q16;
         d->search_restore = 0; /* the user moves: a waiting restore is dropped */
         d->search_follows++;
@@ -20483,12 +20485,11 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
         }
         if (d->page == SEL_UIM_PG_QUEUE && d->queue_page) { /* I258: the Queue page scrolls as the songs list does */
             sel_gui_rect mn = region_rect(d, "main");
-            int32_t max_q16;
-            int64_t v;
+            int64_t max_q16, v;
             queue_groups_sync(d);
             max_q16 = queue_max_q16(d, mn, sel_engine_state(d->engine));
             v = (int64_t)d->queue_q16 - wheel_px_q16(ev->dy);
-            d->queue_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : (int32_t)v);
+            d->queue_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : v);
             draw_home(d);
             return 1;
         }
