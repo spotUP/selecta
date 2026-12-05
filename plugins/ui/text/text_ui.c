@@ -47,6 +47,7 @@ static const sel_uim_side_kind TUI_SIDE_KIND_CHIPS = SEL_UIM_SIDE_CHIPS;
 #include "splash.h"
 #include "boingcast.h"
 #include "term.h"
+#include "jam.h" /* I1544e: jam session, guests, "Added by" */
 #include <selecta/uimodel/theme.h>
 #include <selecta/uimodel/viewcmds.h>
 
@@ -157,6 +158,7 @@ typedef struct tui {
     /* I1190: the song and playlist menu (overlay 4), its name prompt (cmd_mode 3) and confirm prompt (cmd_mode 4) */
     uint32_t mn_n, mn_cur, mn_opens, mn_picks, mn_answers, mn_pending;
     uint32_t mn_act[TUI_MENU_MAX], mn_pl[TUI_MENU_MAX]; /* item action; MN_PLPICK: playlist id (0 makes a new one) */
+    uint32_t jm_cur; /* I1544e: the selected guest row of the Jam panel (overlay 5) */
     char mn_lab[TUI_MENU_MAX][64];
     uint32_t mn_id, mn_folder, mn_parent, mn_qid; /* playlist or folder under the cursor; folder to create in; queue entry id */
     char mn_title[96], mn_key[256], mn_log[192];
@@ -188,6 +190,10 @@ static int tui_loading(const tui* u, sel_open_progress* p);
 static void tui_acct_open(tui* u, const char* why);
 static void tui_send(tui* u, const char* line) {
     char pool[TUI_POOL_BYTES];
+    if (strcmp(line, "JAM_START") == 0) { /* I1544e: Start Jam opens the Jam panel, as on the desktop */
+        u->overlay = 5;
+        u->jm_cur = 0;
+    }
     if (strncmp(line, "RATE ", 5) == 0) {
         /* 8c4f: the rated song is the quoted key (song menu, row actions) or the playing song. Logged out, a vote on a
          * song that needs a login opens the login at once and sends nothing: no queued, no optimistic rating. */
@@ -1936,6 +1942,39 @@ static void tui_menu_key(tui* u, const txt_key* k) {
     }
 }
 
+/* I1544e: the Jam panel as text: code, URL, guest count, guest rows. The join QR picture is exempt in the text UI. */
+static void tui_jam_draw(tui* u) {
+    const sel_jam* jam = sel_engine_jam(u->engine);
+    const char* url = sel_engine_jam_url(u->engine);
+    const uint32_t ox = u->ov_x, oy = u->ov_y, ow = u->ov_w, oh = u->ov_h;
+    uint32_t w = ow > 60u ? 60u : ow, x0 = ox + (ow - w) / 2u, i, y = 0;
+    txt_style n = tui_style(u, TXT_ROLE_NORMAL), d = tui_style(u, TXT_ROLE_DIM), sel = tui_style(u, TXT_ROLE_CURSOR);
+    char line[SEL_JAM_NAME_MAX + 64];
+    for (i = 0; i < oh && i < 8u + (jam->guest_count < 8u ? jam->guest_count : 8u); i++) {
+        txt_grid_fill(&u->grid, x0, oy + i, w, 1, ' ', n);
+    }
+    txt_grid_text(&u->grid, x0 + 1u, oy + y++, "Jam", w - 2u, d);
+    if (!jam->active) {
+        txt_grid_text(&u->grid, x0 + 1u, oy + y++, "The jam has ended", w - 2u, n);
+        txt_grid_text(&u->grid, x0 + 1u, oy + y, "[Esc] Close", w - 2u, d);
+        return;
+    }
+    snprintf(line, sizeof line, "Code  %s", jam->code);
+    txt_grid_text(&u->grid, x0 + 1u, oy + y++, line, w - 2u, n);
+    snprintf(line, sizeof line, "Link  %s", url[0] != '\0' ? url : "No network address");
+    txt_grid_text(&u->grid, x0 + 1u, oy + y++, line, w - 2u, n);
+    snprintf(line, sizeof line, "%u %s", (unsigned)jam->guest_count, jam->guest_count == 1u ? "guest" : "guests");
+    txt_grid_text(&u->grid, x0 + 1u, oy + y++, line, w - 2u, d);
+    for (i = 0; i < jam->guest_count && y + 2u < oh && i < 8u; i++, y++) {
+        txt_style st = i == u->jm_cur ? sel : n;
+        txt_grid_fill(&u->grid, x0, oy + y, w, 1, ' ', st);
+        snprintf(line, sizeof line, "%s  (%u added)", jam->guests[i].name, (unsigned)jam->guests[i].adds);
+        txt_grid_text(&u->grid, x0 + 2u, oy + y, line, w - 3u, st);
+    }
+    y++;
+    txt_grid_text(&u->grid, x0 + 1u, oy + y, "[k] Kick Guest  [e] End Jam  [Esc] Close", w - 2u, d);
+}
+
 static void tui_menu_draw(tui* u) {
     const uint32_t ox = u->ov_x, oy = u->ov_y, ow = u->ov_w, oh = u->ov_h;
     uint32_t w = ow > 44u ? 44u : ow, x0 = ox + (ow - w) / 2u, i;
@@ -2120,6 +2159,12 @@ static int tui_local(tui* u, const char* name, const txt_key* k) {
         txt_palette_open(&u->pal, &u->binds);
         u->palette_opens++;
         u->overlay = name[0] == 'p' ? 1 : 2;
+    } else if (strcmp(name, "jam") == 0) { /* I1544e: J on the Queue: start a jam, or show the running one */
+        if (!sel_engine_jam(u->engine)->active) {
+            tui_send(u, "JAM_START");
+        }
+        u->overlay = 5;
+        u->jm_cur = 0;
     } else if (strcmp(name, "menu") == 0) {
         tui_menu_open(u);
     } else if (strcmp(name, "like") == 0 || strcmp(name, "add_playlist") == 0) {
@@ -2231,6 +2276,26 @@ static void tui_run_table_action(tui* u, const char* action) {
     tui_send(u, action);
 }
 
+/* I1544e: the Jam panel: Up/Down pick a guest, k kicks them, e ends the jam, Escape closes (the jam keeps running). */
+static void tui_jam_key(tui* u, const txt_key* k) {
+    const sel_jam* jam = sel_engine_jam(u->engine);
+    char line[32];
+    if (k->code == 27u || k->code == 127u) {
+        u->overlay = 0;
+    } else if (k->code == TXT_KEY_UP || k->code == TXT_KEY_DOWN || k->code == (uint32_t)'j') {
+        if (jam->guest_count > 0u) {
+            u->jm_cur = k->code == TXT_KEY_UP ? (u->jm_cur > 0u ? u->jm_cur - 1u : jam->guest_count - 1u)
+                                              : (u->jm_cur + 1u < jam->guest_count ? u->jm_cur + 1u : 0u);
+        }
+    } else if (k->code == (uint32_t)'k' && jam->active && u->jm_cur < jam->guest_count) {
+        snprintf(line, sizeof line, "JAM_KICK %u", (unsigned)jam->guests[u->jm_cur].id);
+        tui_send(u, line);
+        u->jm_cur = u->jm_cur > 0u ? u->jm_cur - 1u : 0u;
+    } else if (k->code == (uint32_t)'e' && jam->active) {
+        tui_send(u, "JAM_END");
+    }
+}
+
 static void tui_overlay_key(tui* u, const txt_key* k) {
     txt_pal_result r;
     if (u->overlay == 3) {
@@ -2239,6 +2304,10 @@ static void tui_overlay_key(tui* u, const txt_key* k) {
     }
     if (u->overlay == 4) {
         tui_menu_key(u, k);
+        return;
+    }
+    if (u->overlay == 5) {
+        tui_jam_key(u, k);
         return;
     }
     r = txt_palette_key(&u->pal, k->code, k->mods);
@@ -2841,6 +2910,8 @@ static void tui_pane(tui* u, const sel_state* s, uint32_t width) {
                         : r->kind == SEL_ROW_DIR || r->kind == SEL_ROW_NODE || r->kind == SEL_ROW_FOLDER ? TXT_ROLE_DIRECTORY
                                                  : TXT_ROLE_FILE;
         txt_style st = tui_style(u, role);
+        const sel_jam* jam = sel_engine_jam(u->engine);
+        const sel_jam_guest* by = jam->active && r->kind == SEL_ROW_QUEUE ? sel_jam_guest_find(jam, sel_jam_added_by(jam, r->id)) : NULL;
         if (r->kind == SEL_ROW_NODE) {
             snprintf(buf, sizeof buf, "%s %s (%u)", v->style == SEL_VIEW_STYLE_TREE ? (r->expanded ? "[-]" : "[+]") : "[>]",
                      r->text, (unsigned)r->count);
@@ -2862,6 +2933,11 @@ static void tui_pane(tui* u, const sel_state* s, uint32_t width) {
             tui_ptext(u, width - 6u, y, tui_row_marks(u, r, mk), 5u, st);
         } else {
             tui_ptext(u, 1, y, buf, width - 1u, st);
+        }
+        if (by != NULL && width > 50u) { /* I1544e: the Added by column of a guest's song */
+            char col[SEL_JAM_NAME_MAX + 4];
+            snprintf(col, sizeof col, "by %s", by->name);
+            tui_ptext(u, width - 9u - (uint32_t)strlen(col), y, col, (uint32_t)strlen(col), st);
         }
         if (at_cursor && r->kind != SEL_ROW_NODE && r->kind != SEL_ROW_DIR && r->kind != SEL_ROW_FOLDER && r->kind != SEL_ROW_PLAYLIST &&
             r->kind != SEL_ROW_HEADING && r->kind != SEL_ROW_HOME) {
@@ -3693,6 +3769,8 @@ static void tui_draw(tui* u) {
         tui_settings(u);
     } else if (u->overlay == 4) {
         tui_menu_draw(u);
+    } else if (u->overlay == 5) {
+        tui_jam_draw(u);
     } else if (u->overlay) {
         tui_overlay(u);
     }
