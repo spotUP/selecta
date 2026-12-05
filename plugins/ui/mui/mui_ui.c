@@ -22,7 +22,7 @@
 #include "map/mui_iconmap.h"
 #include "map/mui_icons.h"
 #include "map/mui_route.h"
-#include "jam.h" /* I1544f: jam session, guests, "Added by" (src/engine; the Mac panel reads the same) */
+#include <selecta/jam.h> /* I1544f: jam session, guests, "Added by" (the Mac panel reads the same) */
 #include <selecta/uimodel/about.h>
 #include <selecta/uimodel/nppanel.h>
 #include <selecta/uimodel/doors.h>
@@ -115,7 +115,7 @@ static void mui_libs_close(void) {
  * the first tag, the rest of the list is stack garbage, and the Window object never opens (I508). */
 #undef MUI_NewObject
 #endif
-#include "boingcast.h" /* outside the Amiga block: mui_state holds a bc_follow on every target (host stubs in boingcast.c) */
+#include "boingcast/boingcast.h" /* outside the Amiga block: mui_state holds a bc_follow on every target (host stubs in boingcast.c) */
 
 /* MUI-P1-4: a distinct error on stderr (the shell keeps the text UI) and, on the Amiga, an EasyRequest. */
 static void mui_report(mui_fail why, const char* detail);

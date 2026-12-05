@@ -676,7 +676,7 @@ if(NOT SEL_AMIGA)
   target_include_directories(mui_test PRIVATE "${PROJECT_SOURCE_DIR}/plugins/ui/mui/map" "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast")
   target_compile_definitions(mui_test PRIVATE SEL_PLUGIN_ENTRY=sel_plugin_entry_mui_test SEL_PLUGIN_KIND_BUILD=5)
   target_link_libraries(mui_test PRIVATE selecta_registry selecta_core mui_map)
-  target_include_directories(mui_test PRIVATE "${PROJECT_SOURCE_DIR}/src/engine" "${PROJECT_SOURCE_DIR}/src/library" "${PROJECT_SOURCE_DIR}/plugins/shared") # I1544f: mui_ui.c reads the engine jam session (jam.h), as the plugin does
+  target_include_directories(mui_test PRIVATE "${PROJECT_SOURCE_DIR}/plugins/shared") # "boingcast/boingcast.h"; the jam session comes from <selecta/jam.h>, symbols from selecta_core
   add_executable(mui_fontprobe_test ui/mui_fontprobe_test.c "${MCC_DIR}/src/map/mui_fontprobe.c")
   target_include_directories(mui_fontprobe_test PRIVATE "${MCC_DIR}/src")
   add_test(NAME mui-fontprobe COMMAND mui_fontprobe_test)
@@ -688,7 +688,7 @@ if(NOT SEL_AMIGA)
   target_include_directories(mui_contract_test PRIVATE "${MCC_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/ui/mui/map" "${PROJECT_SOURCE_DIR}/plugins/scripting/arexx" "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast")
   target_compile_definitions(mui_contract_test PRIVATE SEL_PLUGIN_ENTRY=sel_plugin_entry_mui_test SEL_PLUGIN_KIND_BUILD=5 "MUI_UI_SOURCE=\"${PROJECT_SOURCE_DIR}/plugins/ui/mui/mui_ui.c\"" "MUI_DIR=\"${PROJECT_SOURCE_DIR}/plugins/ui/mui\"" "MCC_DIR=\"${MCC_DIR}\"")
   target_link_libraries(mui_contract_test PRIVATE selecta_registry selecta_core mui_map)
-  target_include_directories(mui_contract_test PRIVATE "${PROJECT_SOURCE_DIR}/src/engine" "${PROJECT_SOURCE_DIR}/src/library" "${PROJECT_SOURCE_DIR}/plugins/shared") # I1544f: mui_ui.c reads the engine jam session (jam.h), as the plugin does
+  target_include_directories(mui_contract_test PRIVATE "${PROJECT_SOURCE_DIR}/plugins/shared") # "boingcast/boingcast.h"; the jam session comes from <selecta/jam.h>, symbols from selecta_core
   add_test(NAME mui-wait-contract COMMAND mui_contract_test wait)
   add_test(NAME mui-registry COMMAND mui_contract_test registry)
   add_test(NAME mui-drop COMMAND mui_contract_test drop)

@@ -154,7 +154,7 @@ else()
 endif()
 sel_add_plugin(desktop_ui 5 desktop_ui.c atlas_build.c font_roles.c art.c ${ART_THREAD} stb_impl.c desk_png.c ${FONT_GEN}
   ${DESKTOP_SEG_ARGS}
-  THIRD_PARTY_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/stb" "${PROJECT_SOURCE_DIR}/third_party/miniz")
+  THIRD_PARTY_INCLUDES "${PROJECT_SOURCE_DIR}/third_party/stb" "${PROJECT_SOURCE_DIR}/third_party/miniz" "${PROJECT_SOURCE_DIR}/third_party/qrcodegen") # qrcodegen: I1544d Jam QR
 set_property(GLOBAL APPEND PROPERTY SEL_GUI_ONLY_PLUGINS desktop_ui) # left out of selecta_registry_cli on the Amiga (I583)
 if(SEL_AMIGA AND NOT SEL_DESKTOP_AGA)
   target_compile_definitions(${DESKTOP_IMPL} PRIVATE SELECTA_DESKTOP_RTG=1)
@@ -177,8 +177,6 @@ else()
   target_link_libraries(${DESKTOP_IMPL} PUBLIC selecta_uimodel selecta_gui selecta_archive)
   target_link_libraries(${DESKTOP_IMPL} PRIVATE selecta_qrcodegen) # I1544d: Jam panel join QR
 endif()
-# I1544d: the Jam panel reads the engine's jam state (src/engine/jam.h and its net/http_token.h).
-target_include_directories(${DESKTOP_IMPL} PRIVATE "${PROJECT_SOURCE_DIR}/src/engine" "${PROJECT_SOURCE_DIR}/src/library")
 if(SEL_AMIGA)
   target_include_directories(${DESKTOP_IMPL} PRIVATE "${PROJECT_SOURCE_DIR}/plugins/shared") # amiga/p96_write.h
 endif()
