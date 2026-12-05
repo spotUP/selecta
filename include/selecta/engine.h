@@ -895,6 +895,13 @@ int sel_engine_take_quit(sel_engine* e);
 /* 1 while a BEGIN is open (the ARexx port ends it at close, plan M4-AX section 5). */
 int sel_engine_in_batch(const sel_engine* e);
 
+/* I1544b: jam party guest server hooks (design thoughts/shared/designs/2026-12-05-i1543-jam-party.md section 3) for the host that owns
+ * sel_jam_http and pumps sel_jam_http_poll on the engine thread between pumps (the way the cast hosts pump cast_http). The live play
+ * queue with room for one more song, and *from = the first waiting position (playing index + 1, 0 when nothing plays). */
+struct sel_queue* sel_engine_jam_queue(sel_engine* e, uint32_t* from);
+/* After a guest add or a host kick changed the queue: QUEUE_CHANGED, like every other queue edit. */
+void sel_engine_jam_changed(sel_engine* e);
+
 SEL_EXTERN_C_END
 
 #endif /* SELECTA_ENGINE_H */

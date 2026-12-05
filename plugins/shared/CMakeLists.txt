@@ -80,6 +80,21 @@ target_include_directories(selecta_shared_cast PUBLIC "${CMAKE_CURRENT_SOURCE_DI
 target_include_directories(selecta_shared_cast PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/library")
 target_link_libraries(selecta_shared_cast PUBLIC selecta_shared_source selecta_shared_mdns)
 
+# I1544b: jam party guest server (design 2026-12-05-i1543-jam-party.md sections 3, 8). Same socket layer as cast_http,
+# single threaded; the guest page is embedded so the server needs no files at run time.
+add_custom_command(
+  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/sel_jam_guest_page.c"
+  COMMAND "${CMAKE_COMMAND}" "-DIN=${CMAKE_CURRENT_SOURCE_DIR}/jam/guest_page.html"
+    "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/sel_jam_guest_page.c" "-DSYM=sel_jam_guest_page"
+    -P "${PROJECT_SOURCE_DIR}/cmake/embed_blob.cmake"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/jam/guest_page.html" "${PROJECT_SOURCE_DIR}/cmake/embed_blob.cmake"
+  COMMENT "Embedding jam guest page")
+add_library(selecta_shared_jam STATIC jam/jam_http.c "${CMAKE_CURRENT_BINARY_DIR}/sel_jam_guest_page.c")
+target_include_directories(selecta_shared_jam PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src/engine"
+  "${PROJECT_SOURCE_DIR}/src/library")
+target_include_directories(selecta_shared_jam PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_link_libraries(selecta_shared_jam PUBLIC selecta_core selecta_library)
+
 # I1390d2: live HLS playlist + segment ring for the AirPlay video stream (served by cast_http entries mode). Pure C and
 # built on every target: the Amiga TV measure (I1390b design 2.2) serves the same live HLS.
 add_library(selecta_shared_hls STATIC hls/hls_live.c)

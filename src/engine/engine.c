@@ -15855,3 +15855,17 @@ int sel_engine_account_wanted(sel_engine* e, const char* key) {
     }
     return !t;
 }
+
+/* I1544b: jam guest server hooks (engine.h). The reserve keeps order/history pools as big as the queue, as engine_queue_insert does;
+ * shortcut: a guest add is not an undo step (sel_jam_add inserts directly); upgrade when undo must cover guest adds. */
+struct sel_queue* sel_engine_jam_queue(sel_engine* e, uint32_t* from) {
+    uint32_t at = e->q_playing ? sel_queue_index_of(&e->queue, e->q_playing) : SEL_QUEUE_NONE;
+
+    *from = at != SEL_QUEUE_NONE ? at + 1u : 0u;
+    (void)queue_reserve(e, 1u, SEL_DEFERRED_PATH_MAX); /* failure: sel_jam_add answers full */
+    return &e->queue;
+}
+
+void sel_engine_jam_changed(sel_engine* e) {
+    emit_queue_changed(e);
+}
