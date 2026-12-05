@@ -1,7 +1,7 @@
 # dui-sources-first-paint (I825): clicking the Sources kind chip in the Your Library sidebar paints the source rows with no
 # scroll input. -DSELECTA -DWORK -DSDL_BUILT. Design doc: Your Library sidebar kind chips (I610/I678b) and the async sidebar read (I787).
 # Entry point: the live SDL loop (dummy video driver, timed events), the same render decision a window on a display takes.
-# Events: four clicks on the right chevron (All, Playlists, Albums, Artists, Sources; I1395 merged Composers into Artists), no wheel, no key. The list read
+# Events: four chip clicks, Playlists, Albums, Artists, Sources (I1395 merged Composers into Artists; the eight chips fit as rows, so no chevrons), no wheel, no key. The list read
 # takes 300 ms in the library worker. The run quits 600 ms after the last click, well before the next second boundary, where the
 # idle wait of the live loop used to end and take the finished read.
 # Proof: "sidelib draws= rows= items=" are the LAST DRAWN sidebar frame's row count and the held item count. At quit the held
@@ -26,11 +26,15 @@ if(NOT rc EQUAL 0)
 endif()
 file(WRITE "${WORK}/idle.txt" "wait 100\n")
 dui_run(c0 --ui desktop --backend mem --view home --clock fixed --stats --db "${db}" --canvas 1280x800 --input "${WORK}/idle.txt")
-if(NOT "${c0}" MATCHES "sidechev L [0-9]+ [0-9]+ [0-9]+ [0-9]+ R ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
-  message(FATAL_ERROR "no sidechev in:\n${c0}")
-endif()
-math(EXPR rx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
-math(EXPR ry "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+# I1395: with eight chips the rows fit at 1280x800, so the chevron label (I669) is off and the chevrons do nothing; click the chips
+# Playlists, Albums, Artists and Sources (0..3) in turn instead, the same four reads ending on Sources.
+foreach(k RANGE 0 3)
+  if(NOT "${c0}" MATCHES "sidechip ${k} ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ")
+    message(FATAL_ERROR "no sidechip ${k} in:\n${c0}")
+  endif()
+  math(EXPR cx${k} "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
+  math(EXPR cy${k} "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+endforeach()
 set(ENV{SELECTA_SDL_TEST_LIVE} 1)
 set(ENV{SELECTA_SOCKET} "/tmp/selecta-dui-sources-first-paint.sock")
 set(ENV{SELECTA_LIB_ITEMS_SLOW_MS} 2500)
@@ -40,11 +44,11 @@ set(ENV{SELECTA_SDL_TEST_LIVE} 1)
 set(ENV{SELECTA_SOCKET} "/tmp/selecta-dui-sources-first-paint.sock")
 set(ENV{SELECTA_LIB_ITEMS_SLOW_MS} 300)
 file(REMOVE_RECURSE "${WORK}/cfg")
-set(tokens "m${rx},${ry}@300")
+set(tokens "m${cx0},${cy0}@300")
 foreach(k RANGE 0 3)
   math(EXPR t "400 + ${k} * 1200")
   math(EXPR t2 "${t} + 50")
-  string(APPEND tokens " d1,${rx},${ry}@${t} u1,${rx},${ry}@${t2}")
+  string(APPEND tokens " d1,${cx${k}},${cy${k}}@${t} u1,${cx${k}},${cy${k}}@${t2}")
 endforeach()
 set(ENV{SELECTA_SDL_TEST_TIMED} "${tokens} q@4600")
 dui_run(a --db "${db}" --ui desktop --backend sdl --view library --canvas 1280x800 --clock fixed --stats)
@@ -52,7 +56,7 @@ if(NOT a MATCHES "sidechips chip=([0-9]+) ")
   message(FATAL_ERROR "no sidechips line in:\n${a}")
 endif()
 if(NOT CMAKE_MATCH_1 EQUAL 4)
-  message(FATAL_ERROR "the chevron clicks did not reach the Sources chip (chip=${CMAKE_MATCH_1}):\n${a}")
+  message(FATAL_ERROR "the chip clicks did not reach the Sources chip (chip=${CMAKE_MATCH_1}):\n${a}")
 endif()
 if(NOT a MATCHES "sidelib draws=[0-9]+ rows=([0-9]+) items=([0-9]+) ")
   message(FATAL_ERROR "no sidelib line in:\n${a}")

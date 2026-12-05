@@ -21,8 +21,9 @@
 #    maximum, so the Up alone would not show) and focus_route_player is 3;
 # 9. Tab to the main stop, 3 Down: view_cursor moves as in the unfocused run and focus_route_main counts the 3 keys.
 # The sidebar stop takes the keys (I1183, Johan: "i cant controll the sidebar with keys though"):
-# 10. Tab to the sidebar stop, Down, Down, Enter: the cursor sits on the second shown door (Queue; Home, Search and Browse Folders have no row
-#     at this width) with side_cursor 2 and drew (side_cursor_draws > 0), Enter opens the page a click on that row opens (page = Queue, 4),
+# 10. Tab to the sidebar stop, Down, Down, Enter: the cursor sits on the second shown door (Playlists; Home and Search have no row at this
+#     width, Browse Folders is row 1 since a17d5dc6b) with side_cursor 2 and drew (side_cursor_draws > 0), Enter opens the page a click on
+#     that row opens (page = SEL_UIM_PG_PLAYLISTS, 3),
 #     and focus_route_sidebar counts the 3 keys; Home and End then go to the first and last row (cursor 1 and the door count).
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
@@ -134,8 +135,8 @@ endif()
 live(sbkeys "k9@2000 k40000051@2600 k40000051@3200 kd@3800 q@5000")
 live(sbhome "k9@2000 k40000051@2600 k40000051@3200 k40000052@3800 k40000051@4400 q@6000")
 message(STATUS "sidebar keys: cursor=${sbkeys_side_cursor} draws=${sbkeys_side_cursor_draws} page=${sbkeys_page} route=${sbkeys_focus_route_sidebar}; up after 2 down: cursor=${sbhome_side_cursor}")
-if(NOT sbkeys_side_cursor EQUAL 2 OR sbkeys_side_cursor_draws LESS 1 OR NOT sbkeys_page EQUAL 4 OR NOT sbkeys_focus_route_sidebar EQUAL 3)
-  message(FATAL_ERROR "sidebar stop: Down, Down, Enter must put the cursor on row 2, draw it and open the Queue page (4): cursor=${sbkeys_side_cursor} draws=${sbkeys_side_cursor_draws} page=${sbkeys_page} route=${sbkeys_focus_route_sidebar} (want 2, >0, 4, 3)")
+if(NOT sbkeys_side_cursor EQUAL 2 OR sbkeys_side_cursor_draws LESS 1 OR NOT sbkeys_page EQUAL 3 OR NOT sbkeys_focus_route_sidebar EQUAL 3)
+  message(FATAL_ERROR "sidebar stop: Down, Down, Enter must put the cursor on row 2, draw it and open the Playlists page (3): cursor=${sbkeys_side_cursor} draws=${sbkeys_side_cursor_draws} page=${sbkeys_page} route=${sbkeys_focus_route_sidebar} (want 2, >0, 3, 3)")
 endif()
 if(NOT sbhome_side_cursor EQUAL 2)
   message(FATAL_ERROR "sidebar stop: Down, Down, Up, Down must end on row 2: ${sbhome_side_cursor}")
