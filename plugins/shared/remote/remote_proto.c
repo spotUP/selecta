@@ -99,6 +99,12 @@ static void run_line(sel_remote* s, sel_remote_conn* c, const char* line) {
         say(c, s->reply);
         return;
     }
+    if (strcmp(line, "JAM_FOLLOW") == 0) { /* I1543b: this connection follows the jam; push the current song at once */
+        c->jam = 1;
+        s->joined = 1;
+        say(c, "OK\n");
+        return;
+    }
     if (strcmp(line, "IDLE") == 0 || strncmp(line, "IDLE ", 5) == 0) {
         (void)idle_begin(s, c, line + 4);
         return;
@@ -226,7 +232,7 @@ void sel_remote_push(sel_remote* s, const char* line) {
     unsigned i;
 
     for (i = 0; i < SEL_REMOTE_CONN_MAX; i++) {
-        if (s->conn[i].h >= 0 && s->conn[i].authed) {
+        if (s->conn[i].h >= 0 && s->conn[i].authed && s->conn[i].jam) {
             say(&s->conn[i], line);
             say(&s->conn[i], "\n");
         }

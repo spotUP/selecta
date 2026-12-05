@@ -5296,6 +5296,16 @@ set_tests_properties(library-items-small-heap PROPERTIES LABELS m3 TIMEOUT 300 P
   target_link_libraries(remote_proto_test PRIVATE selecta_shared_remote selecta_library selecta_registry selecta_core ${CMAKE_THREAD_LIBS_INIT})
   add_test(NAME remote-proto COMMAND remote_proto_test)
   set_tests_properties(remote-proto PROPERTIES LABELS m3 TIMEOUT 60 PASS_REGULAR_EXPRESSION "remote_proto_ok")
+  # I1543b: Synced Jam over loopback: real remote + pusher + follower over fake players; the follower mirrors the queue, plays
+  # the host key within 1.5 s, follows a skip and corrects a forced drift. jam-follow-red is the red proof: with the
+  # re-seek off (SELECTA_JAM_NO_RESEEK=1) the forced drift stays and the test must fail.
+  add_executable(jam_follow_test engine/jam_follow_test.c)
+  target_include_directories(jam_follow_test PRIVATE ${PROJECT_SOURCE_DIR}/plugins/shared ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(jam_follow_test PRIVATE selecta_shared_jam selecta_shared_remote selecta_core selecta_library ${CMAKE_THREAD_LIBS_INIT})
+  add_test(NAME jam-follow COMMAND jam_follow_test)
+  set_tests_properties(jam-follow PROPERTIES LABELS m3 TIMEOUT 30 PASS_REGULAR_EXPRESSION "jam_follow_ok")
+  add_test(NAME jam-follow-red COMMAND jam_follow_test)
+  set_tests_properties(jam-follow-red PROPERTIES LABELS m3 TIMEOUT 30 ENVIRONMENT "SELECTA_JAM_NO_RESEEK=1" WILL_FAIL TRUE)
   add_executable(start_alloc_test engine/start_alloc_test.c)
   target_include_directories(start_alloc_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
   target_compile_definitions(start_alloc_test PRIVATE BUDGET_KB=3200)
