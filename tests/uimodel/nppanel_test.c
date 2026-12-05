@@ -140,7 +140,9 @@ int main(void) {
               && strcmp(sel_uim_chapter_at(&sg, 1861000u), "Send In The Clones") == 0);
         sg.duration_ms = 0u;
         CHECK(sel_uim_chapter_marks(&sg, 100u, mk, 16u) == 0u);
+        CHECK(sel_uim_chapter_actions_enabled(&sg) == 1 && sel_uim_chapter_actions_enabled(NULL) == 0); /* 8c4f: menu items and [ ] jump chapters only with chapters */
         sg.chapter_count = 0u;
+        CHECK(sel_uim_chapter_actions_enabled(&sg) == 0); /* 8c4f: no chapters: items disabled, [ ] stay subsong keys */
         sg.duration_ms = 1862000u;
         CHECK(sel_uim_chapter_marks(&sg, 100u, mk, 16u) == 0u);
         CHECK(sel_uim_chapter_at(&sg, 5000u) == NULL);

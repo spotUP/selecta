@@ -46,6 +46,8 @@ uint32_t sel_uim_np_lines(const sel_uim* m, const sel_state* st, sel_engine* e, 
  * a known duration. */
 uint32_t sel_uim_chapter_marks(const sel_song_state* song, uint32_t width, uint16_t* out, uint32_t cap);
 /* I285o6: the title of the chapter that covers pos_ms (the last one starting at or before it), NULL when the song has no chapter there. */
+/* 8c4f: 1 when the Next / Previous Chapter items and the [ ] keys act on this song (it has chapters), 0 when they are disabled. */
+int sel_uim_chapter_actions_enabled(const sel_song_state* song);
 const char* sel_uim_chapter_at(const sel_song_state* song, uint32_t pos_ms);
 /* The first line of a kind at or after `from`, NULL when there is none. */
 const sel_uim_np_line* sel_uim_np_find(const sel_uim_np_line* lines, uint32_t n, sel_uim_np_kind kind, uint32_t from);

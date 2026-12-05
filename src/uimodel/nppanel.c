@@ -43,6 +43,8 @@ uint32_t sel_uim_chapter_marks(const sel_song_state* song, uint32_t width, uint1
     return n;
 }
 
+int sel_uim_chapter_actions_enabled(const sel_song_state* song) { return song != NULL && song->chapter_count > 0u; }
+
 const char* sel_uim_chapter_at(const sel_song_state* song, uint32_t pos_ms) {
     const char* t = NULL;
     uint32_t i;
