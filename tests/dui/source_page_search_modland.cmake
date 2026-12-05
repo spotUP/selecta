@@ -32,11 +32,11 @@ function(sp_run outvar input)
 endfunction()
 
 sp_run(c0 "wait 300\n")
-# The Sources chip (sidechip 4, src/uimodel/browse.c) by its own rect, as source_drill.cmake does: at this width the chips wrap
+# The Sources chip (sidechip 3, src/uimodel/browse.c) by its own rect, as source_drill.cmake does: at this width the chips wrap
 # (sidechips single=0), so the old "right chevron x5" clicks hit no chip and the list stayed on All (seeded artists first), which
 # pushed the Modland row under the player bar and its click opened Now Playing.
-if(NOT "${c0}" MATCHES "sidechip 4 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
-  message(FATAL_ERROR "no Sources chip (sidechip 4) in:\n${c0}")
+if(NOT "${c0}" MATCHES "sidechip 3 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
+  message(FATAL_ERROR "no Sources chip (sidechip 3) in:\n${c0}")
 endif()
 math(EXPR rx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR ry "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")

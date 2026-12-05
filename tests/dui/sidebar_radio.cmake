@@ -44,9 +44,9 @@ endfunction()
 set(common --ui desktop --backend mem --view home --clock fixed --stats --db "${db}" --canvas 1280x1400)
 file(WRITE "${WORK}/idle.txt" "wait 100\n")
 dui_run(c0 ${common} --input "${WORK}/idle.txt")
-# Radio is chip 7 (the eighth, after Formats).
-if(NOT "${c0}" MATCHES "sidechip 7 (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) sel=0")
-  message(FATAL_ERROR "no Radio chip (sidechip 7) in:\n${c0}")
+# Radio is chip 6 (the seventh, after Formats).
+if(NOT "${c0}" MATCHES "sidechip 6 (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) sel=0")
+  message(FATAL_ERROR "no Radio chip (sidechip 6) in:\n${c0}")
 endif()
 math(EXPR fx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR fy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
@@ -57,7 +57,7 @@ expect_eq("Radios rows under All (I1558: none, the Radio chip holds them)" "${n_
 # 1. The Radio chip: the Radios row, the chip in force, the page still Home, no album or artist rows.
 file(WRITE "${WORK}/chip.txt" "click ${fx} ${fy}\nwait 100\n")
 dui_run(c1 ${common} --input "${WORK}/chip.txt")
-if(NOT "${c1}" MATCHES "sidechips chip=8 ")
+if(NOT "${c1}" MATCHES "sidechips chip=7 ")
   message(FATAL_ERROR "the Radio chip is not in force in:\n${c1}")
 endif()
 if(NOT "${c1}" MATCHES "nav page=home")

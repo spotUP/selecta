@@ -37,10 +37,10 @@ endfunction()
 file(WRITE "${WORK}/idle.txt" "wait 100\n")
 dui_run(idle ${common} --input "${WORK}/idle.txt")
 # Every source plugin is a sidebar row in name order; the sources added since this test was written (AmigaRemix, AMP, Bandcamp,
-# Cat Rave, Mixcloud, Remix.Kwed.org, SoundCloud) pushed Test Source below the 1600 px canvas. The Sources chip (index 4, as in
+# Cat Rave, Mixcloud, Remix.Kwed.org, SoundCloud) pushed Test Source below the 1600 px canvas. The Sources chip (index 3, as in
 # source_drill.cmake) narrows the list to the source rows first.
-if(NOT "${idle}" MATCHES "sidechip 4 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
-  message(FATAL_ERROR "no sidechip 4 in:\n${idle}")
+if(NOT "${idle}" MATCHES "sidechip 3 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
+  message(FATAL_ERROR "no sidechip 3 in:\n${idle}")
 endif()
 math(EXPR chx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR chy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")

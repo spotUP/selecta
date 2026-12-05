@@ -96,15 +96,15 @@ function(check_turns label events sentinel)
 endfunction()
 
 # 1. Sources chip (one direct click, I1297), then the Modland sidebar row. Both targets are read from idle dumps of the same
-# library at the live canvas (the sidebar moves with every layout change; I1010b): the Sources chip (index 4) from a plain idle run, the
+# library at the live canvas (the sidebar moves with every layout change; I1010b): the Sources chip (index 3) from a plain idle run, the
 # Modland row (kind source) from a run that has clicked the chip, since the chip filters the list.
 set(common_idle --ui desktop --backend mem --view home --clock fixed --stats --db "${db}" --canvas 1280x1000)
 file(WRITE "${WORK}/idle.txt" "wait 100\n")
 dui_run(idle0 ${common_idle} --input "${WORK}/idle.txt")
 # I1297: since I1221 every chip stays in view at this canvas and the chevrons only exist in the overflow layout, so the Sources chip
-# (the fifth, chip=5) is clicked directly: one click puts it in force, a second would clear it.
-if(NOT "${idle0}" MATCHES "sidechip 4 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ")
-  message(FATAL_ERROR "no sidechip 4 line in:\n${idle0}")
+# (the fourth, chip=4) is clicked directly: one click puts it in force, a second would clear it.
+if(NOT "${idle0}" MATCHES "sidechip 3 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ")
+  message(FATAL_ERROR "no sidechip 3 line in:\n${idle0}")
 endif()
 math(EXPR chip_x "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR chip_y "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
@@ -133,7 +133,7 @@ string(APPEND ev "${c} ")
 math(EXPR t "${t} + 1500")
 click(c ${row_x} ${row_y} ${t})
 math(EXPR tq "${t} + 4000")
-check_turns("sources-chip-then-row" "${ev}${c} q@${tq}" "sidechips chip=5;collection kind=source opens=1 ")
+check_turns("sources-chip-then-row" "${ev}${c} q@${tq}" "sidechips chip=4;collection kind=source opens=1 ")
 
 # 2. Topbar Browse, then the Impulsetracker format tile (browserect 481 260 217 88): a search whose result list search_reload walks.
 click(b ${browse_x} ${browse_y} 4000)
