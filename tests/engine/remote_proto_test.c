@@ -18,7 +18,7 @@
 #include "ctlexec.h"
 #include "db/db.h"
 #include "net/net.h"
-#include "remote_proto.h"
+#include "remote/remote_proto.h"
 
 #define TOKEN "0123456789abcdef0123456789abcdef"
 
