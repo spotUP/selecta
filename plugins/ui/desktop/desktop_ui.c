@@ -12275,11 +12275,12 @@ static const char* library_dump_build(desk* d) {
                          (int)rr.w, (int)rr.h);
         }
         if (o + 300u < sizeof d->library_dump) { /* one control per layout region, where dui-hover-regions moves the pointer (DUI-P3-8) */
-            sel_gui_rect dr = sidebar_door_rect(d, 3u), pb = desk_button_rect(d, SLOT_PLAY), tl;
+            /* a5134baf0: with no song in the panel there is no like heart, so the panel's control is its add button */
+            sel_gui_rect dr = sidebar_door_rect(d, 3u), pb = desk_button_rect(d, SLOT_PLAY), tl, np = d->np_like.w > 0 ? d->np_like : d->np_add;
             tl = home_shelf_mode(sel_engine_state(d->engine)) ? shelf_tile_rect(d, 0u, 0u) : tile_rect(d, 0u);
             o = dump_put(d, o, "hover_ctl sidebar %d %d %d %d main %d %d %d %d player %d %d %d %d detail %d %d %d %d nav %d %d %d %d\n",
                          (int)dr.x, (int)dr.y, (int)dr.w, (int)dr.h, (int)tl.x, (int)tl.y, (int)tl.w, (int)tl.h, (int)pb.x, (int)pb.y,
-                         (int)pb.w, (int)pb.h, (int)d->np_like.x, (int)d->np_like.y, (int)d->np_like.w, (int)d->np_like.h,
+                         (int)pb.w, (int)pb.h, (int)np.x, (int)np.y, (int)np.w, (int)np.h,
                          (int)d->nav_back.x, (int)d->nav_back.y, (int)d->nav_back.w, (int)d->nav_back.h);
         }
         if (o + 300u < sizeof d->library_dump) { /* the region rectangles the hover repaint may touch */
