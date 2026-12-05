@@ -23,6 +23,7 @@
 #include "map/mui_icons.h"
 #include "map/mui_route.h"
 #include <selecta/uimodel/about.h>
+#include <selecta/uimodel/nppanel.h>
 #include <selecta/uimodel/doors.h>
 #include <selecta/uimodel/siinfo.h>
 #include <selecta/uimodel/support.h>
@@ -536,6 +537,7 @@ static uint32_t g_menu_n;
  * window menu strip and in the Listview's context menu (right mouse). Both carry keys 1 to 5: while the pointer is over the Listview MUI
  * swaps the window strip for the context strip, so a strip without the keys leaves the shortcuts dead over the list. */
 static Object* g_sm_item[2][SEL_UIM_SONG_MENU_ITEMS];
+static Object* g_chap_item[2]; /* I285o8: Playback > Next Chapter, Previous Chapter */
 static void mui_song_menu_items(Object* parent, uint32_t which) {
     static const char* const keys[SEL_UIM_SONG_MENU_ITEMS] = {"1", "2", "3", "4", "5"};
     uint32_t i;
@@ -713,6 +715,9 @@ static Object* mui_menu_strip(void) {
         DoMethod(parent, OM_ADDMEMBER, item);
         DoMethod(item, MUIM_Notify, MUIA_Menuitem_Trigger, MUIV_EveryTime, MUIV_Notify_Application, 2,
                  MUIM_Application_ReturnID, (ULONG)(MENU_ID_BASE + (LONG)i));
+        if (strcmp(m->id, "chapter_next") == 0 || strcmp(m->id, "chapter_prev") == 0) { /* I285o8: enabled only while the song has chapters */
+            g_chap_item[m->id[8] == 'n' ? 0 : 1] = item;
+        }
     }
     {
         /* MUI-P5-6: Copy Song Title joins the Edit menu the table's undo and redo rows made. */
@@ -3168,6 +3173,31 @@ static void mui_flat(char* d, size_t cap, const char* src) {
     d[i] = '\0';
 }
 
+/* I285o8 (design i285o section 6): chapter ticks on the seek slider and the chapter menu items follow the song. The marks are permille of
+ * the bar (sel_uim_chapter_marks on width 1000), so a resize needs no new set; the slider class maps them to pixels. */
+static void mui_chapter_sync(mui_state* s, const sel_state* st) {
+    static uint16_t marks[SEL_CHAPTERS_MAX];
+    static uint32_t n_set = 0xFFFFFFFFu;
+    static uint16_t shown[SEL_CHAPTERS_MAX];
+    uint32_t n = sel_uim_chapter_marks(&st->song, 1000u, marks, SEL_CHAPTERS_MAX), i;
+    int changed = n != n_set;
+    for (i = 0; i < n && !changed; i++) {
+        changed = marks[i] != shown[i];
+    }
+    if (changed && s->seek != NULL) {
+        memcpy(shown, marks, n * sizeof marks[0]);
+        n_set = n;
+#ifdef UPA_Slider_Marks /* the up-mcc attribute (ISG: uint16_t* permille array, copied; UPA_Slider_MarkCount LONG); absent until the submodule has it */
+        SetAttrs(s->seek, UPA_Slider_Marks, (ULONG)shown, UPA_Slider_MarkCount, (ULONG)n, TAG_DONE);
+#endif
+        for (i = 0; i < 2u; i++) {
+            if (g_chap_item[i] != NULL) {
+                SetAttrs(g_chap_item[i], MUIA_Menuitem_Enabled, (ULONG)(st->song.chapter_count > 0u ? TRUE : FALSE), TAG_DONE);
+            }
+        }
+    }
+}
+
 static void mui_detail_refresh(mui_state* s, const sel_state* st) {
     const sel_song_state* so = &st->song;
     const sel_pattern_view* pv = st->pattern;
@@ -4341,6 +4371,7 @@ static void mui_refresh(mui_state* s) {
     mui_palette_sync(s);
     mui_open_sync(s);
     mui_sync_card_sync(s);
+    mui_chapter_sync(s, st);
     mui_detail_refresh(s, st);
     mui_cover_tick(s, st);
     if (mui_vizset_offer(&s->vizset, st->song.sid_feed)) { /* 8c4f: a non-SID song started on SID Registers */

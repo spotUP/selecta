@@ -24,6 +24,8 @@ static const sel_uim_action k_actions[] = {
     {"subsong_prev", "Previous Subsong", "Go to the previous subsong", "minus", "Playback/Previous Subsong", "",
      "SUBSONG"},
     {"subsong_next", "Next Subsong", "Go to the next subsong", "plus", "Playback/Next Subsong", "", "SUBSONG"},
+    {"chapter_next", "Next Chapter", "Jump to the next chapter", "skip-forward", "Playback/Next Chapter", "", "CHAPTER_NEXT"},
+    {"chapter_prev", "Previous Chapter", "Jump to the previous chapter", "skip-back", "Playback/Previous Chapter", "", "CHAPTER_PREV"},
     {"next_album", "Next Album", "Skip to the next album", "chevrons-right", "Playback/Next Album", "M-n", "NEXT_ALBUM"},
     {"prev_album", "Previous Album", "Return to the previous album", "chevrons-left", "Playback/Previous Album", "M-p",
      "PREV_ALBUM"},
