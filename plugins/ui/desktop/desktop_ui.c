@@ -16745,14 +16745,36 @@ static sel_gui_rect side_lib_row_rect(const desk* d, uint32_t i) {
     return rect_of(v.x + (int32_t)col * cw, v.y + y - lpx(d, d->side_y_q16 >> 16), cw, side_lib_row_h(d));
 }
 
+/* The first row whose bottom lies below the top of the view v. Rows sit in index order top to bottom (side_lib_pos), so a binary
+ * search finds it: one side_lib_row_rect recomputes the sidebar layout, and calling it for every row of a 2000 artist library
+ * made one sidebar draw cost 75 ms (dui-nav-turn-cost). Loops over the shown rows start here and stop at the first row past the view. */
+static uint32_t side_lib_first_shown(const desk* d, sel_gui_rect v) {
+    uint32_t lo = 0u, hi = d->side_n;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2u;
+        sel_gui_rect r = side_lib_row_rect(d, mid);
+        if (r.y + r.h <= v.y) {
+            lo = mid + 1u;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
 /* The row under a canvas point, -1 for none; rows scrolled out of the view do not count. */
 static int32_t side_lib_at(const desk* d, int32_t x, int32_t y) {
+    sel_gui_rect v = side_lib_view_rect(d);
     uint32_t i;
-    if (!in_rect(side_lib_view_rect(d), x, y)) {
+    if (!in_rect(v, x, y)) {
         return -1;
     }
-    for (i = 0; i < d->side_n; i++) {
-        if (in_rect(side_lib_row_rect(d, i), x, y)) {
+    for (i = side_lib_first_shown(d, v); i < d->side_n; i++) {
+        sel_gui_rect r = side_lib_row_rect(d, i);
+        if (r.y >= v.y + v.h) {
+            break;
+        }
+        if (in_rect(r, x, y)) {
             return (int32_t)i;
         }
     }
@@ -16953,11 +16975,11 @@ static void side_lib_draw(desk* d, sel_gui_rect sb) {
         sel_gui_clip_pop(d->canvas);
     }
     sel_gui_clip_push(d->canvas, v);
-    for (i = 0; i < d->side_n; i++) {
+    for (i = side_lib_first_shown(d, v); i < d->side_n; i++) {
         sel_gui_rect r = side_lib_row_rect(d, i), ar;
         int open = side_lib_open_item(d, i);
-        if (r.y + r.h <= v.y || r.y >= v.y + v.h) {
-            continue;
+        if (r.y >= v.y + v.h) {
+            break; /* every later row sits lower */
         }
         hover_reg(d, r); /* I1015 */
         {
