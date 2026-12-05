@@ -135,8 +135,8 @@ if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
 endif()
 
 # SNSF (I705a): GPL-3 module over the vendored bsnes core (third_party/bsnes) and psflib, loadable module only, opt-in. Amiga: LoadSeg module (I1503A).
-# Amiga: off for now; bsnes ICEs m68k GCC 6.5 (amiga3-snsf, partial).
-if(SELECTA_GPL_PLUGINS AND NOT SEL_AMIGA AND NOT EMSCRIPTEN AND NOT WIN32)
+# Amiga back on (I1503A): the GCC 6.5 ICE hits only -fsyntax-only; real -c of all 20 bsnes units passes (agent-reports/878b-snsf2.md).
+if(SELECTA_GPL_PLUGINS AND (SEL_AMIGA OR (NOT EMSCRIPTEN AND NOT WIN32)))
   add_subdirectory(replayers/snsf)
 endif()
 
