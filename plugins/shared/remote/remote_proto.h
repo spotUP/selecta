@@ -33,6 +33,7 @@ typedef struct sel_remote_conn {
     int idle;       /* parked in IDLE */
     uint32_t want;  /* IDLE event mask (bit = sel_evt_id) */
     uint32_t fired; /* events seen since the IDLE began */
+    int jam;        /* I1543b: sent JAM_FOLLOW, gets the `jam now` pushes */
     size_t len;
     char line[SEL_REMOTE_LINE_MAX + 1u];
 } sel_remote_conn;
@@ -46,6 +47,7 @@ typedef struct sel_remote {
     sel_remote_conn conn[SEL_REMOTE_CONN_MAX];
     char reply[SEL_REMOTE_REPLY_MAX]; /* one shared buffer: lines run one at a time */
     unsigned refused;                 /* connections closed for a bad AUTH, a long line or a full table */
+    int joined;                       /* I1543b: a follower sent JAM_FOLLOW since the pusher last pushed */
 } sel_remote;
 
 /* Listens on *port (0 = ephemeral; receives the bound port). `token` is the capability token (the jam/http token); `exec`
@@ -57,6 +59,10 @@ int sel_remote_poll(sel_remote* s, unsigned timeout_ms);
 /* Report an engine event (sel_evt_id) from the host's event sink, every sink: the dispatcher's forward sink and the
  * shell's own pump. Only marks parked connections; the answer goes out on the next sel_remote_poll. */
 void sel_remote_notify(sel_remote* s, uint32_t evt_id);
+/* I1543b: sends one unsolicited line (`jam now ...`) to every connection that sent `JAM_FOLLOW` (other remote clients never
+ * see it), parked in IDLE or not; the follower tells it from a reply by its first word. `PING` answers `pong <host clock
+ * ms>` for the follower's clock offset; `JAM_FOLLOW` marks the connection and sets `joined` so the host pushes at once. */
+void sel_remote_push(sel_remote* s, const char* line);
 void sel_remote_close(sel_remote* s);
 
 #endif /* SELECTA_SHARED_REMOTE_PROTO_H */

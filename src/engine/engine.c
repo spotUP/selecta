@@ -147,6 +147,7 @@
     X(QUEUE_ADD)                                                                              \
     X(QUEUE_REMOVE)                                                                           \
     X(JAM_START) X(JAM_END) X(JAM_KICK)                                                       \
+    X(SNAPSHOT_QUEUE) X(QUEUE_CHANGES)                                                        \
     X(QUEUE_CLEAR)                                                                            \
     X(QUEUE_MOVE)                                                                             \
     X(QUEUE_SWAP)                                                                             \
@@ -513,6 +514,11 @@ struct sel_engine {
     char ui_switch[16];      /* id named by the last UI_SWITCH, "" none: the shell owns the UIs and takes it (I238) */
     sel_jam jam;             /* jam party session (I1544d); the shell glue owns the guest server and serves it while jam.active */
     char jam_url[128];       /* join URL the glue set while the server listens, "" none */
+    char jam_link[192];       /* I1543b: follower link selecta://jam/<ip>:<port>/<token>, "" none */
+    char jam_follow_req[192]; /* I1543b: link a UI asked to join ("" = leave), taken by the glue */
+    int jam_follow_req_set;
+    int jam_follow_state; /* SEL_JAM_FOLLOW_* */
+    char jam_follow_host[64];
     uint32_t scrobble_due;   /* SCROBBLE_DUE events emitted (sentinel of the I177 rule) */
     uint32_t history_writes; /* history rows written (sentinel of the I170 writer) */
     uint32_t meta_fills;     /* I1314a: song rows whose empty title/author/length the playing song's player filled */
@@ -15979,4 +15985,147 @@ void sel_engine_jam_set_url(sel_engine* e, const char* url) {
     }
     memcpy(e->jam_url, url != NULL ? url : "", n);
     e->jam_url[n] = '\0';
+}
+
+/* I1543b: the follower's read of the host queue. SNAPSHOT_QUEUE from [count]: "version <v>" then "<id> <path>" per row
+ * from position `from`; a follower pages with count so each reply fits the remote reply buffer. */
+static void cmd_SNAPSHOT_QUEUE(sel_engine* e, const sel_message* m) {
+    uint32_t from = m->args[0].v.u, count = m->argc > 1u ? m->args[1].v.u : e->queue.count, i;
+    char line[SEL_RESULT_LINE_MAX + 1];
+
+    snprintf(line, sizeof line, "version %lu", (unsigned long)e->queue.version);
+    emit_result(e, line);
+    for (i = from; i < e->queue.count && i - from < count; i++) {
+        snprintf(line, sizeof line, "%lu %s", (unsigned long)e->queue.entries[i].id, sel_queue_path(&e->queue, i));
+        emit_result(e, line);
+    }
+}
+
+/* QUEUE_CHANGES <version>: "version <v>". shortcut: answers only whether the queue moved (the version differs) and the
+ * follower re-reads it with SNAPSHOT_QUEUE; add per-row deltas when queues get long enough for that to matter. */
+static void cmd_QUEUE_CHANGES(sel_engine* e, const sel_message* m) {
+    char line[32];
+    (void)m;
+    snprintf(line, sizeof line, "version %lu", (unsigned long)e->queue.version);
+    emit_result(e, line);
+}
+
+/* --- I1543b follower hooks: the glue (plugins/shared/jam/jam_host.c) drives these on the engine thread --- */
+void sel_engine_jam_follow(sel_engine* e, const char* link) {
+    snprintf(e->jam_follow_req, sizeof e->jam_follow_req, "%s", link != NULL ? link : "");
+    e->jam_follow_req_set = 1;
+}
+
+int sel_engine_jam_follow_take(sel_engine* e, char* link, size_t cap) {
+    if (!e->jam_follow_req_set) {
+        return 0;
+    }
+    e->jam_follow_req_set = 0;
+    snprintf(link, cap, "%s", e->jam_follow_req);
+    return 1;
+}
+
+int sel_engine_jam_follow_state(const sel_engine* e, const char** host) {
+    if (host != NULL) {
+        *host = e->jam_follow_host;
+    }
+    return e->jam_follow_state;
+}
+
+void sel_engine_jam_follow_set_state(sel_engine* e, int state, const char* host) {
+    if (host == NULL) {
+        host = "";
+    }
+    if (state == e->jam_follow_state && strcmp(host, e->jam_follow_host) == 0) {
+        return;
+    }
+    e->jam_follow_state = state;
+    snprintf(e->jam_follow_host, sizeof e->jam_follow_host, "%s", host);
+    emit_queue_changed(e); /* the UIs re-read the jam panel, like sel_engine_jam_changed */
+}
+
+const char* sel_engine_jam_link(const sel_engine* e) {
+    return e->jam_link;
+}
+
+void sel_engine_jam_set_link(sel_engine* e, const char* link) {
+    snprintf(e->jam_link, sizeof e->jam_link, "%s", link != NULL ? link : "");
+}
+
+/* One transport verb as if it came from a line, without the line parser (song keys hold spaces). */
+static void jam_follow_run(sel_engine* e, uint32_t id, const char* s, uint32_t u, int has_arg) {
+    sel_message m;
+    memset(&m, 0, sizeof m);
+    m.kind = SEL_MSG_CMD;
+    m.id = id;
+    m.argc = has_arg ? 1u : 0u;
+    if (s != NULL) {
+        m.args[0].v.s = s;
+    } else {
+        m.args[0].v.u = u;
+    }
+    switch (id) {
+    case SEL_CMD_OPEN:
+        cmd_OPEN(e, &m);
+        break;
+    case SEL_CMD_SEEK:
+        cmd_SEEK(e, &m);
+        break;
+    case SEL_CMD_SUBSONG:
+        cmd_SUBSONG(e, &m);
+        break;
+    case SEL_CMD_STOP:
+        cmd_STOP(e, &m);
+        break;
+    case SEL_CMD_PAUSE_PLAYBACK:
+        cmd_PAUSE_PLAYBACK(e, &m);
+        break;
+    default:
+        break;
+    }
+}
+
+void sel_engine_jam_follow_open(sel_engine* e, const char* key) {
+    jam_follow_run(e, SEL_CMD_OPEN, key, 0u, 1);
+}
+
+void sel_engine_jam_follow_seek(sel_engine* e, uint32_t pos_ms) {
+    char ms[16];
+    snprintf(ms, sizeof ms, "%lu", (unsigned long)pos_ms);
+    jam_follow_run(e, SEL_CMD_SEEK, ms, 0u, 1);
+}
+
+void sel_engine_jam_follow_subsong(sel_engine* e, uint32_t sub) {
+    jam_follow_run(e, SEL_CMD_SUBSONG, NULL, sub, 1);
+}
+
+void sel_engine_jam_follow_stop(sel_engine* e) {
+    jam_follow_run(e, SEL_CMD_STOP, NULL, 0u, 0);
+}
+
+void sel_engine_jam_follow_pause(sel_engine* e, int on) {
+    jam_follow_run(e, SEL_CMD_PAUSE_PLAYBACK, on ? "on" : "off", 0u, 1);
+}
+
+/* Replaces the queue with `n` paths ("p\0p\0..."): the follower's mirror, and its own queue back on leave. */
+int sel_engine_jam_queue_replace(sel_engine* e, const char* paths, uint32_t n) {
+    uint32_t i, id;
+    size_t text = 0;
+    const char* p = paths;
+
+    for (i = 0; i < n; i++) {
+        text += strlen(p) + 1u;
+        p += strlen(p) + 1u;
+    }
+    sel_queue_clear(&e->queue);
+    e->q_playing = 0;
+    if (!queue_reserve(e, n, (uint32_t)text)) {
+        emit_queue_changed(e);
+        return -1;
+    }
+    for (i = 0, p = paths; i < n; i++, p += strlen(p) + 1u) {
+        (void)sel_queue_insert(&e->queue, SEL_QUEUE_NONE, p, &id);
+    }
+    emit_queue_changed(e);
+    return 0;
 }

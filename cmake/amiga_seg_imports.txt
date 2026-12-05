@@ -71,3 +71,6 @@ sel_engine_jam
 sel_engine_jam_url
 sel_jam_added_by
 sel_jam_guest_find
+sel_engine_jam_follow
+sel_engine_jam_follow_state
+sel_engine_jam_link

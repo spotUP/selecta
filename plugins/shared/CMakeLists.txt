@@ -92,11 +92,12 @@ add_custom_command(
 # I1544d: nayuki QR Code generator (MIT, third_party/qrcodegen), one copy for the jam glue and the desktop Jam panel.
 add_library(selecta_qrcodegen STATIC "${PROJECT_SOURCE_DIR}/third_party/qrcodegen/qrcodegen.c")
 target_include_directories(selecta_qrcodegen PUBLIC "${PROJECT_SOURCE_DIR}/third_party/qrcodegen")
-add_library(selecta_shared_jam STATIC jam/jam_http.c jam/jam_host.c "${CMAKE_CURRENT_BINARY_DIR}/sel_jam_guest_page.c")
+# I1543b: jam_follow.c is the Synced Jam pusher and follower over selecta_shared_remote (design section 6).
+add_library(selecta_shared_jam STATIC jam/jam_http.c jam/jam_host.c jam/jam_follow.c "${CMAKE_CURRENT_BINARY_DIR}/sel_jam_guest_page.c")
 target_include_directories(selecta_shared_jam PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src/engine"
   "${PROJECT_SOURCE_DIR}/src/library")
 target_include_directories(selecta_shared_jam PRIVATE "${PROJECT_SOURCE_DIR}/include")
-target_link_libraries(selecta_shared_jam PUBLIC selecta_core selecta_library PRIVATE selecta_qrcodegen)
+target_link_libraries(selecta_shared_jam PUBLIC selecta_shared_remote selecta_core selecta_library PRIVATE selecta_qrcodegen)
 # I1543a: remote protocol over TCP (AUTH, IDLE; design 2026-12-05-i1543-jam-party.md sections 6, 8). Same socket layer as
 # cast_http, single threaded, polled by the host on the engine thread; built on every target so the Amiga gets it.
 add_library(selecta_shared_remote STATIC remote/remote_proto.c)

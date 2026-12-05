@@ -541,6 +541,13 @@ static void ctl_fwd(void* ctx, const sel_message* evt) {
     sink(((ctl_ctx*)ctx)->sink_ctx, evt);
 }
 
+#ifndef __EMSCRIPTEN__
+/* I1543b: the Synced Jam follower link runs host lines (SNAPSHOT_QUEUE ...) through the same shared dispatcher. */
+static int remote_exec(void* ctx, const char* line, char* reply, size_t cap, int* rc) {
+    ctl_ctx* c = ctx;
+    return sel_ctl_exec_fwd(c->engine, line, reply, cap, rc, ctl_fwd, c);
+}
+#endif
 #endif
 #ifdef __amigaos__
 /* ARexx executor: the same shared dispatcher as the socket, so every UI still sees the events (M4-AX-3-2). */
@@ -689,6 +696,9 @@ static int shell_turn(shell_loop* L) {
 #ifndef __EMSCRIPTEN__
     if (g_jam_host.engine != e) {
         sel_jam_host_init(&g_jam_host, e);
+#if !defined(SEL_NO_CONTROL_SOCKET) || defined(__amigaos__)
+        sel_jam_host_set_exec(&g_jam_host, remote_exec, cc);
+#endif
     }
     sel_jam_host_turn(&g_jam_host);
 #endif

@@ -174,7 +174,8 @@ static int wait_fd(int fd, short ev, unsigned ms) {
     }
 }
 
-int sel_net_open(const char* host, unsigned port, unsigned connect_ms) {
+/* nowait: keep the socket while its connect is still in flight (sel_net_open_nowait). */
+static int open_impl(const char* host, unsigned port, unsigned connect_ms, int nowait) {
     char addr[256];
     char portstr[16];
     struct addrinfo hints, *res, *ai;
@@ -220,6 +221,8 @@ int sel_net_open(const char* host, unsigned port, unsigned connect_ms) {
         fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
         if (connect(s, ai->ai_addr, ai->ai_addrlen) == 0) {
             fd = s;
+        } else if (errno == EINPROGRESS && nowait) {
+            fd = s;
         } else if (errno == EINPROGRESS) {
             int w = wait_fd(s, POLLOUT, connect_ms);
             if (w == 0) {
@@ -244,6 +247,30 @@ int sel_net_open(const char* host, unsigned port, unsigned connect_ms) {
     }
     pthread_mutex_unlock(&g_lock);
     return fd < 0 ? err : slot;
+}
+
+int sel_net_open(const char* host, unsigned port, unsigned connect_ms) {
+    return open_impl(host, port, connect_ms, 0);
+}
+
+int sel_net_open_nowait(const char* host, unsigned port) {
+    return open_impl(host, port, 0u, 1);
+}
+
+int sel_net_connected(int h) {
+    int fd, soerr = 0, w;
+    socklen_t sl = sizeof soerr;
+    if (h < 0 || h >= SEL_NET_MAX_CONN || (fd = g_fd[h]) < 0) {
+        return SEL_NET_E_IO;
+    }
+    w = wait_fd(fd, POLLOUT, 0u);
+    if (w == 0) {
+        return 0;
+    }
+    if (w < 0 || getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl) != 0 || soerr != 0) {
+        return SEL_NET_E_CONNECT;
+    }
+    return 1;
 }
 
 int sel_net_send(int h, const void* data, size_t len, unsigned timeout_ms) {

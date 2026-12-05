@@ -6,10 +6,13 @@
 #include <selecta/tags.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "net/net.h"
-#include "source.h" /* src/library registry: sel_source_count, sel_source_get */
+#include "queue.h"
+#include "source.h"
+#include "song_key.h"
 #include "qrcodegen.h"
 
 #define JAM_SEARCH_HITS 30u
@@ -222,11 +225,179 @@ const sel_jam_http_ops* sel_jam_host_ops(void) {
     return &k_ops;
 }
 
+/* --- I1543b Synced Jam: the sync rule bound to the engine (ctx = sel_engine) --- */
+/* The playing song's key: the slot holds what OPEN got (a queue path or a key), so it goes through the canonical key. */
+static int f_now(void* ctx, char* key, size_t cap, uint32_t* sub, uint32_t* pos_ms) {
+    const sel_state* st = sel_engine_state((sel_engine*)ctx);
+    const sel_song_state* song = &st->song;
+    if (song->path == NULL || !sel_song_key_of(song->path, key, cap)) {
+        return 0;
+    }
+    *sub = song->subsong;
+    *pos_ms = song->position_ms;
+    return st->play == SEL_PAUSED ? 2 : 1;
+}
+
+/* Followers play only what they can reach themselves: a key of a remote source. local: files and unknown sources are
+ * "Not available here". shortcut: a remote key whose format has no player here still opens and fails in the engine (the
+ * UI shows the open error); report UNAVAILABLE from the engine's open result when the engine exposes it. */
+static int f_open(void* ctx, const char* key, uint32_t sub) {
+    char source[64], path[SEL_JAM_KEY_MAX];
+    sel_engine* e = ctx;
+    if (!sel_song_key_split(key, source, sizeof source, path, sizeof path) || !sel_source_is_remote(source)) {
+        return -1;
+    }
+    sel_engine_jam_follow_open(e, key);
+    if (sub != 0u) {
+        sel_engine_jam_follow_subsong(e, sub);
+    }
+    return 0;
+}
+
+static void f_seek(void* ctx, uint32_t pos_ms) {
+    sel_engine_jam_follow_seek((sel_engine*)ctx, pos_ms);
+}
+
+static void f_stop(void* ctx) {
+    sel_engine_jam_follow_stop((sel_engine*)ctx);
+}
+
+static void f_mirror(void* ctx, const char* paths, uint32_t n) {
+    (void)sel_engine_jam_queue_replace((sel_engine*)ctx, paths, n);
+}
+
+static void f_pause(void* ctx, int on) {
+    sel_engine_jam_follow_pause((sel_engine*)ctx, on);
+}
+
+static const sel_jam_ops k_follow_ops = {f_now, f_open, f_seek, f_stop, f_mirror, f_pause};
+
+const sel_jam_ops* sel_jam_host_follow_ops(void) {
+    return &k_follow_ops;
+}
+
+/* Saves the own queue on join ("p\0p\0..."); NULL when it does not fit in memory (then leave clears the mirror only). */
+static void own_queue_save(sel_jam_host* h) {
+    uint32_t from = 0, i;
+    sel_queue* q = sel_engine_jam_queue(h->engine, &from);
+    size_t len = 0, n;
+
+    h->own_n = 0;
+    for (i = 0; q != NULL && i < q->count; i++) {
+        len += strlen(sel_queue_path(q, i)) + 1u;
+    }
+    h->own_queue = (char*)malloc(len + 1u);
+    if (h->own_queue == NULL) {
+        return;
+    }
+    for (i = 0, len = 0; q != NULL && i < q->count; i++) {
+        n = strlen(sel_queue_path(q, i)) + 1u;
+        memcpy(h->own_queue + len, sel_queue_path(q, i), n);
+        len += n;
+    }
+    h->own_n = q != NULL ? q->count : 0u;
+}
+
+static void own_queue_restore(sel_jam_host* h) {
+    (void)sel_engine_jam_queue_replace(h->engine, h->own_queue != NULL ? h->own_queue : "", h->own_n);
+    free(h->own_queue);
+    h->own_queue = NULL;
+    h->own_n = 0;
+}
+
+static void follow_end(sel_jam_host* h, int state) {
+    if (!h->following) {
+        return;
+    }
+    sel_jam_follow_leave(&h->follower);
+    own_queue_restore(h);
+    h->following = 0;
+    sel_engine_jam_follow_set_state(h->engine, state, "");
+}
+
+/* Join/leave requests from the UIs, then one follower turn. */
+static void follow_turn(sel_jam_host* h) {
+    char link[192];
+
+    if (sel_engine_jam_follow_take(h->engine, link, sizeof link)) {
+        follow_end(h, SEL_JAM_FOLLOW_OFF);
+        if (link[0] != '\0') {
+            own_queue_save(h);
+            /* starts the connect only; the join steps run in the turns below, so the engine never waits on the host */
+            if (sel_jam_follow_join(&h->follower, link, &k_follow_ops, h->engine) != 0) {
+                own_queue_restore(h);
+                sel_engine_jam_follow_set_state(h->engine, SEL_JAM_FOLLOW_FAILED, "");
+            } else {
+                h->following = 1;
+            }
+        }
+    }
+    if (!h->following) {
+        return;
+    }
+    if (sel_jam_follow_turn(&h->follower) != 0) {
+        follow_end(h, SEL_JAM_FOLLOW_FAILED); /* the join failed or the host went away: own queue back */
+        return;
+    }
+    if (h->follower.step != SEL_JAM_STEP_FOLLOW) {
+        return; /* still joining: the state stays as it was until the host answers */
+    }
+    sel_engine_jam_follow_set_state(h->engine, h->follower.unavailable ? SEL_JAM_FOLLOW_UNAVAILABLE : SEL_JAM_FOLLOW_ON,
+                                    h->follower.host);
+}
+
+static void remote_close(sel_jam_host* h) {
+    if (h->remote_open == 1) {
+        sel_remote_close(&h->remote);
+        sel_engine_jam_set_link(h->engine, "");
+    }
+    h->remote_open = 0;
+}
+
+/* Host side while the jam is open: the follower link, queue wakes for parked followers, `jam now` pushes. */
+static void remote_turn(sel_jam_host* h, const char* token) {
+    uint32_t from = 0;
+    sel_queue* q;
+    unsigned port = 0;
+    char ip[64], link[192];
+
+    if (h->remote_open == 0) {
+        if (h->exec == NULL || sel_remote_open(&h->remote, &port, token, h->exec, h->exec_ctx) != 0) {
+            h->remote_open = -1; /* no retry every turn; the next session tries again (sel_jam_host_close resets it) */
+            return;
+        }
+        h->remote_open = 1;
+        memset(&h->pusher, 0, sizeof h->pusher);
+        if (sel_net_lan_ip(ip, sizeof ip) == 0) {
+            sprintf(link, "selecta://jam/%.60s:%u/%s", ip, port, token);
+            sel_engine_jam_set_link(h->engine, link);
+        }
+        sel_engine_jam_changed(h->engine);
+    }
+    if (h->remote_open != 1) {
+        return;
+    }
+    q = sel_engine_jam_queue(h->engine, &from);
+    if (q != NULL && q->version != h->qversion) { /* every shell turn passes here, so every UI's edit wakes followers */
+        h->qversion = q->version;
+        sel_remote_notify(&h->remote, SEL_EVT_QUEUE_CHANGED);
+    }
+    (void)sel_remote_poll(&h->remote, 0u);
+    sel_jam_pusher_tick(&h->pusher, &h->remote, &k_follow_ops, h->engine);
+}
+
 /* --- session follow --- */
 void sel_jam_host_init(sel_jam_host* h, sel_engine* e) {
     memset(h, 0, sizeof *h);
     h->http.lh = -1;
+    h->remote.lh = -1;
+    h->follower.h = -1;
     h->engine = e;
+}
+
+void sel_jam_host_set_exec(sel_jam_host* h, sel_remote_exec exec, void* ctx) {
+    h->exec = exec;
+    h->exec_ctx = ctx;
 }
 
 void sel_jam_host_close(sel_jam_host* h) {
@@ -234,6 +405,7 @@ void sel_jam_host_close(sel_jam_host* h) {
         sel_jam_http_close(&h->http);
         h->open = 0;
     }
+    remote_close(h);
     h->token[0] = '\0';
 }
 
@@ -244,6 +416,7 @@ void sel_jam_host_turn(sel_jam_host* h) {
     if (h->engine == NULL) {
         return;
     }
+    follow_turn(h);
     jam = sel_engine_jam(h->engine);
     if (!jam->active) {
         sel_jam_host_close(h);
@@ -269,6 +442,7 @@ void sel_jam_host_turn(sel_jam_host* h) {
     if (h->open) {
         (void)sel_jam_http_poll(&h->http, 0u);
     }
+    remote_turn(h, jam->token);
 }
 
 /* --- QR --- */
