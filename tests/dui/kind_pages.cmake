@@ -5,7 +5,7 @@
 # written two ways. Since I687 the songs_album_ai trigger keys an album by name and song artist, so song 12 also makes album 6
 # (Strange Sounds from Beyond by Chris Huelsbeck). So: album 1 has 7 songs and two "More by" albums; the artist has 9 songs, 3 albums
 # and 1 appearance (album 3); the composer
-# has 2 songs and 2 spellings.
+# has 2 songs and 2 spellings. The composer (Ben Daglish) is no artist: since I1395 (ca2a921d1) a composer who shares an artist name has no sidebar row of its own.
 # The dump prints `collection kind=<kind> opens= ... of=` and, for a kind page, `kindpage label= key=[] sub=[] queries= popular= rows=
 # shelf albums= appears= more= spellings= showmore=x,y,w,h albumcard=x,y,w,h morecard=x,y,w,h`.
 # 1. Album: a click on the sidebar row opens page=collection kind=album, the songs equal the sqlite3 count, the "More by" shelf holds 2
@@ -41,8 +41,8 @@ string(CONCAT seed
   "('local:fixture/11.mod','local','fixture/11.mod','Eleven','Chris Huelsbeck','Lotus Turbo Challenge','mod',1992,1),"
   "('local:fixture/12.mod','local','fixture/12.mod','Twelve','Chris Huelsbeck','Strange Sounds from Beyond','mod',1991,1),"
   "('local:fixture/13.mod','local','fixture/13.mod','Thirteen','Chris Huelsbeck','Second Quest','mod',1995,1); "
-  "INSERT INTO song_composers(song_key, canon, display) VALUES('local:fixture/1.mod', 'chris huelsbeck', 'Chris Huelsbeck'); "
-  "INSERT INTO song_composers(song_key, canon, display) VALUES('local:fixture/5.sid', 'chris huelsbeck', 'Huelsbeck, Chris'); "
+  "INSERT INTO song_composers(song_key, canon, display) VALUES('local:fixture/1.mod', 'ben daglish', 'Ben Daglish'); "
+  "INSERT INTO song_composers(song_key, canon, display) VALUES('local:fixture/5.sid', 'ben daglish', 'Daglish, Ben'); "
   "INSERT INTO history(key, played_at) VALUES('local:fixture/5.sid', 100),('local:fixture/5.sid', 200),('local:fixture/1.mod', 300)")
 execute_process(COMMAND "${SQLITE3}" -cmd "PRAGMA trusted_schema=ON" "${db}" "${seed}" RESULT_VARIABLE rc ERROR_VARIABLE err)
 if(NOT rc EQUAL 0)
@@ -194,26 +194,26 @@ kp_rect(card_xy "${art}" albumcard)
 open_run(card card 5 "Chris Huelsbeck" "click ${card_xy}\nwait 100\n")
 expect_kind("${card}" album Album)
 
-# 4. Composer: the sidebar row, then the Library page's row; no drilldown anywhere.
-open_run(com comp 6 "Chris Huelsbeck" "")
+# 4. Composer: the sidebar row, then the Library page's row; no drilldown anywhere. Ben Daglish, not Chris Huelsbeck: a composer who is also an artist is listed once, as the artist row (I1395).
+open_run(com comp 6 "Ben Daglish" "")
 expect_kind("${com}" composer Composer)
-sql_count(want_com "SELECT COUNT(*) FROM song_composers WHERE canon='chris huelsbeck'")
+sql_count(want_com "SELECT COUNT(*) FROM song_composers WHERE canon='ben daglish'")
 col_field(of_com "${com}" of)
 expect_eq("composer songs" "${of_com}" "${want_com}")
 kp_field(com_sp "${com}" spellings)
 expect_eq("Spellings" "${com_sp}" "2")
-# The header shows the display name (first spelling), not the canon key "chris huelsbeck".
+# The header shows the display name (first spelling), not the canon key "ben daglish".
 if(NOT "${com}" MATCHES "kindpage [^\n]* name=\\[([^]]*)\\] year")
   message(FATAL_ERROR "no name field in the composer kindpage line:\n${com}")
 endif()
-expect_eq("composer display name" "${CMAKE_MATCH_1}" "Chris Huelsbeck")
+expect_eq("composer display name" "${CMAKE_MATCH_1}" "Ben Daglish")
 kp_field(com_alb "${com}" albums)
 expect_eq("a composer has no Albums shelf" "${com_alb}" "0")
 # I678i: the Library page is retired; the composer page opens from the composer's Browse page tile.
 file(WRITE "${WORK}/browse.txt" "topbar 2\nwait 3\n")
 dui_run(browse_list --start-dir "${SONGS}" --db "${db}" --ui desktop --backend mem --canvas 900x720 --clock fixed --stats --input "${WORK}/browse.txt")
-if(NOT "${browse_list}" MATCHES "browse tile ([0-9]+) 1 [^\n]*Huelsbeck")
-  message(FATAL_ERROR "no Browse composer tile for Chris Huelsbeck in:\n${browse_list}")
+if(NOT "${browse_list}" MATCHES "browse tile ([0-9]+) 1 [^\n]*Daglish")
+  message(FATAL_ERROR "no Browse composer tile for Ben Daglish in:\n${browse_list}")
 endif()
 file(WRITE "${WORK}/libclick.txt" "topbar 2\nwait 3\nbrowse ${CMAKE_MATCH_1}\nwait 100\n")
 dui_run(lib_click --start-dir "${SONGS}" --db "${db}" --ui desktop --backend mem --canvas 900x720 --clock fixed --stats --input "${WORK}/libclick.txt")
