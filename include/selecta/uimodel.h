@@ -111,6 +111,8 @@ int sel_uim_actions_check(char* msg, size_t cap);
 size_t sel_uim_search_line(const char* text, char* out, size_t cap);
 /* I1019d: SOURCE_SEARCH * "text" (the fan-out over the library and every searchable source), same escaping and return as above. */
 size_t sel_uim_search_all_line(const char* text, char* out, size_t cap);
+/* I285p-P7: "sc: q" / "soundcloud: q" (yt, sc, bc, mc) -> SOURCE_SEARCH <id> "q"; 0 when the text has no site prefix or no query. */
+size_t sel_uim_search_prefix_line(const char* text, char* out, size_t cap);
 /* I1019d: the kind of a search view heading row: 1 Songs, 2 Albums, 3 Artists, 4 "From <source>"; 0 for anything else. */
 uint32_t sel_uim_search_group(const char* heading);
 /* I1456: chip toggles over a bit set (facets: Songs 1, Albums 2, Artists 4; sources: one bit per chip); chip 0 = All clears. Desktop and text UI share this. */

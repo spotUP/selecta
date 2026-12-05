@@ -33,6 +33,29 @@ size_t sel_uim_search_all_line(const char* text, char* out, size_t cap) {
     return search_quoted_line("SOURCE_SEARCH *", text, out, cap);
 }
 
+/* I285p-P7 (yt-dlp sites design section 6): "sc: query" searches one site, as a source chip does. Short alias or full source id;
+ * only the yt-dlp sites, so a plain query with a colon ("Re: mix") stays a library search. */
+size_t sel_uim_search_prefix_line(const char* text, char* out, size_t cap) {
+    static const char* const map[][2] = {{"yt", "youtube"}, {"sc", "soundcloud"}, {"bc", "bandcamp"}, {"mc", "mixcloud"}};
+    const char* colon = text != NULL ? strchr(text, ':') : NULL;
+    size_t i, len = colon != NULL ? (size_t)(colon - text) : 0u;
+    char verb[32];
+    for (i = 0; len > 0u && i < sizeof map / sizeof map[0]; i++) {
+        const char* q = colon + 1;
+        if ((strlen(map[i][0]) == len && strncmp(text, map[i][0], len) == 0) || (strlen(map[i][1]) == len && strncmp(text, map[i][1], len) == 0)) {
+            while (*q == ' ') {
+                q++;
+            }
+            if (*q == '\0') {
+                return 0;
+            }
+            snprintf(verb, sizeof verb, "SOURCE_SEARCH %s", map[i][1]);
+            return search_quoted_line(verb, q, out, cap);
+        }
+    }
+    return 0;
+}
+
 uint32_t sel_uim_search_group(const char* heading) {
     if (heading == NULL) {
         return 0u;

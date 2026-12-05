@@ -740,6 +740,7 @@ typedef struct mui_srcs {
     sel_uim_src_row it[SEL_SOURCE_MAX];
     uint32_t n, pending, failed, gen; /* gen counts changes, so the window refills only when it moved */
     int wait;                         /* a SOURCES ask is out: the next answer starts the list again */
+    char relay_hint[96];              /* I285p-P7: the hint of a yt-dlp source hidden for want of sources.ytdlp_relay, "" when none */
 } mui_srcs;
 void mui_srcs_asked(mui_srcs* m);
 int mui_srcs_event(mui_srcs* m, const sel_message* evt); /* 1 when the event was a SOURCES row */

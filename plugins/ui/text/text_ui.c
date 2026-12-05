@@ -476,12 +476,15 @@ static void tui_search_submit(tui* u, const char* query) {
     u->sfacets = u->ssrc = 0u;
     snprintf(u->search_text, sizeof u->search_text, "%s", query);
     char line[TXT_CMD_LINE * 2 + 32];
-    if (u->lib_screen || query[0] == '\0' || sel_uim_search_line(query, line, sizeof line) == 0u) {
+    /* I285p-P7 (yt-dlp sites design section 6): "sc: q" searches one site from any screen, as a desktop source chip does */
+    int site = sel_uim_search_prefix_line(query, line, sizeof line) != 0u;
+    if (!site && (u->lib_screen || query[0] == '\0' || sel_uim_search_line(query, line, sizeof line) == 0u)) {
         tui_library_search(u, query);
         return;
     }
     u->lib_screen = 0;
     u->lib_mode_on = 0;
+    u->src_hint[0] = '\0'; /* I285p-P7: the SOURCES rows below set it again when a helper is missing (any yt-dlp site, not YouTube alone) */
     tui_send(u, line);
     tui_send(u, "SOURCES"); /* I285c: the rows say whether a helper is missing; tui_on_event keeps its hint */
     tui_send(u, "VIEW_SOURCE search");
@@ -3967,9 +3970,7 @@ static void tui_on_event(void* state, const sel_message* evt) {
     if (evt->id == SEL_EVT_LIBRARY_RESULT && evt->argc > 0 && evt->args[0].type == SEL_ARG_TAGS && sel_tag_find(evt->args[0].v.t, SEL_SRC_KEY, 0) != 0) {
         sel_uim_src_row r; /* I285c: one SOURCES row; a missing helper's hint replaces the empty search result */
         sel_uim_src_parse(evt->args[0].v.t, &r);
-        if (sel_uim_src_hint(&r, u->src_hint, sizeof u->src_hint) == 0u && strcmp(r.key, "youtube") == 0) {
-            u->src_hint[0] = '\0';
-        }
+        (void)sel_uim_src_hint(&r, u->src_hint, sizeof u->src_hint); /* cleared by tui_search_submit before it asks SOURCES */
     }
     if (evt->id == SEL_EVT_LOG && evt->argc > 0 && evt->args[0].type == SEL_ARG_STR && sel_uim_log_toast_text(evt->args[0].v.s) != NULL) {
         snprintf(u->cmd.status, sizeof u->cmd.status, "%s", sel_uim_log_toast_text(evt->args[0].v.s)); /* I285n2j2: same words as the desktop toast */

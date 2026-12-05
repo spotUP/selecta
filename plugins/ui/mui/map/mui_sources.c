@@ -47,9 +47,16 @@ int mui_srcs_event(mui_srcs* m, const sel_message* evt) {
         if (sel_tag_find(t, SEL_SRC_KEY, 0) != 0) {
             const char* key = (const char*)sel_tag_find(t, SEL_SRC_KEY, (uintptr_t)"");
             uint32_t n;
+            sel_uim_src_row row;
             if (m->wait) {
                 m->wait = 0;
                 m->n = 0u;
+                m->relay_hint[0] = '\0';
+            }
+            sel_uim_src_parse(t, &row);
+            if (sel_uim_src_relay_hidden(&row)) { /* I285p-P7 (design section 6): no relay, no row; the empty search names the pref */
+                (void)sel_uim_src_hint(&row, m->relay_hint, sizeof m->relay_hint);
+                return 1;
             }
             n = slot_of(m, key);
             if (n >= SEL_SOURCE_MAX) {
@@ -58,7 +65,7 @@ int mui_srcs_event(mui_srcs* m, const sel_message* evt) {
             if (n == m->n) {
                 m->n++;
             }
-            sel_uim_src_parse(t, &m->it[n]);
+            m->it[n] = row;
             m->gen++;
             return 1;
         }

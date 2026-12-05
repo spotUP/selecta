@@ -81,9 +81,11 @@ void sel_uim_src_parse(const sel_tag* t, sel_uim_src_row* r) {
 }
 
 uint32_t sel_uim_src_hint(const sel_uim_src_row* r, char* out, size_t cap) {
-    int n = strcmp(r->key, "youtube") == 0 && strcmp(r->state, "missing") == 0
-                ? snprintf(out, cap, "yt-dlp not found. Install it: brew install yt-dlp")
-                : 0;
+    /* I285p-P7: every yt-dlp source (YouTube, SoundCloud, Vimeo, Bandcamp, Mixcloud) reports "missing"; only they have a helper.
+     * "relay": the Amiga has no yt-dlp and sources.ytdlp_relay is unset (the engine words search_ready 0 of a helper source so). */
+    int n = strcmp(r->state, "missing") == 0 ? snprintf(out, cap, "yt-dlp not found. Install it: brew install yt-dlp")
+            : strcmp(r->state, "relay") == 0 ? snprintf(out, cap, "%s needs a Source Relay. Set Source Relay in Settings.", r->name)
+                                              : 0;
     return n < 0 ? 0u : (uint32_t)n;
 }
 
@@ -95,6 +97,9 @@ uint32_t sel_uim_src_hint_any(const sel_uim_src_row* rows, uint32_t n, char* out
     }
     return len;
 }
+
+/* I285p-P7: a yt-dlp source that cannot play here (Amiga, no relay set): its Sources row stays hidden, its hint names the pref. */
+int sel_uim_src_relay_hidden(const sel_uim_src_row* r) { return strcmp(r->state, "relay") == 0; }
 
 int sel_uim_src_remote(const sel_uim_src_row* r) { return strcmp(r->kind, "remote") == 0; }
 

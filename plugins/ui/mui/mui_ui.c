@@ -4461,6 +4461,8 @@ static void mui_refresh(mui_state* s) {
             stxt = mui_view_is_empty(v) ? sel_uim_state_text(mui_state_view_of(v->source), SEL_UIM_ST_EMPTY) : NULL;
             if (stxt != NULL && v->source == SEL_VIEW_SEARCH && sel_uim_src_hint_any(s->srcs.it, s->srcs.n, s->hint_buf, sizeof s->hint_buf) != 0u) {
                 stxt = s->hint_buf; /* I285c: a source's missing helper explains the empty result (the desktop's scope_empty_text) */
+            } else if (stxt != NULL && v->source == SEL_VIEW_SEARCH && s->srcs.relay_hint[0] != '\0') {
+                stxt = s->srcs.relay_hint; /* I285p-P7: the yt-dlp sites are hidden without sources.ytdlp_relay; say which pref turns them on */
             }
             if (stxt == NULL) {
                 stxt = "";

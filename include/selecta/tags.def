@@ -517,7 +517,8 @@ SEL_TAG(SRC, SYNCABLE,         0x701c, INT)
  * source spawned and the last outcome word (ok, missing, failed, idle). Read by sel_source_stats (CLI @source_stats). */
 SEL_TAG(SRC, STATS,            0x701d, PTR)
 /* SOURCES rows (I285c): the helper outcome word of the source's stats hook (ok, missing, failed, idle); absent for a source without helpers.
- * A UI words "missing" as an install hint (sel_uim_src_hint) so it needs no helper knowledge. */
+ * A UI words "missing" as an install hint (sel_uim_src_hint) so it needs no helper knowledge. "relay" (I285p-P7): a helper source whose
+ * search_ready is 0 (the Amiga with no sources.ytdlp_relay); UIs hide its row and show the relay pref hint. */
 SEL_TAG(SRC, STATE,            0x701e, STR)
 /* Search hit rows (I285j2): the album of a hit whose source knows it (SRC_DURATION above carries its seconds). */
 SEL_TAG(SRC, ALBUM,            0x701f, STR)
