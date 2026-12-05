@@ -221,6 +221,10 @@ void sel_stil_owner_key(const char* key, char* out, size_t cap);
 /* I1440g: the DeepSID key `hvsc:<path>` of a SID song, by route (design 2.1). Returns SEL_DEEPSID_*; out is empty on NONE. */
 enum { SEL_DEEPSID_NONE, SEL_DEEPSID_HVSC, SEL_DEEPSID_MODLAND, SEL_DEEPSID_MD5, SEL_DEEPSID_SUFFIX, SEL_DEEPSID_TWIN };
 int sel_deepsid_key(sqlite3* db, const char* source, const char* path, const char* md5, char* out, size_t cap);
+/* PSID-PLAY-8C4F: the HVSC twin `hvsc:<path>` of a dead `modland:pub/modules/PlaySID/<Composer>/[...]/<title>.psid` key (len bytes, need not
+ * end in NUL): the one hvsc row with the same title (sel_title_canon, roman ii..iv as digits, trailing i/1 dropped) and composer words.
+ * Returns 1 and writes out; 0 (out empty) for any other key, no match or more than one. */
+int sel_playsid_hvsc_key(sqlite3* db, const char* key, size_t len, char* out, size_t cap);
 /* I1465a: the meta key of song key `key` (design 3), the key all artwork and metadata of the song hangs off; written to out, cached in song_meta_key.
  * Returns the route (SEL_META_*); SEL_META_OWN: out is the song's own key. */
 enum { SEL_META_OWN, SEL_META_SID, SEL_META_HASH, SEL_META_TWIN, SEL_META_ORIGIN /* I285n2e: a saved file linked to its online key by sticker origin */ };
