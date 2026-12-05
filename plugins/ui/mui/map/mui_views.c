@@ -99,13 +99,27 @@ int mui_toast_tick(mui_toast* t, uint32_t now_ms) {
     return 0;
 }
 
-/* MUI-P4-14: one help row per action table row, the shared formatter. */
+/* MUI-P4-14: one help row per action table row, the shared formatter; desktop-only rows (TV mode, I1522-T20b) left out. */
+static uint32_t help_action(uint32_t i) {
+    uint32_t a, n = sel_uim_action_count();
+    for (a = 0; a < n; a++) {
+        if (!sel_uim_action_desktop_only(sel_uim_action_at(a)) && i-- == 0u) {
+            return a;
+        }
+    }
+    return n;
+}
+
 uint32_t mui_help_count(void) {
-    return sel_uim_action_count();
+    uint32_t a, n = sel_uim_action_count(), count = 0;
+    for (a = 0; a < n; a++) {
+        count += !sel_uim_action_desktop_only(sel_uim_action_at(a));
+    }
+    return count;
 }
 
 void mui_help_row(uint32_t i, char* out, size_t cap) {
-    sel_uim_help_row(i, out, cap);
+    sel_uim_help_row(help_action(i), out, cap);
 }
 
 /* MUI-P4-3: a changed search String gadget sends the one LIBRARY_SEARCH line, then selects the result view as the desktop does. */

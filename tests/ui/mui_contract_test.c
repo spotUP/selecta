@@ -143,7 +143,7 @@ static void test_menu(void) {
     static mui_menu_item items[512];
     uint32_t i, found_sub, want = 0, n = sel_uim_action_count(), got = mui_menu_build(items, 512);
     for (i = 0; i < n; i++) {
-        want += sel_uim_action_at(i)->menu[0] != '\0';
+        want += sel_uim_action_at(i)->menu[0] != '\0' && !sel_uim_action_desktop_only(sel_uim_action_at(i)); /* I1522-T20b: no TV Mode item */
     }
     CHECK(want > 20u && got == want, "menu rows %u, action rows with a menu path %u", (unsigned)got, (unsigned)want);
     for (i = 0; i < got; i++) {
@@ -152,7 +152,7 @@ static void test_menu(void) {
     for (i = 0; i < n && got == want; i++) {
         const sel_uim_action* a = sel_uim_action_at(i);
         uint32_t k, found = 0;
-        if (a->menu[0] == '\0' || a->key[0] == '\0') {
+        if (a->menu[0] == '\0' || a->key[0] == '\0' || sel_uim_action_desktop_only(a)) {
             continue;
         }
         for (k = 0; k < got; k++) {
@@ -903,7 +903,7 @@ static void test_keys(void) {
     uint32_t i, j, n = sel_uim_action_count(), withkey = 0, count, modes;
     const mui_mode_key* mk;
     for (i = 0; i < n; i++) {
-        withkey += sel_uim_action_at(i)->key[0] != '\0';
+        withkey += sel_uim_action_at(i)->key[0] != '\0' && !sel_uim_action_desktop_only(sel_uim_action_at(i)); /* I1522-T20b: no TV Mode key */
     }
     count = mui_keys_build(kb, 128);
     CHECK(count == withkey && count <= 128, "bindings %u, actions with a key %u", count, withkey);
@@ -1705,8 +1705,11 @@ static void test_toast(void) {
 
 static void test_help(void) {
     char row[128], msg[128];
-    uint32_t i;
-    CHECK(mui_help_count() == sel_uim_action_count() && mui_help_count() > 20u, "help rows %u", (unsigned)mui_help_count());
+    uint32_t i, want = 0;
+    for (i = 0; i < sel_uim_action_count(); i++) {
+        want += !sel_uim_action_desktop_only(sel_uim_action_at(i)); /* I1522-T20b: TV Mode is the desktop's alone */
+    }
+    CHECK(mui_help_count() == want && mui_help_count() > 20u, "help rows %u, want %u", (unsigned)mui_help_count(), (unsigned)want);
     CHECK(sel_uim_actions_check(msg, sizeof msg) == 0, "action table check: %s", msg);
     for (i = 0; i < mui_help_count(); i++) {
         mui_help_row(i, row, sizeof row);

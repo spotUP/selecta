@@ -155,6 +155,8 @@ uint32_t sel_uim_action_count(void) { return (uint32_t)COUNT(k_actions); }
 
 const sel_uim_action* sel_uim_action_at(uint32_t i) { return i < COUNT(k_actions) ? &k_actions[i] : NULL; }
 
+int sel_uim_action_desktop_only(const sel_uim_action* a) { return a != NULL && strncmp(a->line, "PREF_SET tv.", 12) == 0; }
+
 uint32_t sel_uim_exemption_count(void) { return (uint32_t)COUNT(k_exempt); }
 
 const char* sel_uim_exemption_at(uint32_t i, const char** reason) {

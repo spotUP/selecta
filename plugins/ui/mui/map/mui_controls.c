@@ -151,7 +151,7 @@ uint32_t mui_keys_build(mui_key_bind* out, uint32_t cap) {
     for (i = 0; i < n; i++) {
         const sel_uim_action* a = sel_uim_action_at(i);
         uint32_t code = 0, mods = 0;
-        if (a->key[0] == '\0' || !txt_key_parse(a->key, &code, &mods)) {
+        if (a->key[0] == '\0' || sel_uim_action_desktop_only(a) || !txt_key_parse(a->key, &code, &mods)) {
             continue;
         }
         if (count < cap) {
