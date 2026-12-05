@@ -144,7 +144,9 @@ int main(void) {
         static char pool[512];
         uint32_t serial = pg->serial, songs = pg->songs;
         int i;
+        db_enter(lib); /* the posted top composers read may be on the worker: SQLite is single-threaded */
         CHECK(sqlite3_exec(lib->db, "ALTER TABLE songs RENAME TO songs_8c4f;", NULL, NULL, NULL) == SQLITE_OK);
+        db_leave(lib);
         CHECK(sel_engine_send_line(e, "PLAYLIST_CREATE \"Follow 8C4F\"", pool, sizeof pool) == 0);
         for (i = 0; i < 5000; i++) { /* the write lands, the follow read posts and runs (bounded, 5 s) */
             usleep(1000);
@@ -153,7 +155,9 @@ int main(void) {
         }
         pg = sel_engine_state(e)->collection;
         CHECK(pg != NULL && pg->serial == serial && pg->songs == songs && pg->drill == SEL_DRILL_PAGE_GROUPS);
+        db_enter(lib); /* the posted top composers read may be on the worker: SQLite is single-threaded */
         CHECK(sqlite3_exec(lib->db, "ALTER TABLE songs_8c4f RENAME TO songs;", NULL, NULL, NULL) == SQLITE_OK);
+        db_leave(lib);
     }
     snprintf(key, sizeof key, "modland\x1f" "artists\x1e" "200");
     pg = open_page(e, key);
