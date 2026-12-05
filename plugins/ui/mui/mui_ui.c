@@ -3230,7 +3230,7 @@ static void mui_chapter_sync(mui_state* s, const sel_state* st) {
 #endif
         for (i = 0; i < 2u; i++) {
             if (g_chap_item[i] != NULL) {
-                SetAttrs(g_chap_item[i], MUIA_Menuitem_Enabled, (ULONG)(st->song.chapter_count > 0u ? TRUE : FALSE), TAG_DONE);
+                SetAttrs(g_chap_item[i], MUIA_Menuitem_Enabled, (ULONG)(sel_uim_chapter_actions_enabled(&st->song) ? TRUE : FALSE), TAG_DONE);
             }
         }
     }
