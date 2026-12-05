@@ -42,7 +42,7 @@ if(NOT pref MATCHES "ui_scale_q16=81920 ui_zoom=125 ui_logical=1024x640[ \n]")
   message(FATAL_ERROR "ui.desktop.zoom=125 in prefs.conf must open at zoom 125:\n${pref}")
 endif()
 
-execute_process(COMMAND "${SELECTA}" --ui desktop --backend mem --zoom 90 --canvas 800x600 RESULT_VARIABLE rc OUTPUT_QUIET ERROR_VARIABLE err)
+execute_process(COMMAND "${SELECTA}" --ui desktop --backend mem --output null --config-dir "${WORK}/cfg" --zoom 90 --canvas 800x600 RESULT_VARIABLE rc OUTPUT_QUIET ERROR_VARIABLE err)
 if(rc EQUAL 0 OR NOT err MATCHES "zoom '90' is not")
   message(FATAL_ERROR "zoom 90 must be refused (rc=${rc}): ${err}")
 endif()
