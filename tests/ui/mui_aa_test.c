@@ -426,6 +426,23 @@ static void test_balance_geom(void) {
     CHECK(mui_aa_balance_calls() > before, "balance helpers did not run");
 }
 
+/* I1544f mui-jam-source: the Jam window and the queue Added by suffix are wired in mui_ui.c to the engine's jam session and the shared
+ * JAM_* lines (the Mac panel's calls), with full English labels and one control id per button. */
+static void test_jam_source(void) {
+    char* ui = slurp(UI_SOURCE);
+    CHECK(ui != NULL, "mui_ui.c readable");
+    if (ui == NULL) {
+        return;
+    }
+    CHECK(count_of(ui, "sel_engine_jam(") >= 3 && count_of(ui, "sel_engine_jam_url(") == 1, "jam state not read from the engine");
+    CHECK(count_of(ui, "\"JAM_START\"") >= 1 && count_of(ui, "\"JAM_END\"") >= 2 && count_of(ui, "\"JAM_KICK %u\"") == 1, "JAM_START / JAM_END / JAM_KICK lines");
+    CHECK(count_of(ui, "\"jam_start\"") == 1, "File > Start Jam does not open the Jam window");
+    CHECK(count_of(ui, "\"Start Jam\"") >= 1 && count_of(ui, "\"End Jam\"") >= 2 && count_of(ui, "\"Kick\"") >= 1 && count_of(ui, "\"Jam\"") == 1, "Jam labels");
+    CHECK(count_of(ui, "Added by %s") == 1 && count_of(ui, "sel_jam_added_by(") == 1, "queue rows lack the Added by suffix");
+    CHECK(count_of(ui, "mui_make_button_i(\"Start Jam\"") == 1 && count_of(ui, "CTL_JAM_TOGGLE") >= 3, "Queue scope row Start Jam button");
+    free(ui);
+}
+
 /* I667l mui-balance-source: no stock Balance left in mui_ui.c, both dividers come from one AABalance constructor, the class is freed at
  * close, draws through the shared helpers, never calls the super class for the draw, and holds no colour literal or pen code. */
 static void test_balance_source(void) {
@@ -1262,6 +1279,8 @@ int main(int argc, char** argv) {
         test_tabs_source();
     } else if (!strcmp(t, "balance-geom")) {
         test_balance_geom();
+    } else if (!strcmp(t, "jam-source")) {
+        test_jam_source();
     } else if (!strcmp(t, "balance-source")) {
         test_balance_source();
     } else if (!strcmp(t, "slider-partial")) {

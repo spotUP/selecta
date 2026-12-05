@@ -22,6 +22,7 @@
 #include "map/mui_iconmap.h"
 #include "map/mui_icons.h"
 #include "map/mui_route.h"
+#include "jam.h" /* I1544f: jam session, guests, "Added by" (src/engine; the Mac panel reads the same) */
 #include <selecta/uimodel/about.h>
 #include <selecta/uimodel/nppanel.h>
 #include <selecta/uimodel/doors.h>
@@ -128,6 +129,9 @@ static void mui_requester(const char* text); /* I1352b */
 
 #define MUI_HELP_MAX 160 /* MUI-P4-14: most help rows shown (one per action table row) */
 #define MUI_STATS_MAX 24u /* rows of the Statistics window; the engine's stats buffer holds far fewer */
+#define CTL_JAM_TOGGLE 0x281EL /* I1544f: the Queue scope row Start Jam / End Jam button */
+#define CTL_JAM_END 0x281FL    /* the Jam window's End Jam button */
+#define CTL_JAM_KICK_BASE 0x2820L /* the Jam window's Kick buttons, CTL_JAM_KICK_BASE + guest row (MUI_JAM_ROWS) */
 #define CTL_STATS_MORE 0x280AL /* I1181: the Statistics window's More / Less button */
 #define CTL_SUPPORT_GET 0x281BL /* I1223f: the Download Support Files button of Settings */
 #define CTL_PI_FIND 0x281CL     /* I1530c: the Find Raspberry Pi Helper button of Settings */
@@ -167,6 +171,8 @@ typedef struct mui_shelf_ctx { /* I795: the row callback of a shelf list finds i
 
 /* I798 (O3): one persistent ShortHelp buffer per tipped control. */
 enum { MUI_TS_BTN = 0, MUI_TS_DOOR = MUI_BTN_COUNT, MUI_TS_LIKE = MUI_TS_DOOR + MUI_SIDEBAR_DOORS, MUI_TS_NP, MUI_TS_SEARCH, MUI_TS_CMD, MUI_TS_PAL, MUI_TS_SEEK, MUI_TS_VOL, MUI_TS_COUNT };
+
+#define MUI_JAM_ROWS 6 /* guests listed in the Jam window, as the Mac panel */
 
 typedef struct mui_state {
     uint32_t opens; /* ui_open_mui sentinel (MUI-P1-5): windows opened */
@@ -308,6 +314,15 @@ typedef struct mui_state {
     Object* stats_lbl[MUI_STATS_MAX];
     Object* stats_val[MUI_STATS_MAX];
     mui_stats_panel stats_panel;
+    Object* jam_win;                /* I1544f: the Jam window (URL, code, guests, Kick, End Jam), built on the first JAM_START */
+    Object* jam_btn;                /* the Queue scope row Start Jam / End Jam toggle */
+    Object *jam_code, *jam_url, *jam_count, *jam_end;
+    Object *jam_row[MUI_JAM_ROWS], *jam_name[MUI_JAM_ROWS], *jam_kick[MUI_JAM_ROWS];
+    Object* jam_root;
+    int jam_want;                   /* the window should be open (JAM_START sent); cleared when its close button was used */
+    uint32_t jam_shown;             /* guest rows visible now */
+    char jam_buf[3][96];
+    char jam_nbuf[MUI_JAM_ROWS][SEL_JAM_NAME_MAX];
     Object* offer_win;              /* I1182: the first-start sync offer, built when it opens */
     Object* offer_row[SEL_SOURCE_MAX];
     mui_offer_panel offer;
@@ -812,6 +827,8 @@ static int mui_style_line(mui_state* s, const char* line) {
 
 static void mui_stats_window(mui_state* s);
 static void mui_stats_sync(mui_state* s);
+static void mui_jam_open(mui_state* s);
+static void mui_jam_sync(mui_state* s);
 static void mui_support_sync(mui_state* s);
 static void mui_offer_window(mui_state* s);
 static void mui_acct_follow(mui_state* s);
@@ -825,6 +842,9 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
         s->menu_sends++;
         if (mui_stats_menu(&s->stats_panel, g_menu[row].id)) {
             mui_stats_window(s);
+        }
+        if (strcmp(g_menu[row].id, "jam_start") == 0) { /* I1544f: File > Start Jam opens the Jam window, as the Mac panel opens on JAM_START */
+            mui_jam_open(s);
         }
     }
 }
@@ -2578,6 +2598,10 @@ static Object* mui_scope_row_group(mui_state* s) {
         return NULL;
     }
     DoMethod(s->scope_row, OM_ADDMEMBER, s->cyc_scope);
+    s->jam_btn = mui_make_button_i("Start Jam", "Start Jam", NULL, NULL, CTL_JAM_TOGGLE, 0, 0, MUI_AA_ROLE_NORMAL); /* I1544f: caption follows the session (mui_jam_sync) */
+    if (s->jam_btn != NULL) {
+        DoMethod(s->scope_row, OM_ADDMEMBER, s->jam_btn);
+    }
     if (!mui_screen_compact()) {
         DoMethod(s->scope_row, OM_ADDMEMBER, MUI_NewObject((char*)MUIC_Rectangle, TAG_DONE));
     }
@@ -4329,6 +4353,7 @@ static void mui_refresh(mui_state* s) {
         mui_mode_apply(s, want);
     }
     mui_stats_sync(s); /* I1181 */
+    mui_jam_sync(s); /* I1544f */
     mui_support_sync(s); /* I1223f */
     mui_offer_window(s); /* I1182 */
     if (sel_uim_sync_all_done(&s->sync_all, sel_engine_sources_pending(s->engine))) { /* I1486: the SOURCES answer is complete */
@@ -4451,6 +4476,7 @@ static void mui_refresh(mui_state* s) {
             mui_engine_line(s, line);
             s->grid_win = 0u;
         }
+        const sel_jam* jam = sel_engine_jam(s->engine); /* I1544f */
         uint32_t sig = 2166136261u ^ v->window_start ^ (n << 20) ^ ((uint32_t)(active + 1) << 8) ^ (s->lay.breakpoint << 28) ^ (st->song.duration_ms * 2654435761u) ^ st->song.queue_id ^ (sel_engine_song_text_generation(s->engine) * 40503u) ^ (s->prog_pct * 2654435761u);
         const char* c;
         if (s->lay.breakpoint != s->col_bp && s->lay.breakpoint < SEL_UIM_BP_COUNT) { /* MUI-P3-4: another column set */
@@ -4546,6 +4572,9 @@ static void mui_refresh(mui_state* s) {
             }
             sig = (sig ^ 0xffu) * 16777619u;
         }
+        if (jam != NULL && jam->active) {
+            sig = (sig ^ (jam->added_count + 1u)) * 16777619u; /* the Added by suffix follows the jam map */
+        }
         if (sig != s->list_sig) {
             long playing = -1; /* the row whose title draws in ACCENT */
             s->list_sig = sig;
@@ -4559,6 +4588,13 @@ static void mui_refresh(mui_state* s) {
                     continue;
                 }
                 snprintf(s->cell[i].artist, sizeof s->cell[i].artist, "%.63s", packed || v->source == SEL_VIEW_SEARCH ? "" : mui_row_cell(&v->rows[ri], MUI_COL_ARTIST)); /* I1412: a search row carries its author in the title cell */
+                if (!packed && jam != NULL && jam->active && v->rows[ri].kind == SEL_ROW_QUEUE) { /* I1544f: the Mac queue row's "Added by <guest>" */
+                    const sel_jam_guest* g = sel_jam_guest_find(jam, sel_jam_added_by(jam, v->rows[ri].id));
+                    size_t tl = strlen(s->cell[i].title);
+                    if (g != NULL) {
+                        snprintf(s->cell[i].title + tl, sizeof s->cell[i].title - tl, "  -  Added by %s", g->name);
+                    }
+                }
                 if (packed) {
                     memset(&s->cell[i].extra, 0, sizeof s->cell[i].extra);
                 } else {
@@ -4880,6 +4916,97 @@ static void mui_stats_window(mui_state* s) {
     }
     set(s->stats_win, MUIA_Window_Open, TRUE);
     mui_stats_sync(s);
+}
+
+/* I1544f: the Jam window (the Mac jam panel's twin): join code, URL, guest count, up to MUI_JAM_ROWS guests with a Kick button each
+ * (JAM_KICK <id>) and End Jam (JAM_END). Built on the first JAM_START, then shown or hidden; mui_jam_sync fills it from the engine's
+ * sel_jam. The QR is not drawn here (no bitmap path in this plugin; see the report). */
+static void mui_jam_window(mui_state* s) {
+    uint32_t k;
+    if (s->jam_win == NULL) {
+        Object* root = MUI_NewObject((char*)MUIC_Group, TAG_DONE);
+        if (root == NULL) {
+            return;
+        }
+        s->jam_root = root;
+        s->jam_code = mui_aatext_sized("", "Code XXXXXX", MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);
+        s->jam_url = mui_aatext_sized("", "http://192.168.100.100:8080/j/xxxxxxxxxxxxxxxx", MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT, 0);
+        s->jam_count = mui_aatext_sized("", "32 guests", MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT, 0);
+        DoMethod(root, OM_ADDMEMBER, s->jam_code);
+        DoMethod(root, OM_ADDMEMBER, s->jam_url);
+        DoMethod(root, OM_ADDMEMBER, s->jam_count);
+        for (k = 0; k < MUI_JAM_ROWS; k++) {
+            s->jam_row[k] = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, TRUE, MUIA_ShowMe, FALSE, TAG_DONE);
+            s->jam_name[k] = mui_aatext_sized("", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);
+            s->jam_kick[k] = mui_make_button_i("Kick", "Kick", NULL, NULL, CTL_JAM_KICK_BASE + (LONG)k, 0, 0, MUI_AA_ROLE_NORMAL);
+            DoMethod(s->jam_row[k], OM_ADDMEMBER, s->jam_name[k]);
+            DoMethod(s->jam_row[k], OM_ADDMEMBER, s->jam_kick[k]);
+            DoMethod(root, OM_ADDMEMBER, s->jam_row[k]);
+        }
+        s->jam_end = mui_make_button_i("End Jam", "End Jam", NULL, NULL, CTL_JAM_END, 0, 0, MUI_AA_ROLE_NORMAL);
+        DoMethod(root, OM_ADDMEMBER, s->jam_end);
+        s->jam_win = mui_dialog_window("Jam", 0x4A414D00UL, root);
+        if (s->jam_win == NULL) {
+            return;
+        }
+        DoMethod(s->app, OM_ADDMEMBER, s->jam_win);
+        mui_close_on_request(s->jam_win);
+    }
+    set(s->jam_win, MUIA_Window_Open, TRUE);
+}
+
+static void mui_jam_open(mui_state* s) {
+    s->jam_want = 1;
+    mui_jam_window(s);
+    mui_jam_sync(s);
+}
+
+static void mui_jam_sync(mui_state* s) {
+    const sel_jam* jam = sel_engine_jam(s->engine);
+    const char* url = sel_engine_jam_url(s->engine);
+    uint32_t k, n;
+    ULONG open = 0;
+    if (jam == NULL) {
+        return;
+    }
+    if (s->jam_btn != NULL) {
+        mui_btn_caption(s->jam_btn, jam->active ? "End Jam" : "Start Jam");
+    }
+    if (s->jam_win == NULL) {
+        return;
+    }
+    GetAttr(MUIA_Window_Open, s->jam_win, &open);
+    if (s->jam_want && !open) {
+        s->jam_want = 0; /* closed with its close button */
+    }
+    if (!open) {
+        return;
+    }
+    if (jam->active) {
+        snprintf(s->jam_buf[0], sizeof s->jam_buf[0], "Code %s", jam->code);
+        snprintf(s->jam_buf[1], sizeof s->jam_buf[1], "%s", url != NULL && url[0] != '\0' ? url : "No network address");
+        snprintf(s->jam_buf[2], sizeof s->jam_buf[2], jam->guest_count == 1u ? "%u guest" : "%u guests", (unsigned)jam->guest_count);
+    } else {
+        snprintf(s->jam_buf[0], sizeof s->jam_buf[0], "The jam has ended");
+        s->jam_buf[1][0] = s->jam_buf[2][0] = '\0';
+    }
+    mui_text_raw(s->jam_code, s->jam_buf[0]);
+    mui_text_raw(s->jam_url, s->jam_buf[1]);
+    mui_text_raw(s->jam_count, s->jam_buf[2]);
+    n = jam->active ? (jam->guest_count < MUI_JAM_ROWS ? jam->guest_count : MUI_JAM_ROWS) : 0u;
+    if (n != s->jam_shown) {
+        DoMethod(s->jam_root, MUIM_Group_InitChange);
+        for (k = 0; k < MUI_JAM_ROWS; k++) {
+            set(s->jam_row[k], MUIA_ShowMe, k < n ? TRUE : FALSE);
+        }
+        DoMethod(s->jam_root, MUIM_Group_ExitChange);
+        s->jam_shown = n;
+    }
+    for (k = 0; k < n; k++) {
+        snprintf(s->jam_nbuf[k], sizeof s->jam_nbuf[k], "%s", jam->guests[k].name);
+        mui_text_raw(s->jam_name[k], s->jam_nbuf[k]);
+    }
+    set(s->jam_end, MUIA_Disabled, jam->active ? FALSE : TRUE);
 }
 
 /* I1182: the first-start sync offer window. Opens once per launch when the engine marks a source due (mui_offer_panel_follow): the
@@ -6127,6 +6254,22 @@ static void mui_control_fire(mui_state* s, LONG id) {
         }
     } else if (id >= CTL_SRC_BASE && id < CTL_SRC_BASE + (LONG)MUI_SRC_CHIPS) { /* I1456: a From chip toggles its source bit */
         s->search_src = sel_uim_chip_toggle(s->search_src, (uint32_t)(id - CTL_SRC_BASE) + 1u);
+    } else if (id == CTL_JAM_TOGGLE) { /* I1544f: the same lines as the Mac panel and File > Start Jam / End Jam */
+        const sel_jam* jam = sel_engine_jam(s->engine);
+        int starting = jam == NULL || !jam->active;
+        if (mui_engine_line(s, starting ? "JAM_START" : "JAM_END") && starting) {
+            mui_jam_open(s);
+        }
+    } else if (id == CTL_JAM_END) {
+        (void)mui_engine_line(s, "JAM_END");
+    } else if (id >= CTL_JAM_KICK_BASE && id < CTL_JAM_KICK_BASE + (LONG)MUI_JAM_ROWS) {
+        const sel_jam* jam = sel_engine_jam(s->engine);
+        uint32_t k = (uint32_t)(id - CTL_JAM_KICK_BASE);
+        if (jam != NULL && k < jam->guest_count) {
+            char line[32];
+            snprintf(line, sizeof line, "JAM_KICK %u", (unsigned)jam->guests[k].id);
+            (void)mui_engine_line(s, line);
+        }
     } else if (id == CTL_STATS_MORE) {
         mui_stats_more(&s->stats_panel);
     } else if (id == CTL_ACCT_OPEN) {
