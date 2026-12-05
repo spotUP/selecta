@@ -10000,6 +10000,10 @@ static void coll_build_run(sel_engine* e) {
         snprintf(pg->title, sizeof pg->title, "%s", head.name);
         snprintf(pg->sub, sizeof pg->sub, "%s", head.artist);
         pg->year = head.year;
+    } else if (kind == (uint32_t)SEL_LIB_ITEM_ARTIST) { /* 8C4F: head.name = the canon of the composer with this name */
+        if (sel_library_collection(e->lib, kind, key, SEL_COLL_HEAD, coll_shelf_row, &hk) >= 0) SEL_COUNT_ADD(&e->collection_queries, 1u);
+        snprintf(pg->composer_key, sizeof pg->composer_key, "%s", head.name);
+        snprintf(pg->title, sizeof pg->title, "%.*s", (int)sizeof pg->title - 1, key);
     } else if (kind == (uint32_t)SEL_LIB_ITEM_PLAYLIST) { /* I994d3a: the name comes from the playlist row, the songs from the song query below */
         if (sel_library_collection(e->lib, kind, key, SEL_COLL_HEAD, coll_shelf_row, &hk) >= 0) SEL_COUNT_ADD(&e->collection_queries, 1u);
         snprintf(pg->title, sizeof pg->title, "%s", head.name);

@@ -1147,6 +1147,10 @@ static int tui_page_key(tui* u, const txt_key* k) {
         tui_send(u, line);
         u->pg_cur = 0u;
         snprintf(u->cmd.status, sizeof u->cmd.status, "Tag filter: %s", tag[0] != '\0' ? tag : "All Tags");
+    } else if (k->code == 'c' && cp != NULL && cp->kind == (uint32_t)SEL_LIB_ITEM_ARTIST && cp->composer_key[0] != '\0') { /* 8C4F: the artist's Composer link */
+        char canon[SEL_COMPOSER_MAX];
+        snprintf(canon, sizeof canon, "%s", cp->composer_key);
+        (void)tui_route(u, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_COMPOSER, 0u, canon, canon, "");
     } else if (k->code == 13u) {
         tui_page_activate(u);
     } else if (k->code == 27u || k->code == 127u) {
@@ -1459,6 +1463,10 @@ static void tui_page_draw(tui* u, const sel_state* s, uint32_t width) {
             size_t at = strlen(buf);
             sel_uim_tagchip_label(pg->tag, tl, sizeof tl);
             snprintf(buf + at, sizeof buf - at, "  [%s]", tl);
+        }
+        if (ready && pg->kind == (uint32_t)SEL_LIB_ITEM_ARTIST && pg->composer_key[0] != '\0') { /* 8C4F: c opens the composer page of the same name */
+            size_t at = strlen(buf);
+            snprintf(buf + at, sizeof buf - at, "  [C: Composer]");
         }
         if (u->pg_find[0] != '\0') { /* I1442b: the active drill filter, / edits it */
             size_t at = strlen(buf);

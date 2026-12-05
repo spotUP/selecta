@@ -219,6 +219,7 @@ typedef struct mui_state {
     Object* nav_fwd;
     Object* col_page;               /* I794 (P3): album, artist or composer page: header, meta line and the song AAList; replaces the main list while shown */
     Object* col_list;
+    Object* col_composer;           /* 8C4F: the Composer link of an artist page */
     Object* col_artist;             /* the Artist link of an album page (META_ARTIST) */
     Object* col_tag;                /* I1440n3: the Tag button, "Tag" or "Tag: <name>", shown when the page has DeepSID tags */
     char col_tag_buf[96];           /* the caption col_tag shows now */
@@ -865,6 +866,7 @@ static void mui_menu_fire(mui_state* s, uint32_t row) {
 #define CTL_NAV_FWD 0x2802L    /* I794: top bar Forward */
 #define CTL_COL_LIST 0x2803L   /* I794: a song of the collection page was picked */
 #define CTL_COL_ARTIST 0x2804L /* I794: the Artist link of an album page */
+#define CTL_COL_COMPOSER 0x2AFBL /* 8C4F: the Composer link of an artist page whose name is also a composer */
 #define CTL_COL_CRUMB_BASE 0x2AE0L /* I1442b: the drill page crumb buttons, CTL_COL_CRUMB_BASE + i (up to 4) */
 #define CTL_COL_STYLE_BASE 0x2AE9L /* I1388L-MUIGRID: the collection page Grid / Cover Flow / List chooser, + slot (0..2) */
 #define CTL_STYLE_BASE 0x2AECL     /* I1473g8: the Grid / Cover Flow / List chooser, CTL_STYLE_BASE + slot (0..2) */
@@ -2306,6 +2308,7 @@ static Object* mui_col_page_group(mui_state* s) {
     s->col_title = mui_aatext(s->col_title_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);
     s->col_meta = mui_aatext(s->col_meta_buf, MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);
     s->col_artist = mui_make_button_w("Artist", "Artist", CTL_COL_ARTIST, 0);
+    s->col_composer = mui_make_button_w("Composer", "Composer", CTL_COL_COMPOSER, 0);
     s->col_tag = mui_make_button_w("Tag", "Tag", CTL_COL_TAG, 0);
     snprintf(s->col_tag_buf, sizeof s->col_tag_buf, "Tag");
     snprintf(s->col_sort_buf, sizeof s->col_sort_buf, "%s", mui_col_sort_label((uint32_t)SEL_COLL_SORT_CUSTOM));
@@ -2318,7 +2321,7 @@ static Object* mui_col_page_group(mui_state* s) {
     sp.double_pick = 1;
     lg = mui_aalist_new(&sp, &s->col_list);
     s->col_lg = lg;
-    if (g == NULL || head == NULL || s->col_title == NULL || s->col_meta == NULL || s->col_artist == NULL || s->col_tag == NULL || s->col_sort == NULL || lg == NULL || s->col_list == NULL) {
+    if (g == NULL || head == NULL || s->col_title == NULL || s->col_meta == NULL || s->col_artist == NULL || s->col_composer == NULL || s->col_tag == NULL || s->col_sort == NULL || lg == NULL || s->col_list == NULL) {
         return NULL;
     }
     DoMethod(s->col_list, MUIM_Notify, UPA_List_Picked, MUIV_EveryTime, MUIV_Notify_Application, 2, MUIM_Application_ReturnID, (ULONG)CTL_COL_LIST);
@@ -2336,6 +2339,7 @@ static Object* mui_col_page_group(mui_state* s) {
     }
     DoMethod(head, OM_ADDMEMBER, s->col_title);
     DoMethod(head, OM_ADDMEMBER, s->col_artist);
+    DoMethod(head, OM_ADDMEMBER, s->col_composer);
     DoMethod(head, OM_ADDMEMBER, s->col_tag);
     set(s->col_tag, MUIA_ShowMe, FALSE);
     DoMethod(head, OM_ADDMEMBER, s->col_sort);
@@ -3844,6 +3848,7 @@ static void mui_route_sync(mui_state* s, const sel_state* st) {
         mui_col_about_sync(s, pg);
         mui_col_photo_sync(s, pg, st->library_serial);
         set(s->col_artist, MUIA_ShowMe, pg->kind == (uint32_t)SEL_LIB_ITEM_ALBUM && pg->sub[0] != '\0' ? TRUE : FALSE);
+        set(s->col_composer, MUIA_ShowMe, pg->kind == (uint32_t)SEL_LIB_ITEM_ARTIST && pg->composer_key[0] != '\0' ? TRUE : FALSE);
         if (mui_col_groups(pg)) { /* I1442b: skip, source and find come from the page key; the list shows the window plus Previous / Next */
             char dpath[160];
             sel_uim_drill_key_parse(pg->key, s->drl_src, sizeof s->drl_src, dpath, sizeof dpath, &s->drl_skip, s->drl_find, sizeof s->drl_find);
@@ -6109,6 +6114,11 @@ static void mui_control_fire(mui_state* s, LONG id) {
         const sel_collection_page* pg = sel_engine_state(s->engine)->collection; /* META_ARTIST: the album page's artist link */
         if (pg != NULL && pg->sub[0] != '\0') {
             mui_route_click(&s->route, SEL_ROUTE_META_ARTIST, (uint32_t)SEL_LIB_ITEM_ARTIST, 0u, pg->sub, pg->sub, "", mui_route_send, s);
+        }
+    } else if (id == CTL_COL_COMPOSER) { /* 8C4F: the artist page's Composer link */
+        const sel_collection_page* pg = sel_engine_state(s->engine)->collection;
+        if (pg != NULL && pg->kind == (uint32_t)SEL_LIB_ITEM_ARTIST && pg->composer_key[0] != '\0') {
+            mui_route_click(&s->route, SEL_ROUTE_BROWSE_TILE, (uint32_t)SEL_LIB_ITEM_COMPOSER, 0u, pg->composer_key, pg->composer_key, "", mui_route_send, s);
         }
     } else if (id == CTL_COL_FIND) { /* I1442b: restart the pause; mui_sync applies the text when it has passed */
         s->drl_find_due = mui_now_ms() + 250u;

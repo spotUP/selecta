@@ -531,6 +531,9 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
             return "SELECT CAST(p.id AS TEXT),p.name,'',0,(SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id=p.id)"
                    " FROM playlists p WHERE p.id=CAST(?1 AS INTEGER)";
         }
+        if (kind == SEL_LIB_ITEM_ARTIST) { /* 8C4F: the composer of the same name (the row PART_COMPOSER_MERGED leaves out): its canon, in the name column, opens the Composer link */
+            return "SELECT '',canon,'',0,songs FROM composers WHERE display=?1 COLLATE NOCASE AND songs>0 LIMIT 1";
+        }
         return kind == SEL_LIB_ITEM_ALBUM ? ALBUM_COLS " WHERE a.id=CAST(?1 AS INTEGER)" : NULL;
     case SEL_COLL_SPELLINGS:
         return kind == SEL_LIB_ITEM_COMPOSER ? "SELECT display,display,'',0,n FROM composer_spellings WHERE canon=?1 ORDER BY n DESC, display"
@@ -881,7 +884,7 @@ int sel_library_collection_op(sel_library* lib, const sel_genre_op* op, int* fou
         f[2] = text(st, 2);
         f[3] = op->mask == SEL_COLL_SONGS ? text(st, 3) : year;
         f[4] = number;
-        if (op->mask == SEL_COLL_ALBUMS || op->mask == SEL_COLL_APPEARS || op->mask == SEL_COLL_MORE || op->mask == SEL_COLL_HEAD) {
+        if (op->mask == SEL_COLL_ALBUMS || op->mask == SEL_COLL_APPEARS || op->mask == SEL_COLL_MORE || (op->mask == SEL_COLL_HEAD && op->offset != SEL_LIB_ITEM_ARTIST)) {
             sel_db_majority_format_cached(lib->db, SEL_LIB_ITEM_ALBUM, f[0], fmt, sizeof fmt); /* I691c: f[0] is the album id */
         }
         f[5] = fmt;
