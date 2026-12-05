@@ -711,7 +711,7 @@ typedef struct desk {
     sel_gui_rect side_sub_btn;
     sel_gui_rect side_empty_btn; /* I627: the empty-state Create playlist button, zero size when not drawn */
     const char* side_empty_line; /* I1392f: the last kind-chip empty line drawn (shared uimodel text), NULL when none was */
-    int32_t side_y_q16; /* the list's scroll offset in Q16 logical pixels */
+    int64_t side_y_q16; /* the list's scroll offset in Q16 logical pixels; 64-bit: 16384 rows are 786k px, past int32 in Q16 (8C4F) */
     uint32_t side_chip, side_filters, side_chip_scrolls;  /* I610: the library chip in force (0 none, else 1 + index), filter passes run, chevron scrolls */
     uint32_t side_sort, side_view; /* I611: the Your Library sort (SEL_UIM_LSORT_*) and view size (SEL_UIM_LVIEW_*) */
     uint32_t side_prefs_read, side_pref_sets; /* I611: the sort/view prefs were read once; PREF_SET lines sent for them */
@@ -1683,7 +1683,7 @@ static int32_t side_cur_count(const desk* d); /* I1183 */
 enum { LIST_NAV_NONE = -2 };
 static int32_t list_nav(desk* d, uint32_t code, int32_t cur, int32_t n, int32_t page);
 static sel_gui_rect side_cur_rect(const desk* d, int32_t p);
-static int32_t side_lib_max_q16(const desk* d);
+static int64_t side_lib_max_q16(const desk* d);
 static void side_lib_reload(desk* d);
 static void sm_lib_want(desk* d);
 static uint32_t lib_touch_calls(desk* d);
@@ -12247,8 +12247,8 @@ static const char* library_dump_build(desk* d) {
         o = dump_put(d, o, "sidelib_same takes=%u\n", (unsigned)d->side_same_takes); /* IDLE-REDRAW-8C4F: identical answers, no repaint */
         o = dump_put(d, o, "sidelib_fails n=%u total=%u\n", (unsigned)d->side_fails, (unsigned)d->side_fail_total);
         o = dump_put(d, o, "briefs_async posts=%u takes=%u inflight=%u\n", (unsigned)d->brf_posts, (unsigned)d->brf_takes, (unsigned)d->brf_inflight);
-        o = dump_put(d, o, "sidelib draws=%u rows=%u items=%u opens=%u y=%d max=%d item_calls=%u lib_touch_calls=%u\n", (unsigned)d->side_draws, (unsigned)d->side_rows,
-                     (unsigned)d->side_n, (unsigned)d->side_opens, (int)d->side_y_q16, (int)side_lib_max_q16(d), (unsigned)d->side_item_calls,
+        o = dump_put(d, o, "sidelib draws=%u rows=%u items=%u opens=%u y=%lld max=%lld item_calls=%u lib_touch_calls=%u\n", (unsigned)d->side_draws, (unsigned)d->side_rows,
+                     (unsigned)d->side_n, (unsigned)d->side_opens, (long long)d->side_y_q16, (long long)side_lib_max_q16(d), (unsigned)d->side_item_calls,
                      (unsigned)lib_touch_calls(d));
         o = dump_put(d, o, "sync_bar kind=%u done=%u total=%u fill=%d width=%d steps=%u\n", (unsigned)d->sync_bar_kind, (unsigned)d->sync_ui.done,
                      (unsigned)d->sync_ui.total, (int)d->sync_bar_fill, (int)sync_bar_rect(d).w, (unsigned)d->sync_bar_steps);
@@ -16381,9 +16381,11 @@ static int32_t side_lib_total(const desk* d) {
     return (int32_t)rows * side_lib_row_h(d) + side_card_h(d);
 }
 
-static int32_t side_lib_max_q16(const desk* d) {
+/* 8C4F: 64-bit. An Artists chip list grows to 16384 rows; their 786432 logical px shifted into an int32 wrapped to minus the view
+ * height, and the clamp in side_lib_apply scrolled every row below the view: the list emptied when that read landed. */
+static int64_t side_lib_max_q16(const desk* d) {
     int32_t total = side_lib_total(d), view = side_lib_view_rect(d).h;
-    return total > view ? px_to_logical(d, total - view) << 16 : 0;
+    return total > view ? (int64_t)px_to_logical(d, total - view) << 16 : 0;
 }
 
 /* I608, I631: the one read of the saved playlists, shared by the sidebar list and the song menu's Add to Playlist step. */
@@ -18278,7 +18280,7 @@ static sel_gui_rect side_cur_rect(const desk* d, int32_t p) {
 /* Scrolls the Your Library list so library row i is inside the view. */
 static void side_cur_follow(desk* d, uint32_t i) {
     sel_gui_rect v = side_lib_view_rect(d), r = side_lib_row_rect(d, i);
-    int32_t max = side_lib_max_q16(d);
+    int64_t max = side_lib_max_q16(d);
     if (r.y < v.y) {
         d->side_y_q16 -= px_to_logical_ceil(d, v.y - r.y) << 16;
     } else if (r.y + r.h > v.y + v.h) {
@@ -20416,9 +20418,9 @@ static int desk_gesture(desk* d, const sel_gui_input* ev) {
             return 1;
         }
         if (side_lib_max_q16(d) > 0 && in_rect(side_lib_view_rect(d), d->ptr_x, d->ptr_y)) { /* I608: a sidebar list longer than its view scrolls under the pointer */
-            int32_t max_q16 = side_lib_max_q16(d);
-            int64_t v = (int64_t)d->side_y_q16 - wheel_px_q16(ev->dy);
-            d->side_y_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : (int32_t)v);
+            int64_t max_q16 = side_lib_max_q16(d);
+            int64_t v = d->side_y_q16 - wheel_px_q16(ev->dy);
+            d->side_y_q16 = v < 0 ? 0 : (v > max_q16 ? max_q16 : v);
             d->repaint = 1;
             d->uim.dirty |= SEL_UIM_DIRTY_ALL;
             return 1;
