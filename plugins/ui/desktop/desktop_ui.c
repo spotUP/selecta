@@ -4795,6 +4795,16 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
                 } else if (k == 0) {
                     desk_play_ref(d, &d->sm_ref);
                     d->row_plays++;
+                } else if (d->sm_multi_n > 0u) { /* 8c4f: a menu opened on a selection queues the whole selection, like Add to Playlist */
+                    char line[512], text[96];
+                    snprintf(line, sizeof line, "%s %s %u \"%s\"", k == 1 ? "SONGS_PLAY_NEXT" : "SONGS_QUEUE_ADD", d->sm_multi_list,
+                             (unsigned)d->sm_multi_ver, d->sm_multi_ranges);
+                    desk_send(d, line);
+                    snprintf(text, sizeof text, k == 1 ? "%u songs playing next" : "Added %u songs to queue", (unsigned)d->sm_multi_n);
+                    desk_toast(d, text);
+                    d->menu_picks[slot]++;
+                    d->sm_picks++;
+                    break;
                 } else {
                     desk_send_path(d, k == 1 ? "QUEUE_PLAY_NEXT" : "QUEUE_ADD", d->sm_ref.path);
                     d->tile_queued += k == 1 && d->sm_ref.home;
