@@ -51,10 +51,13 @@ typedef struct txt_palette {
     uint32_t count;
     uint32_t cursor;
     const txt_bindings* binds;
+    int desktop; /* I1522-T20b: 1 lists the desktop-only action rows too (sel_uim_action_desktop_only); text UI and MUI leave them out */
 } txt_palette;
 
 /* Lists every verb, empty query. */
 void txt_palette_open(txt_palette* p, const txt_bindings* binds);
+/* The desktop UI's palette: txt_palette_open plus the desktop-only action rows (TV mode). */
+void txt_palette_open_desktop(txt_palette* p, const txt_bindings* binds);
 void txt_palette_set_query(txt_palette* p, const char* query);
 txt_pal_result txt_palette_key(txt_palette* p, uint32_t code, uint32_t mods);
 

@@ -95,6 +95,9 @@ typedef struct sel_uim_action {
 
 uint32_t sel_uim_action_count(void);
 const sel_uim_action* sel_uim_action_at(uint32_t i);
+/* I1522-T20b: 1 for a row only the desktop UI answers (TV mode, PREF_SET tv.*; design 2026-11-25-i1522-tv-ui section 9).
+ * The text UI and MUI leave these out of their menus, keys, palette and help, so they show no dead item. */
+int sel_uim_action_desktop_only(const sel_uim_action* a);
 uint32_t sel_uim_exemption_count(void);
 const char* sel_uim_exemption_at(uint32_t i, const char** reason);
 /* One help overlay row per action: menu path and default key. */

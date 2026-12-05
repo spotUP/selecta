@@ -105,7 +105,7 @@ void txt_palette_set_query(txt_palette* p, const char* query) {
         const sel_uim_action* act = id >= SEL_CMD_COUNT + TXT_PAL_LOCAL_COUNT ? sel_uim_action_at(id - SEL_CMD_COUNT - TXT_PAL_LOCAL_COUNT) : NULL;
         const char* name = act != NULL ? act->label : id < SEL_CMD_COUNT ? sel_cmd_name(id) : k_local[id - SEL_CMD_COUNT].name;
         int32_t sc = p->len == 0 ? 0 : score(name, p->query);
-        if (sc < 0) {
+        if (sc < 0 || (!p->desktop && sel_uim_action_desktop_only(act))) {
             continue;
         }
         it.id = id;
@@ -135,6 +135,13 @@ void txt_palette_set_query(txt_palette* p, const char* query) {
 void txt_palette_open(txt_palette* p, const txt_bindings* binds) {
     memset(p, 0, sizeof *p);
     p->binds = binds;
+    txt_palette_set_query(p, "");
+}
+
+void txt_palette_open_desktop(txt_palette* p, const txt_bindings* binds) {
+    memset(p, 0, sizeof *p);
+    p->binds = binds;
+    p->desktop = 1;
     txt_palette_set_query(p, "");
 }
 

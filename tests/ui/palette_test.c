@@ -37,14 +37,20 @@ int main(void) {
     static const char* const areas[] = {"transport", "queue", "playlists", "view", "actions", "protocol"};
     unsigned char seen[SEL_CMD_COUNT];
     const uint32_t first_action = SEL_CMD_COUNT + TXT_PAL_LOCAL_COUNT;
-    uint32_t i, a, last_area = 0, id;
+    uint32_t i, a, last_area = 0, id, desk_only = 0;
     const txt_palette_item* it;
     txt_bindings_default(&g_b);
 
     /* every verb exactly once, grouped in area order */
+    for (i = 0; i < sel_uim_action_count(); i++) {
+        desk_only += sel_uim_action_desktop_only(sel_uim_action_at(i)); /* I1522-T20b: TV Mode */
+    }
+    CHECK(desk_only >= 1u); /* the TV Mode row */
+    txt_palette_open_desktop(&g_p, &g_b);
+    CHECK(g_p.count == SEL_CMD_COUNT + TXT_PAL_LOCAL_COUNT + sel_uim_action_count()); /* the desktop lists every action */
     txt_palette_open(&g_p, &g_b);
     CHECK(sel_uim_action_count() <= TXT_PAL_ACTION_MAX);
-    CHECK(g_p.count == SEL_CMD_COUNT + TXT_PAL_LOCAL_COUNT + sel_uim_action_count()); /* I1188 screens, I1211 one row per action */
+    CHECK(g_p.count == SEL_CMD_COUNT + TXT_PAL_LOCAL_COUNT + sel_uim_action_count() - desk_only); /* I1188 screens, I1211 one row per action, I1522-T20b no desktop-only row */
     memset(seen, 0, sizeof seen);
     for (i = 0; i < g_p.count; i++) {
         CHECK(g_p.items[i].id < first_action + sel_uim_action_count());
@@ -130,9 +136,10 @@ int main(void) {
                 const sel_uim_action* act = sel_uim_action_at(g_p.items[i].id - first_action);
                 rows++;
                 CHECK(act != NULL && strcmp(g_p.items[i].name, act->label) == 0 && strcmp(g_p.items[i].line, act->line) == 0);
+                CHECK(!sel_uim_action_desktop_only(act));
             }
         }
-        CHECK(rows == n);
+        CHECK(rows == n - desk_only);
         for (i = 0; i < g_b.count; i++) {
             uint32_t k;
             for (k = 0; k < n; k++) {

@@ -19311,7 +19311,7 @@ static int desk_key(desk* d, const sel_gui_input* ev) {
         return overlay_refresh(d);
     }
     if (act != NULL && (strcmp(act, "@palette") == 0 || strcmp(act, "@help") == 0)) {
-        txt_palette_open(&d->pal, &d->binds);
+        txt_palette_open_desktop(&d->pal, &d->binds);
         d->overlay = act[1] == 'p' ? OV_PALETTE : OV_HELP;
         d->palette_opens += d->overlay == OV_PALETTE;
         d->help_opens += d->overlay == OV_HELP;

@@ -44,7 +44,7 @@ uint32_t mui_menu_build_for(mui_menu_item* out, uint32_t cap, uint32_t style_mas
         const sel_uim_action* a = sel_uim_action_at(i);
         const char* p;
         mui_menu_item* m;
-        if (a->menu == NULL || a->menu[0] == '\0') {
+        if (a->menu == NULL || a->menu[0] == '\0' || sel_uim_action_desktop_only(a)) {
             continue;
         }
         if (row_style(a) < SEL_VIEW_STYLE_COUNT && (style_mask & SEL_VIEW_STYLE_BIT(row_style(a))) == 0u) {
