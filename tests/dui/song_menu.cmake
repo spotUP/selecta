@@ -55,13 +55,14 @@ if(rows LESS 3)
   message(FATAL_ERROR "the composer page drew ${rows} song rows, expected 3:\n${drilled}")
 endif()
 
-# Right-click on row 2: the menu is open with its 4 items.
+# Right-click on row 2: the menu is open with its 8 items: the 5 shared ones, Add / Remove Online Link on a local file row (I285n2i)
+# and Rate last (I1388L).
 sm_run(opened "${drill}move ${sx} ${sy}\nrclick ${sx} ${sy}\nwait 1\n")
 sm_field(open1 "${opened}" open)
 sm_field(items "${opened}" items)
 sm_field(opens1 "${opened}" opens)
-if(NOT open1 EQUAL 1 OR NOT items EQUAL 5 OR NOT opens1 EQUAL 1)
-  message(FATAL_ERROR "right-click opened open=${open1} items=${items} opens=${opens1}, expected 1/5/1:\n${opened}")
+if(NOT open1 EQUAL 1 OR NOT items EQUAL 8 OR NOT opens1 EQUAL 1)
+  message(FATAL_ERROR "right-click opened open=${open1} items=${items} opens=${opens1}, expected 1/8/1:\n${opened}")
 endif()
 
 # I874: the menu item under the pointer draws highlighted (the one hover path: hover_weight on the item box). The menu opens under

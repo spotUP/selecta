@@ -58,7 +58,8 @@ if(NOT "${t1}" MATCHES "vrect 0 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)\n")
 endif()
 math(EXPR nx "${CMAKE_MATCH_1} + 10")
 math(EXPR ny "${CMAKE_MATCH_2} + 8")
-set(tree "${tree}move ${nx} ${ny}\nclick ${nx} ${ny}\nwait 2\n")
+# I1540: a single click only moves the cursor; a double click expands the node.
+set(tree "${tree}move ${nx} ${ny}\ndclick ${nx} ${ny}\nwait 2\n")
 # I1079d: the tree rows come from sel_uim_cols_split (design 2026-11-05-I1079 section 3.2): the splitter ran, the name keeps its 120 point
 # minimum, and the last present column ends at the row width (the count when it has one, else the name).
 if(NOT "${t1}" MATCHES "libcols_calls ([0-9]+)\nlibcols row_w=([0-9]+) name=([0-9]+):([0-9]+) count=([0-9]+):([0-9]+)")
@@ -94,12 +95,12 @@ endif()
 
 # I372 (DUI-P4-16): the remaining song places. Each is a right-click at a point read from the dump (hover_regions for the
 # main and detail rectangles, hover_ctl for Home tile 0 and the Now Playing like button) and must open the menu once with
-# the 4 items of the table (g_menu_items: Play, Play Next, Add to Queue, Remove).
+# the 8 items of a local file row: the 5 shared ones, Add / Remove Online Link (I285n2i) and Rate last (I1388L).
 function(expect_menu_at what view pre x y)
   sl_run(res ${view} "${pre}move ${x} ${y}\nrclick ${x} ${y}\nwait 1\n")
   sl_opens(opens "${res}")
-  if(NOT opens EQUAL 1 OR NOT "${res}" MATCHES "song_menu open=1 items=5 ")
-    message(FATAL_ERROR "${what}: right-click at ${x},${y} opened the menu ${opens} times, expected 1 with 5 items:\n${res}")
+  if(NOT opens EQUAL 1 OR NOT "${res}" MATCHES "song_menu open=1 items=8 ")
+    message(FATAL_ERROR "${what}: right-click at ${x},${y} opened the menu ${opens} times, expected 1 with 8 items:\n${res}")
   endif()
 endfunction()
 
