@@ -228,6 +228,43 @@ int main(void) {
         CHECK(none != NULL && none->drill == SEL_DRILL_PAGE_ROOT && strcmp(group_count(none, 2), "0") == 0); /* no artist: "0", not blank */
     }
 
+    /* 8C4F: an open taken while a follow read waits for the read slot is still an open: it publishes its page. As a follow it was dropped
+     * when the page equals the published one (here an album with no songs, opened twice), and the UI waited for a page that never came.
+     * Order: the playlist write commits unseen; one pump takes the slow source root open (read in flight) and then sees the write, so the
+     * follow waits; the album open lands on top of that waiting follow. The root page is never published: it is no longer the open one. */
+    {
+        static char pool_a[512], pool_b[512], pool_c[512];
+        char line[400];
+        uint32_t serial;
+        int i;
+        snprintf(line, sizeof line, "COLLECTION_OPEN %u \"Follow Album 8C4F\" 1", (unsigned)SEL_LIB_ITEM_ALBUM);
+        CHECK(sel_engine_send_line(e, line, pool_a, sizeof pool_a) == 0);
+        for (i = 0; i < 5000; i++) { /* the page lands and earlier writes settle (bounded, 5 s) */
+            usleep(1000);
+            (void)sel_engine_pump(e, quiet, NULL);
+            if (i > 200 && !sel_engine_reads_pending(e)) break;
+        }
+        pg = sel_engine_state(e)->collection;
+        CHECK(pg != NULL && pg->kind == SEL_LIB_ITEM_ALBUM && strcmp(pg->key, "Follow Album 8C4F") == 0 && pg->songs == 0u);
+        serial = pg != NULL ? pg->serial : 0u;
+        CHECK(sel_engine_send_line(e, "PLAYLIST_CREATE \"Follow 8C4F b\"", pool_b, sizeof pool_b) == 0);
+        (void)sel_engine_pump(e, quiet, NULL);
+        usleep(300000); /* the write commits; no pump, so the engine has not followed it yet */
+        snprintf(line, sizeof line, "COLLECTION_OPEN %u \"modland\" 1", (unsigned)SEL_LIB_ITEM_SOURCE);
+        CHECK(sel_engine_send_line(e, line, pool_c, sizeof pool_c) == 0);
+        (void)sel_engine_pump(e, quiet, NULL);
+        snprintf(line, sizeof line, "COLLECTION_OPEN %u \"Follow Album 8C4F\" 1", (unsigned)SEL_LIB_ITEM_ALBUM);
+        CHECK(sel_engine_send_line(e, line, pool_a, sizeof pool_a) == 0);
+        for (i = 0; i < 5000; i++) {
+            usleep(1000);
+            (void)sel_engine_pump(e, quiet, NULL);
+            if (i > 200 && !sel_engine_reads_pending(e)) break;
+        }
+        pg = sel_engine_state(e)->collection;
+        CHECK(pg != NULL && pg->kind == SEL_LIB_ITEM_ALBUM && strcmp(pg->key, "Follow Album 8C4F") == 0);
+        CHECK(pg != NULL && pg->serial > serial); /* the second open published; a dropped follow leaves the serial where it was */
+    }
+
     /* I935: an open taken while the collection read is in flight waits for the next post; quit right after must still write its Recents
      * touch. The source root read over 60 000 songs is in flight when the album open is taken in the same pump. */
     {

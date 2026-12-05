@@ -6449,6 +6449,10 @@ static void pls_reload_run(desk* d) {
             size_t len = 0;
             d->col_read_serial = pg->serial;
             uint32_t ns = pg->songs;
+            if (getenv("SELECTA_COLL_TRACE") != NULL) { /* 8C4F: which engine page this listing took (pairs with the engine's "coll publish" lines) */
+                fprintf(stderr, "coll ui_take kind=%u key=[%s] rows=%u serial=%u open_serial=%u had=%u\n", (unsigned)pg->kind, pg->key, (unsigned)pg->songs,
+                        (unsigned)pg->serial, (unsigned)d->col_open_serial, (unsigned)pv.n);
+            }
             d->drl_page = pg->drill;
             snprintf(d->drl_path, sizeof d->drl_path, "%s", pg->drill_path);
             if (pg->drill == (uint32_t)SEL_DRILL_PAGE_ROOT || pg->drill == (uint32_t)SEL_DRILL_PAGE_GROUPS) { /* I790: rows of name, count, size; no songs yet */

@@ -9900,6 +9900,22 @@ static size_t coll_block_span(const char* blk, uint32_t n, unsigned fields) {
     return (size_t)(p - blk);
 }
 
+/* 8C4F: SELECTA_COLL_TRACE=1 prints one stderr line wherever a collection page is published or dropped, so a live run shows what replaced
+ * a listing. key is the request key with its separators (US, RS, GS) shown as '|'; level is the drill path the build resolved. */
+static void coll_trace(const sel_engine* e, const char* what, const sel_collection_page* pg, uint32_t rows, uint32_t serial) {
+    static int on = -1;
+    char key[sizeof e->rdc_key], level[sizeof pg->drill_path];
+    char* c;
+    if (on < 0) on = getenv("SELECTA_COLL_TRACE") != NULL;
+    if (!on) return;
+    snprintf(key, sizeof key, "%s", e->rdc_key);
+    snprintf(level, sizeof level, "%s", pg->drill_path);
+    for (c = key; *c != '\0'; c++) if ((unsigned char)*c < 0x20u) *c = '|';
+    for (c = level; *c != '\0'; c++) if ((unsigned char)*c < 0x20u) *c = '|';
+    fprintf(stderr, "coll %s kind=%u key=[%s] level=[%s] rows=%u follow=%d failed=%d serial=%u open_kind=%u\n", what, (unsigned)e->rdc_kind, key, level,
+            (unsigned)rows, e->rdc_follow, e->coll_read_failed, (unsigned)serial, (unsigned)e->collection_kind);
+}
+
 /* I994d3a: a folder-tree reload fires for every playlist and folder edit; the open playlist page follows only when ITS content changed
  * (items, plays, sort fields or name). The comparison is against the published page, which the read thread may read: the pump publishes
  * only after this build is taken. */
@@ -10017,6 +10033,7 @@ static void coll_build_run(sel_engine* e) {
     }
     /* 8C4F: a follow rebuild whose drill query failed (library busy mid-sync) must not replace the listing with 0 rows */
     if (e->rdc_follow && (e->coll_read_failed || coll_same_as_published(e, &b, pg))) { /* I994d3a: nothing of this playlist changed: no page, no serial */
+        coll_trace(e, e->coll_read_failed ? "drop_follow_failed" : "drop_follow_same", pg, b.n, e->coll.serial);
         composer_release(e->host, &b.rows.buf);
         composer_release(e->host, &b.meta.buf);
         e->rdc_page = 0;
@@ -10074,8 +10091,16 @@ static void coll_publish(sel_engine* e) {
         e->rdc_filled = 0;
         folders_reload_posted(e);
     }
+    /* 8C4F: the build is for the page that was open when it was posted. A page opened since has its own build posted behind this one
+     * (cmd_COLLECTION_OPEN), so this one is dropped: every drill level of a source publishes the same pg->key, and a late build of the
+     * previous level would be taken by the UI as the level it just opened. */
+    if (e->rdc_kind != e->collection_kind || strcmp(e->rdc_key, e->collection_key) != 0) {
+        coll_trace(e, "drop_not_open", &e->rdc_pg, e->rdc_pg.songs, e->coll.serial);
+        return;
+    }
     e->coll = e->rdc_pg;
     e->coll.serial = ++e->coll_serial;
+    coll_trace(e, "publish", &e->coll, e->coll.songs, e->coll.serial);
     composer_release(e->host, &e->coll_rows);
     e->coll_rows = e->rdc_blk;
     e->rdc_blk = NULL;
@@ -10107,6 +10132,16 @@ static void coll_post(sel_engine* e) {
         e->rdc_next_reorder = 0;
     }
     lib_read_post(e, &e->rd_coll, coll_build_run);
+}
+
+/* The open page reads again in follow mode (identical content and failed reads are dropped). An open still waiting for the read slot keeps
+ * its mode (8C4F): a user open turned into a follow could be dropped, and the UI would wait for a page that never comes. */
+static void coll_follow_post(sel_engine* e) {
+    if (!e->rdc_next_page) e->rdc_next_follow = 1;
+    e->rdc_next_kind = e->collection_kind;
+    snprintf(e->rdc_next_key, sizeof e->rdc_next_key, "%s", e->collection_key);
+    e->rdc_next_page = 1;
+    coll_post(e);
 }
 
 /* COLLECTION_VIEW filter sort [descending] (I994d2): the open collection page's tools row. The view lives in the engine; the page's order is
@@ -10179,6 +10214,7 @@ static void cmd_COLLECTION_OPEN(sel_engine* e, const sel_message* m) {
         e->rdc_next_kind = kind; /* I910: the page is built by a posted read, never on this thread */
         snprintf(e->rdc_next_key, sizeof e->rdc_next_key, "%s", e->collection_key);
         e->rdc_next_page = 1;
+        e->rdc_next_follow = 0; /* 8C4F: a follow still waiting for the read slot must not turn this open into a follow (it could be dropped) */
     }
     if (e->rdc_next_page) coll_post(e);
 }
@@ -12455,11 +12491,7 @@ static void lib_reads_collect(sel_engine* e) {
         }
         if (e->rd_folders.again) lib_read_post(e, &e->rd_folders, folders_read_run);
         if (e->collection_kind == (uint32_t)SEL_LIB_ITEM_PLAYLIST && e->coll.kind == (uint32_t)SEL_LIB_ITEM_PLAYLIST) { /* I994d3: the open playlist page follows the playlist */
-            e->rdc_next_kind = e->collection_kind;
-            snprintf(e->rdc_next_key, sizeof e->rdc_next_key, "%s", e->collection_key);
-            e->rdc_next_page = 1;
-            e->rdc_next_follow = 1;
-            coll_post(e);
+            coll_follow_post(e);
         }
     }
 }
@@ -12521,11 +12553,7 @@ static void lib_models_follow(sel_engine* e) {
     e->follow_all = 0;
     if (e->coll.serial != 0u && e->collection_kind < (uint32_t)SEL_LIB_ITEM_KINDS && e->collection_kind != (uint32_t)SEL_LIB_ITEM_PLAYLIST &&
         (!recents_only || e->collection_kind == (uint32_t)SEL_LIB_ITEM_RECENT)) {
-        e->rdc_next_kind = e->collection_kind;
-        snprintf(e->rdc_next_key, sizeof e->rdc_next_key, "%s", e->collection_key);
-        e->rdc_next_page = 1;
-        e->rdc_next_follow = 1;
-        coll_post(e);
+        coll_follow_post(e);
     }
     if (!recents_only && e->cur != SEL_SLOT_NONE && e->slot[e->cur].path != NULL) { /* I1440j3: a landed DeepSID fetch is a library write: the open SID song's Song Information reads again */
         char skey[SEL_DEFERRED_PATH_MAX];
