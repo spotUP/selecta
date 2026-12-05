@@ -164,8 +164,10 @@ int main(void) {
     CHECK(all[0].pinned && all[1].pinned && all[2].pinned && !all[3].pinned);
     /* grouped by kind, pinned first; the bulk kinds (albums, artists, composers) after the fixed-size ones (items.c ccd8033fc) */
 #define BULK(k) ((k) >= SEL_LIB_ITEM_ALBUM && (k) <= SEL_LIB_ITEM_COMPOSER)
+#define ORD(k) ((k) == SEL_LIB_ITEM_COMPOSER ? SEL_LIB_ITEM_ARTIST : (k)) /* I1395: artists and composers sort as one block */
     for (i = 1; i < n; i++)
-        CHECK(BULK(all[i - 1].kind) < BULK(all[i].kind) || (BULK(all[i - 1].kind) == BULK(all[i].kind) && all[i - 1].kind <= all[i].kind));
+        CHECK(BULK(all[i - 1].kind) < BULK(all[i].kind) || (BULK(all[i - 1].kind) == BULK(all[i].kind) && ORD(all[i - 1].kind) <= ORD(all[i].kind)));
+#undef ORD
 #undef BULK
 
     it = find(all, n, SEL_LIB_ITEM_LIKED, "Top Rated");
@@ -282,6 +284,20 @@ int main(void) {
         for (k = 0; k < HAMMER_THREADS; k++) CHECK(pthread_create(&th[k], NULL, hammer, NULL) == 0);
         for (k = 0; k < HAMMER_THREADS; k++) pthread_join(th[k], NULL);
         CHECK(SEL_COUNT_GET(&g_hammer) == (uint32_t)HAMMER_THREADS * HAMMER_BUMPS); /* I787d: the macro is atomic */
+    }
+
+    /* I1395: one Artists list. A composer that shares an artist's name (any case) lists once, as the artist; a composer-only name
+     * stays; artists and composers asked apart still list both. */
+    sql(lib, "INSERT INTO song_composers(song_key, canon, display) VALUES('local:c.mod','ann','ann')");
+    {
+        uint32_t arts = SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST) | SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_COMPOSER), named = 0u;
+        n = sel_engine_library_items(e, arts, 0, all, 64u, &total);
+        CHECK(n == r + c && total == r + c); /* 3 artists + 4 composers - the shared Ann */
+        for (i = 0; i < n; i++) named += strcmp(all[i].name, "Ann") == 0 || strcmp(all[i].name, "ann") == 0;
+        CHECK(named == 1u && find(all, n, SEL_LIB_ITEM_ARTIST, "Ann") != NULL);
+        CHECK(find(all, n, SEL_LIB_ITEM_COMPOSER, "X") != NULL); /* a composer-only name is in the Artists list */
+        n = sel_engine_library_items(e, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_COMPOSER), 0, all, 64u, &total);
+        CHECK(n == c + 1u && find(all, n, SEL_LIB_ITEM_COMPOSER, "ann") != NULL); /* the Composers kind alone is not merged */
     }
 
     sel_engine_destroy(e);

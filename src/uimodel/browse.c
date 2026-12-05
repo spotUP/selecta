@@ -164,10 +164,11 @@ uint32_t sel_uim_relative_time(int64_t now, uint32_t then, char* out, uint32_t c
 }
 
 /* I793: the Your Library sidebar texts and chips (declared in browse.h). */
-static const char* const g_side_chip_name[SEL_UIM_SIDE_CHIPS] = {"Playlists", "Albums", "Artists", "Composers", "Sources", "Local Files", "Formats", "Radio", "Genres"};
+static const char* const g_side_chip_name[SEL_UIM_SIDE_CHIPS] = {"Playlists", "Albums", "Artists", "Sources", "Local Files", "Formats", "Radio", "Genres"};
 static const uint32_t g_side_chip_mask[SEL_UIM_SIDE_CHIPS] = {
-    SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST), SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM),  SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST),
-    SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_COMPOSER), SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_SOURCE), SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_LOCAL),
+    SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST), SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM),
+    SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST) | SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_COMPOSER), /* I1395: one Artists chip lists composers too */
+    SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_SOURCE), SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_LOCAL),
     SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_FORMAT), /* I1394: Formats and then Radio come last, so the older chip indexes keep their meaning */
     SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_RADIO), SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_GENRE)}; /* I1392e: Genres appended last */
 static const char* const g_side_text[SEL_UIM_SIDE_TEXTS] = {

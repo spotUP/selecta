@@ -2,7 +2,8 @@
 # (wrapped onto rows, no single label, no X) while one is selected and only the selected one takes the accent fill; a click on the chip in
 # force clears the filter; the page never changes. The bitmap tier keeps its single label with chevrons and the x (section at the end).
 #   -DSELECTA -DSONGS -DWORK
-# Fixture fixture_sidebar_mixed.sql: all 15, Playlists 2, Albums 3, Artists 3, Composers 3, Sources 1, Local Files 1 (the pinned row).
+# Fixture fixture_sidebar_mixed.sql: all 15, Playlists 2, Albums 3, Artists 6 (I1395: 3 artists plus the 3 composers), Sources 1,
+# Local Files 1 (the pinned row).
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
@@ -57,7 +58,7 @@ endif()
 if(NOT "${c0}" MATCHES "sidechip_x 0 ")
   message(FATAL_ERROR "the X shows with no chip in force in:\n${c0}")
 endif()
-foreach(j RANGE 0 5)
+foreach(j RANGE 0 4)
   chip_rect(i${j} "${c0}" ${j})
   if(i${j}_w LESS 1)
     message(FATAL_ERROR "chip ${j} has no rectangle at start in:\n${c0}")
@@ -65,10 +66,10 @@ foreach(j RANGE 0 5)
   expect_eq("chip ${j} unselected at start" "${i${j}_sel}" "0")
 endforeach()
 
-set(names "Playlists;Albums;Artists;Composers;Sources;Local Files")
-set(counts "2;3;3;3;${nsrc};1")
+set(names "Playlists;Albums;Artists;Sources;Local Files")
+set(counts "2;3;6;${nsrc};1")
 set(prev_filters 0)
-foreach(k RANGE 0 5)
+foreach(k RANGE 0 4)
   file(WRITE "${WORK}/step${k}.txt" "click ${i${k}_cx} ${i${k}_cy}\nwait 100\n")
   dui_run(c${k} ${common} --input "${WORK}/step${k}.txt")
   list(GET names ${k} nm)
@@ -90,7 +91,7 @@ foreach(k RANGE 0 5)
   if(NOT "${c${k}}" MATCHES "sidechip_x 0 ")
     message(FATAL_ERROR "an X shows with the ${nm} chip in force in:\n${c${k}}")
   endif()
-  foreach(j RANGE 0 5)
+  foreach(j RANGE 0 4)
     chip_rect(s${j} "${c${k}}" ${j})
     if(s${j}_w LESS 1)
       message(FATAL_ERROR "chip ${j} disappeared with the ${nm} chip in force in:\n${c${k}}")

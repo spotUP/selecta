@@ -2902,12 +2902,12 @@ static void test_newfolder(void) {
  * the function mui_control_fire calls for CTL_LIB_PREV and CTL_LIB_NEXT; it steps with the desktop chips' clamp and runs the
  * desktop's filter pass. The sentinel is sel_uim_lfilter_passes (one pass per press), so a press that skipped the shared pass fails. */
 static void test_libfilter(void) {
-    static const char* const want[SEL_UIM_LFILTERS] = {"All", "Playlists", "Albums", "Artists", "Composers", "Sources", "Local Files", "Formats", "Radio", "Genres"};
+    static const char* const want[SEL_UIM_LFILTERS] = {"All", "Playlists", "Albums", "Artists", "Sources", "Local Files", "Formats", "Radio", "Genres"};
     sel_engine_library_item items[4];
     char label[32];
     uint32_t f = 0u, rows = 9u, i, passes = sel_uim_lfilter_passes(), presses = mui_libfilter_presses();
     const char* src = ui_source();
-    CHECK(SEL_UIM_LFILTERS == 10u, "filter count %u", (unsigned)SEL_UIM_LFILTERS);
+    CHECK(SEL_UIM_LFILTERS == 9u, "filter count %u", (unsigned)SEL_UIM_LFILTERS);
     f = mui_libfilter_press(f, -1, NULL, items, 4, &rows, label, sizeof label);
     CHECK(f == 0u && strcmp(label, "All") == 0 && rows == 0u, "previous at All stays: filter %u label '%s'", (unsigned)f, label);
     for (i = 1u; i < SEL_UIM_LFILTERS; i++) {
@@ -2921,7 +2921,7 @@ static void test_libfilter(void) {
     CHECK(mui_libfilter_presses() == presses + SEL_UIM_LFILTERS + 2u, "press counter %u", (unsigned)(mui_libfilter_presses() - presses));
     CHECK(sel_uim_lfilter_passes() == passes + SEL_UIM_LFILTERS + 2u, "the shared filter pass ran %u times, want %u",
           (unsigned)(sel_uim_lfilter_passes() - passes), (unsigned)(SEL_UIM_LFILTERS + 2u));
-    CHECK(sel_uim_lfilter_mask(0) == SEL_LIB_ITEM_ALL && sel_uim_lfilter_mask(4) == SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_COMPOSER), "masks");
+    CHECK(sel_uim_lfilter_mask(0) == SEL_LIB_ITEM_ALL && sel_uim_lfilter_mask(3) == (SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST) | SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_COMPOSER)), "masks: I1395 Artists lists composers too");
     /* I669: one row list. The S6 rows are the model rows of the filter in force, so rows drawn == filtered rows, and a chip fit decision
      * shared with the desktop picks chips or the single label. */
     {

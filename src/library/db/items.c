@@ -45,9 +45,15 @@
     " (SELECT ar AS name,n,ad FROM sr UNION ALL SELECT artist,0,0 FROM albums WHERE artist<>'' AND artist NOT IN (SELECT ar FROM sr)) r" \
     " LEFT JOIN lr ON lr.ar=r.name"
 /* Composers: the maintained table plus the Unknown composer group, like SEL_COMPOSER_LIST. */
-#define PART_COMPOSER \
+#define PART_COMPOSER_HEAD \
     "SELECT 6,c.canon,c.display,'',c.songs,0,IFNULL(lc.t,0),0,0,c.display,0," \
-    "IFNULL((SELECT at FROM opened WHERE kind=6 AND id=c.canon),0) FROM composers c LEFT JOIN lc ON lc.canon=c.canon" \
+    "IFNULL((SELECT at FROM opened WHERE kind=6 AND id=c.canon),0) FROM composers c LEFT JOIN lc ON lc.canon=c.canon"
+/* I1395: Artists and Composers are one sidebar entry. With artists in the same read, a composer whose name is also an artist is
+ * left out, so the name is listed once (its artist row, with the artist song count, opens the artist page).
+ * shortcut: the shared name shows the artist count, not the union of both song sets; count both if Johan asks for it. */
+#define PART_COMPOSER_MERGED PART_COMPOSER_HEAD " WHERE c.display COLLATE NOCASE NOT IN (SELECT ar FROM sr)" PART_COMPOSER_UNKNOWN
+#define PART_COMPOSER PART_COMPOSER_HEAD PART_COMPOSER_UNKNOWN
+#define PART_COMPOSER_UNKNOWN \
     " UNION ALL SELECT 6,'" SEL_COMPOSER_UNKNOWN_CANON "','" SEL_COMPOSER_UNKNOWN_DISPLAY "','',n,0,0,0,0,'~',1," \
     "IFNULL((SELECT at FROM opened WHERE kind=6 AND id='" SEL_COMPOSER_UNKNOWN_CANON "'),0)" \
     " FROM composer_unknown WHERE n>0"
@@ -166,9 +172,11 @@ static int build_sql(uint32_t mask, char* sql, size_t cap) {
     for (k = 0; k < SEL_LIB_ITEM_KINDS; k++) {
         if (!(mask & SEL_LIB_ITEM_BIT(k))) continue;
         if (parts++ > 0u) n = put(sql, cap, n, " UNION ALL ");
-        n = put(sql, cap, n, k_part[k]);
+        /* I1395: artists in the read (sr is then in the WITH) drop the composers that share an artist name */
+        n = put(sql, cap, n, k == SEL_LIB_ITEM_COMPOSER && (mask & SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST)) ? PART_COMPOSER_MERGED : k_part[k]);
     }
-    n = put(sql, cap, n, ") SELECT * FROM u ORDER BY k BETWEEN 4 AND 6, k, sn COLLATE NOCASE, ti");
+    /* I1395: artists (5) and composers (6) sort as one block by name, the one Artists list */
+    n = put(sql, cap, n, ") SELECT * FROM u ORDER BY k BETWEEN 4 AND 6, CASE k WHEN 6 THEN 5 ELSE k END, sn COLLATE NOCASE, ti");
     return n < cap;
 }
 
