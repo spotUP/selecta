@@ -5201,11 +5201,13 @@ typedef struct browse_tile {
     uint32_t kind; /* 0 format, 1 composer, 2 source, 3 the Browse Folders tile (I678i) */
     char label[SEL_FORMAT_LABEL_MAX + 8], arg[96];
     uint32_t count;
+    int search_only; /* MAC-BROWSE-TILES-SEARCH-ONLY: a source tile with no songs that only searches (Mixcloud, Jamendo) */
 } browse_tile;
 
 static uint32_t browse_tiles(const desk* d, browse_tile* out, uint32_t cap) {
     const sel_state* st = sel_engine_state(d->engine);
     uint32_t n = 0, i, k;
+    memset(out, 0, (size_t)cap * sizeof *out);
     if (st->formats != NULL) { /* FORMATS_SHOW: format, song count per entry */
         const char* p = st->formats;
         while (*p != '\0' && n < cap && n < BROWSE_FORMATS) {
@@ -5238,6 +5240,7 @@ static uint32_t browse_tiles(const desk* d, browse_tile* out, uint32_t cap) {
         if (d->src[i].enabled) {
             out[n].kind = 2u;
             out[n].count = d->src[i].count;
+            out[n].search_only = d->src[i].count == 0u && d->src[i].searchable && !sel_uim_src_syncable(&d->src[i]);
             snprintf(out[n].label, sizeof out[n].label, "%s", d->src[i].name);
             snprintf(out[n].arg, sizeof out[n].arg, "%s", d->src[i].key);
             n++;
@@ -14120,7 +14123,7 @@ static void draw_browse(desk* d) {
                 hover_reg(d, r); /* I1015 */
                 sel_gui_round_rect(d->canvas, r, lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_LARGE]), hover_fill_of(d, r, ARGB(d->theme.token[browse_palette[i % BROWSE_PALETTE]])));
                 draw_text(d, rect_of(r.x + pad, r.y + pad, r.w - 2 * pad, lpx(d, 28)), t[i].label, 1, 18, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]));
-                snprintf(sub, sizeof sub, t[i].kind == 3u ? "Tree and Columns" : "%u songs", (unsigned)t[i].count);
+                snprintf(sub, sizeof sub, t[i].kind == 3u ? "Tree and Columns" : t[i].search_only ? SEL_UIM_SUB_SEARCH_ONLY : "%u songs", (unsigned)t[i].count);
                 draw_text(d, rect_of(r.x + pad, r.y + r.h - pad - lpx(d, 18), r.w - 2 * pad, lpx(d, 18)), sub, 0, 13, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]));
                 d->browse_rect[i] = r;
             }
