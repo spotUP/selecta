@@ -906,6 +906,25 @@ struct sel_jam* sel_engine_jam(sel_engine* e);
 /* Join URL the shell glue set while the guest server listens; "" when none (no session, no LAN address, port busy). */
 const char* sel_engine_jam_url(const sel_engine* e);
 void sel_engine_jam_set_url(sel_engine* e, const char* url);
+/* I1543b Jam follower (design 2026-12-05-i1543-jam-party.md section 6). A UI asks to join with the host's link
+ * (selecta://jam/<ip>:<port>/<token>, or "<ip>:<port>/<token>") or to leave with NULL/""; the shell glue
+ * (plugins/shared/jam/jam_host.c) takes the request on its turn and publishes the state the UIs read. */
+#define SEL_JAM_FOLLOW_OFF 0         /* not following */
+#define SEL_JAM_FOLLOW_ON 1          /* following: playing the host's song in sync */
+#define SEL_JAM_FOLLOW_UNAVAILABLE 2 /* following, but this song is "Not available here" (local file, no player): silent */
+#define SEL_JAM_FOLLOW_FAILED 3      /* join failed or the host went away; own queue is back */
+void sel_engine_jam_follow(sel_engine* e, const char* link);
+int sel_engine_jam_follow_state(const sel_engine* e, const char** host); /* SEL_JAM_FOLLOW_*, host = "ip:port" */
+const char* sel_engine_jam_link(const sel_engine* e);                    /* host: the follower link, "" none */
+/* Glue side. */
+int sel_engine_jam_follow_take(sel_engine* e, char* link, size_t cap);
+void sel_engine_jam_follow_set_state(sel_engine* e, int state, const char* host);
+void sel_engine_jam_set_link(sel_engine* e, const char* link);
+void sel_engine_jam_follow_open(sel_engine* e, const char* key);
+void sel_engine_jam_follow_seek(sel_engine* e, uint32_t pos_ms);
+void sel_engine_jam_follow_subsong(sel_engine* e, uint32_t sub);
+void sel_engine_jam_follow_stop(sel_engine* e);
+int sel_engine_jam_queue_replace(sel_engine* e, const char* paths, uint32_t n);
 /* 1 when jam guests may search and add from source `source_id`: a remote source with a search hook that is enabled and
  * configured; never local files. */
 int sel_engine_jam_allowed(sel_engine* e, const char* source_id);

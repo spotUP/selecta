@@ -94,6 +94,11 @@ static void run_line(sel_remote* s, sel_remote_conn* c, const char* line) {
         say(c, "OK\n");
         return;
     }
+    if (strcmp(line, "PING") == 0) { /* I1543b: the host clock for the follower's offset (NTP-style) */
+        snprintf(s->reply, sizeof s->reply, "pong %lu\nOK\n", sel_net_now_ms());
+        say(c, s->reply);
+        return;
+    }
     if (strcmp(line, "IDLE") == 0 || strncmp(line, "IDLE ", 5) == 0) {
         (void)idle_begin(s, c, line + 4);
         return;
@@ -213,6 +218,17 @@ void sel_remote_notify(sel_remote* s, uint32_t evt_id) {
     for (i = 0; i < SEL_REMOTE_CONN_MAX; i++) {
         if (s->conn[i].h >= 0 && s->conn[i].idle && (s->conn[i].want & ((uint32_t)1u << evt_id))) {
             s->conn[i].fired |= (uint32_t)1u << evt_id;
+        }
+    }
+}
+
+void sel_remote_push(sel_remote* s, const char* line) {
+    unsigned i;
+
+    for (i = 0; i < SEL_REMOTE_CONN_MAX; i++) {
+        if (s->conn[i].h >= 0 && s->conn[i].authed) {
+            say(&s->conn[i], line);
+            say(&s->conn[i], "\n");
         }
     }
 }

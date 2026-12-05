@@ -57,6 +57,9 @@ int sel_remote_poll(sel_remote* s, unsigned timeout_ms);
 /* Report an engine event (sel_evt_id) from the host's event sink, every sink: the dispatcher's forward sink and the
  * shell's own pump. Only marks parked connections; the answer goes out on the next sel_remote_poll. */
 void sel_remote_notify(sel_remote* s, uint32_t evt_id);
+/* I1543b: sends one unsolicited line (`jam now ...`) to every AUTHed connection, parked in IDLE or not; a client tells it
+ * from a reply by its first word. `PING` answers `pong <host clock ms>` for the follower's clock offset. */
+void sel_remote_push(sel_remote* s, const char* line);
 void sel_remote_close(sel_remote* s);
 
 #endif /* SELECTA_SHARED_REMOTE_PROTO_H */
