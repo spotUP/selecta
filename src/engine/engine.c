@@ -1594,6 +1594,9 @@ static void set_option(sel_engine* e, sel_option_id id, const char* value) {
 }
 
 static void cmd_PLAY(sel_engine* e, const sel_message* m);
+static void cmd_JAM_START(sel_engine* e, const sel_message* m);
+static void cmd_JAM_END(sel_engine* e, const sel_message* m);
+static void cmd_JAM_KICK(sel_engine* e, const sel_message* m);
 
 /* Local time of day in ms from HOSTQ_LOCAL_TIME; 0 when the host has no clock. */
 static uint32_t local_ms(const sel_engine* e) {
