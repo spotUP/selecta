@@ -41,14 +41,14 @@ endif()
 # The adapter sees include/selecta plus nuade's public headers, nothing else
 # (T7: the sdk-isolation target compiles it with exactly those two paths).
 # On the Amiga (I427e4) nuade is an on-demand LoadSeg module (Players/sel_nuade): the registry links only manifest.c,
-# with the lists from the committed manifest_lists.h; the players and the shim live in the module.
+# with the lists from the committed manifest_lists.h; the players and the shim live in the module. The desktop lazy
+# manifest (I1193b-M4) links the same unit into sel_manifest: nuade claims most of its songs by signature, not by name
+# (selecta-test.mod is a FORM MODL that only openmpt claims by extension), so without the manifest's signature probe
+# the name pass never asks nuade and picks a different player than a full module load does (I1541b).
 set(SEL_NUADE_PLUGIN_SOURCES adapter.c manifest.c lists.c)
-if(SEL_AMIGA)
-  sel_add_plugin(nuade 1 ${SEL_NUADE_PLUGIN_SOURCES} MANIFEST manifest.c signatures.c scan_text.c
-    THIRD_PARTY_INCLUDES "${NUADE_DIR}/include")
-else()
-  sel_add_plugin(nuade 1 ${SEL_NUADE_PLUGIN_SOURCES}
-    THIRD_PARTY_INCLUDES "${NUADE_DIR}/include")
+sel_add_plugin(nuade 1 ${SEL_NUADE_PLUGIN_SOURCES} MANIFEST manifest.c signatures.c scan_text.c
+  THIRD_PARTY_INCLUDES "${NUADE_DIR}/include")
+if(NOT SEL_AMIGA)
   # Writes manifest_lists.h for the Amiga manifest; test nuade-manifest-lists checks the committed copy.
   add_executable(nuade_manifest_lists manifest_lists_gen.c lists.c signatures.c)
   target_link_libraries(nuade_manifest_lists PRIVATE selecta_nuade)
