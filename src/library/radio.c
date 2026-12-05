@@ -113,7 +113,7 @@ int sel_library_radio_next(sel_library* lib, const char* seed, uint32_t draw, co
 /* I1397: the station table behind every UI's Radios list (Johan 2026-11-15: Modules.pl Radio first). The Modules.pl
  * station used to be a button on that source's page (plan 2026-10-26-online-sources 5.2); it lives here now. */
 static const sel_radio_station radio_stations[] = {
-    {"Modules.pl Radio", "http://radio.modules.pl:8500/listen.pls"},
+    {"Modules.pl Radio", "http://radio.modules.pl:8500/listen.pls", "modulespl"}, /* 8C4F: also Modules.pl > Radio (Johan 2026-12-05 "Both places") */
 };
 
 const sel_radio_station* sel_radio_stations(uint32_t* count) {

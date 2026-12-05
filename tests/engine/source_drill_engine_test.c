@@ -213,6 +213,31 @@ int main(void) {
         CHECK(pg != NULL && pg->drill == SEL_DRILL_PAGE_ROOT && pg->songs == 5u); /* a module archive keeps its categories */
     }
 
+    /* RADIO-UNDER-SOURCE-8C4F (Johan 2026-12-05 "Both places"): Modules.pl > Radio lists the station of the shared I1397 table, keyed by the
+     * same URL the Radios list holds; a source with no station (modland above: 5 rows) gets no Radio row. No network: nothing plays. */
+    {
+        uint32_t id = 0u, count = 0u, r, found = 0u;
+        char keys[2048];
+        db_enter(lib);
+        CHECK(sqlite3_exec(lib->db,
+                           "INSERT INTO songs(key, source, path, name, artist, album, format, added)"
+                           " VALUES('modulespl:a.mod','modulespl','a.mod','A','Someone','','Protracker',1);",
+                           NULL, NULL, NULL) == SQLITE_OK);
+        db_leave(lib);
+        pg = open_page(e, "modulespl");
+        CHECK(pg != NULL && pg->drill == SEL_DRILL_PAGE_ROOT);
+        for (r = 0u; pg != NULL && r < pg->songs; r++) {
+            if (strcmp(group_name(pg, r), "radio") == 0) found = r + 1u;
+        }
+        CHECK(found != 0u && strcmp(group_count(pg, found - 1u), "1") == 0);
+        pg = open_page(e, "modulespl\x1f" "radio");
+        CHECK(pg != NULL && pg->drill == SEL_DRILL_PAGE_SONGS && pg->songs == 1u);
+        CHECK(sel_library_radios_seed(lib) == SEL_FOLDER_OK);
+        CHECK(sel_library_playlist_named(lib, "Radios", &id) == 1);
+        CHECK(sel_library_playlist_keys(lib, id, keys, sizeof keys, &count) == SEL_FOLDER_OK && count >= 1u);
+        CHECK(pg != NULL && pg->rows != NULL && strstr(keys, pg->rows) != NULL && strncmp(pg->rows, "http://radio.modules.pl", 23) == 0);
+    }
+
     /* Recents keeps the source id, not the drill path. */
     {
         sqlite3_stmt* q = NULL;

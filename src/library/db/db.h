@@ -917,6 +917,7 @@ int sel_library_radio_next(sel_library* lib, const char* seed, uint32_t draw, co
 typedef struct sel_radio_station {
     const char* name;
     const char* url;
+    const char* source; /* RADIO-UNDER-SOURCE-8C4F: the source id whose drill root lists it under Radio ("modulespl"), or NULL */
 } sel_radio_station;
 const sel_radio_station* sel_radio_stations(uint32_t* count);
 /* The title of a stream URL with no songs row: its station name, else the URL host; 0 when `url` is no stream URL (RADIOLIST-D4F7). */

@@ -9588,6 +9588,21 @@ static void drill_query_find(sel_engine* e, const char* source, uint32_t level, 
     } while (got >= (int)SEL_DRILL_WINDOW && d.taken < (uint32_t)SEL_DRILL_WINDOW);
 }
 
+/* RADIO-UNDER-SOURCE-8C4F: the stations of the shared I1397 table (sel_radio_stations) that belong to `source`, as song rows keyed by the
+ * station URL, the same key the Radios list holds, so a click plays through the one stream path. b NULL only counts. */
+static unsigned long drill_radio_rows(const char* source, coll_build* b) {
+    uint32_t n = 0u, i;
+    unsigned long hits = 0ul;
+    const sel_radio_station* st = sel_radio_stations(&n);
+    for (i = 0u; i < n; i++) {
+        const char* f[9] = {st[i].url, st[i].name, "", "", "0", "", "", "", ""};
+        if (st[i].source == NULL || strcmp(st[i].source, source) != 0) continue;
+        hits++;
+        if (b != NULL) coll_song_row(b, f);
+    }
+    return hits;
+}
+
 /* key = source [US kind [US a [US b]]] [RS skip [GS find]]. Builds the level into b and pg->drill. The find text (I1235) narrows the format list
  * before it is windowed, so a list longer than SEL_DRILL_WINDOW filters over all of it, not only the loaded window. */
 static void drill_build(sel_engine* e, const char* key, coll_build* b) {
@@ -9629,7 +9644,10 @@ static void drill_build(sel_engine* e, const char* key, coll_build* b) {
         drill_all_key(all, sizeof all);
         source = all;
     }
-    if (drill_facet(e, source, kind, part, skip, find, b)) {
+    if (strcmp(kind, "radio") == 0) { /* RADIO-UNDER-SOURCE-8C4F: Modules.pl > Radio lists the source's stations of the shared I1397 table */
+        pg->drill = (uint32_t)SEL_DRILL_PAGE_SONGS;
+        drill_radio_rows(source, b);
+    } else if (drill_facet(e, source, kind, part, skip, find, b)) {
     } else if (strcmp(kind, "formats") == 0) {
         drill_formats d;
         drill_formats_sorted(e, source, &d);
@@ -9696,6 +9714,10 @@ static void drill_build(sel_engine* e, const char* key, coll_build* b) {
                 if (fc.n[i] > 0ul) drill_put_group(b, drill_facet_names[i], fc.n[i]);
             }
             if (artists > 0ul) drill_put_group(b, "letters", artists);
+        }
+        {
+            unsigned long stations = drill_radio_rows(source, NULL);
+            if (stations > 0ul) drill_put_group(b, "radio", stations); /* RADIO-UNDER-SOURCE-8C4F */
         }
     }
 }
