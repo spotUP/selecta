@@ -48,7 +48,7 @@ static const sel_uim_side_kind TUI_SIDE_KIND_CHIPS = SEL_UIM_SIDE_CHIPS;
 #include "boingcast/boingcast.h"
 #include "term.h"
 #include <selecta/jam.h> /* I1544e: jam session, guests, "Added by" */
-#include "jam_qr.h"        /* I1544g: the join QR, the encode call the desktop shares */
+#include "jam/jam_qr.h"    /* I1544g: the join QR, the encode call the desktop shares */
 #include <selecta/uimodel/theme.h>
 #include <selecta/uimodel/viewcmds.h>
 
