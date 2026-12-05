@@ -149,3 +149,28 @@ dui_run(b2 ${bm} --input "${WORK}/bclear.txt")
 if(NOT "${b2}" MATCHES "sidechips chip=0 " OR NOT "${b2}" MATCHES "sidechip_x 0 ")
   message(FATAL_ERROR "the x did not clear to All in label mode in:\n${b2}")
 endif()
+
+# 8C4F: a list past 32767 logical px (683 rows of 48) shifted its Q16 scroll range out of int32: the max wrapped negative and the clamp
+# scrolled every row out of view. 1200 more artists, the Artists chip, then a wheel far past the end: max stays > 0, y lands on it (>= 0),
+# and rows are still drawn.
+execute_process(COMMAND "${SQLITE3}" "${db}"
+  "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<1199) INSERT INTO songs(key, source, path, name, artist, album, added) SELECT 'local:q16_'||i||'.mod','local','q16_'||i||'.mod','q16_'||i,'Q16 Artist '||i,'',2000+i FROM n;"
+  RESULT_VARIABLE rc ERROR_VARIABLE err)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "adding the 1200 artists failed: ${err}")
+endif()
+file(WRITE "${WORK}/q16a.txt" "click ${i2_cx} ${i2_cy}\nwait 300\n")
+dui_run(q0 ${common} --input "${WORK}/q16a.txt")
+if(NOT "${q0}" MATCHES "sidelib_row 0 (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) ")
+  message(FATAL_ERROR "no first sidebar row under the Artists chip in:\n${q0}")
+endif()
+math(EXPR qx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
+math(EXPR qy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+file(WRITE "${WORK}/q16b.txt" "click ${i2_cx} ${i2_cy}\nwait 300\nmove ${qx} ${qy}\nwheel 0 -2000\nwait 100\n")
+dui_run(q1 ${common} --input "${WORK}/q16b.txt")
+if(NOT "${q1}" MATCHES "sidelib draws=[0-9]+ rows=([0-9]+) items=([0-9]+) opens=[0-9]+ y=(-?[0-9]+) max=(-?[0-9]+) ")
+  message(FATAL_ERROR "no sidelib line after the wheel in:\n${q1}")
+endif()
+if(CMAKE_MATCH_2 LESS 1200 OR CMAKE_MATCH_4 LESS_EQUAL 0 OR CMAKE_MATCH_3 LESS 0 OR NOT CMAKE_MATCH_3 STREQUAL CMAKE_MATCH_4 OR CMAKE_MATCH_1 LESS 1)
+  message(FATAL_ERROR "1200+ artist rows wheeled to the end: rows=${CMAKE_MATCH_1} items=${CMAKE_MATCH_2} y=${CMAKE_MATCH_3} max=${CMAKE_MATCH_4} (want items>=1200, max>0, y=max, rows>=1)")
+endif()
