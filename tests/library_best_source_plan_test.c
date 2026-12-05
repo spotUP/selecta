@@ -103,6 +103,17 @@ int main(int argc, char** argv) {
         sqlite3_finalize(st);
         check(scans == 0 && searches > 0, "album lookup by name searches albums by index");
     }
+    { /* ALBUM-ID-NULL-ARTIST-8C4F: a song with an empty artist gets its album id (albums stores that artist as NULL) */
+        sqlite3_stmt* st = NULL;
+        long long id = 0;
+        sqlite3_exec(lib->db, "INSERT INTO songs(key, source, path, name, artist, album, format, added) VALUES('/m/noartist', 'local', '/m/noartist', 'N', '', 'NoArtistAlbum', 'mod', 1);", NULL, NULL, NULL);
+        if (sqlite3_prepare_v2(lib->db, "SELECT " SEL_ALBUM_ID_SQL("s") " FROM songs s WHERE s.key = '/m/noartist'", -1, &st, NULL) == SQLITE_OK &&
+            sqlite3_step(st) == SQLITE_ROW) {
+            id = sqlite3_column_int64(st, 0);
+        }
+        sqlite3_finalize(st);
+        check(id > 0, "song with an empty artist gets its album id");
+    }
     sel_library_close(lib);
     remove(path);
     if (fails == 0) puts("library_best_source_plan_ok");

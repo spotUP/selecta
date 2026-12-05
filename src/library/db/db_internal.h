@@ -206,6 +206,9 @@ unsigned long sel_db_majority_scans(void);
 #define SEL_DUP_RANK_SQL(t) \
     "(SELECT COUNT(*) FROM dup_pick WHERE dup_pick.md5 = " t ".md5 AND dup_pick.key = " t ".key) DESC, " SEL_SOURCE_RANK_SQL \
     ", COALESCE(" t ".size, 0) DESC, " t ".id"
+/* I1408: albums.id of song table t's album. albums stores an empty artist as NULL (schema triggers use NULLIF), so compare NULLIF(artist,'') or empty-artist songs get no id (ALBUM-ID-NULL-ARTIST-8C4F); still SEARCH a on albums_name. */
+#define SEL_ALBUM_ID_SQL(t) \
+    "(SELECT id FROM albums a WHERE a.name = " t ".album AND a.artist IS NULLIF(" t ".artist,'') ORDER BY a.id LIMIT 1)"
 #define SEL_BEST_SOURCE_SQL \
     "SELECT key FROM songs WHERE md5 <> '' AND md5 = (SELECT md5 FROM songs WHERE key = ?1)" \
     " ORDER BY " SEL_DUP_RANK_SQL("songs") " LIMIT 1"
