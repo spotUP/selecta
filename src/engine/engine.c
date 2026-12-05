@@ -924,6 +924,7 @@ struct sel_engine {
     sel_lib_read rd_coll;
     sel_collection_page rdc_pg;
     sel_collection_page* coll_target;         /* the page drill_query counts its rows into: only the read thread sets it */
+    int coll_read_failed;                     /* 8C4F: a drill query of this build failed; a follow rebuild keeps the published page */
     char* rdc_blk;
     char* rdc_titles;
     uint32_t* rdc_ord;
@@ -9238,6 +9239,8 @@ static int drill_query(sel_engine* e, const char* source, uint32_t level, const 
         SEL_COUNT_ADD(&e->collection_queries, 1u);
         SEL_COUNT_ADD(&e->drill_rows, (uint32_t)n);
         e->coll_target->drill_rows += (uint32_t)n;
+    } else {
+        e->coll_read_failed = 1;
     }
     return n;
 }
@@ -9902,6 +9905,7 @@ static void coll_build_run(sel_engine* e) {
     b.meta.host = e->host;
     memset(pg, 0, sizeof *pg);
     e->coll_target = pg;
+    e->coll_read_failed = 0;
     pg->kind = kind;
     snprintf(pg->key, sizeof pg->key, "%s", key);
     for (sh = 0; sh < (uint32_t)SEL_COLLECTION_SHELVES; sh++) {
@@ -9973,7 +9977,8 @@ static void coll_build_run(sel_engine* e) {
     } else if (sel_library_collection(e->lib, kind, key, SEL_COLL_SONGS, coll_song_row, &b) >= 0) {
         SEL_COUNT_ADD(&e->collection_queries, 1u);
     }
-    if (e->rdc_follow && coll_same_as_published(e, &b, pg)) { /* I994d3a: nothing of this playlist changed: no page, no serial */
+    /* 8C4F: a follow rebuild whose drill query failed (library busy mid-sync) must not replace the listing with 0 rows */
+    if (e->rdc_follow && (e->coll_read_failed || coll_same_as_published(e, &b, pg))) { /* I994d3a: nothing of this playlist changed: no page, no serial */
         composer_release(e->host, &b.rows.buf);
         composer_release(e->host, &b.meta.buf);
         e->rdc_page = 0;

@@ -138,6 +138,23 @@ int main(void) {
     snprintf(key, sizeof key, "modland\x1f" "artists");
     pg = open_page(e, key);
     CHECK(pg->drill == SEL_DRILL_PAGE_GROUPS && pg->songs == SEL_DRILL_WINDOW);
+    /* 8C4F: the open Artists page follows library writes. A follow rebuild whose drill query fails (here: the songs table is gone, in the app
+     * the library is busy mid-sync) keeps the published page; it must not publish 0 rows that empty the listing a few seconds after open. */
+    {
+        static char pool[512];
+        uint32_t serial = pg->serial, songs = pg->songs;
+        int i;
+        CHECK(sqlite3_exec(lib->db, "ALTER TABLE songs RENAME TO songs_8c4f;", NULL, NULL, NULL) == SQLITE_OK);
+        CHECK(sel_engine_send_line(e, "PLAYLIST_CREATE \"Follow 8C4F\"", pool, sizeof pool) == 0);
+        for (i = 0; i < 5000; i++) { /* the write lands, the follow read posts and runs (bounded, 5 s) */
+            usleep(1000);
+            (void)sel_engine_pump(e, quiet, NULL);
+            if (i > 200 && !sel_engine_reads_pending(e)) break;
+        }
+        pg = sel_engine_state(e)->collection;
+        CHECK(pg != NULL && pg->serial == serial && pg->songs == songs && pg->drill == SEL_DRILL_PAGE_GROUPS);
+        CHECK(sqlite3_exec(lib->db, "ALTER TABLE songs_8c4f RENAME TO songs;", NULL, NULL, NULL) == SQLITE_OK);
+    }
     snprintf(key, sizeof key, "modland\x1f" "artists\x1e" "200");
     pg = open_page(e, key);
     CHECK(pg->songs == SEL_DRILL_WINDOW); /* the next window */
