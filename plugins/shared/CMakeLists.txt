@@ -80,6 +80,13 @@ target_include_directories(selecta_shared_cast PUBLIC "${CMAKE_CURRENT_SOURCE_DI
 target_include_directories(selecta_shared_cast PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/library")
 target_link_libraries(selecta_shared_cast PUBLIC selecta_shared_source selecta_shared_mdns)
 
+# I1543a: remote protocol over TCP (AUTH, IDLE; design 2026-12-05-i1543-jam-party.md sections 6, 8). Same socket layer as
+# cast_http, single threaded, polled by the host on the engine thread; built on every target so the Amiga gets it.
+add_library(selecta_shared_remote STATIC remote/remote_proto.c)
+target_include_directories(selecta_shared_remote PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(selecta_shared_remote PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src/library")
+target_link_libraries(selecta_shared_remote PUBLIC selecta_core selecta_library)
+
 # I1390d2: live HLS playlist + segment ring for the AirPlay video stream (served by cast_http entries mode). Pure C and
 # built on every target: the Amiga TV measure (I1390b design 2.2) serves the same live HLS.
 add_library(selecta_shared_hls STATIC hls/hls_live.c)
