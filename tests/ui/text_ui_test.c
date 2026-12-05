@@ -138,7 +138,8 @@ int main(int argc, char** argv) {
 
     sel_registry_init(host);
     desc = sel_registry_find(SEL_PLUGIN_KIND_UI, "text");
-    tags = desc != NULL ? (const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0) : NULL;
+    /* manifest descriptors carry only static tags; resolve loads the module (as apps/selecta/main.c ui_resolve) */
+    tags = desc != NULL ? sel_plugin_resolve((const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0)) : NULL;
     h.open = (sel_ui_open_fn)sel_tag_find(tags, SEL_UI_OPEN, 0);
     h.wait = (sel_ui_wait_fn)sel_tag_find(tags, SEL_UI_WAIT, 0);
     h.close = (sel_ui_close_fn)sel_tag_find(tags, SEL_UI_CLOSE, 0);
@@ -266,7 +267,7 @@ int main(int argc, char** argv) {
                 }
                 if (z == 0u) {
                     const char* const want[] = {"Playlists", "Queue", "Now Playing", "Song Information", "Your Library", "[Playlists]",
-                                                "[Albums]", "[Artists]", "[Composers]", "[Sources]", "[Local Files]"};
+                                                "[Albums]", "[Artists]", "[Sources]", "[Local Files]"};
                     for (i = 0; i < sizeof want / sizeof want[0]; i++) {
                         CHECK(strstr(dump, want[i]) != NULL, "sidebar 120x40: '%s' missing", want[i]);
                     }

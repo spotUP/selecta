@@ -2934,14 +2934,18 @@ static void tui_pane(tui* u, const sel_state* s, uint32_t width) {
         } else {
             tui_ptext(u, 1, y, buf, width - 1u, st);
         }
+        uint32_t acts_w = tui_row_rated(r) && width > 30u ? width - 7u : width; /* I1542 actions stay left of the I1388L stars */
         if (by != NULL && width > 50u) { /* I1544e: the Added by column of a guest's song */
             char col[SEL_JAM_NAME_MAX + 4];
+            uint32_t at;
             snprintf(col, sizeof col, "by %s", by->name);
-            tui_ptext(u, width - 9u - (uint32_t)strlen(col), y, col, (uint32_t)strlen(col), st);
+            at = width - 9u - (uint32_t)strlen(col);
+            tui_ptext(u, at, y, col, (uint32_t)strlen(col), st);
+            acts_w = at - 1u < acts_w ? at - 1u : acts_w; /* the cursor row's actions must not cover the guest name */
         }
         if (at_cursor && r->kind != SEL_ROW_NODE && r->kind != SEL_ROW_DIR && r->kind != SEL_ROW_FOLDER && r->kind != SEL_ROW_PLAYLIST &&
             r->kind != SEL_ROW_HEADING && r->kind != SEL_ROW_HOME) {
-            tui_row_acts(u, y, tui_row_rated(r) && width > 30u ? width - 7u : width, st); /* I1542 actions stay left of the I1388L stars */
+            tui_row_acts(u, y, acts_w, st);
         }
         shown++;
     }
