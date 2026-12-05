@@ -4942,7 +4942,7 @@ static void mui_jam_window(mui_state* s) {
         }
         s->jam_root = root;
         s->jam_code = mui_aatext_sized("", "Code XXXXXX", MUI_AA_TONE_NORMAL, MUI_AA_ALIGN_LEFT, 0);
-        s->jam_url = mui_aatext_sized("", "http://192.168.100.100:8080/j/xxxxxxxxxxxxxxxx", MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT, 0);
+        s->jam_url = mui_aatext_sized("", "http://192.168.100.100:65535/j/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" /* 8c4f: the token is 32 hex chars */, MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT, 0);
         s->jam_count = mui_aatext_sized("", "32 guests", MUI_AA_TONE_MUTED, MUI_AA_ALIGN_LEFT, 0);
         DoMethod(root, OM_ADDMEMBER, s->jam_code);
         DoMethod(root, OM_ADDMEMBER, s->jam_url);

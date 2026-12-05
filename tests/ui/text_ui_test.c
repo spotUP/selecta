@@ -92,6 +92,40 @@ static int dump_has_qr(const char* dump, const char* url, int* side) {
     return 1;
 }
 
+/* 8c4f: 1 when the Jam panel's Link value, joined over its wrapped rows (same column, blank before it),
+ * is exactly `url`: no token character cut at the panel edge. */
+static int dump_has_link(const char* dump, const char* url) {
+    uint32_t cps[512], cols, c, col = 0;
+    char got[256];
+    size_t n = 0;
+    const char* line = strstr(dump, "Link  ");
+    while (line != NULL && line > dump && line[-1] != '\n') {
+        line--;
+    }
+    if (line == NULL) {
+        return 0;
+    }
+    cols = dump_line_cps(line, cps, 512u);
+    while (col + 5u < cols && !(cps[col] == 'L' && cps[col + 1u] == 'i' && cps[col + 2u] == 'n' && cps[col + 3u] == 'k' &&
+                                cps[col + 4u] == ' ' && cps[col + 5u] == ' ')) {
+        col++;
+    }
+    col += 6u;
+    while (line != NULL && *line != '\0') {
+        cols = dump_line_cps(line, cps, 512u);
+        if (col >= cols || cps[col] == ' ' || cps[col - 1u] != ' ') { /* "1 guest" ends on the value column */
+            break;
+        }
+        for (c = col; c < cols && cps[c] != ' ' && n + 1u < sizeof got; c++) {
+            got[n++] = (char)cps[c];
+        }
+        line = strchr(line, '\n');
+        line = line != NULL ? line + 1 : NULL;
+    }
+    got[n] = '\0';
+    return strcmp(got, url) == 0;
+}
+
 typedef struct ui_hooks {
     sel_ui_open_fn open;
     sel_ui_wait_fn wait;
@@ -425,7 +459,7 @@ int main(int argc, char** argv) {
         static const char* const join_url = "http://192.168.0.198:50001/j/0123456789abcdef0123456789abcdef";
         sel_jam* jam;
         uint32_t i, gid;
-        int r = 0, panel = 0, by = 0, qr = 0, side = 0;
+        int r = 0, panel = 0, by = 0, qr = 0, side = 0, link = 0;
         snprintf(keys5, sizeof keys5, "%s/text_ui_jam.keys", argv[1]);
         snprintf(dpath5, sizeof dpath5, "%s/text_ui_jam.dump", argv[1]);
         f = fopen(keys5, "wb");
@@ -460,9 +494,11 @@ int main(int argc, char** argv) {
                 panel |= strstr(dump, "Code  ") != NULL && strstr(dump, "Anna") != NULL && strstr(dump, "Kick Guest") != NULL;
                 by |= strstr(dump, "by Anna") != NULL && strstr(dump, "Kick Guest") == NULL;
                 qr |= strstr(dump, "Kick Guest") != NULL && dump_has_qr(dump, join_url, &side);
+                link |= strstr(dump, "Kick Guest") != NULL && dump_has_link(dump, join_url);
             }
             CHECK(panel, "jam: J did not show the Jam panel with the code and the guest");
             CHECK(side > 0 && qr, "jam: the Jam panel did not draw the %dx%d join QR in half blocks", side, side);
+            CHECK(link, "jam: the Link rows of the Jam panel do not join to the whole join URL %s (cut at the panel edge)", join_url);
             CHECK(by, "jam: the queue row did not show 'by Anna' after Escape");
             h.close(ui);
         }

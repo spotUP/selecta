@@ -1957,6 +1957,12 @@ static void tui_qr_cell(tui* u, const unsigned char* qr, int qn, uint32_t r, uin
     }
 }
 
+/* 8c4f: rows the Link value takes in a panel w wide when wrapped after "Link  " (ASCII: the URL, or the no-address text). */
+static uint32_t tui_jam_link_rows(const char* s, uint32_t w) {
+    const uint32_t lw = w > 9u ? w - 8u : 1u;
+    return ((uint32_t)strlen(s) + lw - 1u) / lw;
+}
+
 /* I1544e, I1544g: the Jam panel as text: join QR, code, URL, guest count, guest rows. The QR comes from the encode call
  * the desktop uses (sel_jam_qr: same URL, same ECC). A UTF-8 terminal packs two modules per row in half blocks; the
  * Amiga console draws one module per row. A panel too narrow or short for the QR and its quiet zone shows code and URL
@@ -1967,11 +1973,12 @@ static void tui_jam_draw(tui* u) {
     static int qn;
     const sel_jam* jam = sel_engine_jam(u->engine);
     const char* url = sel_engine_jam_url(u->engine);
+    const char* link = url[0] != '\0' ? url : "No network address";
     const uint32_t ox = u->ov_x, oy = u->ov_y, ow = u->ov_w, oh = u->ov_h;
     /* shortcut: a Latin-1 grid under 48 rows is taken as a non-interlaced 640x256 screen, where topaz cells are twice as
      * tall as wide, so a module is two cells wide; upgrade by asking the console for its font and display mode. */
     const uint32_t hx = u->grid.latin1 && u->grid.rows < 48u ? 2u : 1u;
-    uint32_t w = ow > 60u ? 60u : ow, x0, i, y = 0, qw = 0, qh = 0, r, c;
+    uint32_t w = ow > 60u ? 60u : ow, x0, i, y = 0, qw = 0, qh = 0, r, c, lw, nl;
     txt_style n = tui_style(u, TXT_ROLE_NORMAL), d = tui_style(u, TXT_ROLE_DIM), sel = tui_style(u, TXT_ROLE_CURSOR);
     char line[SEL_JAM_NAME_MAX + 64];
     if (jam->active && strcmp(qr_url, url) != 0) {
@@ -1981,14 +1988,16 @@ static void tui_jam_draw(tui* u) {
     if (jam->active && qn > 0) {
         qw = (uint32_t)(qn + 8) * hx;
         qh = u->grid.latin1 ? (uint32_t)(qn + 8) : (uint32_t)(qn + 9) / 2u;
-        if (qw + 2u > ow || qh + 6u > oh) {
+        if (qw + 2u > ow || qh + 5u + tui_jam_link_rows(link, w) > oh) {
             qw = qh = 0; /* too small: code and URL only */
         } else if (qw + 2u > w) {
             w = qw + 2u;
         }
     }
     x0 = ox + (ow - w) / 2u;
-    for (i = 0; i < oh && i < 8u + qh + (jam->guest_count < 8u ? jam->guest_count : 8u); i++) {
+    lw = w > 9u ? w - 8u : 1u;
+    nl = tui_jam_link_rows(link, w);
+    for (i = 0; i < oh && i < 7u + nl + qh + (jam->guest_count < 8u ? jam->guest_count : 8u); i++) {
         txt_grid_fill(&u->grid, x0, oy + i, w, 1, ' ', n);
     }
     txt_grid_text(&u->grid, x0 + 1u, oy + y++, "Jam", w - 2u, d);
@@ -2004,8 +2013,11 @@ static void tui_jam_draw(tui* u) {
     }
     snprintf(line, sizeof line, "Code  %s", jam->code);
     txt_grid_text(&u->grid, x0 + 1u, oy + y++, line, w - 2u, n);
-    snprintf(line, sizeof line, "Link  %s", url[0] != '\0' ? url : "No network address");
-    txt_grid_text(&u->grid, x0 + 1u, oy + y++, line, w - 2u, n);
+    /* 8c4f: the link wraps under itself, never cut: the text is what a guest types when the QR cannot be scanned */
+    txt_grid_text(&u->grid, x0 + 1u, oy + y, "Link", w - 2u, n);
+    for (i = 0; i < nl; i++, y++) {
+        txt_grid_text(&u->grid, x0 + 7u, oy + y, link + i * lw, lw, n);
+    }
     snprintf(line, sizeof line, "%u %s", (unsigned)jam->guest_count, jam->guest_count == 1u ? "guest" : "guests");
     txt_grid_text(&u->grid, x0 + 1u, oy + y++, line, w - 2u, d);
     for (i = 0; i < jam->guest_count && y + 2u < oh && i < 8u; i++, y++) {
