@@ -44,9 +44,10 @@ typedef struct sel_uim_src_row {
 } sel_uim_src_row;
 /* Fill `r` from the tags of one SOURCES row (SEL_SRC_KEY present); absent tags read as an enabled, unsynced, empty local row. */
 void sel_uim_src_parse(const sel_tag* t, sel_uim_src_row* r);
-/* I285c: the install hint a UI shows in place of results when the source's helper program is missing (YouTube: yt-dlp); 0 when there is none. */
+/* I285c: the install hint a UI shows in place of results when the source's helper program is missing (any yt-dlp source), or the relay pref hint (state "relay"); 0 when there is none. */
 uint32_t sel_uim_src_hint(const sel_uim_src_row* r, char* out, size_t cap);
 uint32_t sel_uim_src_hint_any(const sel_uim_src_row* rows, uint32_t n, char* out, size_t cap); /* I285c: the first row's hint, 0 when none */
+int sel_uim_src_relay_hidden(const sel_uim_src_row* r); /* I285p-P7: state "relay": a yt-dlp source with no relay on the Amiga */
 int sel_uim_src_remote(const sel_uim_src_row* r);   /* kind "remote" */
 int sel_uim_src_syncable(const sel_uim_src_row* r); /* a remote source the engine can sync: a search-only source has no Sync and no sync status */
 /* I1481b: the LIBRARY_SYNC line of one SOURCES row for the empty-library Sync Sources action; 0 (nothing written) unless the row is a switched-on syncable remote. */

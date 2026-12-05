@@ -7547,6 +7547,8 @@ static void sources_row(void* ctx, const char* id, const char* name, const char*
         uint32_t runs = 0;
         const char* st = NULL;
         if (sel_source_stats(id, &runs, &st) && st != NULL) t[11].value = (uintptr_t)st;
+        /* I285p-P7: a helper source that is not ready (the Amiga with no sources.ytdlp_relay) words "relay": UIs hide it and name the pref */
+        if (st != NULL && sel_source_find(id) != NULL && sel_source_find(id)->search_ready != NULL && !sel_source_find(id)->search_ready(&e->pl_host)) t[11].value = (uintptr_t)"relay";
     }
     t[12].tag = SEL_TAG_END;
     t[12].value = 0;

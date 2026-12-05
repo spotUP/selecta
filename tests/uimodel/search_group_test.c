@@ -162,6 +162,36 @@ int main(void) {
     CHECK(sel_uim_search_all_line("x", tiny, sizeof tiny) == 0u);
     CHECK(sel_uim_search_line("chip", buf, sizeof buf) > 0u);
     CHECK(strcmp(buf, "LIBRARY_SEARCH \"chip\"") == 0);
+    /* I285p-P7 (yt-dlp sites design sections 6, 7): site prefixes, the generalised helper hint, the Amiga relay state */
+    CHECK(sel_uim_search_prefix_line("sc: daft punk", buf, sizeof buf) > 0u);
+    CHECK(strcmp(buf, "SOURCE_SEARCH soundcloud \"daft punk\"") == 0);
+    CHECK(sel_uim_search_prefix_line("bc:a\"b", buf, sizeof buf) > 0u);
+    CHECK(strcmp(buf, "SOURCE_SEARCH bandcamp \"a\\\"b\"") == 0);
+    CHECK(sel_uim_search_prefix_line("mixcloud: set", buf, sizeof buf) > 0u);
+    CHECK(strcmp(buf, "SOURCE_SEARCH mixcloud \"set\"") == 0);
+    CHECK(sel_uim_search_prefix_line("yt:x", buf, sizeof buf) > 0u);
+    CHECK(strcmp(buf, "SOURCE_SEARCH youtube \"x\"") == 0);
+    CHECK(sel_uim_search_prefix_line("Re: mix", buf, sizeof buf) == 0u);
+    CHECK(sel_uim_search_prefix_line("sc:   ", buf, sizeof buf) == 0u);
+    CHECK(sel_uim_search_prefix_line("scx: a", buf, sizeof buf) == 0u);
+    CHECK(sel_uim_search_prefix_line("vimeo: a", buf, sizeof buf) == 0u); /* URL only, no search */
+    CHECK(sel_uim_search_prefix_line(NULL, buf, sizeof buf) == 0u);
+    {
+        sel_uim_src_row r[2];
+        memset(r, 0, sizeof r);
+        snprintf(r[0].key, sizeof r[0].key, "hvsc");
+        snprintf(r[1].key, sizeof r[1].key, "soundcloud");
+        snprintf(r[1].name, sizeof r[1].name, "SoundCloud");
+        snprintf(r[1].state, sizeof r[1].state, "missing");
+        CHECK(sel_uim_src_hint(&r[1], buf, sizeof buf) > 0u && strstr(buf, "yt-dlp") != NULL);
+        CHECK(sel_uim_src_hint_any(r, 2u, buf, sizeof buf) > 0u);
+        CHECK(!sel_uim_src_relay_hidden(&r[1]));
+        snprintf(r[1].state, sizeof r[1].state, "relay");
+        CHECK(sel_uim_src_relay_hidden(&r[1]));
+        CHECK(sel_uim_src_hint(&r[1], buf, sizeof buf) > 0u && strstr(buf, "SoundCloud") != NULL && strstr(buf, "Source Relay") != NULL);
+        snprintf(r[1].state, sizeof r[1].state, "ok");
+        CHECK(sel_uim_src_hint_any(r, 2u, buf, sizeof buf) == 0u);
+    }
     if (g_fail == 0) {
         printf("uim_search_group_ok\n");
     }
