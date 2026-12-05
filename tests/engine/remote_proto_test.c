@@ -59,7 +59,9 @@ static void answer(int c, char* out, size_t cap) {
         } else if (n != SEL_NET_E_TIMEOUT) {
             return;
         }
-        if ((len >= 3u && strcmp(out + len - 3u, "OK\n") == 0) || strstr(out, "ERR ") != NULL) {
+        /* the server sends an ERR line in pieces ("ERR ", reason, "\n"): stop only on a whole last line */
+        if (len > 0u && out[len - 1u] == '\n' &&
+            (strstr(out, "ERR ") != NULL || (len >= 3u && strcmp(out + len - 3u, "OK\n") == 0))) {
             return;
         }
     }
