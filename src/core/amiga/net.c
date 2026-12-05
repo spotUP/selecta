@@ -229,7 +229,8 @@ int sel_net_send(int h, const void* data, size_t len, unsigned timeout_ms) {
     while (len > 0) {
         unsigned long now = sel_net_now_ms();
         long n;
-        if (now >= end || wait_sock(g_sock[h], 1, (unsigned)(end - now)) <= 0) {
+        /* past the deadline still polls once with 0 ms: timeout 0 is a non-waiting send (the Jam follower) */
+        if (wait_sock(g_sock[h], 1, now >= end ? 0u : (unsigned)(end - now)) <= 0) {
             return SEL_NET_E_TIMEOUT;
         }
         n = send(g_sock[h], (UBYTE*)p, (long)len, 0);

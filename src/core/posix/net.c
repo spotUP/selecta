@@ -283,10 +283,8 @@ int sel_net_send(int h, const void* data, size_t len, unsigned timeout_ms) {
         unsigned long now = sel_net_now_ms();
         ssize_t n;
         int w;
-        if (now >= end) {
-            return SEL_NET_E_TIMEOUT;
-        }
-        w = wait_fd(g_fd[h], POLLOUT, (unsigned)(end - now));
+        /* past the deadline still polls once with 0 ms: timeout 0 is a non-waiting send (the Jam follower) */
+        w = wait_fd(g_fd[h], POLLOUT, now >= end ? 0u : (unsigned)(end - now));
         if (w < 0) {
             return SEL_NET_E_IO; /* cancelled or poll error: not a timeout, or a TLS handshake retries until its deadline */
         }

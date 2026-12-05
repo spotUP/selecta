@@ -50,7 +50,8 @@ int sel_net_open(const char* host, unsigned port, unsigned connect_ms);
 int sel_net_open_nowait(const char* host, unsigned port);
 /* 1 connected, 0 still connecting, negative SEL_NET_E_* when the connect failed (close the handle). */
 int sel_net_connected(int h);
-/* Send all len bytes within timeout_ms. Returns 0 or a negative code. */
+/* Send all len bytes within timeout_ms (0: only what the socket takes at once, never waits). Returns 0 or a negative
+ * code. */
 int sel_net_send(int h, const void* data, size_t len, unsigned timeout_ms);
 /* Receive up to cap bytes. Returns the count (> 0), SEL_NET_E_TIMEOUT after
  * timeout_ms, SEL_NET_E_CLOSED on peer shutdown, or another negative code. */
