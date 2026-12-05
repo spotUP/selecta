@@ -346,6 +346,7 @@ typedef struct mui_state {
     Object* np_title;               /* MUI-P4-8 Now Playing group in the detail slot */
     Object* np_artist;
     Object* np_album;
+    Object* np_chapter;             /* I285o8: "Chapter 3 of 12: Name" under the title, hidden without chapters */
     Object* np_prog;                /* I1415: progress bar + Cancel while a slow open runs, hidden otherwise */
     Object* np_gauge;
     uint32_t prog_on, prog_pct;     /* I1415: shown now / last percent written (also the list signature) */
@@ -370,7 +371,7 @@ typedef struct mui_state {
     mui_find_plugin_fn find_plugin;
     Object* np_lyrics;
     Object* np_up[3];
-    char np_buf[4][112];
+    char np_buf[5][112]; /* title, artist, album, note, chapter */
     char np_lyric_buf[1024];
     char np_up_buf[3][96];
     Object* np_off_box;             /* I1313d: "Players Turned Off" heading + rows, shown only when the machine filter hid a player */
@@ -2873,6 +2874,10 @@ static Object* mui_detail_group(mui_state* s, int compact) {
     s->np_artist = mui_np_text(s->np_buf[1], sizeof s->np_buf[1], " ", MUI_LBL_ARTIST);
     s->np_album = mui_np_text(s->np_buf[2], sizeof s->np_buf[2], " ", MUI_LBL_ALBUM);
     s->np_note = mui_np_text(s->np_buf[3], sizeof s->np_buf[3], " ", MUI_LBL_UPCOMING);
+    s->np_chapter = mui_np_text(s->np_buf[4], sizeof s->np_buf[4], " ", MUI_LBL_ALBUM);
+    if (s->np_chapter != NULL) {
+        set(s->np_chapter, MUIA_ShowMe, FALSE);
+    }
     /* I1415: the load bar (Selecta_AAProgress) and its Cancel button, shown by mui_open_sync after 300 ms of loading. */
     s->np_gauge = mui_aaprogress_new(0, 100);
     s->np_prog = MUI_NewObject((char*)MUIC_Group, MUIA_Group_Horiz, (ULONG)TRUE, MUIA_ShowMe, (ULONG)FALSE, TAG_DONE);
@@ -2944,6 +2949,9 @@ static Object* mui_detail_group(mui_state* s, int compact) {
             DoMethod(top, OM_ADDMEMBER, art);
         }
         DoMethod(txt, OM_ADDMEMBER, s->np_title);
+        if (s->np_chapter != NULL) {
+            DoMethod(txt, OM_ADDMEMBER, s->np_chapter);
+        }
         DoMethod(txt, OM_ADDMEMBER, s->np_artist);
         DoMethod(txt, OM_ADDMEMBER, s->np_album);
         DoMethod(txt, OM_ADDMEMBER, s->np_note);
@@ -2963,6 +2971,9 @@ static Object* mui_detail_group(mui_state* s, int compact) {
             DoMethod(g, OM_ADDMEMBER, art);
         }
         DoMethod(g, OM_ADDMEMBER, s->np_title);
+        if (s->np_chapter != NULL) {
+            DoMethod(g, OM_ADDMEMBER, s->np_chapter);
+        }
         DoMethod(g, OM_ADDMEMBER, s->np_artist);
         DoMethod(g, OM_ADDMEMBER, s->np_album);
         DoMethod(g, OM_ADDMEMBER, s->np_note);
@@ -3187,7 +3198,7 @@ static void mui_chapter_sync(mui_state* s, const sel_state* st) {
     if (changed && s->seek != NULL) {
         memcpy(shown, marks, n * sizeof marks[0]);
         n_set = n;
-#ifdef UPA_Slider_Marks /* the up-mcc attribute (ISG: uint16_t* permille array, copied; UPA_Slider_MarkCount LONG); absent until the submodule has it */
+#ifdef UPA_Slider_Marks /* the up-mcc attribute (S: UWORD* permille array, copied; UPA_Slider_MarkCount LONG), from <mcc/up.h> via mui_aawrap.h */
         SetAttrs(s->seek, UPA_Slider_Marks, (ULONG)shown, UPA_Slider_MarkCount, (ULONG)n, TAG_DONE);
 #endif
         for (i = 0; i < 2u; i++) {
@@ -3221,6 +3232,8 @@ static void mui_detail_refresh(mui_state* s, const sel_state* st) {
     MUI_SIG(so->subsong);
     MUI_SIG(so->subsong_count);
     MUI_SIG(so->bank_missing);
+    MUI_SIG(so->chapter_index); /* I285o8: the chapter row follows playback */
+    MUI_SIG(so->chapter_count);
     MUI_SIG(st->lyric_line);
     MUI_SIG(st->lyric_lines);
     MUI_SIG(st->queue_playing);
@@ -3293,6 +3306,17 @@ static void mui_detail_refresh(mui_state* s, const sel_state* st) {
     mui_text_set(s->np_album, s->np_buf[2]);
     mui_flat(s->np_buf[3], sizeof s->np_buf[3], sel_uim_np_note(so) != NULL ? sel_uim_np_note(so) : " "); /* I1127c */
     mui_text_set(s->np_note, s->np_buf[3]);
+    if (s->np_chapter != NULL) { /* I285o8: the nppanel chapter line; hidden when the song has none */
+        char chap[sizeof s->np_buf[4]];
+        int on = sel_uim_np_chapter(so, chap, sizeof chap);
+        ULONG shown = 0;
+        mui_flat(s->np_buf[4], sizeof s->np_buf[4], on ? chap : " ");
+        mui_text_set(s->np_chapter, s->np_buf[4]);
+        GetAttr(MUIA_ShowMe, s->np_chapter, &shown);
+        if ((shown != 0) != (on != 0)) { /* a ShowMe set relayouts the window; only on a change (lyric lines also move the sig) */
+            set(s->np_chapter, MUIA_ShowMe, on ? TRUE : FALSE);
+        }
+    }
     /* Lyrics: plain text whole; synced lyrics show the current line and the next. */
     lyr = st->lyric_text;
     if (lyr != NULL) {
