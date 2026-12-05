@@ -58,10 +58,18 @@ typedef struct sel_uim_sync_all {
     int active, seen;
     uint32_t n;
     char q[SEL_SOURCE_MAX][320];
+    char name[SEL_SOURCE_MAX][64]; /* I1555-VIS: the source name of q[i] (its key when the row has no name) */
+    uint32_t wait, failed;         /* I1555-VIS: bit i set: q[i] still syncing / its sync failed; _done arms wait with every queued line */
 } sel_uim_sync_all;
 void sel_uim_sync_all_start(sel_uim_sync_all* s);
 void sel_uim_sync_all_row(sel_uim_sync_all* s, const sel_uim_src_row* r);
 int sel_uim_sync_all_done(sel_uim_sync_all* s, int pending);
+/* I1555-VIS: one sync outcome the engine reported; `name` is what it named (LIBRARY_RESULT and ERROR sync_failed: the path,
+ * ERROR sync_busy: the key). 1 exactly once: when this outcome ends the run (no queued source still syncing). */
+int sel_uim_sync_all_outcome(sel_uim_sync_all* s, const char* name, int failed);
+/* I1555-VIS: the one message a UI shows when the run ended: "Sync Sources done: 2 failed (Modland, Jamendo)"; 0 (nothing written)
+ * when every source synced, so the per-source "Synced" toast stays the only word. */
+uint32_t sel_uim_sync_all_summary(const sel_uim_sync_all* s, char* out, size_t cap);
 /* I1486b: the status line once the ask is answered; n = sources queued. "Syncing sources" while they run, "Nothing to sync" when none was queued. */
 const char* sel_uim_sync_all_status(uint32_t n);
 /* "last synced N days ago" or "never synced" (synced = unix time, 0 never). */

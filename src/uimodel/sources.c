@@ -38,18 +38,63 @@ void sel_uim_sync_all_start(sel_uim_sync_all* s) {
     s->active = 1;
     s->seen = 0;
     s->n = 0u;
+    s->wait = 0u;
+    s->failed = 0u;
 }
 
 void sel_uim_sync_all_row(sel_uim_sync_all* s, const sel_uim_src_row* r) {
     if (!s->active || s->n >= SEL_SOURCE_MAX) return;
     s->seen = 1;
-    s->n += sel_uim_src_sync_line(r, s->q[s->n], sizeof s->q[0]) != 0u;
+    if (sel_uim_src_sync_line(r, s->q[s->n], sizeof s->q[0]) != 0u) {
+        snprintf(s->name[s->n], sizeof s->name[0], "%s", r->name[0] != '\0' ? r->name : r->key);
+        s->n++;
+    }
 }
 
 int sel_uim_sync_all_done(sel_uim_sync_all* s, int pending) {
     if (!s->active || !s->seen || pending) return 0;
     s->active = 0;
+    s->wait = s->n >= 32u ? 0xFFFFFFFFu : (1u << s->n) - 1u;
+    s->failed = 0u;
     return 1;
+}
+
+/* 1 when the engine's `name` is the key or the path of queued line q (LIBRARY_SYNC <key> "<path>", sel_uim_sync_line). */
+static int q_names(const char* q, const char* name) {
+    const char* key = q + sizeof "LIBRARY_SYNC " - 1u;
+    const char* sp = strchr(key, ' ');
+    size_t nl = strlen(name);
+    if (sp == NULL || nl == 0u) return 0;
+    return ((size_t)(sp - key) == nl && strncmp(key, name, nl) == 0) || (strncmp(sp + 2, name, nl) == 0 && sp[2 + nl] == '"');
+}
+
+int sel_uim_sync_all_outcome(sel_uim_sync_all* s, const char* name, int failed) {
+    uint32_t i;
+    for (i = 0; i < s->n && s->wait != 0u; i++) {
+        if ((s->wait & (1u << i)) != 0u && q_names(s->q[i], name)) {
+            s->wait &= ~(1u << i);
+            s->failed |= failed ? 1u << i : 0u;
+            return s->wait == 0u;
+        }
+    }
+    return 0;
+}
+
+uint32_t sel_uim_sync_all_summary(const sel_uim_sync_all* s, char* out, size_t cap) {
+    char names[256];
+    size_t len = 0;
+    uint32_t i, c = 0;
+    names[0] = '\0';
+    for (i = 0; i < s->n; i++) {
+        if ((s->failed & (1u << i)) != 0u) {
+            len += (size_t)snprintf(names + len, sizeof names - len, "%s%s", c > 0u ? ", " : "", s->name[i]);
+            if (len >= sizeof names) {
+                len = sizeof names - 1u;
+            }
+            c++;
+        }
+    }
+    return c == 0u ? 0u : done(snprintf(out, cap, "Sync Sources done: %u failed (%s)", (unsigned)c, names), (uint32_t)cap);
 }
 
 const char* sel_uim_sync_all_status(uint32_t n) {

@@ -4002,7 +4002,16 @@ static void mui_on_event(void* state, const sel_message* evt) {
             sel_uim_src_parse(evt->args[0].v.t, &row);
             sel_uim_sync_all_row(&s->sync_all, &row);
         }
-        mui_srcs_event(&s->srcs, evt); /* I1175: SOURCES rows, sync completion and sync errors */
+        {
+            uint32_t was = s->srcs.pending, i;
+            mui_srcs_event(&s->srcs, evt); /* I1175: SOURCES rows, sync completion and sync errors */
+            for (i = 0; i < s->srcs.n; i++) { /* I1555-VIS: a row this event settled feeds the Sync Sources run; its end names the failures */
+                if ((was & ~s->srcs.pending & (1u << i)) != 0u &&
+                    sel_uim_sync_all_outcome(&s->sync_all, s->srcs.it[i].key, (s->srcs.failed & (1u << i)) != 0u)) {
+                    sel_uim_sync_all_summary(&s->sync_all, s->fail_pending, sizeof s->fail_pending); /* shown by mui_refresh */
+                }
+            }
+        }
     }
 }
 
