@@ -348,9 +348,20 @@ static int shell_switch_output(void* ctx, const char* id) {
     return 1;
 }
 
-/* Default library DB: sel_default_db_path (src/core/config_dir.c), shared with selecta-cli. */
-static const char* default_db_path(char* out, size_t cap) {
-    return sel_default_db_path(out, cap);
+/* Default library DB: sel_default_db_path (src/core/config_dir.c), shared with selecta-cli. RADIO-UNDER-SOURCE-8C4F: an
+ * explicit --config-dir is the whole config drawer, library.db included, so a run with its own config dir never opens the
+ * user's ~/.config/selecta/library.db (sel_library_open makes the drawer when it is missing). */
+static const char* default_db_path(const char* config_dir, char* out, size_t cap) {
+    size_t n;
+    if (config_dir == NULL) {
+        return sel_default_db_path(out, cap);
+    }
+    n = strlen(config_dir);
+    if (snprintf(out, cap, "%s%slibrary.db", config_dir,
+                 n > 0 && (config_dir[n - 1] == '/' || config_dir[n - 1] == ':') ? "" : "/") >= (int)cap) {
+        return NULL;
+    }
+    return out;
 }
 
 static const char* option(int argc, char** argv, const char* name, const char* def) {
@@ -926,6 +937,13 @@ int main(int argc, char** argv)
         g_evt_ring_slots = 32u;
     }
     cfg.machine = machine_tags; /* queue and browse buffers scale with the machine */
+    /* RADIO-UNDER-SOURCE-8C4F: option() reads "--db <file>" only; a silently ignored "--db=<file>" fell back to the user's DB. */
+    for (a = 1; a < argc; a++) {
+        if (strncmp(argv[a], "--db=", 5) == 0 || strncmp(argv[a], "--config-dir=", 13) == 0) {
+            STARTUP_FAIL("write %.*s and its value as two arguments, not %s", (int)(strchr(argv[a], '=') - argv[a]), argv[a], argv[a]);
+            return 2;
+        }
+    }
     if (catalogue != NULL) {
         library = sel_cli_open_catalogue(catalogue);
         if (library == NULL) {
@@ -944,7 +962,7 @@ int main(int argc, char** argv)
         int no_db = has_keys || is_null;
 #endif
         if (db == NULL && !no_db) {
-            db = default_db_path(dbpath, sizeof dbpath);
+            db = default_db_path(option(argc, argv, "--config-dir", NULL), dbpath, sizeof dbpath);
         }
         if (db != NULL) {
             library = sel_library_open(host, machine_tags, 0, db);
