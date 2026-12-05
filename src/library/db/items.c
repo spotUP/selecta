@@ -98,7 +98,11 @@ static const char* const k_part[SEL_LIB_ITEM_KINDS] = {PART_LIKED,  PART_RECENT,
  * order: history (a few thousand rows) drives and songs is probed by its unique key. Left to the planner it walked the whole songs
  * table through songs_artist_added and probed history per song (10 s on 594 520 songs). The sa and sr aggregates read the covering
  * indexes songs_album and songs_artist_added (schema v13): one index scan, no table lookups. */
-#define CTE_SA "sa AS (SELECT album AS al, NULLIF(artist,'') AS ar, COUNT(*) AS n, MAX(added) AS ad FROM songs GROUP BY album, NULLIF(artist,''))"
+/* Inner GROUP BY on the raw columns keeps the covering index scan; the outer one folds '' into NULL over the per-album rows only.
+ * Grouping by NULLIF directly costs a temp B-tree: 0.70 s instead of 0.17 s on a 794k-song library (8C4F). */
+#define CTE_SA \
+    "sa AS (SELECT al, NULLIF(ar,'') AS ar, SUM(n) AS n, MAX(ad) AS ad FROM (SELECT album AS al, artist AS ar, COUNT(*) AS n," \
+    " MAX(added) AS ad FROM songs GROUP BY album, artist) GROUP BY al, NULLIF(ar,''))"
 #define CTE_LA \
     "la AS (SELECT s.album AS al, NULLIF(s.artist,'') AS ar, MAX(h.played_at) AS t FROM history h CROSS JOIN songs s ON s.key=h.key" \
     " GROUP BY s.album, NULLIF(s.artist,''))"
