@@ -6,6 +6,7 @@
 #include "db_internal.h"
 
 #include "../regex.h"
+#include "../composer.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -198,9 +199,42 @@ static int utf8_prefix_bytes(const char* s, int n, int k) {
     return i;
 }
 
+/* 8C4F: sel_person(name) is the person key (sel_person_key, "" when none); sel_person_fts(name) is the song_fts query that finds
+ * every artist spelling with the same words, so a person page seeks song_fts instead of scanning songs. */
+static void person_fn(sqlite3_context* ctx, int argc, sqlite3_value** argv) {
+    char key[SEL_COMPOSER_MAX];
+
+    (void)argc;
+    sel_person_key((const char*)sqlite3_value_text(argv[0]), key, sizeof key);
+    sqlite3_result_text(ctx, key, -1, SQLITE_TRANSIENT);
+}
+
+static void person_fts_fn(sqlite3_context* ctx, int argc, sqlite3_value** argv) {
+    char canon[SEL_COMPOSER_MAX];
+    char q[SEL_COMPOSER_MAX * 8];
+    const char* w = canon;
+    size_t o = 0;
+
+    (void)argc;
+    q[0] = '\0';
+    if (sel_composer_canon((const char*)sqlite3_value_text(argv[0]), canon, sizeof canon)) {
+        while (*w != '\0') { /* canon words hold letters and digits only, so they need no quote escaping */
+            size_t len = strcspn(w, " ");
+
+            if (o + len + 16u >= sizeof q) break;
+            o += (size_t)snprintf(q + o, sizeof q - o, "%sartist:\"%.*s\"", o > 0 ? " AND " : "", (int)len, w);
+            w += len;
+            while (*w == ' ') w++;
+        }
+    }
+    sqlite3_result_text(ctx, o > 0 ? q : "\"\"", -1, SQLITE_TRANSIENT); /* "" matches no row */
+}
+
 int sel_library_register_regexp(sqlite3* db) {
     return sqlite3_create_function(db, "regexp", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, regexp_fn, NULL,
                                    NULL) == SQLITE_OK &&
+           sqlite3_create_function(db, "sel_person", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, person_fn, NULL, NULL) == SQLITE_OK &&
+           sqlite3_create_function(db, "sel_person_fts", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, person_fts_fn, NULL, NULL) == SQLITE_OK &&
            register_fts_prefix(db);
 }
 

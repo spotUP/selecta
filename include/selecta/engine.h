@@ -253,7 +253,6 @@ typedef struct sel_collection_page {
     char tags[1024];           /* I1440n2: the distinct DeepSID tags of this page's songs (cached ones), "name\0name\0", an extra NUL ends; the Tag chip's choices */
     char genre[64];            /* I1392h: the genre filter of that view, "" for none */
     char genres[1024];         /* I1392h: the distinct genres of this page's songs, "name\0name\0", an extra NUL ends; the Genre chip's choices */
-    char composer_key[160];    /* 8C4F: an artist page: the canon of the composer of the same name, "" when it has no composer credits (the page shows a Composer link) */
     char about[2048];          /* I1440j: a composer page's DeepSID header as label NUL value NUL pairs, an empty label ends; empty block when none is cached yet */
 } sel_collection_page;
 

@@ -24,6 +24,9 @@ int sel_composer_canon(const char* name, char* out, size_t cap);
 
 /* Display name for `name`: the cleaned spelling with all-caps words capitalised. Same canon <=> same display after this call on the canonical entry. Returns 1 when non-empty. */
 int sel_composer_display(const char* name, char* out, size_t cap);
+/* 8C4F: the person key of an artist or composer name: the sel_composer_canon words sorted, so "Allister Brimble",
+ * "Brimble, Allister" and "brimble_allister" are one person ("allister brimble"). Returns 1 when non-empty. */
+int sel_person_key(const char* name, char* out, size_t cap);
 
 /* I1443: the credit of a SID file from the header's author and released fields (the player reports them as SEL_META_AUTHOR and
  * SEL_META_RELEASE, format label "SID..."). artist = the author when it names someone, else (empty or "<?>") the releasing group;

@@ -2,6 +2,7 @@
 #include "composer.h"
 
 #include <ctype.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int is_alnum(unsigned char c) {
@@ -101,6 +102,38 @@ int sel_composer_canon(const char* name, char* out, size_t cap) {
         while (n > 0 && out[n - 1u] == ' ') out[--n] = '\0';
     }
     return out[0] != '\0';
+}
+
+static int word_cmp(const void* a, const void* b) {
+    return strcmp(*(const char* const*)a, *(const char* const*)b);
+}
+
+int sel_person_key(const char* name, char* out, size_t cap) {
+    char canon[SEL_COMPOSER_MAX];
+    char* words[64]; /* shortcut: words past 64 are dropped; a name never has that many */
+    char* p = canon;
+    size_t n = 0, o = 0, i;
+
+    if (out == NULL || cap == 0) return 0;
+    out[0] = '\0';
+    if (!sel_composer_canon(name, canon, sizeof canon)) return 0;
+    while (*p != '\0' && n < sizeof words / sizeof words[0]) { /* canon words are split by single spaces */
+        words[n++] = p;
+        p = strchr(p, ' ');
+        if (p == NULL) break;
+        *p++ = '\0';
+    }
+    qsort(words, n, sizeof words[0], word_cmp);
+    for (i = 0; i < n; i++) {
+        size_t len = strlen(words[i]);
+
+        if (o + len + (i > 0 ? 1u : 0u) + 1u > cap) break;
+        if (i > 0) out[o++] = ' ';
+        memcpy(out + o, words[i], len);
+        o += len;
+    }
+    out[o] = '\0';
+    return o > 0;
 }
 
 int sel_composer_display(const char* name, char* out, size_t cap) {
