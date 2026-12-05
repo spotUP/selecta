@@ -172,9 +172,13 @@ if(SEL_AMIGA)
   endforeach()
   add_dependencies(${DESKTOP_IMPL} ${DESKTOP_SEG_LIBS})
   target_link_libraries(${DESKTOP_IMPL} PRIVATE ${DESKTOP_SEG_FILES} ${DESKTOP_SEG_FILES})
+  target_compile_definitions(${DESKTOP_IMPL} PRIVATE SEL_DESKTOP_NO_QR=1) # I1544d: segmented build: Jam panel without the QR
 else()
   target_link_libraries(${DESKTOP_IMPL} PUBLIC selecta_uimodel selecta_gui selecta_archive)
+  target_link_libraries(${DESKTOP_IMPL} PRIVATE selecta_qrcodegen) # I1544d: Jam panel join QR
 endif()
+# I1544d: the Jam panel reads the engine's jam state (src/engine/jam.h and its net/http_token.h).
+target_include_directories(${DESKTOP_IMPL} PRIVATE "${PROJECT_SOURCE_DIR}/src/engine" "${PROJECT_SOURCE_DIR}/src/library")
 if(SEL_AMIGA)
   target_include_directories(${DESKTOP_IMPL} PRIVATE "${PROJECT_SOURCE_DIR}/plugins/shared") # amiga/p96_write.h
 endif()

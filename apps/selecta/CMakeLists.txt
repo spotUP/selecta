@@ -2,6 +2,9 @@ add_executable(selecta main.c ../common/integration_host.c ../common/catalogue.c
 target_include_directories(selecta PRIVATE ../common)
 target_include_directories(selecta PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
 target_link_libraries(selecta PRIVATE selecta_registry)
+if(NOT EMSCRIPTEN)
+  target_link_libraries(selecta PRIVATE selecta_shared_jam) # I1544d: jam party guest server glue, pumped in shell_turn
+endif()
 sel_amiga_players_beside(selecta) # I1305i: PROGDIR:Players/ in the build tree
 # The control socket is POSIX only; the Amiga's equivalent is the ARexx port (M4).
 if(SEL_AMIGA)

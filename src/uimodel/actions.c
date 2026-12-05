@@ -101,6 +101,10 @@ static const sel_uim_action k_actions[] = {
      "View/Switch to Text Interface", "C-t", "UI_SWITCH text"},
     {"ui_desktop", "Switch to Desktop Interface", "Hand the session to the desktop interface", "monitor",
      "View/Switch to Desktop Interface", "C-d", "UI_SWITCH desktop"},
+    {"jam_start", "Start Jam", "Let guests on this network add songs from their phones", "users",
+     "File/Start Jam", "", "JAM_START"},
+    {"jam_end", "End Jam", "Stop the jam and close the guest page", "users",
+     "File/End Jam", "", "JAM_END"},
     {"quit", "Quit", "Close Selecta", "x", "File/Quit", "", "QUIT"},
 };
 
@@ -117,7 +121,7 @@ static const struct {
               {"MUTE", CTX},                         
                {"OUTPUT", ARG},
     {"SLEEP_TIMER", ARG},    {"ALARM", ARG},          {"QUEUE_ADD", ARG},       {"QUEUE_ADD_QUERY", ARG},
-    {"QUEUE_REMOVE", CTX},   {"QUEUE_PLAY_NEXT", CTX}, {"QUEUE_MOVE", CTX},     {"QUEUE_SWAP", CTX},
+    {"QUEUE_REMOVE", CTX}, {"JAM_KICK", CTX},   {"QUEUE_PLAY_NEXT", CTX}, {"QUEUE_MOVE", CTX},     {"QUEUE_SWAP", CTX},
     {"QUEUE_CHANGES", PROTO}, {"SNAPSHOT_QUEUE", PROTO}, {"PLAY_QUERY", ARG},    {"SHUFFLE", ARG},
     {"SCOPE", ARG},          {"PLAYLIST_LOAD", ARG},  {"PLAYLIST_SAVE", ARG},   {"SAMPLE_LIST", CTX},
     {"COMPOSERS_SHOW", CTX}, {"FORMATS_SHOW", PROTO}, {"COMPOSERS_HIDE", CTX}, {"COMPOSERS_VIEW", CTX},

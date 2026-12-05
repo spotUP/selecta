@@ -47,6 +47,10 @@
 #include "net/tls.h"
 #include "../../src/engine/evtring.h"
 #include "../../src/engine/options.h"
+#ifndef __EMSCRIPTEN__
+#include "jam/jam_host.h"
+static sel_jam_host g_jam_host; /* I1544d: follows the engine's jam session; one guest request per shell turn */
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -682,6 +686,12 @@ static int shell_turn(shell_loop* L) {
         sel_engine_hw_step(e, so->rate * SHELL_TURN_MS / 1000u); /* handed over: the script's time reaches the HW song like a pulled one */
     }
     pump_turn(e, clockless, sink, ctx);
+#ifndef __EMSCRIPTEN__
+    if (g_jam_host.engine != e) {
+        sel_jam_host_init(&g_jam_host, e);
+    }
+    sel_jam_host_turn(&g_jam_host);
+#endif
     sel_int_session_poll(isess);
 #ifndef SEL_NO_CONTROL_SOCKET
     if (ctl_fd >= 0) {
@@ -1473,6 +1483,9 @@ int main(int argc, char** argv)
     }
 #endif
     sel_int_session_close(isess);
+#ifndef __EMSCRIPTEN__
+    sel_jam_host_close(&g_jam_host);
+#endif
     for (u = 0; u < g_ui_count; u++) {
         g_uis[u].close(g_uis[u].state);
     }

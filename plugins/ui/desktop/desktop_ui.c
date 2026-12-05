@@ -10,6 +10,10 @@
 #include <selecta/plugin.h>
 #include <selecta/registry.h>
 #include <selecta/engine.h>
+#include "jam.h" /* I1544d: jam session, guests, "Added by" */
+#ifndef SEL_DESKTOP_NO_QR
+#include "qrcodegen.h" /* I1544d: join QR, third_party/qrcodegen (MIT) */
+#endif
 #include <selecta/library_item.h>
 #include <selecta/format_label.h>
 #include <selecta/platform.h>
@@ -926,6 +930,7 @@ static sel_gui_rect sync_card_rect(desk* d);
 static sel_gui_rect sync_bar_rect(desk* d);
 static int desk_toast_tick(desk* d);
 static int overlay_refresh(desk* d);
+static void jam_panel_open(desk* d);
 
 enum { ANIM_KEY_SLIDE = 12, ANIM_KEY_VIEW = 1, ANIM_KEY_TIP = 3, ANIM_KEY_FLOW = 4, ANIM_KEY_TOAST = 5, ANIM_KEY_NAV_FADE = 6, ANIM_KEY_NAV_SCROLL = 7, ANIM_KEY_NAV_SCALE = 8 /* +1 per direction */, ANIM_KEY_SIDE = 10 /* I668: sidebar width */ };
 enum { HR_NONE, HR_SIDEBAR, HR_MAIN, HR_DETAIL, HR_PLAYER };
@@ -6007,11 +6012,23 @@ static void draw_queue(desk* d) {
         if (divider) { /* a group header: its name in the muted bold face, nothing to play next */
             draw_text(d, rect_of(r.x, r.y, nx.x - r.x, r.h), st->queue_text + st->queue[i].path_offset, 1, 13, muted);
         } else {
+            int32_t by_w = 0;
             queue_title_show(d, st, i, buf, sizeof buf);
             if (playing) {
                 sel_gui_icon_draw(d->canvas, &d->icons, SEL_GUI_ICON_PLAY, rect_of(r.x, r.y + (r.h - ic) / 2, ic, ic), ic, accent);
             }
-            draw_text(d, rect_of(r.x + ic + lpx(d, 12), r.y, nx.x - r.x - ic - lpx(d, 12), r.h), buf, playing, 14, qink);
+            { /* I1544d: a guest's song says who added it */
+                const sel_jam* jam = sel_engine_jam(d->engine);
+                uint32_t gid = jam->active ? sel_jam_added_by(jam, st->queue[i].id) : 0u;
+                const sel_jam_guest* g = gid != 0u ? sel_jam_guest_find(jam, gid) : NULL;
+                if (g != NULL) {
+                    char by[SEL_JAM_NAME_MAX + 16];
+                    snprintf(by, sizeof by, "Added by %s", g->name);
+                    by_w = sel_gui_text_width(desk_font(d, 0, 12), by, strlen(by)) + lpx(d, 12);
+                    draw_text(d, rect_of(nx.x - by_w, r.y, by_w - lpx(d, 12), r.h), by, 0, 12, muted);
+                }
+            }
+            draw_text(d, rect_of(r.x + ic + lpx(d, 12), r.y, nx.x - r.x - ic - lpx(d, 12) - by_w, r.h), buf, playing, 14, qink);
             hover_reg(d, nx); /* I1015 */
             draw_text(d, nx, "Play Next", 1, 12, row_ink(d, nx, muted));
         }
@@ -18323,6 +18340,9 @@ static int desk_send(desk* d, const char* line) {
         tv_mode_set(d, line + 17);
         d->tv_sent++;
     }
+    if (strcmp(line, "JAM_START") == 0) { /* I1544d: Start Jam opens the Jam panel; the URL lands a turn later */
+        jam_panel_open(d);
+    }
     return 1;
 }
 
@@ -18398,7 +18418,7 @@ static void desk_bind_actions(desk* d) {
 
 /* Overlays (DUI-P4-13): the command palette, the shortcut help and the command line share the text UI's models
  * (txt_palette, txt_cmdline), so the ranking, the completion and the key names exist once. Toasts report a pick. */
-enum { OV_NONE, OV_PALETTE, OV_HELP, OV_CMDLINE };
+enum { OV_NONE, OV_PALETTE, OV_HELP, OV_CMDLINE, OV_JAM };
 enum { OV_W = 560, OV_ROW_H = 28, OV_ROWS = 10, OV_HEAD_H = 40, OV_TOP = 72, TOAST_MS = 2500, TOAST_SLIDE = 12, TOAST_MAX_LINES = 4, CMD_BAR_H = 36 };
 
 static sel_gui_rect overlay_box(const desk* d) {
@@ -18568,10 +18588,121 @@ static void desk_open_follow(desk* d) {
     }
 }
 
+/* ---- I1544d: the Jam panel (design 2026-12-05-i1543-jam-party sections 3, 4, 8): join QR, URL, code, guests with Kick,
+ * End Jam. It only reads the engine's jam state; Kick and End Jam are command lines. ---- */
+enum { JAM_QR_PX = 220, JAM_URL_H = 36, JAM_GUESTS_HEAD_H = 28, JAM_GUESTS_SHOWN = 6, JAM_FOOT_H = 64, JAM_KICK_W = 64, JAM_END_W = 140 };
+
+static sel_gui_rect jam_box(const desk* d) {
+    sel_gui_rect b = overlay_box(d);
+    b.h = lpx(d, OV_HEAD_H + JAM_QR_PX + JAM_URL_H + JAM_GUESTS_HEAD_H + OV_ROW_H * JAM_GUESTS_SHOWN + JAM_FOOT_H);
+    return b;
+}
+
+static sel_gui_rect jam_guest_row(const desk* d, uint32_t i) {
+    sel_gui_rect b = jam_box(d);
+    int32_t y = b.y + lpx(d, OV_HEAD_H + JAM_QR_PX + JAM_URL_H + JAM_GUESTS_HEAD_H + OV_ROW_H * (int32_t)i);
+    return rect_of(b.x + lpx(d, 16), y, b.w - lpx(d, 32), lpx(d, OV_ROW_H));
+}
+
+static sel_gui_rect jam_kick_rect(const desk* d, uint32_t i) {
+    sel_gui_rect r = jam_guest_row(d, i);
+    return rect_of(r.x + r.w - lpx(d, JAM_KICK_W), r.y, lpx(d, JAM_KICK_W), r.h);
+}
+
+static sel_gui_rect jam_end_rect(const desk* d) {
+    sel_gui_rect b = jam_box(d);
+    return rect_of(b.x + (b.w - lpx(d, JAM_END_W)) / 2, b.y + b.h - lpx(d, 52), lpx(d, JAM_END_W), lpx(d, 36));
+}
+
+static void jam_panel_open(desk* d) {
+    d->overlay = OV_JAM;
+    overlay_refresh(d);
+}
+
+static uint32_t jam_luma(uint32_t argb) {
+    return ((argb >> 16) & 0xffu) * 3u + ((argb >> 8) & 0xffu) * 6u + (argb & 0xffu);
+}
+
+static void jam_panel_draw(desk* d) {
+    const sel_jam* jam = sel_engine_jam(d->engine);
+    const char* url = sel_engine_jam_url(d->engine);
+    uint32_t tx = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), mu = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    uint32_t raised = ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_RAISED]);
+    int32_t rad = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]);
+    int32_t rads = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS_SMALL]);
+    sel_gui_rect b = jam_box(d), r, qa;
+    char line[96];
+    uint32_t i;
+
+    sel_gui_round_rect(d->canvas, b, rad, raised);
+    draw_text(d, rect_of(b.x + lpx(d, 16), b.y, b.w / 2, lpx(d, OV_HEAD_H)), "Jam", 1, 17, tx);
+    if (jam->active) {
+        snprintf(line, sizeof line, "Code %s", jam->code);
+        r = rect_of(b.x + b.w / 2, b.y, b.w / 2 - lpx(d, 16), lpx(d, OV_HEAD_H));
+        r.x = r.x + r.w - sel_gui_text_width(desk_font(d, 1, 15), line, strlen(line));
+        draw_text(d, r, line, 1, 15, tx);
+    }
+    sel_gui_fill_rect(d->canvas, rect_of(b.x, b.y + lpx(d, OV_HEAD_H) - 1, b.w, 1), ARGB(d->theme.token[SEL_GUI_TOKEN_DIVIDER]));
+    qa = rect_of(b.x + (b.w - lpx(d, JAM_QR_PX)) / 2, b.y + lpx(d, OV_HEAD_H + 8), lpx(d, JAM_QR_PX), lpx(d, JAM_QR_PX - 16));
+    if (!jam->active) {
+        draw_text(d, rect_of(b.x + lpx(d, 16), qa.y, b.w - lpx(d, 32), lpx(d, OV_ROW_H)), "The jam has ended", 0, 13, mu);
+        return;
+    }
+#ifndef SEL_DESKTOP_NO_QR
+    if (url[0] != '\0') {
+        static uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
+        if (qrcodegen_encodeText(url, tmp, qr, qrcodegen_Ecc_MEDIUM, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX, qrcodegen_Mask_AUTO,
+                                 true)) {
+            /* Scanners want dark modules on a light tile: the lighter of the text and surface tokens is the tile. */
+            uint32_t light = jam_luma(tx) > jam_luma(raised) ? tx : raised, dark = light == tx ? raised : tx;
+            int n = qrcodegen_getSize(qr), x, y;
+            int32_t m = qa.h / (n + 8), side = m * (n + 8), ox = qa.x + (qa.w - side) / 2, oy = qa.y + (qa.h - side) / 2;
+            if (m > 0) {
+                sel_gui_round_rect(d->canvas, rect_of(ox, oy, side, side), rads, light);
+                for (y = 0; y < n; y++) {
+                    for (x = 0; x < n; x++) {
+                        if (qrcodegen_getModule(qr, x, y)) {
+                            sel_gui_fill_rect(d->canvas, rect_of(ox + (x + 4) * m, oy + (y + 4) * m, m, m), dark);
+                        }
+                    }
+                }
+            }
+        }
+    }
+#endif
+    r = rect_of(b.x + lpx(d, 16), qa.y + qa.h + lpx(d, 8), b.w - lpx(d, 32), lpx(d, JAM_URL_H - 8));
+    draw_text(d, r, url[0] != '\0' ? url : "No network address", 0, 13, url[0] != '\0' ? tx : mu);
+    r = jam_guest_row(d, 0);
+    r.y -= lpx(d, JAM_GUESTS_HEAD_H);
+    r.h = lpx(d, JAM_GUESTS_HEAD_H);
+    if (jam->guest_count == 1u) {
+        snprintf(line, sizeof line, "1 guest");
+    } else {
+        snprintf(line, sizeof line, "%u guests", (unsigned)jam->guest_count);
+    }
+    draw_text(d, r, line, 1, 13, mu);
+    for (i = 0u; i < jam->guest_count && i < (uint32_t)JAM_GUESTS_SHOWN; i++) {
+        sel_gui_rect k = jam_kick_rect(d, i);
+        r = jam_guest_row(d, i);
+        draw_text(d, rect_of(r.x, r.y, r.w - k.w - lpx(d, 8), r.h), jam->guests[i].name, 0, 14, tx);
+        hover_reg(d, k);
+        draw_text(d, k, "Kick", 1, 12, row_ink(d, k, mu));
+    }
+    r = jam_end_rect(d);
+    hover_reg(d, r);
+    sel_gui_round_rect(d->canvas, r, rads, ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]));
+    draw_text(d, rect_of(r.x + (r.w - sel_gui_text_width(desk_font(d, 1, 14), "End Jam", 7)) / 2, r.y, r.w, r.h), "End Jam", 1, 14,
+              ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]));
+}
+
 static void desk_draw_overlay(desk* d) {
     uint32_t tx = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), mu = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
     int32_t rad = lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_RADIUS]);
     sel_gui_rect b;
+    if (d->overlay == OV_JAM) {
+        jam_panel_draw(d);
+        return;
+    }
     if (d->overlay == OV_PALETTE || d->overlay == OV_HELP) {
         uint32_t i, first = overlay_first(d);
         sel_gui_rect hd;
@@ -18741,6 +18872,12 @@ static void palette_pick(desk* d) {
 
 /* A key while an overlay is open: it owns the keyboard. */
 static int overlay_key(desk* d, const sel_gui_input* ev) {
+    if (d->overlay == OV_JAM) { /* I1544d: Escape closes the Jam panel; the jam keeps running */
+        if (ev->code == 27u) {
+            overlay_close(d);
+        }
+        return 1;
+    }
     if (d->overlay == OV_CMDLINE) {
         txt_cmd_result r = txt_cmdline_key(&d->cmd, ev->code, ev->mods);
         if (r == TXT_CMD_SUBMIT) {
@@ -18781,7 +18918,34 @@ static int overlay_key(desk* d, const sel_gui_input* ev) {
 }
 
 /* A click while an overlay is open: a palette row picks, anything else closes. */
+/* I1544d: Kick a guest, End Jam, or a click outside closes the panel (the jam keeps running). */
+static int jam_panel_click(desk* d, const sel_gui_input* ev) {
+    const sel_jam* jam = sel_engine_jam(d->engine);
+    char line[32];
+    uint32_t i;
+    for (i = 0u; jam->active && i < jam->guest_count && i < (uint32_t)JAM_GUESTS_SHOWN; i++) {
+        if (in_rect(jam_kick_rect(d, i), ev->x, ev->y)) {
+            snprintf(line, sizeof line, "JAM_KICK %u", (unsigned)jam->guests[i].id);
+            desk_send(d, line);
+            overlay_refresh(d);
+            return 1;
+        }
+    }
+    if (jam->active && in_rect(jam_end_rect(d), ev->x, ev->y)) {
+        desk_send(d, "JAM_END");
+        overlay_close(d);
+        return 1;
+    }
+    if (!in_rect(jam_box(d), ev->x, ev->y)) {
+        overlay_close(d);
+    }
+    return 1;
+}
+
 static int overlay_click(desk* d, const sel_gui_input* ev) {
+    if (d->overlay == OV_JAM) {
+        return jam_panel_click(d, ev);
+    }
     if (d->overlay == OV_PALETTE) {
         uint32_t i, first = overlay_first(d);
         for (i = 0; i < (uint32_t)OV_ROWS && first + i < d->pal.count; i++) {

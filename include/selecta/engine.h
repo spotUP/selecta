@@ -901,6 +901,17 @@ int sel_engine_in_batch(const sel_engine* e);
 struct sel_queue* sel_engine_jam_queue(sel_engine* e, uint32_t* from);
 /* After a guest add or a host kick changed the queue: QUEUE_CHANGED, like every other queue edit. */
 void sel_engine_jam_changed(sel_engine* e);
+/* I1544d: the engine-owned jam session (JAM_START/JAM_END/JAM_KICK change it). NULL never; read jam->active. */
+struct sel_jam* sel_engine_jam(sel_engine* e);
+/* Join URL the shell glue set while the guest server listens; "" when none (no session, no LAN address, port busy). */
+const char* sel_engine_jam_url(const sel_engine* e);
+void sel_engine_jam_set_url(sel_engine* e, const char* url);
+/* 1 when jam guests may search and add from source `source_id`: a remote source with a search hook that is enabled and
+ * configured; never local files. */
+int sel_engine_jam_allowed(sel_engine* e, const char* source_id);
+/* Runs that source's search into `sink` on the calling thread (blocking). Hits delivered, or -1 when not allowed. */
+struct sel_search_sink;
+int sel_engine_jam_search(sel_engine* e, const char* source_id, const char* query, struct sel_search_sink* sink);
 
 SEL_EXTERN_C_END
 

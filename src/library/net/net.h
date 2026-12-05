@@ -60,6 +60,9 @@ int sel_net_accept(int lh, unsigned timeout_ms);
 /* Local address of a socket as dotted text; for a connected socket the interface its route uses (the address a peer on
  * the LAN reaches this machine on). 0 on success. */
 int sel_net_local_ip(int h, char* out, size_t cap);
+/* The machine's own LAN IPv4 address as dotted text (no socket needed): the first up, non-loopback IPv4 interface,
+ * en* preferred (I1544d join URL). 0, or SEL_NET_E_IO when there is none. */
+int sel_net_lan_ip(char* out, size_t cap);
 /* Cancel generation of the calling thread: every connect, send and recv wait on this thread ends within ~50 ms (the
  * call fails with a negative code) once *gen differs from start, the value it had when the fetch began. A cancel is a
  * generation increment, so one that lands at any moment is seen; nothing is ever cleared. NULL clears the
