@@ -569,9 +569,12 @@ static const char* drill_sql(uint32_t level) {
         return "SELECT album,COUNT(*),SUM(size),'','' FROM songs WHERE source=?1 AND album<>'' GROUP BY album ORDER BY album LIMIT ?5 OFFSET ?4";
     case SEL_DRILL_ALBUM_SONGS:
         return DRILL_SONG " WHERE s.source=?1 AND s.album<>'' AND s.album=?2 ORDER BY s.artist, s.name COLLATE NOCASE, s.id LIMIT ?5 OFFSET ?4";
-    case SEL_DRILL_LETTERS: /* songs per letter by index range counts (54 range seeks); a GROUP BY over every artist took 0.5 s on 516k */
+    case SEL_DRILL_LETTERS: /* songs per letter by index range counts (54 range seeks); a GROUP BY over every artist took 0.5 s on 516k.
+                             * I1521a-PERF: "#" is three range seeks (an OR of ranges read every song of the source), and n is
+                             * MATERIALIZED: inlined, each count ran twice (WHERE songs>0 and the output). 16.4k -> 5.7k pages on modland. */
         return "WITH RECURSIVE l(c) AS (SELECT 65 UNION ALL SELECT c+1 FROM l WHERE c<90),"
-               " n(name,songs) AS (SELECT '#',(SELECT COUNT(*) FROM songs WHERE source=?1 AND artist<>'' AND (artist<'A' OR (artist>='[' AND artist<'a') OR artist>='{'))"
+               " n(name,songs) AS MATERIALIZED (SELECT '#',(SELECT COUNT(*) FROM songs WHERE source=?1 AND artist>'' AND artist<'A')"
+               "+(SELECT COUNT(*) FROM songs WHERE source=?1 AND artist>='[' AND artist<'a')+(SELECT COUNT(*) FROM songs WHERE source=?1 AND artist>='{')"
                " UNION ALL SELECT char(c),(SELECT COUNT(*) FROM songs WHERE source=?1 AND artist>=char(c) AND artist<char(c+1))"
                "+(SELECT COUNT(*) FROM songs WHERE source=?1 AND artist>=char(c+32) AND artist<char(c+33)) FROM l)"
                " SELECT name,songs,NULL,'','' FROM n WHERE songs>0 LIMIT ?5 OFFSET ?4";
