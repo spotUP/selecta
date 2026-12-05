@@ -62,8 +62,8 @@ if(NOT "${ent}" MATCHES "tilecur 1\n" OR NOT "${ent}" MATCHES "song=[^\n]*apple.
 endif()
 
 td_run(f "click ${vflow}\nwait 100\n")
-if(NOT "${f}" MATCHES "flow cover (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) area")
-  message(FATAL_ERROR "no flow cover line in Cover Flow:\n${f}")
+if(NOT "${f}" MATCHES "qviews view=2 tiles=4\n" OR NOT "${f}" MATCHES "flow cover (-?[0-9]+) (-?[0-9]+) ([1-9][0-9]*) ([1-9][0-9]*) area")
+  message(FATAL_ERROR "the Cover Flow chooser segment must show the 4 songs as a flow with a drawn front cover:\n${f}")
 endif()
 math(EXPR fx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR fy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")

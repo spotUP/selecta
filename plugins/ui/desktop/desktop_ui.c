@@ -5856,6 +5856,9 @@ static sel_gui_rect queue_style_rect(desk* d, sel_gui_rect mn, uint32_t i) {
     sel_gui_rect b = queue_btn_rect(d, mn, 0u);
     int32_t left, right;
     queue_tool_span(d, mn, &left, &right);
+    if (queue_tools_up(d, mn) && nav_arrows_shown(d, mn)) { /* I1541b: the history arrows share the title row: end left of them (I554), */
+        right = nav_arrow_rect(d, mn, 0).x - lpx(d, 8);     /* or the Cover Flow segment lies under Back and a click on it walks back */
+    }
     return page_style_rect(d, right, right, queue_tools_up(d, mn) ? queue_title_ctl_y(d, mn) : b.y, b.h, i);
 }
 
