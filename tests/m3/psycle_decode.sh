@@ -35,10 +35,12 @@ s2=$(fetch "$M/acidate.psy" 4ac811a8ea0392b9dfc85a3e9677aed86efbc33739649a9efa14
 check "$s1" 85
 check "$s2" 54
 # PSY-AMIGA-ORDERROW: RP_POSITION follows the song; 3 s into acidate.psy the order/row is no longer 0/0.
-printf 'OPEN %s\n@render 44100\n@render 44100\n@render 44100\n@position\n' "$s2" > fd_psy_pos.sel
+# OPEN alone leaves the transport stopped (tests/m1/position.expected: position_ms=0 after @render); PLAY starts it.
+printf 'OPEN %s\nPLAY\n@render 44100\n@render 44100\n@render 44100\n@position\n' "$s2" > fd_psy_pos.sel
 pos=$("$cli" script fd_psy_pos.sel 2>/dev/null | grep '^SNAPSHOT' | tail -1)
 rm -f fd_psy_pos.sel
 case "$pos" in
+  *"position_ms=0 "*) fail "acidate.psy: the song did not play (no time passed), not a position bug: '$pos'" ;;
   *" order=0 row=0 "*|"") fail "acidate.psy: no song position after 3 s: '$pos'" ;;
 esac
 echo "position $pos"
