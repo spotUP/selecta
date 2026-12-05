@@ -924,6 +924,7 @@ void sel_engine_jam_follow_open(sel_engine* e, const char* key);
 void sel_engine_jam_follow_seek(sel_engine* e, uint32_t pos_ms);
 void sel_engine_jam_follow_subsong(sel_engine* e, uint32_t sub);
 void sel_engine_jam_follow_stop(sel_engine* e);
+void sel_engine_jam_follow_pause(sel_engine* e, int on); /* I1543c: the host paused (1) or resumed (0) */
 int sel_engine_jam_queue_replace(sel_engine* e, const char* paths, uint32_t n);
 /* 1 when jam guests may search and add from source `source_id`: a remote source with a search hook that is enabled and
  * configured; never local files. */

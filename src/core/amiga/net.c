@@ -120,7 +120,8 @@ static void format_ip4(unsigned long ip, char* out, size_t cap) {
     snprintf(out, cap, "%lu.%lu.%lu.%lu", (ip >> 24) & 255u, (ip >> 16) & 255u, (ip >> 8) & 255u, ip & 255u);
 }
 
-int sel_net_open(const char* host, unsigned port, unsigned connect_ms) {
+/* nowait: keep the socket while its connect is still in flight (sel_net_open_nowait). */
+static int open_impl(const char* host, unsigned port, unsigned connect_ms, int nowait) {
     char addr[256];
     const char* target = host;
     unsigned tport = port;
@@ -172,6 +173,10 @@ int sel_net_open(const char* host, unsigned port, unsigned connect_ms) {
             CloseSocket(s);
             return SEL_NET_E_CONNECT;
         }
+        if (nowait) {
+            g_sock[slot] = s;
+            return slot;
+        }
         w = wait_sock(s, 1, connect_ms);
         if (w <= 0) {
             CloseSocket(s);
@@ -189,6 +194,30 @@ int sel_net_open(const char* host, unsigned port, unsigned connect_ms) {
     g_sock[slot] = s;
     g_stats.connects++;
     return slot;
+}
+
+int sel_net_open(const char* host, unsigned port, unsigned connect_ms) {
+    return open_impl(host, port, connect_ms, 0);
+}
+
+int sel_net_open_nowait(const char* host, unsigned port) {
+    return open_impl(host, port, 0u, 1);
+}
+
+int sel_net_connected(int h) {
+    long w, soerr = 0;
+    socklen_t sl = sizeof soerr;
+    if (h < 0 || h >= SEL_NET_MAX_CONN || g_sock[h] < 0) {
+        return SEL_NET_E_IO;
+    }
+    w = wait_sock(g_sock[h], 1, 0u);
+    if (w == 0) {
+        return 0;
+    }
+    if (w < 0 || getsockopt(g_sock[h], SOL_SOCKET, SO_ERROR, (char*)&soerr, &sl) != 0 || soerr != 0) {
+        return SEL_NET_E_CONNECT;
+    }
+    return 1;
 }
 
 int sel_net_send(int h, const void* data, size_t len, unsigned timeout_ms) {

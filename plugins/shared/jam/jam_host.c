@@ -228,13 +228,14 @@ const sel_jam_http_ops* sel_jam_host_ops(void) {
 /* --- I1543b Synced Jam: the sync rule bound to the engine (ctx = sel_engine) --- */
 /* The playing song's key: the slot holds what OPEN got (a queue path or a key), so it goes through the canonical key. */
 static int f_now(void* ctx, char* key, size_t cap, uint32_t* sub, uint32_t* pos_ms) {
-    const sel_song_state* song = &sel_engine_state((sel_engine*)ctx)->song;
+    const sel_state* st = sel_engine_state((sel_engine*)ctx);
+    const sel_song_state* song = &st->song;
     if (song->path == NULL || !sel_song_key_of(song->path, key, cap)) {
         return 0;
     }
     *sub = song->subsong;
     *pos_ms = song->position_ms;
-    return 1;
+    return st->play == SEL_PAUSED ? 2 : 1;
 }
 
 /* Followers play only what they can reach themselves: a key of a remote source. local: files and unknown sources are
@@ -265,7 +266,11 @@ static void f_mirror(void* ctx, const char* paths, uint32_t n) {
     (void)sel_engine_jam_queue_replace((sel_engine*)ctx, paths, n);
 }
 
-static const sel_jam_ops k_follow_ops = {f_now, f_open, f_seek, f_stop, f_mirror};
+static void f_pause(void* ctx, int on) {
+    sel_engine_jam_follow_pause((sel_engine*)ctx, on);
+}
+
+static const sel_jam_ops k_follow_ops = {f_now, f_open, f_seek, f_stop, f_mirror, f_pause};
 
 const sel_jam_ops* sel_jam_host_follow_ops(void) {
     return &k_follow_ops;
@@ -318,6 +323,7 @@ static void follow_turn(sel_jam_host* h) {
         follow_end(h, SEL_JAM_FOLLOW_OFF);
         if (link[0] != '\0') {
             own_queue_save(h);
+            /* starts the connect only; the join steps run in the turns below, so the engine never waits on the host */
             if (sel_jam_follow_join(&h->follower, link, &k_follow_ops, h->engine) != 0) {
                 own_queue_restore(h);
                 sel_engine_jam_follow_set_state(h->engine, SEL_JAM_FOLLOW_FAILED, "");
@@ -330,8 +336,11 @@ static void follow_turn(sel_jam_host* h) {
         return;
     }
     if (sel_jam_follow_turn(&h->follower) != 0) {
-        follow_end(h, SEL_JAM_FOLLOW_FAILED); /* the host went away: own queue back */
+        follow_end(h, SEL_JAM_FOLLOW_FAILED); /* the join failed or the host went away: own queue back */
         return;
+    }
+    if (h->follower.step != SEL_JAM_STEP_FOLLOW) {
+        return; /* still joining: the state stays as it was until the host answers */
     }
     sel_engine_jam_follow_set_state(h->engine, h->follower.unavailable ? SEL_JAM_FOLLOW_UNAVAILABLE : SEL_JAM_FOLLOW_ON,
                                     h->follower.host);

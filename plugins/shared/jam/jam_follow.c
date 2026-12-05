@@ -7,40 +7,46 @@
 
 #include "net/net.h"
 
-#define STEP_MS 3000u /* each join step and each blocking re-snapshot gives up after this */
+#define STEP_MS 3000u /* each join step and each re-snapshot page gives up after this */
+
+/* Join steps (f->step). SEL_JAM_STEP_FOLLOW (0) is joined; ST_SNAP also runs after a host queue change. */
+enum { ST_CONNECT = 1, ST_AUTH, ST_PING, ST_JAM, ST_SNAP };
 
 /* --- host --- */
-void sel_jam_now_line(char* out, size_t cap, const char* key, uint32_t sub, uint32_t pos_ms, unsigned long at) {
-    snprintf(out, cap, "jam now key=%s sub=%lu pos_ms=%lu at=%lu", key, (unsigned long)sub, (unsigned long)pos_ms, at);
+void sel_jam_now_line(char* out, size_t cap, const char* key, uint32_t sub, uint32_t pos_ms, unsigned long at, int paused) {
+    snprintf(out, cap, "jam now key=%s sub=%lu pos_ms=%lu at=%lu paused=%d", key, (unsigned long)sub,
+             (unsigned long)pos_ms, at, paused ? 1 : 0);
 }
 
 void sel_jam_pusher_tick(sel_jam_pusher* p, sel_remote* s, const sel_jam_ops* ops, void* ctx) {
     char key[SEL_JAM_KEY_MAX], line[SEL_REMOTE_LINE_MAX];
     uint32_t sub = 0, pos = 0, expect;
     unsigned long now = sel_net_now_ms();
-    int due;
+    int due, st, paused;
 
     key[0] = '\0';
-    if (!ops->now(ctx, key, sizeof key, &sub, &pos)) {
+    st = ops->now(ctx, key, sizeof key, &sub, &pos);
+    if (!st) {
         key[0] = '\0';
         sub = pos = 0;
     }
-    expect = p->pos + (uint32_t)(now - p->at);
-    due = s->joined || !p->have || strcmp(key, p->key) != 0 || sub != p->sub || now - p->beat >= SEL_JAM_BEAT_MS ||
+    paused = st == 2;
+    expect = p->paused ? p->pos : p->pos + (uint32_t)(now - p->at); /* a paused position stands still: no jump */
+    due = s->joined || !p->have || strcmp(key, p->key) != 0 || sub != p->sub || paused != p->paused ||
+          now - p->beat >= SEL_JAM_BEAT_MS ||
           (key[0] != '\0' && (pos > expect ? pos - expect : expect - pos) > SEL_JAM_JUMP_MS);
-    /* shortcut: a paused host reads as a jump every second, so followers re-anchor each second and keep playing; add a
-     * paused field to the line when the engine exposes pause in sel_song_state. */
     strcpy(p->key, key);
     p->sub = sub;
     p->pos = pos;
     p->at = now;
+    p->paused = paused;
     p->have = 1;
     if (!due) {
         return;
     }
     s->joined = 0;
     p->beat = now;
-    sel_jam_now_line(line, sizeof line, key, sub, pos, now);
+    sel_jam_now_line(line, sizeof line, key, sub, pos, now, paused);
     sel_remote_push(s, line);
 }
 
@@ -50,7 +56,11 @@ static unsigned long local_ms(void) {
 }
 
 uint32_t sel_jam_follow_expected(const sel_jam_follower* f) {
-    long e = (long)f->pos + ((long)local_ms() + f->offset - (long)f->at);
+    long e;
+    if (f->paused) {
+        return f->pos;
+    }
+    e = (long)f->pos + ((long)local_ms() + f->offset - (long)f->at);
     return e > 0 ? (uint32_t)e : 0u;
 }
 
@@ -114,8 +124,9 @@ static int read_line(sel_jam_follower* f, unsigned timeout_ms) {
     }
 }
 
+/* Never waits: a few bytes always fit the socket buffer; a full one means the host stopped reading (the step fails). */
 static int say(sel_jam_follower* f, const char* text) {
-    return sel_net_send(f->h, text, strlen(text), STEP_MS) < 0 ? -1 : 0;
+    return sel_net_send(f->h, text, strlen(text), 0u) < 0 ? -1 : 0;
 }
 
 /* `jam now key=<k> sub=<n> pos_ms=<p> at=<t>`. The key may hold spaces, so the fields are read from the last " sub=". */
@@ -124,6 +135,7 @@ static void on_now(sel_jam_follower* f, const char* line) {
     const char* tail = NULL;
     const char* p;
     unsigned long sub, pos, at;
+    int paused = 0, was = f->paused, fields;
     size_t n;
 
     if (key == NULL) {
@@ -133,17 +145,23 @@ static void on_now(sel_jam_follower* f, const char* line) {
     for (p = key; (p = strstr(p, " sub=")) != NULL; p++) {
         tail = p;
     }
-    if (tail == NULL || sscanf(tail, " sub=%lu pos_ms=%lu at=%lu", &sub, &pos, &at) != 3) {
+    fields = tail == NULL ? 0 : sscanf(tail, " sub=%lu pos_ms=%lu at=%lu paused=%d", &sub, &pos, &at, &paused);
+    if (fields < 3) {
         return;
     }
+    paused = fields == 4 && paused != 0;
     n = (size_t)(tail - key);
     if (n >= sizeof f->key) {
         return;
     }
     f->pos = (uint32_t)pos;
     f->at = at;
+    f->paused = paused;
     f->have = 1;
     if (n == strlen(f->key) && strncmp(key, f->key, n) == 0 && (uint32_t)sub == f->sub) {
+        if (paused != was && f->key[0] != '\0' && !f->unavailable) {
+            f->ops->pause(f->ctx, paused); /* the drift check re-aligns after a resume */
+        }
         return; /* same song: only the anchor moves; the drift check decides about a seek */
     }
     memcpy(f->key, key, n);
@@ -157,6 +175,9 @@ static void on_now(sel_jam_follower* f, const char* line) {
         f->ops->stop(f->ctx);
     } else {
         f->ops->seek(f->ctx, sel_jam_follow_expected(f));
+        if (paused) {
+            f->ops->pause(f->ctx, 1);
+        }
     }
     f->next_check = local_ms() + 1000u; /* let the open settle before the first drift check */
 }
@@ -178,29 +199,33 @@ static int on_async(sel_jam_follower* f) {
 
 typedef void (*row_fn)(sel_jam_follower* f, const char* row);
 
-/* Sends `cmd`, hands each reply row to `row` and returns 0 on OK, -1 on ERR, a timeout or a closed connection. Pushes
- * that arrive in between are handled on the way. Never called while IDLE is parked (that would end it with a bare OK). */
-static int request(sel_jam_follower* f, const char* cmd, row_fn row) {
-    if (say(f, cmd) != 0 || say(f, "\n") != 0) {
-        return -1;
-    }
-    for (;;) {
-        if (read_line(f, STEP_MS) != 1) {
-            return -1;
-        }
+/* Sends `cmd`; reply() collects its answer over the next turns. 0 sent, -1 failed. */
+static int ask(sel_jam_follower* f, const char* cmd, row_fn row) {
+    f->row = row;
+    f->deadline = local_ms() + STEP_MS;
+    return say(f, cmd) != 0 || say(f, "\n") != 0 ? -1 : 0;
+}
+
+/* Reads what has arrived of the reply in flight without waiting: 1 OK, 0 not yet, -1 on ERR, past the step deadline or
+ * a closed connection. Rows go to f->row, pushes are handled on the way. Never used while IDLE is parked (that would
+ * end it with a bare OK). */
+static int reply(sel_jam_follower* f) {
+    int r;
+    while ((r = read_line(f, 0u)) > 0) {
         if (on_async(f)) {
             continue;
         }
         if (strcmp(f->line, "OK") == 0) {
-            return 0;
+            return 1;
         }
         if (strncmp(f->line, "ERR", 3) == 0) {
             return -1;
         }
-        if (row != NULL) {
-            row(f, f->line);
+        if (f->row != NULL) {
+            f->row(f, f->line);
         }
     }
+    return r < 0 || local_ms() >= f->deadline ? -1 : 0;
 }
 
 static void pong_row(sel_jam_follower* f, const char* row) {
@@ -235,22 +260,86 @@ static void snap_row(sel_jam_follower* f, const char* row) {
     f->snap_n++;
 }
 
-static int snapshot(sel_jam_follower* f) {
+static int snap_page(sel_jam_follower* f) {
     char cmd[48];
-    uint32_t from = 0;
+    f->snap_rows = 0;
+    sprintf(cmd, "SNAPSHOT_QUEUE %lu %u", (unsigned long)f->snap_from, SEL_JAM_SNAP_PAGE);
+    return ask(f, cmd, snap_row);
+}
 
+static int snap_start(sel_jam_follower* f) {
     f->snap_len = 0;
     f->snap_n = 0;
-    do {
-        f->snap_rows = 0;
-        sprintf(cmd, "SNAPSHOT_QUEUE %lu %u", (unsigned long)from, SEL_JAM_SNAP_PAGE);
-        if (request(f, cmd, snap_row) != 0) {
-            return -1;
+    f->snap_from = 0;
+    f->step = ST_SNAP;
+    return snap_page(f);
+}
+
+static int ping(sel_jam_follower* f) {
+    f->pong = 0;
+    f->ping_t0 = local_ms();
+    return ask(f, "PING", pong_row);
+}
+
+/* One join step (or re-snapshot page) without waiting: 0 pending or advanced, -1 failed or timed out. */
+static int join_step(sel_jam_follower* f) {
+    char cmd[SEL_REMOTE_TOKEN_MAX + 8u];
+    unsigned long t1;
+    int r;
+
+    switch (f->step) {
+    case ST_CONNECT:
+        r = sel_net_connected(f->h);
+        if (r <= 0) {
+            return r < 0 || local_ms() >= f->deadline ? -1 : 0;
         }
-        from += f->snap_rows;
-    } while (f->snap_rows == SEL_JAM_SNAP_PAGE);
-    f->ops->mirror(f->ctx, f->snap != NULL ? f->snap : "", f->snap_n);
-    return 0;
+        sprintf(cmd, "AUTH %s", f->token);
+        f->step = ST_AUTH;
+        return ask(f, cmd, NULL);
+    case ST_AUTH:
+        if ((r = reply(f)) <= 0) {
+            return r;
+        }
+        f->step = ST_PING;
+        f->pings = 0;
+        f->best = (unsigned long)-1;
+        return ping(f);
+    case ST_PING: /* NTP-style: keep the sample with the shortest round trip */
+        if ((r = reply(f)) <= 0) {
+            return r;
+        }
+        /* shortcut: the pong is read on the turn after it lands, so the round trip includes up to one turn; fine
+         * against the 1.5 s drift window, read it in a tighter loop if sync ever needs better than one turn. */
+        t1 = local_ms();
+        if (t1 - f->ping_t0 < f->best) {
+            f->best = t1 - f->ping_t0;
+            f->offset = (long)f->pong - (long)(f->ping_t0 + f->best / 2u);
+        }
+        if (++f->pings < 3) {
+            return ping(f);
+        }
+        f->step = ST_JAM;
+        return ask(f, "JAM_FOLLOW", NULL);
+    case ST_JAM:
+        if ((r = reply(f)) <= 0) {
+            return r;
+        }
+        f->ops->stop(f->ctx); /* the own song never plays on under the host's queue; `jam now` starts the right one */
+        return snap_start(f);
+    case ST_SNAP:
+        if ((r = reply(f)) <= 0) {
+            return r;
+        }
+        f->snap_from += f->snap_rows;
+        if (f->snap_rows == SEL_JAM_SNAP_PAGE) {
+            return snap_page(f);
+        }
+        f->ops->mirror(f->ctx, f->snap != NULL ? f->snap : "", f->snap_n);
+        f->step = SEL_JAM_STEP_FOLLOW;
+        return 0;
+    default:
+        return 0;
+    }
 }
 
 static void follower_close(sel_jam_follower* f) {
@@ -264,53 +353,26 @@ static void follower_close(sel_jam_follower* f) {
 }
 
 int sel_jam_follow_join(sel_jam_follower* f, const char* link, const sel_jam_ops* ops, void* ctx) {
-    char ip[64], token[SEL_REMOTE_TOKEN_MAX + 1u], cmd[SEL_REMOTE_TOKEN_MAX + 8u];
+    char ip[64];
     const char* env = getenv("SELECTA_JAM_NO_RESEEK");
     unsigned port;
-    unsigned long t0, t1, best = (unsigned long)-1;
-    int i;
 
     memset(f, 0, sizeof *f);
     f->h = -1;
     f->ops = ops;
     f->ctx = ctx;
     f->no_reseek = env != NULL && env[0] == '1';
-    if (link == NULL || sel_jam_link_parse(link, ip, sizeof ip, &port, token, sizeof token) != 0) {
+    if (link == NULL || sel_jam_link_parse(link, ip, sizeof ip, &port, f->token, sizeof f->token) != 0) {
         return -1;
     }
     sprintf(f->host, "%.40s:%u", ip, port);
-    f->h = sel_net_open(ip, port, STEP_MS);
+    f->h = sel_net_open_nowait(ip, port); /* the link holds an address, so nothing resolves here */
     if (f->h < 0) {
         f->h = -1;
         return -1;
     }
-    sprintf(cmd, "AUTH %s", token);
-    if (request(f, cmd, NULL) != 0) {
-        follower_close(f);
-        return -1;
-    }
-    for (i = 0; i < 3; i++) { /* NTP-style: keep the sample with the shortest round trip */
-        f->pong = 0;
-        t0 = local_ms();
-        if (request(f, "PING", pong_row) != 0) {
-            follower_close(f);
-            return -1;
-        }
-        t1 = local_ms();
-        if (t1 - t0 < best) {
-            best = t1 - t0;
-            f->offset = (long)f->pong - (long)(t0 + (t1 - t0) / 2u);
-        }
-    }
-    if (request(f, "JAM_FOLLOW", NULL) != 0) {
-        follower_close(f);
-        return -1;
-    }
-    ops->stop(ctx); /* the own song never plays on under the host's queue; the host's `jam now` starts the right one */
-    if (snapshot(f) != 0) {
-        follower_close(f);
-        return -1;
-    }
+    f->step = ST_CONNECT;
+    f->deadline = local_ms() + STEP_MS;
     return 0;
 }
 
@@ -322,14 +384,31 @@ int sel_jam_follow_turn(sel_jam_follower* f) {
     if (f->h < 0) {
         return -1;
     }
+    if (f->step != SEL_JAM_STEP_FOLLOW) {
+        if (join_step(f) != 0) {
+            follower_close(f);
+            return -1;
+        }
+        if (f->step != SEL_JAM_STEP_FOLLOW) {
+            return 0;
+        }
+    }
     while ((r = read_line(f, 0u)) > 0) {
         if (!on_async(f) && f->idle && strcmp(f->line, "OK") == 0) {
             f->idle = 0;
         }
     }
-    if (r < 0 || (!f->idle && f->changed && snapshot(f) != 0)) {
+    if (r < 0) {
         follower_close(f);
         return -1;
+    }
+    if (!f->idle && f->changed) {
+        f->changed = 0;
+        if (snap_start(f) != 0) {
+            follower_close(f);
+            return -1;
+        }
+        return 0;
     }
     if (!f->idle) {
         f->changed = 0;

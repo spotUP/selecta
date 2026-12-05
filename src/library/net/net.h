@@ -44,6 +44,12 @@ typedef struct sel_net_stats {
 /* Connect to host:port with the guard and map applied. Returns a handle >= 0
  * or a negative SEL_NET_E_* code. connect_ms bounds the connect. */
 int sel_net_open(const char* host, unsigned port, unsigned connect_ms);
+/* Same, but returns at once with the connect still in flight (I1543c: the Jam follower joins from the engine thread,
+ * which never waits on the network). Poll sel_net_connected before send/recv. The host should be an address: a name
+ * still resolves synchronously. */
+int sel_net_open_nowait(const char* host, unsigned port);
+/* 1 connected, 0 still connecting, negative SEL_NET_E_* when the connect failed (close the handle). */
+int sel_net_connected(int h);
 /* Send all len bytes within timeout_ms. Returns 0 or a negative code. */
 int sel_net_send(int h, const void* data, size_t len, unsigned timeout_ms);
 /* Receive up to cap bytes. Returns the count (> 0), SEL_NET_E_TIMEOUT after

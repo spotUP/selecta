@@ -16074,6 +16074,9 @@ static void jam_follow_run(sel_engine* e, uint32_t id, const char* s, uint32_t u
     case SEL_CMD_STOP:
         cmd_STOP(e, &m);
         break;
+    case SEL_CMD_PAUSE_PLAYBACK:
+        cmd_PAUSE_PLAYBACK(e, &m);
+        break;
     default:
         break;
     }
@@ -16095,6 +16098,10 @@ void sel_engine_jam_follow_subsong(sel_engine* e, uint32_t sub) {
 
 void sel_engine_jam_follow_stop(sel_engine* e) {
     jam_follow_run(e, SEL_CMD_STOP, NULL, 0u, 0);
+}
+
+void sel_engine_jam_follow_pause(sel_engine* e, int on) {
+    jam_follow_run(e, SEL_CMD_PAUSE_PLAYBACK, on ? "on" : "off", 0u, 1);
 }
 
 /* Replaces the queue with `n` paths ("p\0p\0..."): the follower's mirror, and its own queue back on leave. */
