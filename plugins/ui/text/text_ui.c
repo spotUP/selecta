@@ -48,6 +48,7 @@ static const sel_uim_side_kind TUI_SIDE_KIND_CHIPS = SEL_UIM_SIDE_CHIPS;
 #include "boingcast/boingcast.h"
 #include "term.h"
 #include <selecta/jam.h> /* I1544e: jam session, guests, "Added by" */
+#include "jam_qr.h"        /* I1544g: the join QR, the encode call the desktop shares */
 #include <selecta/uimodel/theme.h>
 #include <selecta/uimodel/viewcmds.h>
 
@@ -1942,18 +1943,60 @@ static void tui_menu_key(tui* u, const txt_key* k) {
     }
 }
 
-/* I1544e: the Jam panel as text: code, URL, guest count, guest rows. The join QR picture is exempt in the text UI. */
+/* I1544g: one QR cell of text row r, column c (quiet zone included, 4 modules). UTF-8: a half block over two modules,
+ * black on white. Latin-1 (the Amiga console: topaz has no block glyphs): a space, reverse video when the module is
+ * dark, so it takes the console's own text pen on its background pen and needs no palette. */
+static void tui_qr_cell(tui* u, const unsigned char* qr, int qn, uint32_t r, uint32_t c, uint32_t x, uint32_t y) {
+    int mx = (int)c - 4, my = u->grid.latin1 ? (int)r - 4 : 2 * (int)r - 4, top, bot;
+    top = mx >= 0 && mx < qn && my >= 0 && my < qn && sel_jam_qr_dark(qr, mx, my);
+    bot = mx >= 0 && mx < qn && my + 1 >= 0 && my + 1 < qn && sel_jam_qr_dark(qr, mx, my + 1);
+    if (u->grid.latin1) {
+        txt_grid_put(&u->grid, x, y, ' ', txt_style_make(TXT_COLOR_DEFAULT, TXT_COLOR_DEFAULT, top ? TXT_ATTR_REVERSE : 0u));
+    } else {
+        txt_grid_put(&u->grid, x, y, top && bot ? 0x2588u : top ? 0x2580u : bot ? 0x2584u : ' ', txt_style_make(16u, 231u, 0u));
+    }
+}
+
+/* I1544e, I1544g: the Jam panel as text: join QR, code, URL, guest count, guest rows. The QR comes from the encode call
+ * the desktop uses (sel_jam_qr: same URL, same ECC). A UTF-8 terminal packs two modules per row in half blocks; the
+ * Amiga console draws one module per row. A panel too narrow or short for the QR and its quiet zone shows code and URL
+ * only (a 640x256 console never fits the 61-byte join URL: version 4, 41 rows with the quiet zone). */
 static void tui_jam_draw(tui* u) {
+    static unsigned char qr[SEL_JAM_QR_BUFFER];
+    static char qr_url[128]; /* the URL qr holds: encode once per URL, not per frame (68k) */
+    static int qn;
     const sel_jam* jam = sel_engine_jam(u->engine);
     const char* url = sel_engine_jam_url(u->engine);
     const uint32_t ox = u->ov_x, oy = u->ov_y, ow = u->ov_w, oh = u->ov_h;
-    uint32_t w = ow > 60u ? 60u : ow, x0 = ox + (ow - w) / 2u, i, y = 0;
+    /* shortcut: a Latin-1 grid under 48 rows is taken as a non-interlaced 640x256 screen, where topaz cells are twice as
+     * tall as wide, so a module is two cells wide; upgrade by asking the console for its font and display mode. */
+    const uint32_t hx = u->grid.latin1 && u->grid.rows < 48u ? 2u : 1u;
+    uint32_t w = ow > 60u ? 60u : ow, x0, i, y = 0, qw = 0, qh = 0, r, c;
     txt_style n = tui_style(u, TXT_ROLE_NORMAL), d = tui_style(u, TXT_ROLE_DIM), sel = tui_style(u, TXT_ROLE_CURSOR);
     char line[SEL_JAM_NAME_MAX + 64];
-    for (i = 0; i < oh && i < 8u + (jam->guest_count < 8u ? jam->guest_count : 8u); i++) {
+    if (jam->active && strcmp(qr_url, url) != 0) {
+        snprintf(qr_url, sizeof qr_url, "%s", url);
+        qn = sel_jam_qr(qr_url, qr);
+    }
+    if (jam->active && qn > 0) {
+        qw = (uint32_t)(qn + 8) * hx;
+        qh = u->grid.latin1 ? (uint32_t)(qn + 8) : (uint32_t)(qn + 9) / 2u;
+        if (qw + 2u > ow || qh + 6u > oh) {
+            qw = qh = 0; /* too small: code and URL only */
+        } else if (qw + 2u > w) {
+            w = qw + 2u;
+        }
+    }
+    x0 = ox + (ow - w) / 2u;
+    for (i = 0; i < oh && i < 8u + qh + (jam->guest_count < 8u ? jam->guest_count : 8u); i++) {
         txt_grid_fill(&u->grid, x0, oy + i, w, 1, ' ', n);
     }
     txt_grid_text(&u->grid, x0 + 1u, oy + y++, "Jam", w - 2u, d);
+    for (r = 0; r < qh; r++, y++) {
+        for (c = 0; c < qw; c++) {
+            tui_qr_cell(u, qr, qn, r, c / hx, x0 + (w - qw) / 2u + c, oy + y);
+        }
+    }
     if (!jam->active) {
         txt_grid_text(&u->grid, x0 + 1u, oy + y++, "The jam has ended", w - 2u, n);
         txt_grid_text(&u->grid, x0 + 1u, oy + y, "[Esc] Close", w - 2u, d);

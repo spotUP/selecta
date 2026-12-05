@@ -10,6 +10,7 @@
 #include <selecta/ui.h>
 
 #include "jam.h"
+#include "jam_qr.h" /* I1544g: the join QR the Jam panel must draw */
 
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +30,67 @@ static int failures;
 
 #define WAIT_MS 300u
 #define TURN_MS 20u
+
+/* Decodes one dump line (UTF-8 up to '\n') into one code point per column. Returns the column count. */
+static uint32_t dump_line_cps(const char* s, uint32_t* cp, uint32_t max) {
+    const unsigned char* p = (const unsigned char*)s;
+    uint32_t n = 0;
+    while (*p != '\0' && *p != '\n' && n < max) {
+        if (*p < 0x80u) {
+            cp[n++] = *p++;
+        } else if ((*p & 0xE0u) == 0xC0u && p[1] != '\0') {
+            cp[n++] = ((uint32_t)(p[0] & 0x1Fu) << 6) | (p[1] & 0x3Fu);
+            p += 2;
+        } else if ((*p & 0xF0u) == 0xE0u && p[1] != '\0' && p[2] != '\0') {
+            cp[n++] = ((uint32_t)(p[0] & 0x0Fu) << 12) | ((uint32_t)(p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu);
+            p += 3;
+        } else {
+            cp[n++] = '?';
+            p++;
+        }
+    }
+    return n;
+}
+
+/* I1544g: 1 when the dump holds the QR of `url` in half blocks, module for module as sel_jam_qr encodes it. The first
+ * line with a block glyph holds modules rows 0 and 1; its first block column is module column 0 (finder corner, dark). */
+static int dump_has_qr(const char* dump, const char* url, int* side) {
+    static unsigned char qr[SEL_JAM_QR_BUFFER];
+    uint32_t cps[512], cols, c, c0 = 0;
+    const char* line = dump;
+    int n = sel_jam_qr(url, qr), found = 0, j, x;
+    *side = n;
+    while (n > 0 && *line != '\0' && !found) {
+        cols = dump_line_cps(line, cps, 512u);
+        for (c = 0; c < cols && !found; c++) {
+            found = cps[c] == 0x2580u || cps[c] == 0x2584u || cps[c] == 0x2588u;
+            c0 = c;
+        }
+        if (!found) {
+            line = strchr(line, '\n');
+            line = line != NULL ? line + 1 : "";
+        }
+    }
+    if (!found) {
+        return 0;
+    }
+    for (j = 0; j < (n + 1) / 2; j++) {
+        cols = dump_line_cps(line, cps, 512u);
+        for (x = 0; x < n; x++) {
+            int t = sel_jam_qr_dark(qr, x, 2 * j), b = 2 * j + 1 < n && sel_jam_qr_dark(qr, x, 2 * j + 1);
+            uint32_t want = t && b ? 0x2588u : t ? 0x2580u : b ? 0x2584u : ' ';
+            if (c0 + (uint32_t)x >= cols ? want != ' ' : cps[c0 + (uint32_t)x] != want) {
+                return 0;
+            }
+        }
+        line = strchr(line, '\n');
+        if (line == NULL) {
+            return 0;
+        }
+        line++;
+    }
+    return 1;
+}
 
 typedef struct ui_hooks {
     sel_ui_open_fn open;
@@ -356,12 +418,14 @@ int main(int argc, char** argv) {
     }
 
     /* I1544e: the Jam panel and the Added by column. A jam with one guest and one of their songs in the queue: J shows
-     * the code, the guest and the Kick hint; Escape closes it and the queue row names the guest. */
+     * the code, the guest and the Kick hint; Escape closes it and the queue row names the guest. I1544g: on a 120x50 UTF-8
+     * grid the panel also draws the join QR in half blocks, module for module as sel_jam_qr encodes the join URL. */
     {
-        static char dump[8192], keys5[1024], dpath5[1024], pool[4096];
+        static char dump[16384], keys5[1024], dpath5[1024], pool[4096];
+        static const char* const join_url = "http://192.168.0.198:50001/j/0123456789abcdef0123456789abcdef";
         sel_jam* jam;
         uint32_t i, gid;
-        int r = 0, panel = 0, by = 0;
+        int r = 0, panel = 0, by = 0, qr = 0, side = 0;
         snprintf(keys5, sizeof keys5, "%s/text_ui_jam.keys", argv[1]);
         snprintf(dpath5, sizeof dpath5, "%s/text_ui_jam.dump", argv[1]);
         f = fopen(keys5, "wb");
@@ -374,6 +438,7 @@ int main(int argc, char** argv) {
         CHECK(sel_engine_send_line(e, "QUEUE_ADD /jam/test.mod", pool, sizeof pool) == 0, "jam: QUEUE_ADD refused");
         CHECK(sel_engine_send_line(e, "VIEW_SHOW queue", pool, sizeof pool) == 0, "jam: VIEW_SHOW refused");
         sel_engine_pump(e, NULL, NULL);
+        sel_engine_jam_set_url(e, join_url); /* what the guest server glue publishes while it listens */
         jam = sel_engine_jam(e);
         gid = sel_jam_join(jam, "Anna");
         CHECK(jam->active && gid != 0u, "jam: no session or guest");
@@ -384,7 +449,9 @@ int main(int argc, char** argv) {
         }
         remove(dpath5);
         dump_path = dpath5;
+        size_arg = "120x50";
         ui = open_ui(host, e, &h, keys5);
+        size_arg = NULL;
         CHECK(ui != NULL, "jam: open failed");
         if (ui != NULL) {
             for (i = 0; r >= 0 && i < 60u; i++) {
@@ -392,8 +459,10 @@ int main(int argc, char** argv) {
                 read_dump(dump, sizeof dump);
                 panel |= strstr(dump, "Code  ") != NULL && strstr(dump, "Anna") != NULL && strstr(dump, "Kick Guest") != NULL;
                 by |= strstr(dump, "by Anna") != NULL && strstr(dump, "Kick Guest") == NULL;
+                qr |= strstr(dump, "Kick Guest") != NULL && dump_has_qr(dump, join_url, &side);
             }
             CHECK(panel, "jam: J did not show the Jam panel with the code and the guest");
+            CHECK(side > 0 && qr, "jam: the Jam panel did not draw the %dx%d join QR in half blocks", side, side);
             CHECK(by, "jam: the queue row did not show 'by Anna' after Escape");
             h.close(ui);
         }
