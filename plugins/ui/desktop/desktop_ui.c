@@ -16190,7 +16190,15 @@ static void side_chip_click(desk* d, int32_t c) {
 
 /* I611: the tools row under the chips: magnifier and filter field on the left, the sort label on the right. */
 static int32_t side_tools_h(const desk* d) {
-    return side_chips_h(d) > 0 ? lpx(d, 36) : 0;
+    sel_gui_rect sb = region_rect(d, "sidebar"), h = side_lib_header_rect(d);
+    int32_t room;
+    if (side_chips_h(d) == 0) {
+        return 0;
+    }
+    /* 8C4F: a short sidebar (640x256 AGA, seven doors) left the list a 4 px view under the tools row; the row steps aside
+     * unless the filter is in use, so at least one Compact row shows and takes clicks (row height fixed: side_lib_row_h reads us) */
+    room = sb.y + sb.h - lpx(d, (int32_t)d->theme.token[SEL_GUI_TOKEN_SPACING]) - (h.y + h.h + side_chips_h(d)) - lpx(d, 36);
+    return room < lpx(d, 32) && !d->lf_open && d->lf_text[0] == '\0' ? 0 : lpx(d, 36);
 }
 
 static sel_gui_rect side_tools_rect(const desk* d) {
@@ -16880,7 +16888,9 @@ static void side_lib_draw(desk* d, sel_gui_rect sb) {
             }
         }
         sel_gui_dirty_add(d->canvas, cr);
-        tl_draw(d, side_tools_rect(d));
+        if (side_tools_h(d) > 0) {
+            tl_draw(d, side_tools_rect(d));
+        }
     }
     if (d->side_n == 0u && labels && v.h > 0 && d->side_chip > 1u && d->side_loaded && !d->side_inflight) { /* I1560: a chip of a kind without rows, only once its read is back (a big library read takes seconds) */
         const sel_gui_atlas* at = desk_font(d, 0, 14);
