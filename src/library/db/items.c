@@ -39,19 +39,26 @@
     "a.name,a.id," \
     "IFNULL((SELECT at FROM opened WHERE kind=4 AND id=CAST(a.id AS TEXT)),0) FROM albums a LEFT JOIN sa ON sa.al IS a.name AND sa.ar IS a.artist" \
     " LEFT JOIN la ON la.al IS a.name AND la.ar IS a.artist"
+/* 8C4F: one row per person (sel_person key), so "Brimble, Allister" and "allister brimble" are one artist. The row's key and name
+ * are the best spelling: properly cased (a capital, no '_' or ',') first, then the one with most songs. */
+#define PERSON_PK(x) "IFNULL(NULLIF(sel_person(" x "),'')," x ")"
+#define PERSON_PROPER(x) "(" x " GLOB '*[A-Z]*' AND " x " NOT GLOB '*[_,]*')"
 #define PART_ARTIST \
-    "SELECT 5,r.name,r.name,'',r.n,r.ad,IFNULL(lr.t,0),0,0,r.name,0," \
+    "SELECT 5,r.name,r.name,'',r.n,r.ad,IFNULL(lp.t,0),0,0,r.name,0," \
     "IFNULL((SELECT at FROM opened WHERE kind=5 AND id=r.name),0) FROM" \
-    " (SELECT ar AS name,n,ad FROM sr UNION ALL SELECT artist,0,0 FROM albums WHERE artist<>'' AND artist NOT IN (SELECT ar FROM sr)) r" \
-    " LEFT JOIN lr ON lr.ar=r.name"
+    " (SELECT * FROM (SELECT pk,FIRST_VALUE(name) OVER w AS name,SUM(n) OVER (PARTITION BY pk) AS n,MAX(ad) OVER (PARTITION BY pk) AS ad," \
+    "ROW_NUMBER() OVER w AS rn FROM (SELECT " PERSON_PK("name") " AS pk,name,n,ad FROM" \
+    " (SELECT ar AS name,n,ad FROM sr UNION ALL SELECT artist,0,0 FROM albums WHERE artist<>'' AND artist NOT IN (SELECT ar FROM sr)))" \
+    " WINDOW w AS (PARTITION BY pk ORDER BY " PERSON_PROPER("name") " DESC,n DESC,name)) WHERE rn=1) r" \
+    " LEFT JOIN (SELECT " PERSON_PK("ar") " AS pk,MAX(t) AS t FROM lr GROUP BY 1) lp ON lp.pk=r.pk"
 /* Composers: the maintained table plus the Unknown composer group, like SEL_COMPOSER_LIST. */
 #define PART_COMPOSER_HEAD \
     "SELECT 6,c.canon,c.display,'',c.songs,0,IFNULL(lc.t,0),0,0,c.display,0," \
     "IFNULL((SELECT at FROM opened WHERE kind=6 AND id=c.canon),0) FROM composers c LEFT JOIN lc ON lc.canon=c.canon"
-/* I1395: Artists and Composers are one sidebar entry. With artists in the same read, a composer whose name is also an artist is
- * left out, so the name is listed once (its artist row, with the artist song count, opens the artist page).
- * shortcut: the shared name shows the artist count, not the union of both song sets; count both if Johan asks for it. */
-#define PART_COMPOSER_MERGED PART_COMPOSER_HEAD " WHERE c.display COLLATE NOCASE NOT IN (SELECT ar FROM sr)" PART_COMPOSER_UNKNOWN
+/* I1395: Artists and Composers are one sidebar entry. With artists in the same read, a composer who is also an artist (same
+ * sel_person key, 8C4F) is left out, so the person is listed once (its artist row opens the artist page, which lists the union).
+ * shortcut: the row shows the artist song count, not the union count; count both if Johan asks for it. */
+#define PART_COMPOSER_MERGED PART_COMPOSER_HEAD " WHERE sel_person(c.canon) NOT IN (SELECT sel_person(ar) FROM sr)" PART_COMPOSER_UNKNOWN
 #define PART_COMPOSER PART_COMPOSER_HEAD PART_COMPOSER_UNKNOWN
 #define PART_COMPOSER_UNKNOWN \
     " UNION ALL SELECT 6,'" SEL_COMPOSER_UNKNOWN_CANON "','" SEL_COMPOSER_UNKNOWN_DISPLAY "','',n,0,0,0,0,'~',1," \
@@ -210,12 +217,25 @@ static const char* text(sqlite3_stmt* st, int col) {
     return t != NULL ? t : "";
 }
 
+/* 8C4F: one person, ?1 any spelling. PERSON_ARTIST_IDS: the songs whose artist folds to the same person key (song_fts narrows
+ * the spellings, no songs scan). PERSON_IDS adds the person's composer credits and the exact name: the artist page is the union. */
+#define PERSON_ARTIST_IDS \
+    "SELECT x.id FROM song_fts CROSS JOIN songs x ON x.id=song_fts.rowid" \
+    " WHERE song_fts MATCH sel_person_fts(?1) AND sel_person(x.artist)=sel_person(?1)"
+#define PERSON_IDS \
+    PERSON_ARTIST_IDS \
+    " UNION SELECT x.id FROM composers c CROSS JOIN song_composers sc ON sc.canon=c.canon CROSS JOIN songs x ON x.key=sc.song_key" \
+    " WHERE sel_person(?1)<>'' AND sel_person(c.canon)=sel_person(?1)" \
+    " UNION SELECT id FROM songs WHERE artist=?1 COLLATE NOCASE"
+/* the person's own albums: album artist is one of the person's artist spellings */
+#define PERSON_OWN_ALBUM "a.artist COLLATE NOCASE IN (SELECT artist FROM songs WHERE id IN (" PERSON_ARTIST_IDS ") UNION SELECT ?1)"
+
 /* I691c: the song paths behind one list item, one statement per kind, ?1 the item key. */
 static const char* format_sql(uint32_t kind) {
     switch (kind) {
     case SEL_LIB_ITEM_ALBUM:
         return "SELECT s.path FROM songs s JOIN albums a ON a.id=CAST(?1 AS INTEGER) AND s.album IS a.name AND NULLIF(s.artist,'') IS a.artist";
-    case SEL_LIB_ITEM_ARTIST: return "SELECT path FROM songs WHERE artist=?1 COLLATE NOCASE";
+    case SEL_LIB_ITEM_ARTIST: return "SELECT path FROM songs WHERE id IN (" PERSON_IDS ")";
     case SEL_LIB_ITEM_COMPOSER: /* I787: two branches; a CASE in one WHERE made every composer scan the whole songs table (600 000 rows each) */
         return "SELECT s.path FROM songs s WHERE ?1='" SEL_COMPOSER_UNKNOWN_CANON "' AND NOT EXISTS"
                " (SELECT 1 FROM song_composers c WHERE c.song_key=s.key)"
@@ -273,7 +293,7 @@ static const char* stamp_sql(uint32_t kind) {
     switch (kind) {
     case SEL_LIB_ITEM_SOURCE: return "SELECT coalesce((SELECT n FROM source_songs WHERE source=?1),0)";
     case SEL_LIB_ITEM_LOCAL: return "SELECT coalesce((SELECT n FROM source_songs WHERE source='local'),0)";
-    case SEL_LIB_ITEM_ARTIST: return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs WHERE artist=?1 COLLATE NOCASE)";
+    case SEL_LIB_ITEM_ARTIST: return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM (" PERSON_IDS "))";
     case SEL_LIB_ITEM_COMPOSER: return "SELECT " FMT_SONGS_GEN "+coalesce((SELECT songs FROM composers WHERE canon=?1),0)";
     case SEL_LIB_ITEM_ALBUM: return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs s JOIN albums a ON a.id=CAST(?1 AS INTEGER)"
                                     " AND s.album=a.name AND NULLIF(s.artist,'') IS a.artist)";
@@ -491,7 +511,7 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
         if (kind == SEL_LIB_ITEM_ALBUM) {
             return SONG_COLS " JOIN albums a ON a.id=CAST(?1 AS INTEGER) AND s.album IS a.name AND NULLIF(s.artist,'') IS a.artist ORDER BY s.id";
         }
-        if (kind == SEL_LIB_ITEM_ARTIST) return SONG_COLS " WHERE s.artist=?1 COLLATE NOCASE" BY_PLAYS;
+        if (kind == SEL_LIB_ITEM_ARTIST) return SONG_COLS " WHERE s.id IN (" PERSON_IDS ")" BY_PLAYS; /* 8C4F: artist and composer songs, one list */
         if (kind == SEL_LIB_ITEM_COMPOSER) {
             return SONG_COLS " WHERE CASE WHEN ?1='" SEL_COMPOSER_UNKNOWN_CANON "' THEN NOT EXISTS"
                              " (SELECT 1 FROM song_composers c WHERE c.song_key=s.key)"
@@ -517,13 +537,13 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
                    " FROM playlist_entries pe LEFT JOIN songs s ON s.key IN (pe.key,'local:'||pe.key) WHERE pe.playlist_id=CAST(?1 AS INTEGER) ORDER BY pe.pos";
         }
         return NULL;
-    case SEL_COLL_ALBUMS: return kind == SEL_LIB_ITEM_ARTIST ? ALBUM_COLS " WHERE a.artist=?1 COLLATE NOCASE" NEWEST : NULL;
+    case SEL_COLL_ALBUMS: return kind == SEL_LIB_ITEM_ARTIST ? ALBUM_COLS " WHERE " PERSON_OWN_ALBUM NEWEST : NULL;
     case SEL_COLL_APPEARS:
         /* I1417s: the artist's album names come from one songs_artist_nocase seek. The old per-album EXISTS probed songs_album by
          * name for every album and filtered the artist NOCASE row by row (its index column is BINARY): 340 ms CPU, 0.6-2.4 s on the
          * real 677k-song library, run on the worker before the songs shelf, so the page sat on its skeleton. albums.name is NOT NULL. */
         return kind == SEL_LIB_ITEM_ARTIST
-                   ? ALBUM_COLS " WHERE IFNULL(a.artist,'')<>?1 COLLATE NOCASE AND a.name IN (SELECT album FROM songs WHERE artist=?1 COLLATE NOCASE)" NEWEST
+                   ? ALBUM_COLS " WHERE NOT IFNULL(" PERSON_OWN_ALBUM ",0) AND a.name IN (SELECT album FROM songs WHERE id IN (" PERSON_IDS "))" NEWEST
                    : NULL;
     case SEL_COLL_MORE:
         return kind == SEL_LIB_ITEM_ALBUM
@@ -535,8 +555,10 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
             return "SELECT CAST(p.id AS TEXT),p.name,'',0,(SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id=p.id)"
                    " FROM playlists p WHERE p.id=CAST(?1 AS INTEGER)";
         }
-        if (kind == SEL_LIB_ITEM_ARTIST) { /* 8C4F: the composer of the same name (the row PART_COMPOSER_MERGED leaves out): its canon, in the name column, opens the Composer link */
-            return "SELECT '',canon,'',0,songs FROM composers WHERE display=?1 COLLATE NOCASE AND songs>0 LIMIT 1";
+        if (kind == SEL_LIB_ITEM_ARTIST) { /* 8C4F: the display name of the person: the best artist spelling (as PART_ARTIST picks it) */
+            return "SELECT '',x.artist,'',0,COUNT(*) FROM song_fts CROSS JOIN songs x ON x.id=song_fts.rowid"
+                   " WHERE song_fts MATCH sel_person_fts(?1) AND sel_person(x.artist)=sel_person(?1)"
+                   " GROUP BY x.artist ORDER BY " PERSON_PROPER("x.artist") " DESC,COUNT(*) DESC,x.artist LIMIT 1";
         }
         return kind == SEL_LIB_ITEM_ALBUM ? ALBUM_COLS " WHERE a.id=CAST(?1 AS INTEGER)" : NULL;
     case SEL_COLL_SPELLINGS:

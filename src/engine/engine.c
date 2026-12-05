@@ -8112,11 +8112,28 @@ static uint32_t search_hash(const char* s) {
 
 static int drill_format_cmp(const char* a, const char* b);
 
-/* Adds the value to the set (table of offsets into qmeta, UINT32_MAX empty), ignoring ASCII case; the first spelling seen is the one
- * listed. Returns 1 when it was new. */
-static int search_distinct_add(const char* meta, uint32_t* table, uint32_t* used, const char* value) {
-    uint32_t at = search_hash(value) % (2u * SEARCH_DISTINCT_MAX);
-    uint32_t probes;
+/* 8C4F: the person key of an artist (sel_person_key), the name itself when it has no letters or digits */
+static void search_person(const char* v, char* out, size_t cap) {
+    if (!sel_person_key(v, out, cap)) snprintf(out, cap, "%s", v);
+}
+
+/* 8C4F: a properly cased spelling: a capital, no '_' or ',' ("Allister Brimble", not "brimble_allister") */
+static int search_proper(const char* v) {
+    int upper = 0;
+    for (; *v != '\0'; v++) {
+        if (*v == '_' || *v == ',') return 0;
+        if (*v >= 'A' && *v <= 'Z') upper = 1;
+    }
+    return upper;
+}
+
+/* Adds the artist to the set (table of offsets into qmeta, UINT32_MAX empty) by person key (8C4F: "Brimble, Allister" joins
+ * "Allister Brimble"); a properly cased spelling replaces one that is not. Returns the slot + 1 when it was new, else 0. */
+static uint32_t search_distinct_add(const char* meta, uint32_t* table, uint32_t* used, const char* value) {
+    char key[SEL_COMPOSER_MAX], have[SEL_COMPOSER_MAX];
+    uint32_t at, probes;
+    search_person(value, key, sizeof key);
+    at = search_hash(key) % (2u * SEARCH_DISTINCT_MAX);
     for (probes = 0; probes < 2u * SEARCH_DISTINCT_MAX; probes++, at = (at + 1u) % (2u * SEARCH_DISTINCT_MAX)) {
         if (table[at] == UINT32_MAX) {
             if (*used >= SEARCH_DISTINCT_MAX) {
@@ -8124,9 +8141,11 @@ static int search_distinct_add(const char* meta, uint32_t* table, uint32_t* used
             }
             table[at] = (uint32_t)(value - meta);
             (*used)++;
-            return 1;
+            return at + 1u;
         }
-        if (drill_format_cmp(meta + table[at], value) == 0) {
+        search_person(meta + table[at], have, sizeof have);
+        if (strcmp(have, key) == 0) {
+            if (search_proper(value) && !search_proper(meta + table[at])) table[at] = (uint32_t)(value - meta);
             return 0;
         }
     }
@@ -8291,6 +8310,7 @@ static void search_reload(sel_engine* e) {
     char* text = e->view.htext;
     uint32_t albums[2u * SEARCH_DISTINCT_MAX], artists[2u * SEARCH_DISTINCT_MAX];
     uint32_t n_album = 0, n_artist = 0, i, listed_album = 0, listed_artist = 0;
+    uint32_t art_slot[SEARCH_GROUP_ROWS]; /* 8C4F: the listed artists, slots of artists[] in first-seen order */
     size_t cap = SEL_VIEW_HOME_TEXT_MAX, o = 0;
     char alb[SEL_VIEW_HOME_TEXT_MAX / 8], art[SEL_VIEW_HOME_TEXT_MAX / 8];
     size_t la = 0, lr = 0;
@@ -8332,11 +8352,14 @@ static void search_reload(sel_engine* e) {
                                    aid[0] != '\0' ? "\x1e" : "", aid, album, artist);
             listed_album++;
         }
-        if (artist[0] != '\0' && search_distinct_add(e->qmeta, artists, &n_artist, artist) && listed_artist < SEARCH_GROUP_ROWS &&
-            lr + strlen(artist) + 8u < sizeof art) {
-            lr += (size_t)snprintf(art + lr, sizeof art - lr, "S %s\n", artist);
-            listed_artist++;
+        if (artist[0] != '\0') {
+            uint32_t slot = search_distinct_add(e->qmeta, artists, &n_artist, artist);
+            if (slot != 0u && listed_artist < SEARCH_GROUP_ROWS) art_slot[listed_artist++] = slot - 1u;
         }
+    }
+    for (i = 0; i < listed_artist; i++) { /* 8C4F: listed after the scan, so each row shows its person's best spelling */
+        const char* best = e->qmeta + artists[art_slot[i]];
+        if (lr + strlen(best) + 8u < sizeof art) lr += (size_t)snprintf(art + lr, sizeof art - lr, "S %s\n", best);
     }
     o += (size_t)snprintf(text + o, cap - o, "H Albums (%u)\n", (unsigned)n_album);
     if (o + la < cap) {
@@ -10009,10 +10032,9 @@ static void coll_build_run(sel_engine* e) {
         snprintf(pg->title, sizeof pg->title, "%s", head.name);
         snprintf(pg->sub, sizeof pg->sub, "%s", head.artist);
         pg->year = head.year;
-    } else if (kind == (uint32_t)SEL_LIB_ITEM_ARTIST) { /* 8C4F: head.name = the canon of the composer with this name */
+    } else if (kind == (uint32_t)SEL_LIB_ITEM_ARTIST) { /* 8C4F: head.name = the best spelling of the person, the page title */
         if (sel_library_collection(e->lib, kind, key, SEL_COLL_HEAD, coll_shelf_row, &hk) >= 0) SEL_COUNT_ADD(&e->collection_queries, 1u);
-        snprintf(pg->composer_key, sizeof pg->composer_key, "%s", head.name);
-        snprintf(pg->title, sizeof pg->title, "%.*s", (int)sizeof pg->title - 1, key);
+        snprintf(pg->title, sizeof pg->title, "%.*s", (int)sizeof pg->title - 1, head.name[0] != '\0' ? head.name : key);
     } else if (kind == (uint32_t)SEL_LIB_ITEM_PLAYLIST) { /* I994d3a: the name comes from the playlist row, the songs from the song query below */
         if (sel_library_collection(e->lib, kind, key, SEL_COLL_HEAD, coll_shelf_row, &hk) >= 0) SEL_COUNT_ADD(&e->collection_queries, 1u);
         snprintf(pg->title, sizeof pg->title, "%s", head.name);

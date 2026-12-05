@@ -17,6 +17,17 @@ static void canon_is(int line, const char* name, const char* want) {
     }
 }
 
+/* 8C4F: the person key folds artist spellings of one person */
+static void person_is(int line, const char* name, const char* want) {
+    char out[SEL_COMPOSER_MAX];
+    int r = sel_person_key(name, out, sizeof out);
+
+    if (strcmp(out, want) != 0 || r != (want[0] != '\0')) {
+        printf("FAIL line %d: person('%s') = '%s' (r=%d), want '%s'\n", line, name ? name : "(null)", out, r, want);
+        g_fail++;
+    }
+}
+
 static void display_is(int line, const char* name, const char* want) {
     char out[SEL_COMPOSER_MAX];
     int r = sel_composer_display(name, out, sizeof out);
@@ -141,6 +152,23 @@ int main(void) {
         if (!sel_title_words_in("dark side of the moon", "dark side of the moon") || !sel_title_words_in("best of air", "air") ||
             sel_title_words_in("airbag", "air") || sel_title_words_in("x", "")) {
             printf("FAIL line %d: sel_title_words_in\n", __LINE__);
+            g_fail++;
+        }
+    }
+    person_is(__LINE__, "allister brimble", "allister brimble");
+    person_is(__LINE__, "Allister Brimble", "allister brimble");
+    person_is(__LINE__, "allister, brimble", "allister brimble");
+    person_is(__LINE__, "Brimble, Allister", "allister brimble");
+    person_is(__LINE__, "brimble_allister", "allister brimble");
+    person_is(__LINE__, "Allister Brimble (AB)", "allister brimble");
+    person_is(__LINE__, "Jeroen Tel", "jeroen tel");
+    person_is(__LINE__, "", "");
+    person_is(__LINE__, NULL, "");
+    person_is(__LINE__, "?!", "");
+    {
+        char small[8]; /* a word that does not fit is dropped whole, never cut */
+        if (sel_person_key("Brimble Ab", small, sizeof small) != 1 || strcmp(small, "ab") != 0) {
+            printf("FAIL line %d: person key into a small buffer = '%s'\n", __LINE__, small);
             g_fail++;
         }
     }

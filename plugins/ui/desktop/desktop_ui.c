@@ -658,7 +658,6 @@ typedef struct desk {
     sel_gui_rect col_about_link[12]; /* I1440j2: the composer page's Link buttons (zero width = none) */
     char col_about_url[12][256];
     sel_gui_rect col_artist; /* I678h: the artist name on an album page's meta line (a click opens the artist page); 8C4F: on an artist page the Composer button; empty elsewhere */
-    char col_composer[SEL_COMPOSER_MAX]; /* 8C4F: an artist page: the canon of the composer of the same name, "" when none */
     int baked_zoom;          /* I587: the Amiga tier (aga, rtg; --baked-zoom on the host): zoom and fit take only the baked scales */
     int copper_opt;          /* --copper N: copper pens on an INDEX8 canvas of any backend (the mem backend tests the AGA copper, I628); 0 = by backend */
     int ydiv_opt;            /* --ydiv N: forces the pixel aspect (the mem backend tests the AGA 640x256 layout); 0 = by backend */
@@ -6525,7 +6524,6 @@ static void pls_reload_run(desk* d) {
             snprintf(d->pls_name, sizeof d->pls_name, "%s", pg->title);
             d->col_ready = 1;
             snprintf(d->col_sub, sizeof d->col_sub, "%s", pg->sub);
-            snprintf(d->col_composer, sizeof d->col_composer, "%s", pg->composer_key);
             d->col_year = pg->year;
             memcpy(d->col_about, pg->about, sizeof d->col_about);
             for (sh = 0; sh < 4u; sh++) {
@@ -7904,12 +7902,6 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
     } else {
         d->drl_crumb_n = 0u;
         draw_text(d, rect_of(tx, cv.y + lpx(d, 24) + lpx(d, page_title_h(d)), pb.w * 4, lpx(d, 20)), count, 0, 13, muted);
-        if (d->col_kind == (uint32_t)SEL_LIB_ITEM_ARTIST && d->col_ready && d->col_composer[0] != '\0') { /* 8C4F: the artist is also a composer: a link to that page */
-            const sel_gui_atlas* at = desk_font(d, 0, 13);
-            int32_t cw = at != NULL ? sel_gui_text_width(at, count, strlen(count)) : 0;
-            d->col_artist = rect_of(tx + cw + lpx(d, 16), cv.y + lpx(d, 24) + lpx(d, page_title_h(d)), lpx(d, 88), lpx(d, 20));
-            draw_button(d, d->col_artist, surf, "Composer", 13, text);
-        }
     }
     if (d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE) { /* I678g */
         draw_col_src(d, mn, muted);
@@ -8220,12 +8212,6 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
         char artist[96];
         snprintf(artist, sizeof artist, "%s", d->col_sub);
         desk_route(d, SEL_ROUTE_META_ARTIST, (uint32_t)SEL_LIB_ITEM_ARTIST, 0u, artist, artist, "");
-        return 1;
-    }
-    if (d->col_kind == (uint32_t)SEL_LIB_ITEM_ARTIST && d->col_artist.w > 0 && in_rect(d->col_artist, ev->x, ev->y)) { /* 8C4F: the Composer link opens the composer page */
-        char canon[SEL_COMPOSER_MAX];
-        snprintf(canon, sizeof canon, "%s", d->col_composer);
-        desk_composer_open(d, canon, canon);
         return 1;
     }
     if (d->col_kind != 0u && col_kind_click(d, mn, ev->x, ev->y)) { /* I678f: Show more, a shelf card */

@@ -13,7 +13,7 @@
 # 2. Artist: kind=artist, the songs equal the sqlite3 count, Popular shows 5 rows and Show more raises it to 9; Albums holds 3 and
 #    Appears On 1.
 # 3. A click on the first card of the Albums shelf opens that album's page (kind=album).
-# 3b. 8C4F: an artist who also has composer credits gets a Composer link that opens the composer page; an artist without credits gets none.
+# 3b. 8C4F: the artist page is the person page: the union of artist and composer songs, no Composer link.
 # 4. Composer: kind=composer, 2 songs, 2 spellings, no Albums shelf; the Library page's composer row opens the same page and the
 #    old drilldown (the "drill" and "back" lines, "Back to all composers") is gone.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
@@ -196,26 +196,17 @@ kp_rect(card_xy "${art}" albumcard)
 open_run(card card 5 "Chris Huelsbeck" "click ${card_xy}\nwait 100\n")
 expect_kind("${card}" album Album)
 
-# 3b. Composer link on the artist page (8C4F).
-function(art_link_rect out dump)
+# 3b. 8C4F: an artist and a composer are one person: the artist page lists the union of both song sets and has no Composer link.
+function(art_link_w out dump)
   if(NOT "${dump}" MATCHES "artist_rect (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+)\n")
     message(FATAL_ERROR "no artist_rect in:\n${dump}")
   endif()
-  set(${out}_w "${CMAKE_MATCH_3}" PARENT_SCOPE)
-  math(EXPR cx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
-  math(EXPR cy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
-  set(${out} "${cx} ${cy}" PARENT_SCOPE)
+  set(${out} "${CMAKE_MATCH_3}" PARENT_SCOPE)
 endfunction()
-art_link_rect(link_xy "${art}")
-if(link_xy_w LESS 1)
-  message(FATAL_ERROR "the artist page of a shared name has no Composer link:\n${art}")
-endif()
-open_run(artcom artcom 5 "Chris Huelsbeck" "click ${link_xy}\nwait 100\n")
-expect_kind("${artcom}" composer Composer)
-open_run(artonly artonly 5 "Jogeir Liljedahl" "")
-expect_kind("${artonly}" artist Artist)
-art_link_rect(none_xy "${artonly}")
-expect_eq("Composer link on an artist without credits" "${none_xy_w}" "0")
+art_link_w(link_w "${art}")
+expect_eq("Composer link on the artist page" "${link_w}" "0")
+sql_count(want_union "SELECT COUNT(*) FROM songs WHERE artist='Chris Huelsbeck' OR key IN (SELECT song_key FROM song_composers WHERE canon='chris huelsbeck')")
+expect_eq("artist page songs are the artist and composer union" "${of_art}" "${want_union}")
 
 
 # 4. Composer: the sidebar row, then the Library page's row; no drilldown anywhere. Ben Daglish, not Chris Huelsbeck: a composer who is also an artist is listed once, as the artist row (I1395).
