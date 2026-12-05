@@ -49,6 +49,9 @@ int ytdlp_command(const sel_host* host, const char* flags, const char* arg, char
 int ytdlp_status(int st, const char* what, const char* tag);
 /* Runs `yt-dlp <flags> <arg>` under a 60 s alarm and returns its stdout (close with ytdlp_close). Counts a run. */
 FILE* ytdlp_open(const sel_host* host, const char* flags, const char* arg);
+/* I285p-P6: `--dump-single-json --flat-playlist <arg>` (a page URL or the site's search term) through the warm resolver's "json" op,
+ * else the one-shot ytdlp_open runs. Close with ytdlp_close. */
+FILE* ytdlp_open_json(const sel_host* host, const ytdlp_site* site, const char* arg);
 #ifdef __amigaos__
 #define ytdlp_popen(cmd) ((void)(cmd), (FILE*)NULL) /* no helper children on the Amiga (I285i) */
 #define ytdlp_pclose(f) ((void)(f), -1)

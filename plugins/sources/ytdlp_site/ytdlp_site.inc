@@ -112,7 +112,7 @@ static int site_search(const sel_host* host, const char* query, sel_search_sink*
         return 0; /* no search on this site: only pasted links */
     }
     if (snprintf(arg, sizeof arg, "%s%s", prefix, query) >= (int)sizeof arg ||
-        (f = ytdlp_open(host, "--dump-single-json --flat-playlist", arg)) == NULL) {
+        (f = ytdlp_open_json(host, &g_site, arg)) == NULL) {
         return -1;
     }
     rows = ytdlp_read_entries(f, out, &g_site);
