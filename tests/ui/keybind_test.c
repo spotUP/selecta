@@ -124,7 +124,9 @@ int main(void) {
     CHECK(txt_key_parse("C-S-F2", &code, &mods) && code == TXT_KEY_F1 + 1u && mods == (TXT_MOD_CTRL | TXT_MOD_SHIFT));
     CHECK(txt_key_name(TXT_KEY_DOWN, TXT_MOD_SHIFT, name, sizeof name) && strcmp(name, "S-Down") == 0);
     CHECK(is(look(&b, TXT_KEY_UP, TXT_MOD_SHIFT), "VIEW_CURSOR -1"));
-    CHECK(is(txt_bindings_lookup(&b, TXT_CTX_PLAYER, TXT_KEY_LEFT, TXT_MOD_SHIFT), "SEEK -5000"));
+    CHECK(is(txt_bindings_lookup(&b, TXT_CTX_PLAYER, TXT_KEY_UP, TXT_MOD_SHIFT), "VOLUME +5"));
+    /* I285o7: Shift+Left is bound (Previous Chapter), so the bound row wins over plain Left's seek */
+    CHECK(is(txt_bindings_lookup(&b, TXT_CTX_PLAYER, TXT_KEY_LEFT, TXT_MOD_SHIFT), "CHAPTER_PREV"));
     CHECK(look(&b, TXT_KEY_F1, TXT_MOD_SHIFT) == NULL);
     {
         static txt_bindings sb;
