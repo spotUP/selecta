@@ -1629,6 +1629,12 @@ if(NOT SEL_AMIGA)
       "${SEL_CLI}" "${CMAKE_CURRENT_SOURCE_DIR}/m12/wait.keys" "${CMAKE_CURRENT_BINARY_DIR}/ctl_socket_result" "${SEL_COUNT_CMD}" "${SEL_TESTMOD}")
   set_tests_properties(ctl-socket-result PROPERTIES TIMEOUT 60 LABELS engine PASS_REGULAR_EXPRESSION "ctl-socket-result ok")
 
+  # I1544: the Jam party through the real shell (null output) and curl as the guest: join, token 404s, refused keys, a real modland add, plays. SKIP without network.
+  add_test(NAME jam-party-reach-live
+    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/m12/jam_party_reach.sh" "$<TARGET_FILE:selecta>" "${SEL_CLI}"
+      "${CMAKE_CURRENT_BINARY_DIR}/jam_party_reach_live")
+  set_tests_properties(jam-party-reach-live PROPERTIES TIMEOUT 150 LABELS m3 PASS_REGULAR_EXPRESSION "jam-party-reach-live ok" SKIP_RETURN_CODE 77)
+
   # T38 (row I80): the integration host and the fake Now Playing backend.
   add_test(NAME integration-nowplaying
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}"

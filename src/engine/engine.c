@@ -1984,6 +1984,10 @@ static void cmd_STATUS(sel_engine* e, const sel_message* m) {
         snprintf(line, sizeof line, "prewarm_hits=%u", (unsigned)sel_stream_prewarm_hits());
         emit_result(e, line);
     }
+    if (e->jam_url[0] != '\0') { /* I1544: the join link, so a script (ctest jam-party-reach-live) can reach the guest server */
+        snprintf(line, sizeof line, "jam_url=%.*s", (int)(sizeof line - sizeof "jam_url="), e->jam_url);
+        emit_result(e, line);
+    }
     snprintf(line, sizeof line, "last_play_error=%.*s", (int)(sizeof line - sizeof "last_play_error="), e->last_play_error);
     emit_result(e, line);
     snprintf(line, sizeof line, "last_error=%.*s", (int)(sizeof line - sizeof "last_error="), e->last_error);
