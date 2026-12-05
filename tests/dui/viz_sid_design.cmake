@@ -7,7 +7,9 @@
 # 1. Sentinel `viz_pen glyphs G missing M shapes S`: the plugin drew its labels through the pen in the app font
 #    (G > 0, M = 0) and its cards, bars and chips through the pen (S > 0). Fails when the desktop leaves the pen out.
 # 2. The canvas hash matches tests/golden/desktop/sid-scope-rgba32-1280x800@1.hash (update with SELECTA_GOLDEN_UPDATE=1).
-# 3. Without a SID tune (no feed) the scope still counts 0 primitives (the dui-viz rule) while drawing its unlit layout.
+# 3. Without a SID tune (no feed) ctrl+8 is refused and the desktop stays on the first plugin, the scope
+#    (c3454a6bf, Johan 2026-11-30: "the SID pattern scope must only be available while a SID tune plays";
+#    sel_viz_offered in include/selecta/viz.h). Before that commit the SID PatternScope drew its unlit layout here.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
@@ -55,9 +57,9 @@ if(NOT fed_hash STREQUAL want)
   message(FATAL_ERROR "SID scope hash ${fed_hash} differs from golden ${want} (${gfile})")
 endif()
 
-# 3. No feed: a MOD plays nothing into the SID registers.
+# 3. No feed: a MOD plays nothing into the SID registers, so the SID PatternScope is not offered.
 sid_run(idle "${HERE}/../m3/lyrics/ambient.mod" "${WORK}/idle.ppm")
-if(NOT idle_plugin STREQUAL "viz_sidregs" OR NOT idle_prims EQUAL 0 OR idle_glyphs EQUAL 0)
-  message(FATAL_ERROR "SID PatternScope without a feed: plugin ${idle_plugin}, ${idle_prims} primitives (want 0), glyphs ${idle_glyphs} (want the unlit labels)")
+if(NOT idle_plugin STREQUAL "viz_scope")
+  message(FATAL_ERROR "SID PatternScope without a feed: plugin ${idle_plugin} (want viz_scope: SID Registers is offered only for SID tunes)")
 endif()
 message(STATUS "dui-viz-sid-design ok: ${fed_prims} primitives, ${fed_glyphs} app-font glyphs, ${fed_shapes} shapes, hash ${fed_hash}")
