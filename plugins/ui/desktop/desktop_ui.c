@@ -6892,9 +6892,23 @@ static int32_t col_shelf_slot(const desk* d, uint32_t sh) {
     return -1;
 }
 
-/* I790: the drill rows of the open source page: the group rows plus a Previous row after a skip and a Next row when the window is full. */
+/* MAC-DRILL-SONG-PAGE-200: a drill level that lists songs is one window too; its songs end with the group levels' Previous / Next rows. */
+static int drl_song_page(const desk* d) {
+    return d->drl_n == 0u && d->drl_page == (uint32_t)SEL_DRILL_PAGE_SONGS;
+}
+
+/* I790: the drill rows of the open source page: the group rows plus a Previous row after a skip and a Next row when the window is full.
+ * On a song level only the Previous / Next rows (drl_vn is 0 there), placed after the song rows (drl_base). */
 static uint32_t drl_rows(const desk* d) {
+    if (drl_song_page(d)) {
+        return (d->drl_skip > 0u ? 1u : 0u) + (d->pls_n >= (uint32_t)SEL_DRILL_WINDOW ? 1u : 0u);
+    }
     return d->drl_n == 0u ? 0u : d->drl_vn + (d->drl_skip > 0u ? 1u : 0u) + (d->drl_n >= (uint32_t)SEL_DRILL_WINDOW ? 1u : 0u);
+}
+
+/* The virtual row the drill rows start at: 0 on a group level, after the songs on a song level. */
+static uint32_t drl_base(const desk* d) {
+    return drl_song_page(d) ? col_song_rows(d) : 0u;
 }
 
 /* I1235: the find field narrows a drill group level only when the whole level is on the page (one window, no skip), so a filter never hides
@@ -7896,11 +7910,15 @@ static void draw_playlist_page(desk* d, sel_gui_rect mn) {
             rate_row_draw(d, r.x + cx[PLS_C_RATE] + lpx(d, 8), r.y + r.h / 2, pls_key(d, i), d->col_stars[i], &d->col_stars[i]);
         }
     }
-    for (slot = 0; d->drl_n > 0u && d->pls_scroll + slot < drl_rows(d) && pls_row_visible(d, mn, slot); slot++) { /* I790: the drill level rows */
-        uint32_t v = d->pls_scroll + slot, di = v - (d->drl_skip > 0u ? 1u : 0u);
+    for (slot = 0; drl_rows(d) > 0u && d->pls_scroll + slot < drl_base(d) + drl_rows(d) && pls_row_visible(d, mn, slot); slot++) { /* I790: the drill level rows */
+        uint32_t v = d->pls_scroll + slot - drl_base(d), di = v - (d->drl_skip > 0u ? 1u : 0u);
         sel_gui_rect r = pls_row_rect(d, mn, slot);
-        uint32_t fill = list_row_fill(d, r, (int32_t)v == d->col_focus);
+        uint32_t fill;
         char lab[96], cnt[40];
+        if (d->pls_scroll + slot < drl_base(d)) { /* a song row of a song level, drawn above */
+            continue;
+        }
+        fill = list_row_fill(d, r, (int32_t)(v + drl_base(d)) == d->col_focus);
         if (fill != 0u) {
             sel_gui_round_rect(d->canvas, r, rad, fill);
         }
@@ -8204,12 +8222,11 @@ static int pls_pointer(desk* d, const sel_gui_input* ev) {
                 return 1;
             }
         }
-        for (slot = 0; d->drl_n > 0u && d->pls_scroll + slot < drl_rows(d) && pls_row_visible(d, mn, slot); slot++) {
-            uint32_t v = d->pls_scroll + slot;
-            if (!in_rect(pls_row_rect(d, mn, slot), ev->x, ev->y)) {
+        for (slot = 0; drl_rows(d) > 0u && d->pls_scroll + slot < drl_base(d) + drl_rows(d) && pls_row_visible(d, mn, slot); slot++) {
+            if (d->pls_scroll + slot < drl_base(d) || !in_rect(pls_row_rect(d, mn, slot), ev->x, ev->y)) {
                 continue;
             }
-            return drl_activate(d, v);
+            return drl_activate(d, d->pls_scroll + slot - drl_base(d));
         }
     }
     for (slot = 0; d->pls_scroll + slot < col_song_rows(d) && pls_row_visible(d, mn, slot); slot++) {
@@ -11846,9 +11863,10 @@ static const char* library_dump_build(desk* d) {
                     } else {
                         dl[0] = '\0';
                     }
-                    o = dump_put(d, o, "drill page=%u rows=%u skip=%u path=[%s] window=%u built=%u shown=%u filters=%u crumbs=%u first=[%s] row0=%d,%d,%d,%d row1=%d,%d,%d,%d",
+                    o = dump_put(d, o, "drill page=%u rows=%u skip=%u path=[%s] window=%u built=%u shown=%u filters=%u crumbs=%u first=[%s] row0=%d,%d,%d,%d row1=%d,%d,%d,%d pager=%u song0=[%s]",
                                  (unsigned)d->drl_page, (unsigned)d->drl_n, (unsigned)d->drl_skip, d->drl_path, (unsigned)SEL_DRILL_WINDOW, (unsigned)cst.drill_rows,
-                                 (unsigned)d->drl_vn, (unsigned)d->drl_filters, (unsigned)d->drl_crumb_n, dl, (int)dr0.x, (int)dr0.y, (int)dr0.w, (int)dr0.h, (int)dr1.x, (int)dr1.y, (int)dr1.w, (int)dr1.h);
+                                 (unsigned)d->drl_vn, (unsigned)d->drl_filters, (unsigned)d->drl_crumb_n, dl, (int)dr0.x, (int)dr0.y, (int)dr0.w, (int)dr0.h, (int)dr1.x, (int)dr1.y, (int)dr1.w, (int)dr1.h,
+                                 (unsigned)(drl_song_page(d) ? drl_rows(d) : 0u), d->pls_n > 0u && d->pls_buf != NULL && d->pls_off != NULL ? pls_key(d, 0u) : "");
                     for (dk = 0u; dk < d->drl_crumb_n && dk < 4u; dk++) {
                         o = dump_put(d, o, " crumb%u=%d,%d,%d,%d", (unsigned)dk, (int)d->drl_crumb[dk].x, (int)d->drl_crumb[dk].y, (int)d->drl_crumb[dk].w, (int)d->drl_crumb[dk].h);
                     }
@@ -18912,7 +18930,7 @@ static int pl_list_key(desk* d, const sel_gui_input* ev) {
 static int col_list_key(desk* d, const sel_gui_input* ev) {
     sel_gui_rect mn = region_rect(d, "main");
     int drill = d->col_kind == (uint32_t)SEL_LIB_ITEM_SOURCE && d->drl_page != 0u && d->drl_n > 0u; /* MAC-ARTIST-ENTER: a group level's rows */
-    int32_t n = drill ? (int32_t)drl_rows(d) : (int32_t)col_song_rows(d), to, vis = 0;
+    int32_t n = drill ? (int32_t)drl_rows(d) : (int32_t)col_song_rows(d) + (drl_song_page(d) ? (int32_t)drl_rows(d) : 0), to, vis = 0;
     if (ev->mods != 0u || d->pls_id == 0u || d->pl_edit || d->dlg_open || d->col_search) {
         return 0;
     }
@@ -18929,6 +18947,9 @@ static int col_list_key(desk* d, const sel_gui_input* ev) {
             return 0;
         }
         d->kb_activates++;
+        if (!drill && drl_song_page(d) && d->col_focus >= (int32_t)col_song_rows(d)) { /* MAC-DRILL-SONG-PAGE-200: Previous / Next after the songs */
+            return drl_activate(d, (uint32_t)d->col_focus - col_song_rows(d));
+        }
         return drill ? drl_activate(d, (uint32_t)d->col_focus) : pls_play_pos(d, (uint32_t)d->col_focus); /* Enter = click on a group row, double click on a song */
     }
     to = list_nav(d, ev->code, d->col_focus, n, vis > 1 ? vis - 1 : 1);
