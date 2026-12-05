@@ -17,6 +17,8 @@ if(SEL_AMIGA) # the ARexx sender; the host gets stubs from boingcast.c
   target_sources(sel_plugin_mui_ui PRIVATE "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast_amiga.c")
 endif()
 target_link_libraries(sel_plugin_mui_ui PUBLIC mui_map)
+# I1544f: the Jam window and Added by suffix read the engine jam session (src/engine/jam.h and its net/http_token.h, queue.h), as the desktop panel does.
+target_include_directories(sel_plugin_mui_ui PRIVATE "${PROJECT_SOURCE_DIR}/src/engine" "${PROJECT_SOURCE_DIR}/src/library")
 # I1305c: the sdk-isolation compile of mui_ui.c clears every include directory, but mui_map.h includes "mui_aa.h" (a class package
 # header under plugins/shared, an allowed root); give that compile the package roots sel_mcc_static exports (src/map, src, include).
 target_include_directories(sel_sdkcheck_mui_ui PRIVATE "${SELECTA_UPMCC_DIR}/include" "${SELECTA_UPMCC_DIR}/src"

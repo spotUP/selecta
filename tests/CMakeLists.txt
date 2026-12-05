@@ -824,7 +824,7 @@ if(NOT SEL_AMIGA)
     add_test(NAME mui-aa-${t} COMMAND mui_aa_test ${t})
     set_tests_properties(mui-aa-${t} PROPERTIES TIMEOUT 30 LABELS mui)
   endforeach()
-  foreach(t icon-ratio text-fit text-maxw text-tone text-source dialog-source panel-source tabs tabs-source balance-geom balance-source slider-geom slider-partial slider-source btn-align transport-icons cycle-step cycle-source field-plan field-source field-draw-flags field-placeholder scroller-geom list-rows list-cols list-source i667n i667n-root tight-pad screen-font)
+  foreach(t icon-ratio text-fit text-maxw text-tone text-source dialog-source panel-source tabs tabs-source balance-geom balance-source jam-source slider-geom slider-partial slider-source btn-align transport-icons cycle-step cycle-source field-plan field-source field-draw-flags field-placeholder scroller-geom list-rows list-cols list-source i667n i667n-root tight-pad screen-font)
     add_test(NAME mui-${t} COMMAND mui_aa_test ${t})
     set_tests_properties(mui-${t} PROPERTIES TIMEOUT 30 LABELS mui)
   endforeach()
@@ -1628,6 +1628,12 @@ if(NOT SEL_AMIGA)
     COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/m12/ctl_socket_result.sh" "$<TARGET_FILE:selecta>"
       "${SEL_CLI}" "${CMAKE_CURRENT_SOURCE_DIR}/m12/wait.keys" "${CMAKE_CURRENT_BINARY_DIR}/ctl_socket_result" "${SEL_COUNT_CMD}" "${SEL_TESTMOD}")
   set_tests_properties(ctl-socket-result PROPERTIES TIMEOUT 60 LABELS engine PASS_REGULAR_EXPRESSION "ctl-socket-result ok")
+
+  # I1544: the Jam party through the real shell (null output) and curl as the guest: join, token 404s, refused keys, a real modland add, plays. SKIP without network.
+  add_test(NAME jam-party-reach-live
+    COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/m12/jam_party_reach.sh" "$<TARGET_FILE:selecta>" "${SEL_CLI}"
+      "${CMAKE_CURRENT_BINARY_DIR}/jam_party_reach_live")
+  set_tests_properties(jam-party-reach-live PROPERTIES TIMEOUT 150 LABELS m3 PASS_REGULAR_EXPRESSION "jam-party-reach-live ok" SKIP_RETURN_CODE 77)
 
   # T38 (row I80): the integration host and the fake Now Playing backend.
   add_test(NAME integration-nowplaying
