@@ -13,6 +13,27 @@
 # 2. Artist: kind=artist, the songs equal the sqlite3 count, Popular shows 5 rows and Show more raises it to 9; Albums holds 3 and
 #    Appears On 1.
 # 3. A click on the first card of the Albums shelf opens that album's page (kind=album).
+# 3b. 8C4F: an artist who also has composer credits gets a Composer link that opens the composer page; an artist without credits gets none.
+function(art_link_rect out dump)
+  if(NOT "${dump}" MATCHES "artist_rect (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+)\n")
+    message(FATAL_ERROR "no artist_rect in:\n${dump}")
+  endif()
+  set(${out}_w "${CMAKE_MATCH_3}" PARENT_SCOPE)
+  math(EXPR cx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
+  math(EXPR cy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+  set(${out} "${cx} ${cy}" PARENT_SCOPE)
+endfunction()
+art_link_rect(link_xy "${art}")
+if(link_xy_w LESS 1)
+  message(FATAL_ERROR "the artist page of a shared name has no Composer link:\n${art}")
+endif()
+open_run(artcom artcom 5 "Chris Huelsbeck" "click ${link_xy}\nwait 100\n")
+expect_kind("${artcom}" composer Composer)
+open_run(artonly artonly 5 "Jogeir Liljedahl" "")
+expect_kind("${artonly}" artist Artist)
+art_link_rect(none_xy "${artonly}")
+expect_eq("Composer link on an artist without credits" "${none_xy_w}" "0")
+
 # 4. Composer: kind=composer, 2 songs, 2 spellings, no Albums shelf; the Library page's composer row opens the same page and the
 #    old drilldown (the "drill" and "back" lines, "Back to all composers") is gone.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
@@ -43,6 +64,7 @@ string(CONCAT seed
   "('local:fixture/13.mod','local','fixture/13.mod','Thirteen','Chris Huelsbeck','Second Quest','mod',1995,1); "
   "INSERT INTO song_composers(song_key, canon, display) VALUES('local:fixture/1.mod', 'ben daglish', 'Ben Daglish'); "
   "INSERT INTO song_composers(song_key, canon, display) VALUES('local:fixture/5.sid', 'ben daglish', 'Daglish, Ben'); "
+  "INSERT INTO song_composers(song_key, canon, display) VALUES('local:fixture/7.mod', 'chris huelsbeck', 'Chris Huelsbeck'); "
   "INSERT INTO history(key, played_at) VALUES('local:fixture/5.sid', 100),('local:fixture/5.sid', 200),('local:fixture/1.mod', 300)")
 execute_process(COMMAND "${SQLITE3}" -cmd "PRAGMA trusted_schema=ON" "${db}" "${seed}" RESULT_VARIABLE rc ERROR_VARIABLE err)
 if(NOT rc EQUAL 0)
