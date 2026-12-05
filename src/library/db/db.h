@@ -920,6 +920,8 @@ typedef struct sel_radio_station {
     const char* source; /* RADIO-UNDER-SOURCE-8C4F: the source id whose drill root lists it under Radio ("modulespl"), or NULL */
 } sel_radio_station;
 const sel_radio_station* sel_radio_stations(uint32_t* count);
+/* The URL of one station of `source` (the station table's source id), chosen by `draw`; NULL when it owns none (RADIO-UNDER-SOURCE-8C4F). */
+const char* sel_radio_station_pick(const char* source, uint32_t draw);
 /* The title of a stream URL with no songs row: its station name, else the URL host; 0 when `url` is no stream URL (RADIOLIST-D4F7). */
 int sel_radio_stream_title(const char* url, char* out, size_t cap);
 /* Creates the saved playlist "Radios" holding every station URL of the table, in table order, when the library has no

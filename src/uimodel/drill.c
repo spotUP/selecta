@@ -172,7 +172,9 @@ uint32_t sel_uim_drill_crumbs(const char* source, const char* source_name, const
     }
     snprintf(label[1], 96, "%s", strcmp(part[0], "format") == 0 || strcmp(part[0], "formats") == 0 ? sel_uim_drill_formats_word(source)
                                  : strcmp(part[0], "artist") == 0 || strcmp(part[0], "artists") == 0 ? "Artists"
-                                 : strcmp(part[0], "platform") == 0 || strcmp(part[0], "platforms") == 0 ? "Platforms" : "New");
+                                 : strcmp(part[0], "platform") == 0 || strcmp(part[0], "platforms") == 0 ? "Platforms"
+                                 : strcmp(part[0], "radio") == 0                                         ? "Radio" /* RADIO-UNDER-SOURCE-8C4F: read "New" */
+                                                                                                         : "New");
     snprintf(cpath[1], 160, "%s", strcmp(part[0], "format") == 0 ? "formats" : strcmp(part[0], "artist") == 0 ? "artists" : strcmp(part[0], "platform") == 0 ? "platforms" : part[0]);
     if (sel_uim_drill_facet_of(part[0]) != NULL) { /* I1521c */
         snprintf(label[1], 96, "%s", sel_uim_drill_facet_of(part[0])->label);
