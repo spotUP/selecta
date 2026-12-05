@@ -41,6 +41,7 @@
 #include "xfade_table.h"
 #include "history.h"
 #include "queue.h"
+#include "jam.h"
 #include "playlist/playlist.h"
 #include "shuffle.h"
 #include "local.h"
@@ -144,6 +145,7 @@
     X(CHAPTER_PREV)                                                                           \
     X(QUEUE_ADD)                                                                              \
     X(QUEUE_REMOVE)                                                                           \
+    X(JAM_START) X(JAM_END) X(JAM_KICK)                                                       \
     X(QUEUE_CLEAR)                                                                            \
     X(QUEUE_MOVE)                                                                             \
     X(QUEUE_SWAP)                                                                             \
@@ -508,6 +510,8 @@ struct sel_engine {
     uint32_t quit;           /* QUIT was asked: the shell takes it between turns (sel_engine_take_quit) */
     uint32_t quit_at_end;    /* QUIT inside BEGIN: becomes `quit` at END */
     char ui_switch[16];      /* id named by the last UI_SWITCH, "" none: the shell owns the UIs and takes it (I238) */
+    sel_jam jam;             /* jam party session (I1544d); the shell glue owns the guest server and serves it while jam.active */
+    char jam_url[128];       /* join URL the glue set while the server listens, "" none */
     uint32_t scrobble_due;   /* SCROBBLE_DUE events emitted (sentinel of the I177 rule) */
     uint32_t history_writes; /* history rows written (sentinel of the I170 writer) */
     uint32_t meta_fills;     /* I1314a: song rows whose empty title/author/length the playing song's player filled */
@@ -15868,4 +15872,80 @@ struct sel_queue* sel_engine_jam_queue(sel_engine* e, uint32_t* from) {
 
 void sel_engine_jam_changed(sel_engine* e) {
     emit_queue_changed(e);
+}
+
+/* I1544d: JAM_START / JAM_END / JAM_KICK. The engine owns the session so every UI reads one state; the shell glue
+ * (plugins/shared/jam/jam_host.c) opens the guest server while jam.active. A host remove is plain QUEUE_REMOVE: the
+ * stale "Added by" row never matches again because queue ids are not reused. */
+static void cmd_JAM_START(sel_engine* e, const sel_message* m) {
+    (void)m;
+    if (e->jam.active) {
+        return;
+    }
+    if (sel_jam_start(&e->jam) != 0) {
+        sel_engine_report_error(e, "entropy", "JAM_START");
+        return;
+    }
+    emit_queue_changed(e);
+}
+
+static void cmd_JAM_END(sel_engine* e, const sel_message* m) {
+    (void)m;
+    sel_jam_end(&e->jam);
+    e->jam_url[0] = '\0';
+    emit_queue_changed(e);
+}
+
+static void cmd_JAM_KICK(sel_engine* e, const sel_message* m) {
+    uint32_t from = 0u;
+    sel_queue* q = sel_engine_jam_queue(e, &from);
+    if (sel_jam_kick(&e->jam, q, from, m->args[0].v.u) < 0) {
+        sel_engine_report_error(e, "range", "JAM_KICK");
+        return;
+    }
+    emit_queue_changed(e);
+}
+
+sel_jam* sel_engine_jam(sel_engine* e) {
+    return &e->jam;
+}
+
+const char* sel_engine_jam_url(const sel_engine* e) {
+    return e->jam_url;
+}
+
+/* I1544d: guests search only remote sources the host has enabled and configured, never local files (decision 11.3);
+ * the same test as the `*` fan-out plus sel_source_is_remote. */
+int sel_engine_jam_allowed(sel_engine* e, const char* source_id) {
+    const sel_source* src = source_id != NULL ? sel_source_find(source_id) : NULL;
+    return src != NULL && sel_source_is_remote(src->id) && search_fanout_wants(e, src);
+}
+
+/* I1544d: runs an allowed source's search into `sink` on the calling (engine) thread.
+ * shortcut: synchronous, so a slow service stalls the engine turn for that guest request; upgrade to the SOURCE_SEARCH
+ * worker when guests search often or a source is slow. */
+int sel_engine_jam_search(sel_engine* e, const char* source_id, const char* query, sel_search_sink* sink) {
+    sel_sync_ctx sctx;
+    sel_host shost;
+    int rc;
+
+    if (!sel_engine_jam_allowed(e, source_id) || query == NULL || sink == NULL) {
+        return -1;
+    }
+    memset(&sctx, 0, sizeof sctx);
+    sctx.scfg.host = &e->pl_host;
+    sctx.scfg.lib = e->lib;
+    sel_sync_host_bind(&shost, e->host, &sctx);
+    rc = sel_source_search(&shost, source_id, query, sink);
+    sel_sync_ctx_release(&sctx);
+    return rc;
+}
+
+void sel_engine_jam_set_url(sel_engine* e, const char* url) {
+    size_t n = url != NULL ? strlen(url) : 0u;
+    if (n >= sizeof e->jam_url) {
+        n = 0u; /* a cut URL would not open: show none */
+    }
+    memcpy(e->jam_url, url != NULL ? url : "", n);
+    e->jam_url[n] = '\0';
 }

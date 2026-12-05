@@ -425,6 +425,15 @@ int sel_net_udp_multicast(int h, const char* group, unsigned ttl) {
     return setsockopt(g_sock[h], IPPROTO_IP, IP_ADD_MEMBERSHIP, (char*)&mr, sizeof mr) == 0 ? 0 : SEL_NET_E_IO;
 }
 
+/* shortcut: no interface walk on the Amiga stack yet, so no jam join URL there; upgrade in I1544g (bsdsocket
+ * interface query for the local address). */
+int sel_net_lan_ip(char* out, size_t cap) {
+    if (out != NULL && cap > 0u) {
+        out[0] = '\0';
+    }
+    return SEL_NET_E_IO;
+}
+
 int sel_net_local_ip(int h, char* out, size_t cap) {
     struct sockaddr_in sa;
     socklen_t sl = sizeof sa;

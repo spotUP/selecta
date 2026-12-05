@@ -89,10 +89,11 @@ add_custom_command(
     -P "${PROJECT_SOURCE_DIR}/cmake/embed_blob.cmake"
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/jam/guest_page.html" "${PROJECT_SOURCE_DIR}/cmake/embed_blob.cmake"
   COMMENT "Embedding jam guest page")
-add_library(selecta_shared_jam STATIC jam/jam_http.c "${CMAKE_CURRENT_BINARY_DIR}/sel_jam_guest_page.c")
+add_library(selecta_shared_jam STATIC jam/jam_http.c jam/jam_host.c "${PROJECT_SOURCE_DIR}/third_party/qrcodegen/qrcodegen.c"
+  "${CMAKE_CURRENT_BINARY_DIR}/sel_jam_guest_page.c")
 target_include_directories(selecta_shared_jam PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src/engine"
   "${PROJECT_SOURCE_DIR}/src/library")
-target_include_directories(selecta_shared_jam PRIVATE "${PROJECT_SOURCE_DIR}/include")
+target_include_directories(selecta_shared_jam PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/third_party/qrcodegen")
 target_link_libraries(selecta_shared_jam PUBLIC selecta_core selecta_library)
 
 # I1390d2: live HLS playlist + segment ring for the AirPlay video stream (served by cast_http entries mode). Pure C and

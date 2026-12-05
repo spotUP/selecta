@@ -471,6 +471,35 @@ int sel_net_accept(int lh, unsigned timeout_ms) {
     return slot;
 }
 
+int sel_net_lan_ip(char* out, size_t cap) {
+    struct ifaddrs* list = NULL;
+    struct ifaddrs* it;
+    struct in_addr best;
+    int found = 0; /* 1 any interface, 2 an en* interface */
+
+    if (out == NULL || cap == 0u || getifaddrs(&list) != 0) {
+        return SEL_NET_E_IO;
+    }
+    memset(&best, 0, sizeof best);
+    for (it = list; it != NULL; it = it->ifa_next) {
+        int rank;
+        if (it->ifa_addr == NULL || it->ifa_addr->sa_family != AF_INET || (it->ifa_flags & IFF_UP) == 0 ||
+            (it->ifa_flags & IFF_LOOPBACK) != 0) {
+            continue;
+        }
+        rank = strncmp(it->ifa_name, "en", 2) == 0 ? 2 : 1;
+        if (rank > found) {
+            best = ((const struct sockaddr_in*)(const void*)it->ifa_addr)->sin_addr;
+            found = rank;
+        }
+    }
+    freeifaddrs(list);
+    if (!found) {
+        return SEL_NET_E_IO;
+    }
+    return inet_ntop(AF_INET, &best, out, (socklen_t)cap) != NULL ? 0 : SEL_NET_E_IO;
+}
+
 int sel_net_local_ip(int h, char* out, size_t cap) {
     struct sockaddr_in sa;
     socklen_t sl = sizeof sa;

@@ -1,0 +1,3 @@
+QR Code generator library, C version (https://github.com/nayuki/QR-Code-generator, branch master, directory c/),
+downloaded 2026-12-05 for the jam party join QR code (I1544d). Copied: qrcodegen.c, qrcodegen.h. LICENSE.txt is the
+MIT notice from the source header. Local changes: none.
