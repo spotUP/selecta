@@ -167,6 +167,38 @@ int main(int argc, char** argv) {
         check(uses, "v33: the genre group-by uses songs_genre");
     }
 
+    /* PSID-PLAY-8C4F: Modland dropped pub/modules/PlaySID; v34 re-keys those entries to their HVSC twin by title + composer. */
+    check(sqlite3_exec(db,
+                       "INSERT INTO playlists(id, name) VALUES(78, '100 C64 Game Tunes');"
+                       "INSERT INTO songs(key, source, path, name, artist) VALUES"
+                       "('hvsc:MUSICIANS/H/Hubbard_Rob/Master_of_Magic.sid','hvsc','MUSICIANS/H/Hubbard_Rob/Master_of_Magic.sid','Master_of_Magic','Hubbard Rob'),"
+                       "('hvsc:MUSICIANS/H/Hubbard_Rob/ACE_2.sid','hvsc','MUSICIANS/H/Hubbard_Rob/ACE_2.sid','ACE_2','Hubbard Rob'),"
+                       "('hvsc:MUSICIANS/B/Biggs_Stephen/Blue_Max.sid','hvsc','MUSICIANS/B/Biggs_Stephen/Blue_Max.sid','Blue_Max','Biggs Stephen'),"
+                       "('hvsc:MUSICIANS/D/Daglish_Ben/Last_Ninja.sid','hvsc','MUSICIANS/D/Daglish_Ben/Last_Ninja.sid','The Last Ninja','Daglish Ben'),"
+                       "('hvsc:MUSICIANS/A/Art_of_Noise/Last_Ninja.sid','hvsc','MUSICIANS/A/Art_of_Noise/Last_Ninja.sid','The Last Ninja','Art of Noise');"
+                       "INSERT INTO playlist_entries(playlist_id, pos, key) VALUES"
+                       "(78,0,'modland:pub/modules/PlaySID/Rob Hubbard/the master of magic.psid'),"
+                       "(78,1,'modland:pub/modules/PlaySID/Rob Hubbard/ace ii.psid'),"
+                       "(78,2,'modland:pub/modules/PlaySID/Stephen C. Biggs/blue max.psid'),"
+                       "(78,3,'modland:pub/modules/PlaySID/Ben Daglish/last ninja i.psid'),"
+                       "(78,4,'modland:pub/modules/PlaySID/Rob Hubbard/formula one.psid');"
+                       "INSERT INTO liked(key, at) VALUES('modland:pub/modules/PlaySID/Rob Hubbard/ace ii.psid', 1);"
+                       "PRAGMA user_version=33;",
+                       NULL, NULL, NULL) == SQLITE_OK,
+          "seed v33 PlaySID playlist");
+    check(sel_schema_migrate(db, host) == 1, "v33 migrate succeeds");
+    check(sel_schema_version(db) == SEL_LIB_SCHEMA_VERSION, "v34: user_version is current");
+    check(scalar(db, "SELECT count(*) FROM playlist_entries WHERE playlist_id = 78 AND ("
+                     "(pos = 0 AND key = 'hvsc:MUSICIANS/H/Hubbard_Rob/Master_of_Magic.sid') OR"
+                     " (pos = 1 AND key = 'hvsc:MUSICIANS/H/Hubbard_Rob/ACE_2.sid') OR"
+                     " (pos = 2 AND key = 'hvsc:MUSICIANS/B/Biggs_Stephen/Blue_Max.sid') OR"
+                     " (pos = 3 AND key = 'hvsc:MUSICIANS/D/Daglish_Ben/Last_Ninja.sid'))") == 4,
+          "v34: PlaySID entries get their HVSC twin (leading the, roman ii, extra initial, trailing i)");
+    check(scalar(db, "SELECT count(*) FROM playlist_entries WHERE playlist_id = 78 AND pos = 4"
+                     " AND key = 'modland:pub/modules/PlaySID/Rob Hubbard/formula one.psid'") == 1,
+          "v34: an unmatched PlaySID entry keeps its key");
+    check(scalar(db, "SELECT count(*) FROM liked WHERE key = 'hvsc:MUSICIANS/H/Hubbard_Rob/ACE_2.sid'") == 1, "v34: liked follows the rekey");
+
     sqlite3_close(db);
     remove(path);
     if (fails == 0) {

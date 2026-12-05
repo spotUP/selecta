@@ -235,6 +235,129 @@ static int hvsc_twin(sqlite3* db, const char* source, const char* path, char* ou
     return hits == 1;
 }
 
+/* PSID-PLAY-8C4F: 1 when every word of canon `s` is a word of canon `l`. */
+static int words_in(const char* s, const char* l) {
+    while (*s != '\0') {
+        size_t m = strcspn(s, " ");
+
+        if (!has_word(l, s, m)) return 0;
+        s += m;
+        while (*s == ' ') s++;
+    }
+    return 1;
+}
+
+/* Start and length of the longest word of canon `s` (0 when empty). */
+static size_t longest_word(const char* s, const char** at) {
+    size_t best = 0;
+
+    *at = s;
+    while (*s != '\0') {
+        size_t m = strcspn(s, " ");
+
+        if (m > best) {
+            best = m;
+            *at = s;
+        }
+        s += m;
+        while (*s == ' ') s++;
+    }
+    return best;
+}
+
+/* Composer match for a PlaySID folder name: the same words in any order, or the shorter name's words all inside the other's ("Stephen C.
+ * Biggs" vs HVSC "Biggs Stephen") when the shorter holds a word of 3+ letters, so a lone initial never matches a whole folder. */
+static int composer_close(const char* a, const char* y) {
+    char b[SEL_COMPOSER_MAX];
+    const char* s;
+    const char* w;
+
+    if (y == NULL || !sel_composer_canon(y, b, sizeof b)) return 0;
+    if (words_in(a, b) && words_in(b, a)) return 1;
+    s = strlen(a) <= strlen(b) ? a : b;
+    return words_in(s, s == a ? b : a) && longest_word(s, &w) >= 3u;
+}
+
+/* Title key: sel_title_canon ("&" as "and", no leading "the", punctuation and underscores as spaces), then ii/iii/iv as 2/3/4 and a
+ * trailing "i"/"1" dropped, so "ace ii" = "Ace_2" and "last ninja i" = "The Last Ninja". */
+static void psid_title(const char* name, char* out, size_t cap) {
+    static const char* const roman[][2] = {{"ii", "2"}, {"iii", "3"}, {"iv", "4"}};
+    char canon[256];
+    const char* w = canon;
+    size_t o = 0, i;
+
+    out[0] = '\0';
+    if (!sel_title_canon(name, canon, sizeof canon)) return;
+    while (*w != '\0') {
+        size_t m = strcspn(w, " ");
+        const char* rep = w;
+        size_t rl = m;
+
+        for (i = 0; i < sizeof roman / sizeof roman[0]; i++) {
+            if (strlen(roman[i][0]) == m && memcmp(w, roman[i][0], m) == 0) {
+                rep = roman[i][1];
+                rl = strlen(rep);
+            }
+        }
+        if (o + rl + 2u > cap) break;
+        if (o > 0) out[o++] = ' ';
+        memcpy(out + o, rep, rl);
+        o += rl;
+        w += m;
+        while (*w == ' ') w++;
+    }
+    out[o] = '\0';
+    if (o > 2u && out[o - 2u] == ' ' && (out[o - 1u] == 'i' || out[o - 1u] == '1')) out[o - 2u] = '\0';
+    /* spaces out, so "flimbo's" (canon "flimbo s") equals HVSC "Flimbos" */
+    for (i = o = 0; out[i] != '\0'; i++) {
+        if (out[i] != ' ') out[o++] = out[i];
+    }
+    out[o] = '\0';
+}
+
+int sel_playsid_hvsc_key(sqlite3* db, const char* key, size_t len, char* out, size_t cap) {
+    static const char pre[] = "modland:pub/modules/PlaySID/";
+    char comp[SEL_COMPOSER_MAX], canon[SEL_COMPOSER_MAX], name[256], want[256], have[256], like[SEL_COMPOSER_MAX + 2];
+    const char *slash, *file, *dot, *w;
+    size_t cl, wl;
+    sqlite3_stmt* st = NULL;
+    int hits = 0;
+
+    if (cap == 0) return 0;
+    out[0] = '\0';
+    if (key == NULL || len <= sizeof pre - 1u || memcmp(key, pre, sizeof pre - 1u) != 0) return 0;
+    key += sizeof pre - 1u;
+    len -= sizeof pre - 1u;
+    slash = memchr(key, '/', len);
+    if (slash == NULL) return 0;
+    cl = (size_t)(slash - key) < sizeof comp ? (size_t)(slash - key) : sizeof comp - 1u;
+    memcpy(comp, key, cl);
+    comp[cl] = '\0';
+    /* the title is the last segment: "Mitch/coop-Dane/gloria.psid" is Mitch's "gloria" */
+    for (file = key + len; file > slash + 1 && file[-1] != '/'; file--) {}
+    for (dot = key + len; dot > file && *dot != '.'; dot--) {}
+    if (dot == file) dot = key + len;
+    snprintf(name, sizeof name, "%.*s", (int)(dot - file), file);
+    psid_title(name, want, sizeof want);
+    if (want[0] == '\0' || !sel_composer_canon(comp, canon, sizeof canon)) return 0;
+    /* SQL prefilter on the composer's longest word; the word and title compare run in C */
+    wl = longest_word(canon, &w);
+    snprintf(like, sizeof like, "%%%.*s%%", (int)wl, w);
+    if (sqlite3_prepare_v2(db, "SELECT path, name, artist FROM songs WHERE source = 'hvsc' AND artist LIKE ?1", -1, &st, NULL) != SQLITE_OK) return 0;
+    sqlite3_bind_text(st, 1, like, -1, SQLITE_STATIC);
+    while (hits < 2 && sqlite3_step(st) == SQLITE_ROW) {
+        const char* p = (const char*)sqlite3_column_text(st, 0);
+        const char* n = (const char*)sqlite3_column_text(st, 1);
+
+        if (p == NULL || n == NULL || !composer_close(canon, (const char*)sqlite3_column_text(st, 2))) continue;
+        psid_title(n, have, sizeof have);
+        if (strcmp(have, want) == 0 && ++hits == 1) snprintf(out, cap, "hvsc:%s", p);
+    }
+    sqlite3_finalize(st);
+    if (hits != 1) out[0] = '\0';
+    return hits == 1;
+}
+
 int sel_deepsid_key(sqlite3* db, const char* source, const char* path, const char* md5, char* out, size_t cap) {
     static const char* const roots[] = {"MUSICIANS/", "DEMOS/", "GAMES/"};
     char mk[SEL_SONG_KEY_MAX];

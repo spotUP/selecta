@@ -110,6 +110,7 @@ static int playlist_move(sqlite3* db, const sel_user_op* op, int64_t* rows) {
 
 /* name = title, at = folder, value = song keys separated by '\n' (may be NULL or empty). rows = new id. */
 static int playlist_add(sqlite3* db, const sel_user_op* op, int64_t* rows) {
+    char hv[SEL_SONG_KEY_MAX];
     sqlite3_stmt* st;
     int64_t id;
     int64_t pos = 0;
@@ -131,7 +132,12 @@ static int playlist_add(sqlite3* db, const sel_user_op* op, int64_t* rows) {
             if (st == NULL) return SQLITE_ERROR;
             sqlite3_bind_int64(st, 1, id);
             sqlite3_bind_int64(st, 2, pos++);
-            sqlite3_bind_text(st, 3, p, (int)len, SQLITE_STATIC);
+            /* PSID-PLAY-8C4F: a dead Modland PlaySID key is stored as its HVSC twin when one matches */
+            if (sel_playsid_hvsc_key(db, p, len, hv, sizeof hv)) {
+                sqlite3_bind_text(st, 3, hv, -1, SQLITE_TRANSIENT);
+            } else {
+                sqlite3_bind_text(st, 3, p, (int)len, SQLITE_STATIC);
+            }
             if (step_done(st) != SQLITE_OK) return SQLITE_ERROR;
         }
         p = nl != NULL ? nl + 1 : p + len;
@@ -146,6 +152,7 @@ static int playlist_exists(sqlite3* db, int64_t id) {
 
 /* at = playlist, value = one song key; appended after the last entry. */
 static int playlist_add_song(sqlite3* db, const sel_user_op* op, int64_t* rows) {
+    char hv[SEL_SONG_KEY_MAX];
     sqlite3_stmt* st;
     sel_library_test_slow("SELECTA_LIB_WRITE_SLOW_MS");
     if (op->value == NULL || op->value[0] == '\0') return SQLITE_MISUSE;
@@ -154,7 +161,7 @@ static int playlist_add_song(sqlite3* db, const sel_user_op* op, int64_t* rows) 
                   " VALUES(?1, (SELECT COALESCE(MAX(pos) + 1, 0) FROM playlist_entries WHERE playlist_id = ?1), ?2)");
     if (st == NULL) return SQLITE_ERROR;
     sqlite3_bind_int64(st, 1, op->at);
-    sqlite3_bind_text(st, 2, op->value, -1, SQLITE_STATIC);
+    sqlite3_bind_text(st, 2, sel_playsid_hvsc_key(db, op->value, strlen(op->value), hv, sizeof hv) ? hv : op->value, -1, SQLITE_STATIC);
     return step_done(st);
 }
 

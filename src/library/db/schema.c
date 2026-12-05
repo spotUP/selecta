@@ -388,11 +388,17 @@ static const char SCHEMA_V33_COLUMN[] = "ALTER TABLE songs ADD COLUMN genre_prov
 static const char SCHEMA_V33[] = "UPDATE songs SET genre_prov = 2 WHERE IFNULL(genre, '') <> '';"
                                  "CREATE INDEX IF NOT EXISTS songs_genre ON songs(genre COLLATE NOCASE, source, artist) WHERE genre<>'';";
 
+/* PSID-PLAY-8C4F (Johan 2026-12-05, "Rekey to HVSC once"): Modland removed pub/modules/PlaySID (HTTP 404), so every entry keyed
+ * `modland:pub/modules/PlaySID/...` fails to open. The step is C (rekey_playsid, run by migration_apply): each such key in the user tables
+ * becomes its HVSC twin (sel_playsid_hvsc_key, title + composer); an unmatched key stays and shows as unplayable. Data only: SCHEMA_FINAL
+ * is unchanged. */
+static const char SCHEMA_V34[] = "";
+
 /* DRIFT GUARD: every entry added here must be mirrored in SCHEMA_FINAL (below); ctest library-schema-final fails otherwise. */
 static const char* const g_migrations[] = {SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6,
                                            SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
                                            SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18,
-                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33};
+                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34};
 
 #define MIGRATION_COUNT ((int)(sizeof g_migrations / sizeof g_migrations[0]))
 
@@ -492,7 +498,60 @@ static int rekey_url_entries(sqlite3* db) {
     return rc == SQLITE_OK;
 }
 
-static int migration_apply(sqlite3* db, int index) {
+/* V34: every user-table key `modland:pub/modules/PlaySID/...` gets its HVSC twin (SCHEMA_V34). OR IGNORE: a table keyed by song that
+ * already holds the twin keeps its row and the dead one stays. One log line counts matched and unmatched keys. */
+static int rekey_playsid(sqlite3* db, const sel_host* host) {
+    static const char* const tables[] = {"playlist_entries", "liked", "kept", "ratings", "history", "cues", "notes", "flags", "stickers"};
+    sqlite3_stmt* sel = NULL;
+    int rc = sqlite3_prepare_v2(db,
+                                "SELECT key FROM playlist_entries WHERE key LIKE 'modland:pub/modules/PlaySID/%'"
+                                " UNION SELECT key FROM liked WHERE key LIKE 'modland:pub/modules/PlaySID/%'"
+                                " UNION SELECT key FROM kept WHERE key LIKE 'modland:pub/modules/PlaySID/%'"
+                                " UNION SELECT key FROM ratings WHERE key LIKE 'modland:pub/modules/PlaySID/%'"
+                                " UNION SELECT key FROM history WHERE key LIKE 'modland:pub/modules/PlaySID/%'"
+                                " UNION SELECT key FROM cues WHERE key LIKE 'modland:pub/modules/PlaySID/%'"
+                                " UNION SELECT key FROM notes WHERE key LIKE 'modland:pub/modules/PlaySID/%'"
+                                " UNION SELECT key FROM flags WHERE key LIKE 'modland:pub/modules/PlaySID/%'"
+                                " UNION SELECT key FROM stickers WHERE key LIKE 'modland:pub/modules/PlaySID/%'",
+                                -1, &sel, NULL);
+    int matched = 0, unmatched = 0;
+
+    while (rc == SQLITE_OK && sqlite3_step(sel) == SQLITE_ROW) {
+        char hv[SEL_SONG_KEY_MAX];
+        const char* old = (const char*)sqlite3_column_text(sel, 0);
+        size_t t;
+
+        if (old == NULL || !sel_playsid_hvsc_key(db, old, strlen(old), hv, sizeof hv)) {
+            unmatched++;
+            continue;
+        }
+        matched++;
+        for (t = 0; rc == SQLITE_OK && t < sizeof tables / sizeof tables[0]; t++) {
+            char sql[96];
+            sqlite3_stmt* upd = NULL;
+
+            sqlite3_snprintf((int)sizeof sql, sql, "UPDATE OR IGNORE %s SET key=?2 WHERE key=?1", tables[t]);
+            rc = sqlite3_prepare_v2(db, sql, -1, &upd, NULL);
+            if (rc == SQLITE_OK) {
+                sqlite3_bind_text(upd, 1, old, -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(upd, 2, hv, -1, SQLITE_TRANSIENT);
+                if (sqlite3_step(upd) != SQLITE_DONE) rc = SQLITE_ERROR;
+            }
+            sqlite3_finalize(upd);
+        }
+    }
+    sqlite3_finalize(sel);
+    if (matched + unmatched > 0 && host != NULL && host->log != NULL) {
+        char msg[96];
+
+        snprintf(msg, sizeof msg, "library v34: PlaySID keys rekeyed to HVSC matched=%d unmatched=%d", matched, unmatched);
+        host->log(host, SEL_LOG_INFO, msg);
+    }
+    return rc == SQLITE_OK;
+}
+
+static int migration_apply(sqlite3* db, const sel_host* host, int index) {
+    if (index + 1 == 34) return rekey_playsid(db, host);
     if (index + 1 == 32) return rekey_url_entries(db);
     if (index + 1 == 33 && !has_genre_prov(db) && sqlite3_exec(db, SCHEMA_V33_COLUMN, NULL, NULL, NULL) != SQLITE_OK) return 0;
     if (index + 1 == 18 && !has_dup_columns(db) && sqlite3_exec(db, SCHEMA_V18_COLUMNS, NULL, NULL, NULL) != SQLITE_OK) return 0;
@@ -510,7 +569,7 @@ static int migrate_chain_fresh(sqlite3* db, const sel_host* host) {
         return 0;
     }
     for (i = 0; i < MIGRATION_COUNT; i++) {
-        if (!migration_apply(db, i)) {
+        if (!migration_apply(db, host, i)) {
             migrate_failed(db, host, i + 1, "statements");
             sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
             return 0;
@@ -678,7 +737,7 @@ static int migrate_steps(sqlite3* db, const sel_host* host) {
             migrate_failed(db, host, i + 1, "BEGIN");
             return 0;
         }
-        if (!migration_apply(db, i)) {
+        if (!migration_apply(db, host, i)) {
             migrate_failed(db, host, i + 1, "statements");
             sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
             return 0;
