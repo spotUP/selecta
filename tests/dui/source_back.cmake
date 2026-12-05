@@ -100,11 +100,11 @@ function(route_cur out dump)
   set(${out} "${CMAKE_MATCH_1}" PARENT_SCOPE)
 endfunction()
 
-# The Sources chip (index 4) narrows the list to the source rows; then the source row opens the source page at its root level.
+# The Sources chip (index 3) narrows the list to the source rows; then the source row opens the source page at its root level.
 file(WRITE "${WORK}/idle.txt" "wait 100\n")
 dui_run(idle ${common} --input "${WORK}/idle.txt")
-if(NOT "${idle}" MATCHES "sidechip 4 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
-  message(FATAL_ERROR "no sidechip 4 in:\n${idle}")
+if(NOT "${idle}" MATCHES "sidechip 3 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
+  message(FATAL_ERROR "no sidechip 3 in:\n${idle}")
 endif()
 math(EXPR rx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR ry "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")

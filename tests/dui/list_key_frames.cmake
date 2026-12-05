@@ -12,8 +12,10 @@
 #    search_skips counts the moves the heading-skip path sent, one per key (the sentinel, 3);
 # 5. typed query, Tab: Tab leaves the field (focus_moves=1).
 # Search list follows the cursor (I1161, Johan: "the list dont scroll with the selected line so i can navigate out of the visible area"):
-# 6. a copy of the fixture with 80 extra songs named zq..., query "zq", 30 Down: the list scrolls (search_scroll > 0) and
-#    search_follows counts one scroll-into-view per moved row (the sentinel, >= 30); the cursor row stays inside the list area.
+# 6. a copy of the fixture with 80 extra songs named zq..., query "zq", 25 Down: the list scrolls (search_scroll > 0) and
+#    search_follows counts one scroll-into-view per moved row (the sentinel, >= 25); the cursor row stays inside the list area.
+#    The grouped list has 28 keyboard stops (categories fold to 3 rows, I1406/I1409; measured 2026-12-05: 40 Down stop at row 127,
+#    the last row of the last group, with follows=28), so the key count stays under the stop count or the last Downs have nowhere to go.
 # Keys follow the focus ring (I1164, Johan: "the focus border changes position but up/down still moves up/down in the list... so input is
 # not following the focus ring"). Home page, Tab counts are focus stops (the focus stat is the stop + 1, 0 = no stop):
 # 7. Tab to the sidebar stop, 3 Down: view_cursor stays at its start value and focus_route_sidebar counts the 3 keys (the sentinel);
@@ -166,7 +168,7 @@ if(NOT rc EQUAL 0)
   message(FATAL_ERROR "adding the extra songs failed: ${err}")
 endif()
 set(keys "tzq@2000")
-foreach(i RANGE 0 29)
+foreach(i RANGE 0 24)
   math(EXPR t "2600 + ${i} * 120")
   string(APPEND keys " k40000051@${t}")
 endforeach()
@@ -174,10 +176,10 @@ string(APPEND keys " q@7500")
 live(sfollow "${keys}" search)
 message(STATUS "search follow: view_cursor=${sfollow_view_cursor} search_scroll=${sfollow_search_scroll} search_follows=${sfollow_search_follows}")
 if(NOT sfollow_view_cursor GREATER 20)
-  message(FATAL_ERROR "30 Down keys in an 80-row search list must move the cursor past row 20, view_cursor=${sfollow_view_cursor}")
+  message(FATAL_ERROR "25 Down keys in an 80-row search list must move the cursor past row 20, view_cursor=${sfollow_view_cursor}")
 endif()
-if(NOT sfollow_search_follows GREATER_EQUAL 30)
-  message(FATAL_ERROR "every Down must run the scroll-into-view step, search_follows=${sfollow_search_follows} (want >= 30)")
+if(NOT sfollow_search_follows GREATER_EQUAL 25)
+  message(FATAL_ERROR "every Down must run the scroll-into-view step, search_follows=${sfollow_search_follows} (want >= 25)")
 endif()
 if(NOT sfollow_search_scroll GREATER 0)
   message(FATAL_ERROR "the cursor moved to row ${sfollow_view_cursor} but the search list did not scroll (search_scroll=${sfollow_search_scroll})")

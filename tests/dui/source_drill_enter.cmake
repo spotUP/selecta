@@ -46,12 +46,12 @@ function(drill_field out dump field)
   set(${out} "${CMAKE_MATCH_2}" PARENT_SCOPE)
 endfunction()
 
-# The Sources chip (index 4) narrows Your Library to the source rows, then a click on HVSC opens its root drill level (as dui-source-drill).
+# The Sources chip (index 3) narrows Your Library to the source rows, then a click on HVSC opens its root drill level (as dui-source-drill).
 # The sidebar chips and rows sit at other heights at other canvas widths, so the click path is measured per ${canvas}.
 function(root_path out)
   run(idle "wait 100\n")
-  if(NOT "${idle}" MATCHES "sidechip 4 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
-    message(FATAL_ERROR "no sidechip 4 in:\n${idle}")
+  if(NOT "${idle}" MATCHES "sidechip 3 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
+    message(FATAL_ERROR "no sidechip 3 in:\n${idle}")
   endif()
   math(EXPR rx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
   math(EXPR ry "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")

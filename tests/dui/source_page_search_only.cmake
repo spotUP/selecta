@@ -4,7 +4,7 @@
 # The field of such a page now opens the Search page scoped to the source, the same route the top bar field takes (I1229).
 # Mixcloud itself (syncable=0): Modules.pl stood in until I1521b (7bff6d401) made it syncable from the UHC index, after which
 # its field rightly filters the synced rows. -DSELECTA -DWORK
-# Flow through the real input path: the Sources chip (sidechip 4), the Mixcloud row, a click on the PAGE find field
+# Flow through the real input path: the Sources chip (sidechip 3), the Mixcloud row, a click on the PAGE find field
 # (rect from the collection dump line), then t e c h n o Enter.
 # Proof: nav page=search and `online scope=mixcloud searches>=1 rows=2` (the two shows of the fake API answer).
 # Before the fix the run stays on the collection page with q=[techno] shown=0 and the online search never runs.
@@ -39,11 +39,11 @@ function(sp_run outvar input)
 endfunction()
 
 sp_run(c0 "wait 300\n")
-# The Sources chip (sidechip 4, src/uimodel/browse.c) by its own rect, as source_drill.cmake does: at this width the chips wrap
+# The Sources chip (sidechip 3, src/uimodel/browse.c) by its own rect, as source_drill.cmake does: at this width the chips wrap
 # (sidechips single=0), so the old "right chevron x5" clicks hit no chip and the list stayed on All, which can
 # push a row under the player bar so its click opens Now Playing.
-if(NOT "${c0}" MATCHES "sidechip 4 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
-  message(FATAL_ERROR "no Sources chip (sidechip 4) in:\n${c0}")
+if(NOT "${c0}" MATCHES "sidechip 3 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
+  message(FATAL_ERROR "no Sources chip (sidechip 3) in:\n${c0}")
 endif()
 math(EXPR rx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR ry "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")

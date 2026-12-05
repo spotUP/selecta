@@ -110,7 +110,7 @@ sql("restore" "UPDATE songs SET genre='Chiptune'")
 
 # 4. The genre page itself has no Genre chip (the page is the filter).
 dui_run(c0 ${common} --input "${WORK}/idle.txt")
-if(NOT "${c0}" MATCHES "sidechip 8 (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) sel=0")
+if(NOT "${c0}" MATCHES "sidechip 7 (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) sel=0")
   message(FATAL_ERROR "no Genres chip in:\n${c0}")
 endif()
 math(EXPR gx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")

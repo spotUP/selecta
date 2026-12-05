@@ -43,8 +43,8 @@ endfunction()
 
 # Click positions of the Sources chip and the HVSC sidebar row (as dui-source-drill-enter's root_path).
 run(idle "wait 100\n")
-if(NOT "${idle}" MATCHES "sidechip 4 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
-  message(FATAL_ERROR "no sidechip 4 in:\n${idle}")
+if(NOT "${idle}" MATCHES "sidechip 3 ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)")
+  message(FATAL_ERROR "no sidechip 3 in:\n${idle}")
 endif()
 math(EXPR cx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR cy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
