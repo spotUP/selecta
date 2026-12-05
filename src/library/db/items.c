@@ -98,10 +98,10 @@ static const char* const k_part[SEL_LIB_ITEM_KINDS] = {PART_LIKED,  PART_RECENT,
  * order: history (a few thousand rows) drives and songs is probed by its unique key. Left to the planner it walked the whole songs
  * table through songs_artist_added and probed history per song (10 s on 594 520 songs). The sa and sr aggregates read the covering
  * indexes songs_album and songs_artist_added (schema v13): one index scan, no table lookups. */
-#define CTE_SA "sa AS (SELECT album AS al, artist AS ar, COUNT(*) AS n, MAX(added) AS ad FROM songs GROUP BY album, artist)"
+#define CTE_SA "sa AS (SELECT album AS al, NULLIF(artist,'') AS ar, COUNT(*) AS n, MAX(added) AS ad FROM songs GROUP BY album, NULLIF(artist,''))"
 #define CTE_LA \
-    "la AS (SELECT s.album AS al, s.artist AS ar, MAX(h.played_at) AS t FROM history h CROSS JOIN songs s ON s.key=h.key" \
-    " GROUP BY s.album, s.artist)"
+    "la AS (SELECT s.album AS al, NULLIF(s.artist,'') AS ar, MAX(h.played_at) AS t FROM history h CROSS JOIN songs s ON s.key=h.key" \
+    " GROUP BY s.album, NULLIF(s.artist,''))"
 #define CTE_SR "sr AS (SELECT artist AS ar, COUNT(*) AS n, MAX(added) AS ad FROM songs WHERE artist<>'' GROUP BY artist)"
 #define CTE_LR \
     "lr AS (SELECT s.artist AS ar, MAX(h.played_at) AS t FROM history h CROSS JOIN songs s ON s.key=h.key WHERE s.artist<>''" \
@@ -210,7 +210,7 @@ static const char* text(sqlite3_stmt* st, int col) {
 static const char* format_sql(uint32_t kind) {
     switch (kind) {
     case SEL_LIB_ITEM_ALBUM:
-        return "SELECT s.path FROM songs s JOIN albums a ON a.id=CAST(?1 AS INTEGER) AND s.album IS a.name AND s.artist IS a.artist";
+        return "SELECT s.path FROM songs s JOIN albums a ON a.id=CAST(?1 AS INTEGER) AND s.album IS a.name AND NULLIF(s.artist,'') IS a.artist";
     case SEL_LIB_ITEM_ARTIST: return "SELECT path FROM songs WHERE artist=?1 COLLATE NOCASE";
     case SEL_LIB_ITEM_COMPOSER: /* I787: two branches; a CASE in one WHERE made every composer scan the whole songs table (600 000 rows each) */
         return "SELECT s.path FROM songs s WHERE ?1='" SEL_COMPOSER_UNKNOWN_CANON "' AND NOT EXISTS"
@@ -272,7 +272,7 @@ static const char* stamp_sql(uint32_t kind) {
     case SEL_LIB_ITEM_ARTIST: return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs WHERE artist=?1 COLLATE NOCASE)";
     case SEL_LIB_ITEM_COMPOSER: return "SELECT " FMT_SONGS_GEN "+coalesce((SELECT songs FROM composers WHERE canon=?1),0)";
     case SEL_LIB_ITEM_ALBUM: return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs s JOIN albums a ON a.id=CAST(?1 AS INTEGER)"
-                                    " AND s.album=a.name AND s.artist IS a.artist)";
+                                    " AND s.album=a.name AND NULLIF(s.artist,'') IS a.artist)";
     case SEL_LIB_ITEM_GENRE: /* I1392d: a songs_genre index count */
         return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs WHERE genre<>'' AND genre=?1 COLLATE NOCASE)";
     default: return NULL;
@@ -477,7 +477,7 @@ int sel_library_items_match(sel_library* lib, uint32_t kind_mask, uint32_t offse
 #define SONG_COLS "SELECT s.key,IFNULL(s.name,''),IFNULL(s.artist,''),IFNULL(s.album,'')," PLAYS ",s.added,IFNULL(s.duration_ms,0),IFNULL(s.genre,'') FROM (SELECT * FROM songs WHERE ?9 OR dup_of IS NULL) s"
 #define ALBUM_COLS \
     "SELECT CAST(a.id AS TEXT),a.name,IFNULL(a.artist,''),IFNULL(a.year,0)," \
-    "(SELECT COUNT(*) FROM songs s WHERE s.album IS a.name AND s.artist IS a.artist) FROM albums a"
+    "(SELECT COUNT(*) FROM songs s WHERE s.album IS a.name AND NULLIF(s.artist,'') IS a.artist) FROM albums a"
 #define BY_PLAYS " ORDER BY 5 DESC, 2 COLLATE NOCASE, s.id"
 #define NEWEST " ORDER BY IFNULL(a.year,0) DESC, a.name COLLATE NOCASE, a.id"
 
@@ -485,7 +485,7 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
     switch (shelf) {
     case SEL_COLL_SONGS:
         if (kind == SEL_LIB_ITEM_ALBUM) {
-            return SONG_COLS " JOIN albums a ON a.id=CAST(?1 AS INTEGER) AND s.album IS a.name AND s.artist IS a.artist ORDER BY s.id";
+            return SONG_COLS " JOIN albums a ON a.id=CAST(?1 AS INTEGER) AND s.album IS a.name AND NULLIF(s.artist,'') IS a.artist ORDER BY s.id";
         }
         if (kind == SEL_LIB_ITEM_ARTIST) return SONG_COLS " WHERE s.artist=?1 COLLATE NOCASE" BY_PLAYS;
         if (kind == SEL_LIB_ITEM_COMPOSER) {

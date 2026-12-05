@@ -218,10 +218,10 @@ static int playlist_del(sqlite3* db, const sel_user_op* op, int64_t* rows) {
  * that album. Playlists, history and the other user data are keyed by song key and stay. */
 static int song_remove(sqlite3* db, const sel_user_op* op, int64_t* rows) {
     static const char* const sql[] = {
-        "DELETE FROM artwork WHERE album_id IN (SELECT a.id FROM albums a JOIN songs s ON a.name = s.album AND a.artist IS s.artist"
-        " WHERE s.key = ?1 AND NOT EXISTS(SELECT 1 FROM songs o WHERE o.key <> ?1 AND o.album = a.name AND o.artist IS a.artist))",
-        "DELETE FROM albums WHERE id IN (SELECT a.id FROM albums a JOIN songs s ON a.name = s.album AND a.artist IS s.artist"
-        " WHERE s.key = ?1 AND NOT EXISTS(SELECT 1 FROM songs o WHERE o.key <> ?1 AND o.album = a.name AND o.artist IS a.artist))",
+        "DELETE FROM artwork WHERE album_id IN (SELECT a.id FROM albums a JOIN songs s ON a.name = s.album AND a.artist IS NULLIF(s.artist,'')"
+        " WHERE s.key = ?1 AND NOT EXISTS(SELECT 1 FROM songs o WHERE o.key <> ?1 AND o.album = a.name AND NULLIF(o.artist,'') IS a.artist))",
+        "DELETE FROM albums WHERE id IN (SELECT a.id FROM albums a JOIN songs s ON a.name = s.album AND a.artist IS NULLIF(s.artist,'')"
+        " WHERE s.key = ?1 AND NOT EXISTS(SELECT 1 FROM songs o WHERE o.key <> ?1 AND o.album = a.name AND NULLIF(o.artist,'') IS a.artist))",
         "DELETE FROM song_composers WHERE song_key = ?1",
         "DELETE FROM files WHERE (source, path) IN (SELECT source, path FROM songs WHERE key = ?1)",
         "DELETE FROM songs WHERE key = ?1"};
@@ -317,7 +317,7 @@ static int song_meta(sqlite3* db, const sel_user_op* op, int64_t* rows) {
     if (op->value == NULL || op->out == NULL || op->out_cap < 5u || !sel_song_key_of(op->value, key, sizeof key)) return SQLITE_MISUSE;
     memset(op->out, 0, 4u);
     st = prep(db, "SELECT COALESCE(s.artist,''), COALESCE(s.album,''),"
-                  " COALESCE((SELECT CAST(a.id AS TEXT) FROM albums a WHERE a.name = s.album AND a.artist IS s.artist ORDER BY a.id LIMIT 1),''),"
+                  " COALESCE((SELECT CAST(a.id AS TEXT) FROM albums a WHERE a.name = s.album AND a.artist IS NULLIF(s.artist,'') ORDER BY a.id LIMIT 1),''),"
                   " COALESCE((SELECT c.canon FROM song_composers c WHERE c.song_key = s.key ORDER BY c.canon LIMIT 1),''),"
                   " CAST(COALESCE(s.duration_ms, 0) AS TEXT)" /* I1522-LOOK7: the fifth field, for the TV queue durations */
                   " FROM songs s WHERE s.key = ?1");
@@ -351,7 +351,7 @@ static int song_briefs(sqlite3* db, const sel_user_op* op, int64_t* rows) {
     if (op->value == NULL || op->out == NULL || op->out_cap < 2u) return SQLITE_MISUSE;
     op->out[0] = '\0';
     st = prep(db, "SELECT COALESCE(s.name,''), COALESCE(s.artist,''), COALESCE(s.album,''),"
-                  " COALESCE((SELECT CAST(a.id AS TEXT) FROM albums a WHERE a.name = s.album AND a.artist IS s.artist ORDER BY a.id LIMIT 1),''),"
+                  " COALESCE((SELECT CAST(a.id AS TEXT) FROM albums a WHERE a.name = s.album AND a.artist IS NULLIF(s.artist,'') ORDER BY a.id LIMIT 1),''),"
                   " CASE WHEN s.year > 0 THEN CAST(s.year AS TEXT) ELSE '' END, COALESCE(s.publisher,'')"
                   " FROM songs s WHERE s.key = ?1");
     if (st == NULL) return SQLITE_ERROR;
