@@ -6,6 +6,7 @@
 #define SELECTA_UIMODEL_NPPANEL_H
 #include <selecta/engine.h>
 #include <selecta/uimodel.h>
+#include <stddef.h>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
@@ -45,6 +46,9 @@ uint32_t sel_uim_np_lines(const sel_uim* m, const sel_state* st, sel_engine* e, 
  * A chapter at 0 ms, one at or past the end, and one landing on the unit of the previous mark are not drawn. Returns the count; 0 without
  * a known duration. */
 uint32_t sel_uim_chapter_marks(const sel_song_state* song, uint32_t width, uint16_t* out, uint32_t cap);
+/* I285o8: "Chapter 3 of 12: <title>" for the song's current chapter into out (always terminated when cap > 0). Returns 1 when written,
+ * 0 (out empty) when the song has no current chapter. The one format for SEL_UIM_NP_CHAPTER and the MUI Now Playing chapter row. */
+int sel_uim_np_chapter(const sel_song_state* song, char* out, size_t cap);
 /* I285o6: the title of the chapter that covers pos_ms (the last one starting at or before it), NULL when the song has no chapter there. */
 /* 8c4f: 1 when the Next / Previous Chapter items and the [ ] keys act on this song (it has chapters), 0 when they are disabled. */
 int sel_uim_chapter_actions_enabled(const sel_song_state* song);

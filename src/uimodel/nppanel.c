@@ -54,6 +54,17 @@ const char* sel_uim_chapter_at(const sel_song_state* song, uint32_t pos_ms) {
     return t;
 }
 
+int sel_uim_np_chapter(const sel_song_state* song, char* out, size_t cap) {
+    if (cap > 0u) {
+        out[0] = '\0';
+    }
+    if (cap == 0u || song->chapter_index < 0 || (uint32_t)song->chapter_index >= song->chapter_count) {
+        return 0;
+    }
+    snprintf(out, cap, "Chapter %d of %u: %s", (int)song->chapter_index + 1, (unsigned)song->chapter_count, song->chapters[song->chapter_index].title);
+    return 1;
+}
+
 uint32_t sel_uim_np_lines(const sel_uim* m, const sel_state* st, sel_engine* e, sel_uim_np_line* out, uint32_t max) {
     uint32_t n = 0, k, first, pairs = 0;
     const char* ctx = st->ctx_name; /* I994e: the engine names the context the playing song started from */
@@ -76,11 +87,11 @@ uint32_t sel_uim_np_lines(const sel_uim* m, const sel_state* st, sel_engine* e, 
     if (m->frame.artist[0] != '\0') {
         add(out, max, &n, SEL_UIM_NP_ARTIST, "", m->frame.artist);
     }
-    if (st->song.chapter_index >= 0 && (uint32_t)st->song.chapter_index < st->song.chapter_count) {
+    {
         char buf[sizeof l->val];
-        snprintf(buf, sizeof buf, "Chapter %d of %u: %s", (int)st->song.chapter_index + 1, (unsigned)st->song.chapter_count,
-                 st->song.chapters[st->song.chapter_index].title);
-        add(out, max, &n, SEL_UIM_NP_CHAPTER, "", buf);
+        if (sel_uim_np_chapter(&st->song, buf, sizeof buf)) {
+            add(out, max, &n, SEL_UIM_NP_CHAPTER, "", buf);
+        }
     }
     if (st->panel != NULL) {
         const char* p = st->panel;
