@@ -88,6 +88,21 @@ int main(int argc, char** argv) {
     check(strcmp(best, "/m/2000") == 0, "the local twin wins over the modland row");
     check(plan_is_search(lib->db, SEL_BEST_SOURCE_SQL, "modland:2001", "best"), "best-source query searches songs by index");
     check(plan_is_search(lib->db, SEL_OPEN_LOOKUP_SQL, "/m/2000", "lookup"), "key/path lookup searches songs by index");
+    { /* GRID-SLOW-8C4F: an album found by name and artist (search meta albums.id, art finds) searches albums by index, never scans it */
+        sqlite3_stmt* st = NULL;
+        int scans = 0, searches = 0;
+        if (sqlite3_prepare_v2(lib->db, "EXPLAIN QUERY PLAN SELECT id FROM albums a WHERE a.name = ?1 AND a.artist IS ?1 ORDER BY a.id LIMIT 1", -1,
+                               &st, NULL) == SQLITE_OK) {
+            while (sqlite3_step(st) == SQLITE_ROW) {
+                const char* d = (const char*)sqlite3_column_text(st, 3);
+                printf("plan album: %s\n", d);
+                if (strncmp(d, "SCAN a", 6) == 0) scans++;
+                if (strstr(d, "SEARCH a USING") != NULL) searches++;
+            }
+        }
+        sqlite3_finalize(st);
+        check(scans == 0 && searches > 0, "album lookup by name searches albums by index");
+    }
     sel_library_close(lib);
     remove(path);
     if (fails == 0) puts("library_best_source_plan_ok");

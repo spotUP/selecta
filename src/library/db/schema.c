@@ -394,11 +394,15 @@ static const char SCHEMA_V33[] = "UPDATE songs SET genre_prov = 2 WHERE IFNULL(g
  * is unchanged. */
 static const char SCHEMA_V34[] = "";
 
+/* GRID-SLOW-8C4F: every album lookup (search meta albums.id, art finds, the album triggers) matches albums by name and artist; with no
+ * index each was a scan of the albums table, so the Grid's library search on 794k songs and 58k albums took about 2.5 minutes. */
+static const char SCHEMA_V35[] = "CREATE INDEX IF NOT EXISTS albums_name ON albums(name, artist);";
+
 /* DRIFT GUARD: every entry added here must be mirrored in SCHEMA_FINAL (below); ctest library-schema-final fails otherwise. */
 static const char* const g_migrations[] = {SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6,
                                            SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
                                            SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18,
-                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34};
+                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35};
 
 #define MIGRATION_COUNT ((int)(sizeof g_migrations / sizeof g_migrations[0]))
 
@@ -597,6 +601,7 @@ static const char* const SCHEMA_FINAL[] = {
     "CREATE TABLE files(source TEXT NOT NULL, path TEXT NOT NULL, format TEXT, artist TEXT, album TEXT, name TEXT, hidden INTEGER NOT NULL DEFAULT 0, md5 TEXT, size INTEGER, PRIMARY KEY(source, path)) WITHOUT ROWID;",
     "CREATE TABLE songs(id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, source TEXT NOT NULL, path TEXT NOT NULL, name TEXT, artist TEXT, album TEXT, format TEXT, year INTEGER, genre TEXT, duration_ms INTEGER, loudness_gain INTEGER, md5 TEXT, size INTEGER, added INTEGER NOT NULL DEFAULT 0, dup_of TEXT, dup_members INTEGER NOT NULL DEFAULT 1, loudness_prov INTEGER NOT NULL DEFAULT 0, uade_key TEXT, channels INTEGER NOT NULL DEFAULT 0, publisher TEXT, genre_prov INTEGER NOT NULL DEFAULT 0);",
     "CREATE TABLE albums(id INTEGER PRIMARY KEY, name TEXT NOT NULL, artist TEXT, year INTEGER, source TEXT);",
+    "CREATE INDEX albums_name ON albums(name, artist);",
     "CREATE TABLE artwork(album_id INTEGER NOT NULL, kind TEXT NOT NULL, data BLOB, PRIMARY KEY(album_id, kind));",
     "CREATE TABLE history(id INTEGER PRIMARY KEY, key TEXT NOT NULL, played_at INTEGER NOT NULL, duration_ms INTEGER, skipped INTEGER NOT NULL DEFAULT 0, format TEXT);",
     "CREATE INDEX history_key ON history(key);",
