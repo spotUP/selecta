@@ -9741,6 +9741,15 @@ static void wq_drill_radio_run(sel_library* lib, sel_wq_op* op) {
         part[np] = c;
     }
     kind = part[1] != NULL ? part[1] : "";
+    if (strcmp(kind, "radio") == 0) { /* RADIO-UNDER-SOURCE-8C4F: Modules.pl > Radio holds stations, not songs rows: play one of them */
+        const char* url = sel_radio_station_pick(part[0], op->u1);
+        op->rc = url != NULL && strlen(url) + 2u <= PLAYLIST_KEYS_CAP;
+        if (op->rc) {
+            memcpy(op->res, url, strlen(url) + 1u);
+            ((char*)op->res)[strlen(url) + 1u] = '\0';
+        }
+        return;
+    }
     if (strcmp(kind, "formats") == 0 || strcmp(kind, "artists") == 0 || strcmp(kind, "letters") == 0) kind = ""; /* a list node: the whole source */
     else if (strcmp(kind, "letter") == 0) kind = part[3] != NULL ? "artist" : ""; /* shortcut: a letter alone plays the whole source */
     if (strcmp(kind, "artist") == 0 && part[3] != NULL) part[2] = part[3];

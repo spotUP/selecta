@@ -57,6 +57,10 @@ int main(void) {
         for (f = 0; f < 6; f++) r += strlen(r) + 1u;
         check(r[0] == '\0', "a missing local song got a title");
         check(sel_radio_stream_title("/a/listen.pls", t, sizeof t) == 0, "a path is no stream");
+        /* RADIO-UNDER-SOURCE-8C4F: Play Random on Modules.pl > Radio did nothing; it plays a station of the source, any draw */
+        check(sel_radio_station_pick("modulespl", 0u) != NULL && strcmp(sel_radio_station_pick("modulespl", 0xdeadbeefu), "http://radio.modules.pl:8500/listen.pls") == 0,
+              "Modules.pl Play Random picks no station");
+        check(sel_radio_station_pick("modland", 7u) == NULL && sel_radio_station_pick(NULL, 0u) == NULL, "a source without a station picked one");
         { /* RADIOLIST-D4F7b: the playlist page rows carry the same title, so the Radios filter finds "module" */
             char pid[16], name[64] = "";
             snprintf(pid, sizeof pid, "%u", (unsigned)id);

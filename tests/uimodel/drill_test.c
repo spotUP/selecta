@@ -47,6 +47,7 @@ int main(void) {
     roundtrip("hvsc", "format\x1f" "Protracker\x1f" "Artist 1", 400u, "x y");
     crumb("", 1u, "Modland", "");
     crumb("formats", 2u, "Formats", "formats");
+    crumb("radio", 2u, "Radio", "radio"); /* RADIO-UNDER-SOURCE-8C4F: Modules.pl > Radio read "Modules.pl > New" */
     crumb("format\x1f" "Protracker", 3u, "Protracker", "format\x1f" "Protracker");
     crumb("format\x1f" "Protracker\x1f" "Artist 1", 4u, "Artist 1", "format\x1f" "Protracker\x1f" "Artist 1");
     crumb("platform\x1f" "amiga", 3u, "Amiga", "platform\x1f" "amiga");
