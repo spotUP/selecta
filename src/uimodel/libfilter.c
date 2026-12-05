@@ -2,14 +2,13 @@
 #include <selecta/uimodel/libfilter.h>
 #include <selecta/library_item.h>
 
-static const char* const k_lfilter_label[SEL_UIM_LFILTERS] = {"All", "Playlists", "Albums", "Artists", "Composers", "Sources", "Local Files", "Formats", "Radio", "Genres"};
+static const char* const k_lfilter_label[SEL_UIM_LFILTERS] = {"All", "Playlists", "Albums", "Artists", "Sources", "Local Files", "Formats", "Radio", "Genres"};
 /* I678b: the kind mask each chip hands the library call (design 2026-10-29 section 4); index 0 is All. */
 static const uint32_t k_lfilter_mask[SEL_UIM_LFILTERS] = {
     SEL_LIB_ITEM_ALL,
     SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST),
     SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM),
-    SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST),
-    SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_COMPOSER),
+    SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST) | SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_COMPOSER), /* I1395: Artists and Composers are one chip */
     SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_SOURCE),
     SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_LOCAL),
     SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_FORMAT), /* I1394 */

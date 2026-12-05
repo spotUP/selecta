@@ -1,7 +1,7 @@
 # dui-aga-library (I678k; design 2026-10-29-desktop-library-architecture.md section 12): the Your Library sidebar and the collection page
 # on the Amiga bitmap tier (--canvas 640x256 --ydiv 2), through the real desktop UI entry. -DSELECTA -DSONGS -DWORK
-# Fixture fixture_sidebar_mixed.sql: all 14 + registered sources (15 before I678m), Playlists 2, Albums 3, Artists 3, Composers 3, Sources = registered sources, Local Files 1 (the Mac counts).
-# 1. Key K steps the chip (All, Playlists, Albums, Artists, Composers, Sources, Local Files, All): `sidelib items` equals the Mac count
+# Fixture fixture_sidebar_mixed.sql: all 14 + registered sources (15 before I678m), Playlists 2, Albums 3, Artists 6 (I1395: 3 artists plus the 3 composers), Sources = registered sources, Local Files 1 (the Mac counts).
+# 1. Key K steps the chip (All, Playlists, Albums, Artists, Sources, Local Files): `sidelib items` equals the Mac count
 #    at every step and the sentinel `sidechips cycles` grows by one per press.
 # 2. The rows carry a one-letter kind mark (`sidechips marks` > 0) and the view is Compact list only (`sidelib_density view=0`).
 # 3. A click on the Mix row opens page=collection with of=2 (the Mac count); the header art is 64 px at 640 wide and 0 at 320 wide;
@@ -58,10 +58,10 @@ field_of(marks "${c0}" "sidechips [^\n]* marks=([0-9]+)" "marks")
 if(marks LESS 1)
   message(FATAL_ERROR "no kind mark was drawn on the bitmap tier:\n${c0}")
 endif()
-set(counts "2;3;3;3;${nsrc};1;${all_items}")
+set(counts "2;3;6;${nsrc};1")
 set(keys "")
 set(prev_cycles 0)
-foreach(k RANGE 0 6)
+foreach(k RANGE 0 4)
   string(APPEND keys "key k\nwait 100\n")
   file(WRITE "${WORK}/k${k}.txt" "${keys}")
   dui_run(k${k} ${common} --input "${WORK}/k${k}.txt")

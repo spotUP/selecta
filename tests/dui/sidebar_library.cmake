@@ -55,7 +55,7 @@ endif()
 dui_registered_sources(nsrc "${w1}")
 math(EXPR want "6 + ${nsrc}")
 expect_eq("library items" "${w1_items}" "${want}")
-# 800 high fits fewer rows than the registry lists. Nine chips (Genres, I1392e) wrap to five chip rows, which leaves room
+# 800 high fits fewer rows than the registry lists. Eight chips (Genres I1392e; Composers merged into Artists I1395) wrap to about five chip rows, which leaves room
 # for the three pinned rows and the first playlist; those lead and must draw.
 if(w1_rows LESS 4 OR w1_rows GREATER w1_items)
   message(FATAL_ERROR "library rows: got ${w1_rows}, expected 4 to ${w1_items}")
@@ -174,7 +174,7 @@ expect_eq("sidebar menu x" "${CMAKE_MATCH_1}" "${c7x}")
 
 # 10. I610, I669: the library chips under the header. Invariant: a chip filters the list through the one reload (filters counts the
 # passes). When the chips do not fit the sidebar (the default 220 wide) they become one label naming the filter in force: the chevrons
-# step it through All, Playlists, Albums, Artists, Composers and stop at both ends; the label itself takes no click (one chip in view
+# step it through All, Playlists, Albums, Artists, Sources and stop at both ends; the label itself takes no click (one chip in view
 # hides the others, so a toggle on it means nothing). The wide sidebar shows the chip row (dui-sidebar-chips-wide).
 # Entry point: a click through the real desktop UI.
 function(sc_parse tag out)
