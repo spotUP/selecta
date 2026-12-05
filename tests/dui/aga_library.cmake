@@ -75,7 +75,9 @@ endforeach()
 
 # 3. Open the Mix playlist; 640 wide has 64 px header art, 320 wide none. Each open touches Recents and moves the rows, so the Mix
 # row is read from an idle run right before the run that clicks it.
-file(WRITE "${WORK}/idlek.txt" "key k\nwait 100\n")
+# At 640x256 the Mix row starts at the sidebar clip; wheel over the list top (square y 462) first (8C4F frame check).
+set(side_scroll "move 60 231\nwheel 0 -3\nwait 100\n")
+file(WRITE "${WORK}/idlek.txt" "key k\nwait 100\n${side_scroll}")
 function(mix_click out w)
   dui_run(idle_${w} --ui desktop --backend mem --view home --clock fixed --stats --db "${db}" --canvas ${w}x256 --ydiv 2 --zoom fit --input "${WORK}/idlek.txt")
   if(NOT "${idle_${w}}" MATCHES "sidelib_row [0-9]+ ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) pinned=[01] open=[01] kind=[0-9]+ Mix\n")
@@ -83,7 +85,7 @@ function(mix_click out w)
   endif()
   math(EXPR cx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
   math(EXPR cy "(${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2) / 2") # pointer rows are canvas rows, the dump is in square pixels (ydiv 2)
-  set(${out} "key k\nwait 100\nclick ${cx} ${cy}\nwait 100\n" PARENT_SCOPE)
+  set(${out} "key k\nwait 100\n${side_scroll}click ${cx} ${cy}\nwait 100\n" PARENT_SCOPE)
 endfunction()
 function(run_at out w script)
   mix_click(clk ${w})
