@@ -115,6 +115,9 @@ const char* sel_plugin_owner_id(uint32_t (*count)(void), const sel_tag* (*get)(u
  * carries no probe (it lives in the module, I427e4) is resolved first when its SEL_RP_EXTENSIONS claim the name in
  * path; *hooks then becomes the module's real hooks. */
 int sel_plugin_probe(const sel_tag** hooks, const uint8_t* data, size_t size, const char* path);
+/* sel_plugin_probe, but a manifest without a probe always opens its module (every lookup opens on demand, like the
+ * Amiga resolver): the play path's fallback when no name claim found an owner. Never for library scans. */
+int sel_plugin_probe_deep(const sel_tag** hooks, const uint8_t* data, size_t size, const char* path);
 /* 1 when replayer hooks `cand` beat `best` (NULL: always) in a pick: on a machine without an FPU a hooks list without
  * SEL_RP_NEEDS_FLOAT beats one with it, then the higher SEL_RP_PRIORITY wins; ties keep `best`. The one ranking rule
  * of the engine's song pick and sel_registry_format_owner (I1316). */

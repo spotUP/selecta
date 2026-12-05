@@ -2702,8 +2702,8 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
 /* The replayer hook list that claims the data: the best by sel_replayer_outranks among the YES answers, else among
  * the UNSURE ones (on a machine without an FPU, players without SEL_RP_NEEDS_FLOAT first, then SEL_RP_PRIORITY);
  * ties keep registration order (as sel_registry_format_owner does). */
-static const sel_tag* find_replayer(const sel_engine* e, const uint8_t* data, size_t size,
-                                    const char* path) {
+static const sel_tag* find_replayer_with(const sel_engine* e, const uint8_t* data, size_t size, const char* path,
+                                         int (*probe)(const sel_tag**, const uint8_t*, size_t, const char*)) {
     const sel_tag* best = NULL;
     const sel_tag* best_yes = NULL;
     uint32_t i, n;
@@ -2719,7 +2719,7 @@ static const sel_tag* find_replayer(const sel_engine* e, const uint8_t* data, si
             continue;
         }
         hooks = (const sel_tag*)sel_tag_find(desc, SEL_PLUGIN_TAGS, 0);
-        r = sel_plugin_probe(&hooks, data, size, path);
+        r = probe(&hooks, data, size, path);
         if (r == SEL_PROBE_YES) {
             if (sel_replayer_outranks(hooks, best_yes, e->has_fpu)) {
                 best_yes = hooks;
@@ -2731,6 +2731,12 @@ static const sel_tag* find_replayer(const sel_engine* e, const uint8_t* data, si
         }
     }
     return best_yes != NULL ? best_yes : best;
+}
+
+/* Name-claimed probes first; with none, every unopened module is opened and content-probed (lazy manifest, M4). */
+static const sel_tag* find_replayer(const sel_engine* e, const uint8_t* data, size_t size, const char* path) {
+    const sel_tag* hooks = find_replayer_with(e, data, size, path, sel_plugin_probe);
+    return hooks != NULL ? hooks : find_replayer_with(e, data, size, path, sel_plugin_probe_deep);
 }
 
 /* Hands finished slots back: every index the audio thread returned gets its
