@@ -6,49 +6,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "entropy.h"
+#include "net/http_token.h"
 #include "net/net.h"
 
 #define REQ_MAX 2048
 #define CHUNK 4096
 
-/* 128 random bits as hex from the shared entropy pool (/dev/urandom on desktop, the timing pool on the Amiga). The token
- * is a capability that keeps other LAN hosts from guessing the URL, so there is no fallback: -1 when the pool is not
- * ready and the server must not start (I899a). */
-static int token_make(char* out) {
-    static const char hex[] = "0123456789abcdef";
-    unsigned char raw[SEL_CAST_HTTP_TOKEN_LEN / 2];
-    unsigned i;
-
-    if (sel_entropy_bytes(raw, sizeof raw) != 0) {
-        return -1;
-    }
-    for (i = 0; i < sizeof raw; i++) {
-        out[2 * i] = hex[raw[i] >> 4];
-        out[2 * i + 1] = hex[raw[i] & 15];
-    }
-    out[SEL_CAST_HTTP_TOKEN_LEN] = '\0';
-    return 0;
-}
-
-/* Constant-time compare of the request path against the token: no early exit on the first differing byte. */
-static int token_equal(const char* got, const char* token) {
-    unsigned char diff = 0;
-    unsigned i;
-
-    if (strlen(got) != SEL_CAST_HTTP_TOKEN_LEN) { /* the length is public */
-        return 0;
-    }
-    for (i = 0; i < SEL_CAST_HTTP_TOKEN_LEN; i++) {
-        diff |= (unsigned char)(got[i] ^ token[i]);
-    }
-    return diff == 0;
-}
+/* The token generator and compare live in src/library/net/http_token.c (shared with the Jam session, I1544a). */
+#if SEL_CAST_HTTP_TOKEN_LEN != SEL_HTTP_TOKEN_LEN
+#error "SEL_CAST_HTTP_TOKEN_LEN must equal SEL_HTTP_TOKEN_LEN"
+#endif
 
 static int listen_start(sel_cast_http* s) {
     unsigned port = 0;
 
-    if (token_make(s->token) != 0) {
+    if (sel_http_token_make(s->token) != 0) {
         return SEL_CAST_HTTP_E_ENTROPY;
     }
     s->lh = sel_net_listen(&port);
@@ -99,7 +71,7 @@ static const char* entry_name(const char* path, const char* token) {
     }
     memcpy(tok, path, SEL_CAST_HTTP_TOKEN_LEN);
     tok[SEL_CAST_HTTP_TOKEN_LEN] = '\0';
-    if (!token_equal(tok, token)) {
+    if (!sel_http_token_equal(tok, token)) {
         return NULL;
     }
     name = path + SEL_CAST_HTTP_TOKEN_LEN + 1;
@@ -229,7 +201,7 @@ static int answer(sel_cast_http* s, int h, char* req) {
         }
         size = (unsigned long)len;
     } else {
-        if (target[0] != '/' || !token_equal(target + 1, s->token)) {
+        if (target[0] != '/' || !sel_http_token_equal(target + 1, s->token)) {
             reply_plain(h, 404, "Not Found", "");
             return 0;
         }

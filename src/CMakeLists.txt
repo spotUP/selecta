@@ -31,6 +31,7 @@ add_library(selecta_core ${SEL_CORE_KIND}
   engine/claims.c
   engine/sysfile_decl.c
   engine/queue.c
+  engine/jam.c
   engine/history.c
   engine/shuffle.c
   engine/collorder.c

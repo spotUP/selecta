@@ -5271,6 +5271,12 @@ set_tests_properties(library-items-small-heap PROPERTIES LABELS m3 TIMEOUT 300 P
   target_link_libraries(queue_grow_test PRIVATE selecta_library selecta_registry selecta_core ${CMAKE_THREAD_LIBS_INIT})
   add_test(NAME engine-queue-grow COMMAND queue_grow_test)
   set_tests_properties(engine-queue-grow PROPERTIES LABELS m3 TIMEOUT 120 PASS_REGULAR_EXPRESSION "queue_grow_ok")
+  # I1544a: party queue round robin by guest, 3-waiting cap, kick and host remove (src/engine/jam.c).
+  add_executable(jam_fair_order_test engine/jam_fair_order_test.c)
+  target_include_directories(jam_fair_order_test PRIVATE ${PROJECT_SOURCE_DIR}/src/engine ${PROJECT_SOURCE_DIR}/src/library)
+  target_link_libraries(jam_fair_order_test PRIVATE selecta_core)
+  add_test(NAME jam-fair-order COMMAND jam_fair_order_test)
+  set_tests_properties(jam-fair-order PROPERTIES LABELS m3 TIMEOUT 30 PASS_REGULAR_EXPRESSION "jam_fair_order_ok")
   add_executable(start_alloc_test engine/start_alloc_test.c)
   target_include_directories(start_alloc_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library)
   target_compile_definitions(start_alloc_test PRIVATE BUDGET_KB=3200)
