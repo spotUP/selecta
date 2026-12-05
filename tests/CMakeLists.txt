@@ -2529,6 +2529,12 @@ if(NOT SEL_AMIGA)
       -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/stats_screen.cmake")
   set_tests_properties(stats-screen PROPERTIES LABELS m3 PASS_REGULAR_EXPRESSION "stats_screen ok")
 
+  # RADIO-UNDER-SOURCE-8C4F: --db wins over the default library.db (HOME points at a planted sentinel).
+  add_test(NAME db-path-no-leak
+    COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/db_path_no_leak"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/m3/db_path_no_leak.cmake")
+  set_tests_properties(db-path-no-leak PROPERTIES LABELS m3 TIMEOUT 150 PASS_REGULAR_EXPRESSION "db_path_no_leak ok")
+
   add_test(NAME view-library-source
     COMMAND "${CMAKE_COMMAND}" "-DSELECTA=$<TARGET_FILE:selecta>"
       "-DCAT=${CMAKE_CURRENT_SOURCE_DIR}/m3/catalogue.tsv"
