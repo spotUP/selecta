@@ -588,6 +588,13 @@ if(TARGET sel_manifest)
     "-DEXPECT_REGEX=^callbacks=[0-9]+ frames=44100 ")
   set_tests_properties(lazy-probe-no-extension PROPERTIES
     ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/registry_opens_nothing_cfg")
+  # I1541b: the lazy manifest picks the replayer a full module load picks. selecta-test.mod (FORM MODL) is nuade's by
+  # signature while only openmpt claims .mod by name; openmpt then failed to open it (dui-tile-dblclick, dui-mouse).
+  add_test(NAME manifest-same-replayer-testmod
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DSONG=${SEL_TESTMOD}"
+      "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/manifest_same_replayer" -P "${CMAKE_CURRENT_SOURCE_DIR}/manifest_same_replayer.cmake")
+  set_tests_properties(manifest-same-replayer-testmod PROPERTIES PASS_REGULAR_EXPRESSION "manifest_same_replayer_ok"
+    ENVIRONMENT "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/registry_opens_nothing_cfg")
 endif()
 # The default integration follows the OS preference list and the registry ("none" when not built).
 add_executable(default_integration_test host/default_integration_test.c)
