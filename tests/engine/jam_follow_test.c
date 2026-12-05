@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "jam/jam_follow.h"
@@ -151,24 +152,40 @@ static void follow_for(sel_jam_follower* f, unsigned ms) {
     }
 }
 
-/* Joins `link` and turns until the follower fails or `wait_ms` passes. Returns the turn result; *spent gets the time
- * the calling thread spent inside join and turn (the engine-thread cost). */
-static int join_dead(const char* link, unsigned wait_ms, unsigned long* spent) {
+/* Engine-thread CPU time in microseconds. */
+static unsigned long cpu_us(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return (unsigned long)ts.tv_sec * 1000000ul + (unsigned long)(ts.tv_nsec / 1000);
+}
+
+/* Joins `link` and turns until the follower fails or `wait_ms` passes. Returns the turn result. The engine-thread cost
+ * is split in two, because a wall-clock sum over ~600 turns also counts every time the scheduler preempts this thread
+ * (207 ms under ctest -j2, while every follower net call uses a 0 ms timeout): *work_ms is the CPU time spent in join and turn, *stall_ms
+ * the longest single call in wall time (a network wait shows there, preemption only as a few ms). */
+static int join_dead(const char* link, unsigned wait_ms, unsigned long* work_ms, unsigned long* stall_ms) {
     static sel_jam_follower d;
-    unsigned long until = sel_net_now_ms() + wait_ms, t0;
+    unsigned long until = sel_net_now_ms() + wait_ms, t0, c0, work = 0;
     int r;
 
-    *spent = 0;
+    c0 = cpu_us();
     t0 = sel_net_now_ms();
     r = sel_jam_follow_join(&d, link, &k_ops, &g_fol);
-    *spent += sel_net_now_ms() - t0;
+    *stall_ms = sel_net_now_ms() - t0;
+    work += cpu_us() - c0;
     while (r == 0 && sel_net_now_ms() < until) {
+        c0 = cpu_us();
         t0 = sel_net_now_ms();
         r = sel_jam_follow_turn(&d);
-        *spent += sel_net_now_ms() - t0;
+        t0 = sel_net_now_ms() - t0;
+        work += cpu_us() - c0;
+        if (t0 > *stall_ms) {
+            *stall_ms = t0;
+        }
         usleep(5000);
     }
     sel_jam_follow_leave(&d);
+    *work_ms = work / 1000u;
     return r;
 }
 
@@ -178,7 +195,7 @@ int main(void) {
     unsigned port = 0;
     char link[128], ip[64], tok[80];
     unsigned p2, dead_port = 0;
-    unsigned long spent, seeks, reseeks;
+    unsigned long spent, stall, t_dead, seeks, reseeks;
     int lh;
 
     CHECK(sel_jam_link_parse("selecta://jam/192.168.0.5:4711/" TOKEN, ip, sizeof ip, &p2, tok, sizeof tok) == 0);
@@ -190,17 +207,22 @@ int main(void) {
     CHECK(lh >= 0);
     sel_net_close(lh);
     sprintf(link, "selecta://jam/127.0.0.1:%u/%s", dead_port, TOKEN);
-    CHECK(join_dead(link, 4000u, &spent) != 0);
-    printf("closed port: engine time %lu ms\n", spent);
-    CHECK(spent < 100u);
+    CHECK(join_dead(link, 4000u, &spent, &stall) != 0);
+    printf("closed port: engine work %lu ms, longest call %lu ms\n", spent, stall);
+    CHECK(spent < 100u && stall < 100u);
 
-    /* 0b. a host that takes the connect (listen backlog) but never answers: fails at the step timeout, no wait */
+    /* 0b. a host that takes the connect (listen backlog) but never answers: fails at the step timeout, no wait. The
+     * elapsed check keeps the case honest: before 646d1f2bd the AUTH send failed at once and this passed without ever
+     * turning against a silent host. */
     lh = sel_net_listen(&dead_port);
     CHECK(lh >= 0);
     sprintf(link, "selecta://jam/127.0.0.1:%u/%s", dead_port, TOKEN);
-    CHECK(join_dead(link, 5000u, &spent) != 0);
-    printf("silent host: engine time %lu ms\n", spent);
-    CHECK(spent < 100u);
+    t_dead = sel_net_now_ms();
+    CHECK(join_dead(link, 5000u, &spent, &stall) != 0);
+    t_dead = sel_net_now_ms() - t_dead;
+    printf("silent host: engine work %lu ms, longest call %lu ms, failed after %lu ms\n", spent, stall, t_dead);
+    CHECK(spent < 100u && stall < 100u);
+    CHECK(t_dead >= 2500u);
     sel_net_close(lh);
 
     if (sel_remote_open(&g_s, &port, TOKEN, exec, NULL) != 0) {
