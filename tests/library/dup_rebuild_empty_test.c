@@ -28,8 +28,13 @@
  * config reads (SELECT k, v FROM song_fts_config) SQLite runs when DROP COLUMN reloads the schema (measured 89 total) = 8 more. */
 /* I1443: v31 (forget the HVSC sync time): BEGIN, the DELETE, the user_version write, COMMIT = 4 more. */
 /* I1389: v32 (playlist_entries check): BEGIN, the SELECT on playlist_entries, the user_version write, COMMIT = 4 more. */
-/* PSID-PLAY-8C4F: v34 (PlaySID rekey): BEGIN, the SELECT over the user tables, the user_version write, COMMIT = 4 more. */
-#define MAX_STMTS_EMPTY (14 + 6 + 4 + 4 + 5 + 5 + 6 + 4 + 9 + 4 + 4 + 8 + 4 + 8 + 4 + 4 + 4)
+/* I1392-8C4F: v33 (genre_prov, never counted here, so the bound was already short before v34): BEGIN, the has_genre_prov probe (the
+ * step back keeps genre_prov, so no ALTER), the UPDATE songs SET genre_prov, CREATE INDEX IF NOT EXISTS songs_genre, the user_version
+ * write, COMMIT = 6, plus 2 fts5 config reads (SELECT k, v FROM song_fts_config): the UPDATE arms the songs_au trigger, which writes
+ * song_fts, so fts5 loads its config as for v30 = 8 more. */
+/* PSID-PLAY-8C4F: v34 (PlaySID rekey): BEGIN, the one UNION SELECT over the user tables (no row on an empty db, so no UPDATE runs and an
+ * EXISTS guard would save nothing: it is one statement too), the user_version write, COMMIT = 4 more. Measured total 105. */
+#define MAX_STMTS_EMPTY (14 + 6 + 4 + 4 + 5 + 5 + 6 + 4 + 9 + 4 + 4 + 8 + 4 + 8 + 4 + 4 + 8 + 4)
 
 static int g_fail;
 static int g_stmts;
