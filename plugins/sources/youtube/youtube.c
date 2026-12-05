@@ -355,7 +355,7 @@ static int yt_search(const sel_host* host, const char* query, sel_search_sink* o
         return more > 0 ? rows + more : rows;
     }
     if (query == NULL || out == NULL || snprintf(arg, sizeof arg, "ytsearch" SEARCH_ROWS ":%s", query) >= (int)sizeof arg ||
-        (f = ytdlp_open(host, "--dump-single-json --flat-playlist", arg)) == NULL) {
+        (f = ytdlp_open_json(host, &g_site, arg)) == NULL) {
         return -1;
     }
     rows = ytdlp_read_entries(f, out, &g_site);

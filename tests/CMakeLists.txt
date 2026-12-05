@@ -4798,6 +4798,11 @@ set_tests_properties(library-items-small-heap PROPERTIES LABELS m3 TIMEOUT 300 P
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/ytdlp_sites.cmake")
   set_tests_properties(ytdlp-sites PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 90 PASS_REGULAR_EXPRESSION "ytdlp_sites_ok")
+  # I285p-P6: the persistent resolver's per-site "url" play and "json" ops (python3 + fake yt_dlp module, no binary).
+  add_test(NAME ytdlp-resolver
+    COMMAND "${CMAKE_COMMAND}" "-DWORK=${SEL_NET_WORK}" "-DRESOLVER=${CMAKE_CURRENT_SOURCE_DIR}/../plugins/shared/source/ytdlp_resolver.py"
+      -P "${SEL_NET_DIR}/ytdlp_resolver.cmake")
+  set_tests_properties(ytdlp-resolver PROPERTIES LABELS m3 TIMEOUT 90 PASS_REGULAR_EXPRESSION "ytdlp_resolver_ok")
   # I285p-P3: bandcamp and mixcloud search scraped through a fake curl, album import through a fake yt-dlp.
   add_test(NAME ytdlp-site-curlsearch
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" -P "${SEL_NET_DIR}/ytdlp_site_curlsearch.cmake")

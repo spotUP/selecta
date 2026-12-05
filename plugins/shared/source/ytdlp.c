@@ -182,13 +182,15 @@ const char* ytdlp_login_flag(const sel_host* host) {
     return i < 0 ? "" : flag[i];
 }
 
-/* stderr is dropped: the exit status carries the failure. */
-int ytdlp_command(const sel_host* host, const char* flags, const char* arg, char* cmd, size_t n) {
+/* stderr is dropped: the exit status carries the failure. `ask` (may be "") runs first and its `|| ` hands over to the one-shot. */
+static int command_after(const sel_host* host, const char* ask, const char* flags, const char* arg, char* cmd, size_t n) {
     /* t() ends a hung helper after HELPER_SECONDS (SIGALRM, so the exit status reports a failure) */
-    snprintf(cmd, n,
-             YTDLP_PATH_SETUP "t() { if command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV' "
-             HELPER_SECONDS " \"$@\"; else \"$@\"; fi; }; t yt-dlp --no-warnings --socket-timeout 15 %s%s ",
-             ytdlp_login_flag(host), flags);
+    if (snprintf(cmd, n,
+                 YTDLP_PATH_SETUP "t() { if command -v perl >/dev/null 2>&1; then perl -e 'alarm shift; exec @ARGV' "
+                 HELPER_SECONDS " \"$@\"; else \"$@\"; fi; }; %st yt-dlp --no-warnings --socket-timeout 15 %s%s ",
+                 ask, ytdlp_login_flag(host), flags) >= (int)n) {
+        return 0;
+    }
     if (!ytdlp_quote(cmd, n, arg) || strlen(cmd) + 12u > n) {
         return 0;
     }
@@ -197,10 +199,42 @@ int ytdlp_command(const sel_host* host, const char* flags, const char* arg, char
     return 1;
 }
 
+int ytdlp_command(const sel_host* host, const char* flags, const char* arg, char* cmd, size_t n) {
+    return command_after(host, "", flags, arg, cmd, n);
+}
+
 FILE* ytdlp_open(const sel_host* host, const char* flags, const char* arg) {
     char cmd[2048];
 
     return ytdlp_command(host, flags, arg, cmd, sizeof cmd) ? ytdlp_popen(cmd) : NULL;
+}
+
+static char g_ytr_sock[128]; /* the resolver socket, see ytr_sock_init below */
+static void ytr_start(void);
+
+/* I285p-P6 (sites design section 5): `--dump-single-json --flat-playlist <arg>` through the warm resolver's "json" op, else the one-shot.
+ * Like the play request, an argument with '"' or '\' (not JSON-escaped here) keeps the one-shot.
+ * shortcut: a resolver that answers with no bytes (a yt-dlp failure there) gets one one-shot retry, so a dead link costs two runs;
+ * pass the resolver's exit code back if that shows up as slow failures. */
+FILE* ytdlp_open_json(const sel_host* host, const ytdlp_site* site, const char* arg) {
+    char cmd[2048], ask[1024] = "";
+#ifndef __amigaos__
+    int li = login_index(host);
+
+    ytr_start();
+    if (arg != NULL && strpbrk(arg, "\"\\") == NULL &&
+        snprintf(ask, sizeof ask, "r=$(printf '{\"op\":\"json\",\"source\":\"%s\",\"login\":\"%s\",\"url\":\"%%s\"}\\n' ", site->id,
+                 li < 0 ? "none" : g_login_ok[li]) < (int)sizeof ask) {
+        size_t l;
+
+        if (!ytdlp_quote(ask, sizeof ask, arg) || (l = strlen(ask),
+            snprintf(ask + l, sizeof ask - l, " | t nc -U '%s' 2>/dev/null) && [ -n \"$r\" ] && printf '%%s\\n' \"$r\" || ", g_ytr_sock) >=
+                (int)(sizeof ask - l))) {
+            ask[0] = '\0';
+        }
+    }
+#endif
+    return arg != NULL && command_after(host, ask, "--dump-single-json --flat-playlist", arg, cmd, sizeof cmd) ? ytdlp_popen(cmd) : NULL;
 }
 
 int ytdlp_status(int st, const char* what, const char* tag) {
@@ -224,8 +258,8 @@ int ytdlp_close(FILE* f, const char* what, const char* tag) {
  * owned by this app process; the play pipe asks it through `nc -U` and falls back to the one-shot yt-dlp when it does not answer. The
  * socket name is per app pid, so the yt-dlp site plugins (each with its own copy of this file) share one resolver. Started (idempotent:
  * a live one answers the ping) on every search and play, so a crashed or idle-ended resolver comes back on the next one. Runs with
- * yt-dlp's own interpreter (its shebang); a yt-dlp that is not a Python script (a frozen binary, the shell test fakes) never starts it. */
-static char g_ytr_sock[128];
+ * yt-dlp's own interpreter (its shebang); a yt-dlp that is not a Python script (a frozen binary, the shell test fakes) never starts it.
+ * g_ytr_sock is declared above ytdlp_open_json. */
 
 #ifndef __amigaos__ /* host only: the Amiga goes through the relay */
 static void ytr_sock_init(void) {
@@ -577,7 +611,7 @@ int ytdlp_read_entries(FILE* f, sel_search_sink* out, const ytdlp_site* site) {
 }
 
 int ytdlp_expand(const sel_host* host, const ytdlp_site* site, const char* url, sel_search_sink* out) {
-    FILE* f = ytdlp_open(host, "--dump-single-json --flat-playlist", url);
+    FILE* f = ytdlp_open_json(host, site, url);
     int rows;
 
     if (f == NULL) {
@@ -676,9 +710,12 @@ int ytdlp_play_url(const sel_host* host, const ytdlp_site* site, const char* pat
     if (strpbrk(arg, "\"\\") == NULL && strpbrk(g_spool, "\"\\") == NULL) {
         int li = login_index(host);
 
-        if (snprintf(ask, sizeof ask, "printf '{\"op\":\"play\",\"arg\":\"%%s\",\"login\":\"%s\",\"start\":%lu,\"info\":\"%%s\"}\\n' '%s' %s | "
+        /* I285p-P6 (sites design section 5): a page URL goes as "url" with its source (checked against the resolver's site table),
+         * a YouTube id as "id" */
+        if (snprintf(ask, sizeof ask, "printf '{\"op\":\"play\",\"source\":\"%s\",\"%s\":\"%%s\",\"login\":\"%s\",\"start\":%lu,\"info\":\"%%s\"}\\n' '%s' %s | "
                                   "nc -U '%s' 2>/dev/null || ",
-                 li < 0 ? "none" : g_login_ok[li], start, arg, start == 0ul ? "\"$H\"" : "''", g_ytr_sock) >= (int)sizeof ask) {
+                 site->id, strncmp(arg, "https://", 8) == 0 ? "url" : "id", li < 0 ? "none" : g_login_ok[li], start, arg,
+                 start == 0ul ? "\"$H\"" : "''", g_ytr_sock) >= (int)sizeof ask) {
             ask[0] = '\0';
         }
     }
