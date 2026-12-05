@@ -49,7 +49,7 @@ typedef struct sel_remote {
 } sel_remote;
 
 /* Listens on *port (0 = ephemeral; receives the bound port). `token` is the capability token (the jam/http token); `exec`
- * and `ctx` must outlive the server. 0, -1 for a missing or too long token, or a negative SEL_NET_E_* code. */
+ * and `ctx` must outlive the server. 0, -1 for a token that is not SEL_HTTP_TOKEN_LEN long, or a negative SEL_NET_E_* code. */
 int sel_remote_open(sel_remote* s, unsigned* port, const char* token, sel_remote_exec exec, void* ctx);
 /* Accepts a waiting connection (up to timeout_ms), reads every connection without waiting, runs each complete line and
  * answers IDLE connections whose events fired. Call on the thread that owns the engine. Returns the lines run. */

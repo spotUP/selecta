@@ -5,25 +5,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "net/http_token.h"
 #include "net/net.h"
 
 #define SEND_MS 1000u /* a client that stops reading holds the engine thread at most this long per answer */
 
 typedef char sel_remote_evt_mask_fits[SEL_EVT_COUNT <= 32 ? 1 : -1];
-
-/* TODO(I1544a): use sel_http_token_equal (src/library/net/http_token.h) once feat/8c4f-jam is on main. */
-static int token_equal(const char* got, const char* token) {
-    size_t n = strlen(token), i;
-    unsigned diff = 0;
-
-    if (strlen(got) != n) {
-        return 0;
-    }
-    for (i = 0; i < n; i++) { /* constant time: no early exit on the first differing byte */
-        diff |= (unsigned)(unsigned char)(got[i] ^ token[i]);
-    }
-    return diff == 0;
-}
 
 static void say(sel_remote_conn* c, const char* text) {
     (void)sel_net_send(c->h, text, strlen(text), SEND_MS);
@@ -95,7 +82,7 @@ static void run_line(sel_remote* s, sel_remote_conn* c, const char* line) {
         idle_answer(s, c);
     }
     if (!c->authed) {
-        if (strncmp(line, "AUTH ", 5) == 0 && token_equal(line + 5, s->token)) {
+        if (strncmp(line, "AUTH ", 5) == 0 && sel_http_token_equal(line + 5, s->token)) {
             c->authed = 1;
             say(c, "OK\n");
         } else {
@@ -167,7 +154,7 @@ int sel_remote_open(sel_remote* s, unsigned* port, const char* token, sel_remote
     for (i = 0; i < SEL_REMOTE_CONN_MAX; i++) {
         s->conn[i].h = -1;
     }
-    if (token == NULL || token[0] == '\0' || strlen(token) > SEL_REMOTE_TOKEN_MAX || exec == NULL) {
+    if (token == NULL || strlen(token) != SEL_HTTP_TOKEN_LEN || exec == NULL) { /* the shared jam/http token */
         return -1;
     }
     /* shortcut: binds every interface like cast_http and jam_http (a home LAN behind NAT, the token gates each line); add a
