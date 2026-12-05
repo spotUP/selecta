@@ -20,7 +20,7 @@ if(NOT SQLITE3)
   message(FATAL_ERROR "dui-nav-turn-cost needs the sqlite3 command line tool to seed the library")
 endif()
 set(db "${WORK}/lib.db")
-dui_run(init --ui desktop --backend mem --view home --canvas 1280x1000 --clock fixed --stats --db "${db}")
+dui_run(init --ui desktop --backend mem --view home --canvas 1280x1400 --clock fixed --stats --db "${db}")
 string(CONCAT seed
   "DROP TRIGGER IF EXISTS songs_ai; "
   "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000) "
@@ -47,7 +47,7 @@ function(live_run outvar events)
   set(ENV{SELECTA_SDL_TEST_LIVE} 1)
   set(ENV{SELECTA_SOCKET} "/tmp/selecta-dui-nav-turn-cost.sock")
   set(ENV{SELECTA_SDL_TEST_TIMED} "${events}")
-  execute_process(COMMAND "${SELECTA}" --config-dir "${WORK}/cfg" --db "${db}" --ui desktop --backend sdl --view home --canvas 1280x1000
+  execute_process(COMMAND "${SELECTA}" --config-dir "${WORK}/cfg" --db "${db}" --ui desktop --backend sdl --view home --canvas 1280x1400
     --clock fixed --stats OUTPUT_VARIABLE o ERROR_VARIABLE e RESULT_VARIABLE rc)
   if(NOT rc EQUAL 0)
     message(FATAL_ERROR "selecta exited ${rc}\nstdout:\n${o}\nstderr:\n${e}")
@@ -98,7 +98,7 @@ endfunction()
 # 1. Sources chip (one direct click, I1297), then the Modland sidebar row. Both targets are read from idle dumps of the same
 # library at the live canvas (the sidebar moves with every layout change; I1010b): the Sources chip (index 3) from a plain idle run, the
 # Modland row (kind source) from a run that has clicked the chip, since the chip filters the list.
-set(common_idle --ui desktop --backend mem --view home --clock fixed --stats --db "${db}" --canvas 1280x1000)
+set(common_idle --ui desktop --backend mem --view home --clock fixed --stats --db "${db}" --canvas 1280x1400)
 file(WRITE "${WORK}/idle.txt" "wait 100\n")
 dui_run(idle0 ${common_idle} --input "${WORK}/idle.txt")
 # I1297: since I1221 every chip stays in view at this canvas and the chevrons only exist in the overflow layout, so the Sources chip
@@ -124,8 +124,12 @@ if(NOT "${idle5}" MATCHES "sidelib_row [0-9]+ ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+
   message(FATAL_ERROR "no Modland sidebar row after the Sources chip in:\n${idle5}")
 endif()
 math(EXPR row_x "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
-# Modland is the last row and its centre lies at the clipped bottom edge of the sidebar list (y 920 at 1000 px): click its upper quarter.
-math(EXPR row_y "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 4")
+# The source list holds every source plugin (24 rows, Modland the 14th at y 1118 below four chip rows), so at 1000 px Modland lay below the
+# canvas and the click missed. The canvas is 1400 px tall so the row is in view without a scroll; fail plainly if it moves out again.
+math(EXPR row_y "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
+if(row_y GREATER 1300)
+  message(FATAL_ERROR "the Modland sidebar row (y ${row_y}) is below the 1400 px canvas list area; grow the canvas or scroll to it")
+endif()
 set(ev "")
 set(t 4000)
 click(c ${chip_x} ${chip_y} ${t})

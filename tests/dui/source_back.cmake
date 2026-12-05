@@ -167,7 +167,8 @@ expect_eq("Back 2: the root level" "${pg}" "1")
 drill_field(rows "${b2}" rows)
 expect_eq("Back 2: the root level rows" "${rows}" "4")
 drill_first(first "${b2}")
-expect_eq("Back 2: the root level first row" "${first}" "[Formats]")
+# I1559 (ba0d39e9e): the hvsc source names its formats level Categories (design 2026-11-25-i1521-source-browse.md section 4).
+expect_eq("Back 2: the root level first row" "${first}" "[Categories]")
 
 file(WRITE "${WORK}/b3.txt" "${open_art}click ${back}\nwait 100\nclick ${back}\nwait 100\nclick ${back}\nwait 100\n")
 fresh()
