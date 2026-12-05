@@ -13,7 +13,6 @@
 #include "queue.h"
 #include "source.h"
 #include "song_key.h"
-#include "qrcodegen.h"
 
 #define JAM_SEARCH_HITS 30u
 
@@ -443,19 +442,4 @@ void sel_jam_host_turn(sel_jam_host* h) {
         (void)sel_jam_http_poll(&h->http, 0u);
     }
     remote_turn(h, jam->token);
-}
-
-/* --- QR --- */
-int sel_jam_qr(const char* text, unsigned char* qr) {
-    unsigned char tmp[SEL_JAM_QR_BUFFER];
-    if (text == NULL || *text == '\0' ||
-        !qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_MEDIUM, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
-                              qrcodegen_Mask_AUTO, true)) {
-        return 0;
-    }
-    return qrcodegen_getSize(qr);
-}
-
-int sel_jam_qr_dark(const unsigned char* qr, int x, int y) {
-    return qrcodegen_getModule(qr, x, y) ? 1 : 0;
 }

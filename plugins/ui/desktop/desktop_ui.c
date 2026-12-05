@@ -12,7 +12,7 @@
 #include <selecta/engine.h>
 #include <selecta/jam.h> /* I1544d: jam session, guests, "Added by" */
 #ifndef SEL_DESKTOP_NO_QR
-#include "qrcodegen.h" /* I1544d: join QR, third_party/qrcodegen (MIT) */
+#include "jam_qr.h" /* I1544d, I1544g: join QR, shared encode over third_party/qrcodegen (MIT) */
 #endif
 #include <selecta/library_item.h>
 #include <selecta/format_label.h>
@@ -18660,18 +18660,17 @@ static void jam_panel_draw(desk* d) {
     }
 #ifndef SEL_DESKTOP_NO_QR
     if (url[0] != '\0') {
-        static uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
-        if (qrcodegen_encodeText(url, tmp, qr, qrcodegen_Ecc_MEDIUM, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX, qrcodegen_Mask_AUTO,
-                                 true)) {
+        static uint8_t qr[SEL_JAM_QR_BUFFER];
+        int n = sel_jam_qr(url, qr), x, y; /* I1544g: the encode call the text UI shares */
+        if (n > 0) {
             /* Scanners want dark modules on a light tile: the lighter of the text and surface tokens is the tile. */
             uint32_t light = jam_luma(tx) > jam_luma(raised) ? tx : raised, dark = light == tx ? raised : tx;
-            int n = qrcodegen_getSize(qr), x, y;
             int32_t m = qa.h / (n + 8), side = m * (n + 8), ox = qa.x + (qa.w - side) / 2, oy = qa.y + (qa.h - side) / 2;
             if (m > 0) {
                 sel_gui_round_rect(d->canvas, rect_of(ox, oy, side, side), rads, light);
                 for (y = 0; y < n; y++) {
                     for (x = 0; x < n; x++) {
-                        if (qrcodegen_getModule(qr, x, y)) {
+                        if (sel_jam_qr_dark(qr, x, y)) {
                             sel_gui_fill_rect(d->canvas, rect_of(ox + (x + 4) * m, oy + (y + 4) * m, m, m), dark);
                         }
                     }

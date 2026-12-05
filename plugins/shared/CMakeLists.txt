@@ -89,9 +89,10 @@ add_custom_command(
     -P "${PROJECT_SOURCE_DIR}/cmake/embed_blob.cmake"
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/jam/guest_page.html" "${PROJECT_SOURCE_DIR}/cmake/embed_blob.cmake"
   COMMENT "Embedding jam guest page")
-# I1544d: nayuki QR Code generator (MIT, third_party/qrcodegen), one copy for the jam glue and the desktop Jam panel.
-add_library(selecta_qrcodegen STATIC "${PROJECT_SOURCE_DIR}/third_party/qrcodegen/qrcodegen.c")
-target_include_directories(selecta_qrcodegen PUBLIC "${PROJECT_SOURCE_DIR}/third_party/qrcodegen")
+# I1544d: nayuki QR Code generator (MIT, third_party/qrcodegen), one copy for the jam glue and every UI's Jam panel.
+# I1544g: jam/jam_qr.c is the one encode call (sel_jam_qr) the desktop and the text UI (Amiga module too) share.
+add_library(selecta_qrcodegen STATIC "${PROJECT_SOURCE_DIR}/third_party/qrcodegen/qrcodegen.c" jam/jam_qr.c)
+target_include_directories(selecta_qrcodegen PUBLIC "${PROJECT_SOURCE_DIR}/third_party/qrcodegen" "${CMAKE_CURRENT_SOURCE_DIR}/jam")
 # I1543b: jam_follow.c is the Synced Jam pusher and follower over selecta_shared_remote (design section 6).
 add_library(selecta_shared_jam STATIC jam/jam_http.c jam/jam_host.c jam/jam_follow.c "${CMAKE_CURRENT_BINARY_DIR}/sel_jam_guest_page.c")
 target_include_directories(selecta_shared_jam PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src/engine"

@@ -41,11 +41,6 @@ void sel_jam_host_close(sel_jam_host* h);
 /* The hooks over the engine (ctx = the sel_engine). Exposed for the host test. */
 const sel_jam_http_ops* sel_jam_host_ops(void);
 
-/* QR code of `text` for the join panel (nayuki qrcodegen, third_party/qrcodegen, MIT). qr must hold
- * SEL_JAM_QR_BUFFER bytes. Returns the side in modules, 0 when the text does not fit. */
-#define SEL_JAM_QR_BUFFER 3918 /* qrcodegen_BUFFER_LEN_MAX */
-int sel_jam_qr(const char* text, unsigned char* qr);
-/* 1 when module (x, y) is dark. */
-int sel_jam_qr_dark(const unsigned char* qr, int x, int y);
+#include "jam_qr.h" /* the join QR, shared with the UIs */
 
 #endif

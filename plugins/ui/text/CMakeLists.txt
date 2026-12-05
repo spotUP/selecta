@@ -17,10 +17,10 @@ if(SEL_AMIGA)
   add_library(selecta_textui_seg STATIC grid.c quote.c sizeprobe.c locale.c amiga/term.c amiga/spawn.c "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast.c" "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast/boingcast_amiga.c")
   target_include_directories(selecta_textui_seg PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/plugins/shared/boingcast")
   sel_add_plugin(text_ui 5 text_ui.c MANIFEST manifest.c SEG_IMPORTS)
-  target_link_libraries(sel_seg_text_ui PRIVATE selecta_textui_seg selecta_uimodel_seg)
+  target_link_libraries(sel_seg_text_ui PRIVATE selecta_textui_seg selecta_uimodel_seg selecta_qrcodegen) # I1544g: Jam QR
 else()
   sel_add_plugin(text_ui 5 text_ui.c)
-  target_link_libraries(sel_plugin_text_ui PUBLIC selecta_textui)
+  target_link_libraries(sel_plugin_text_ui PUBLIC selecta_textui PRIVATE selecta_qrcodegen) # I1544g: Jam QR
 endif()
 # keys, bindings, command line, palette and theme live in src/uimodel (DUI-P1-5), shared with the desktop UI.
 target_link_libraries(selecta_textui PUBLIC selecta_core selecta_uimodel)
