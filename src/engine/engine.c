@@ -9612,18 +9612,42 @@ static void drill_query_find(sel_engine* e, const char* source, uint32_t level, 
     } while (got >= (int)SEL_DRILL_WINDOW && d.taken < (uint32_t)SEL_DRILL_WINDOW);
 }
 
+/* 1 when `key` is one of the n NUL-separated keys in list. */
+static int drill_key_in(const char* list, uint32_t n, const char* key) {
+    uint32_t i;
+    for (i = 0u; list != NULL && i < n; i++, list += strlen(list) + 1u) {
+        if (strcmp(list, key) == 0) return 1;
+    }
+    return 0;
+}
+
 /* RADIO-UNDER-SOURCE-8C4F: the stations of the shared I1397 table (sel_radio_stations) that belong to `source`, as song rows keyed by the
- * station URL, the same key the Radios list holds, so a click plays through the one stream path. b NULL only counts. */
-static unsigned long drill_radio_rows(const char* source, coll_build* b) {
-    uint32_t n = 0u, i;
+ * station URL, the same key the Radios list holds, so a click plays through the one stream path. b NULL only counts.
+ * RADIO-STREAMS-8C4F (Johan 2026-12-07): under Radio Browser the user's own streams (STREAM_ADD's "Streams" playlist) come first; a
+ * stream that is also a table station lists once, as the stream. */
+static unsigned long drill_radio_rows(sel_engine* e, const char* source, coll_build* b) {
+    uint32_t n = 0u, i, nk = 0u, id = 0u;
     unsigned long hits = 0ul;
     const sel_radio_station* st = sel_radio_stations(&n);
+    char* keys = NULL;
+    if (strcmp(source, "radiobrowser") == 0 && e->lib != NULL && sel_library_playlist_named(e->lib, "Streams", &id) == 1 &&
+        (keys = malloc(PLAYLIST_KEYS_CAP)) != NULL && sel_library_playlist_keys(e->lib, id, keys, PLAYLIST_KEYS_CAP, &nk) == SEL_FOLDER_OK) {
+        const char* k = keys;
+        for (i = 0u; i < nk; i++, k += strlen(k) + 1u) {
+            const char* f[9] = {k, k, "", "", "0", "", "", "", ""}; /* shortcut: the URL is the title, the list stores no station name */
+            hits++;
+            if (b != NULL) coll_song_row(b, f);
+        }
+    } else {
+        nk = 0u;
+    }
     for (i = 0u; i < n; i++) {
         const char* f[9] = {st[i].url, st[i].name, "", "", "0", "", "", "", ""};
-        if (!sel_radio_station_in(&st[i], source)) continue;
+        if (!sel_radio_station_in(&st[i], source) || drill_key_in(keys, nk, st[i].url)) continue;
         hits++;
         if (b != NULL) coll_song_row(b, f);
     }
+    free(keys);
     return hits;
 }
 
@@ -9670,7 +9694,7 @@ static void drill_build(sel_engine* e, const char* key, coll_build* b) {
     }
     if (strcmp(kind, "radio") == 0) { /* RADIO-UNDER-SOURCE-8C4F: Modules.pl > Radio lists the source's stations of the shared I1397 table */
         pg->drill = (uint32_t)SEL_DRILL_PAGE_SONGS;
-        drill_radio_rows(source, b);
+        drill_radio_rows(e, source, b);
     } else if (drill_facet(e, source, kind, part, skip, find, b)) {
     } else if (strcmp(kind, "formats") == 0) {
         drill_formats d;
@@ -9740,7 +9764,7 @@ static void drill_build(sel_engine* e, const char* key, coll_build* b) {
             if (artists > 0ul) drill_put_group(b, "letters", artists);
         }
         {
-            unsigned long stations = drill_radio_rows(source, NULL);
+            unsigned long stations = drill_radio_rows(e, source, NULL);
             if (stations > 0ul) drill_put_group(b, "radio", stations); /* RADIO-UNDER-SOURCE-8C4F */
         }
     }
