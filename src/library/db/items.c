@@ -47,8 +47,9 @@
     "SELECT 5,r.name,r.name,'',r.n,r.ad,IFNULL(lp.t,0),0,0,r.name,0," \
     "IFNULL((SELECT at FROM opened WHERE kind=5 AND id=r.name),0) FROM" \
     " (SELECT * FROM (SELECT pk,FIRST_VALUE(name) OVER w AS name,SUM(n) OVER (PARTITION BY pk) AS n,MAX(ad) OVER (PARTITION BY pk) AS ad," \
-    "ROW_NUMBER() OVER w AS rn FROM (SELECT " PERSON_PK("name") " AS pk,name,n,ad FROM" \
-    " (SELECT ar AS name,n,ad FROM sr UNION ALL SELECT artist,0,0 FROM albums WHERE artist<>'' AND artist NOT IN (SELECT ar FROM sr)))" \
+    "ROW_NUMBER() OVER w AS rn FROM" \
+    " (SELECT IFNULL(NULLIF(pk,''),ar) AS pk,ar AS name,n,ad FROM sr UNION ALL SELECT " PERSON_PK("artist") ",artist,0,0 FROM albums" \
+    " WHERE artist<>'' AND artist NOT IN (SELECT ar FROM sr))" \
     " WINDOW w AS (PARTITION BY pk ORDER BY " PERSON_PROPER("name") " DESC,n DESC,name)) WHERE rn=1) r" \
     " LEFT JOIN (SELECT " PERSON_PK("ar") " AS pk,MAX(t) AS t FROM lr GROUP BY 1) lp ON lp.pk=r.pk"
 /* Composers: the maintained table plus the Unknown composer group, like SEL_COMPOSER_LIST. */
@@ -58,7 +59,7 @@
 /* I1395: Artists and Composers are one sidebar entry. With artists in the same read, a composer who is also an artist (same
  * sel_person key, 8C4F) is left out, so the person is listed once (its artist row opens the artist page, which lists the union).
  * shortcut: the row shows the artist song count, not the union count; count both if Johan asks for it. */
-#define PART_COMPOSER_MERGED PART_COMPOSER_HEAD " WHERE sel_person(c.canon) NOT IN (SELECT sel_person(ar) FROM sr)" PART_COMPOSER_UNKNOWN
+#define PART_COMPOSER_MERGED PART_COMPOSER_HEAD " WHERE sel_person(c.canon) NOT IN (SELECT pk FROM sr)" PART_COMPOSER_UNKNOWN
 #define PART_COMPOSER PART_COMPOSER_HEAD PART_COMPOSER_UNKNOWN
 #define PART_COMPOSER_UNKNOWN \
     " UNION ALL SELECT 6,'" SEL_COMPOSER_UNKNOWN_CANON "','" SEL_COMPOSER_UNKNOWN_DISPLAY "','',n,0,0,0,0,'~',1," \
@@ -113,7 +114,11 @@ static const char* const k_part[SEL_LIB_ITEM_KINDS] = {PART_LIKED,  PART_RECENT,
 #define CTE_LA \
     "la AS (SELECT s.album AS al, NULLIF(s.artist,'') AS ar, MAX(h.played_at) AS t FROM history h CROSS JOIN songs s ON s.key=h.key" \
     " GROUP BY s.album, NULLIF(s.artist,''))"
-#define CTE_SR "sr AS (SELECT artist AS ar, COUNT(*) AS n, MAX(added) AS ad FROM songs WHERE artist<>'' GROUP BY artist)"
+/* ARTIST-CHIP-SLOW-8C4F: pk = sel_person(ar), once per artist name; PART_ARTIST and PART_COMPOSER_MERGED read it instead of calling
+ * sel_person again per row (sr is read twice, so SQLite materialises it once). */
+#define CTE_SR \
+    "sr AS (SELECT ar, sel_person(ar) AS pk, n, ad FROM (SELECT artist AS ar, COUNT(*) AS n, MAX(added) AS ad FROM songs WHERE artist<>''" \
+    " GROUP BY artist))"
 #define CTE_LR \
     "lr AS (SELECT s.artist AS ar, MAX(h.played_at) AS t FROM history h CROSS JOIN songs s ON s.key=h.key WHERE s.artist<>''" \
     " GROUP BY s.artist)"
@@ -301,7 +306,12 @@ static const char* stamp_sql(uint32_t kind) {
     switch (kind) {
     case SEL_LIB_ITEM_SOURCE: return "SELECT coalesce((SELECT n FROM source_songs WHERE source=?1),0)";
     case SEL_LIB_ITEM_LOCAL: return "SELECT coalesce((SELECT n FROM source_songs WHERE source='local'),0)";
-    case SEL_LIB_ITEM_ARTIST: return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM (" PERSON_IDS "))";
+    /* ARTIST-CHIP-SLOW-8C4F: the person's artist-credit count, the n of its PART_ARTIST row, so a list read stamps from the row it
+     * already holds (format_cached_at) instead of running PERSON_IDS per row (7.7 s of a 16 384-row Artists read).
+     * No generation term: a sync that adds songs moves the generation, and every artist row then re-ran its majority scan (9.6 s
+     * for a 16 384-row read); without it only artists whose count moved recompute.
+     * shortcut: a retag that keeps an artist's song count keeps its cached format; add a per-artist change stamp if that shows. */
+    case SEL_LIB_ITEM_ARTIST: return "SELECT (SELECT count(*) FROM (" PERSON_ARTIST_IDS "))";
     case SEL_LIB_ITEM_COMPOSER: return "SELECT " FMT_SONGS_GEN "+coalesce((SELECT songs FROM composers WHERE canon=?1),0)";
     case SEL_LIB_ITEM_ALBUM: return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs s JOIN albums a ON a.id=CAST(?1 AS INTEGER)"
                                     " AND s.album=a.name AND NULLIF(s.artist,'') IS a.artist)";
@@ -322,11 +332,8 @@ static int64_t fmt_stamp(sqlite3* db, const char* q, const char* key) {
     return v;
 }
 
-void sel_db_majority_format_cached(sqlite3* db, uint32_t kind, const char* key, char* out, size_t cap) {
-    const char* k = key != NULL ? key : "";
-    const char* q = stamp_sql(kind);
+static void format_cached_at(sqlite3* db, uint32_t kind, const char* k, int64_t stamp, char* out, size_t cap) {
     sqlite3_stmt* st = NULL;
-    int64_t stamp = q != NULL ? fmt_stamp(db, q, k) : -1;
     int hit = 0;
 
     if (stamp < 0) {
@@ -354,6 +361,13 @@ void sel_db_majority_format_cached(sqlite3* db, uint32_t kind, const char* key, 
         (void)sqlite3_step(st); /* a busy or read-only database only loses the stored answer */
         sqlite3_finalize(st);
     }
+}
+
+void sel_db_majority_format_cached(sqlite3* db, uint32_t kind, const char* key, char* out, size_t cap) {
+    const char* k = key != NULL ? key : "";
+    const char* q = stamp_sql(kind);
+
+    format_cached_at(db, kind, k, q != NULL ? fmt_stamp(db, q, k) : -1, out, cap);
 }
 
 void sel_library_items_cancel(sel_library* lib, int on) {
@@ -450,7 +464,11 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
             f[7] = art;
             f[8] = pinned;
             f[9] = opened;
-            sel_db_majority_format_cached(lib->db, (uint32_t)sqlite3_column_int(st, 0), text(st, 1), fmt, sizeof fmt);
+            if (sqlite3_column_int(st, 0) == SEL_LIB_ITEM_ARTIST) { /* ARTIST-CHIP-SLOW-8C4F: stamp_sql's value from the row's count */
+                format_cached_at(lib->db, SEL_LIB_ITEM_ARTIST, text(st, 1), sqlite3_column_int64(st, 4), fmt, sizeof fmt);
+            } else {
+                sel_db_majority_format_cached(lib->db, (uint32_t)sqlite3_column_int(st, 0), text(st, 1), fmt, sizeof fmt);
+            }
             f[10] = fmt;
             emitted++;
             (void)op->row(op->row_ctx, f);
