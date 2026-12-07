@@ -121,6 +121,7 @@ struct sel_library {
     unsigned busy_waits;           /* I1162: busy-handler waits for another process's lock on the database file */
     volatile unsigned pin_gen;     /* I1077b: of those, commits made by pin batches */
     volatile unsigned in_pin;      /* I1077b: the writer is inside a pin batch */
+    unsigned fg_waiting;           /* 8c4f row 4b: interactive requests waiting for call_lock; sync writes yield to them (worker.c, scan.c) */
     volatile unsigned touch_gen;   /* I1130a: of those, commits made by Recents touches (SEL_USER_LIBRARY_TOUCH: the opened table only) */
     volatile unsigned in_touch;    /* I1130a: the writer is inside a Recents touch */
     volatile unsigned in_cache;    /* I1231b: the writer is inside a search cache op (or a read's item_formats release); its commits are not library changes */

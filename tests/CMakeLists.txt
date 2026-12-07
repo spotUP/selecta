@@ -4335,6 +4335,12 @@ set_tests_properties(library-items-small-heap PROPERTIES LABELS m3 TIMEOUT 300 P
   target_include_directories(library_write_gen_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
   target_link_libraries(library_write_gen_test PRIVATE selecta_library selecta_core)
   add_test(NAME library-write-gen COMMAND library_write_gen_test)
+  # 8c4f row 4b: a read queued behind a long sync batch waits one ~20 ms slice, not the whole batch; every row still stored.
+  add_executable(library_read_priority_test library/read_priority_test.c)
+  target_include_directories(library_read_priority_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(library_read_priority_test PRIVATE selecta_library selecta_core)
+  add_test(NAME library-read-priority COMMAND library_read_priority_test ${CMAKE_CURRENT_BINARY_DIR}/read_priority.db)
+  set_tests_properties(library-read-priority PROPERTIES LABELS "m3;library" PASS_REGULAR_EXPRESSION "read_priority_ok")
   add_executable(library_schema_tx_test library/schema_tx_test.c)
   target_include_directories(library_schema_tx_test PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
   target_link_libraries(library_schema_tx_test PRIVATE selecta_library selecta_core)
