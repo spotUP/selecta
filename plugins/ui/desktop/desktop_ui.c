@@ -16728,6 +16728,22 @@ static void side_view_pick(desk* d, uint32_t view) {
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;
 }
 
+/* CHIP-FILTER-8C4F: a filter edit narrows the rows on screen at once and shows placeholders under them until the read with the new
+ * text lands (a filtered Artists read takes seconds on a 794k-song library). Kept rows match the new text, so the list is short, never
+ * wrong; side_lib_apply replaces it and clears side_skel. */
+static void side_filter_now(desk* d) {
+    uint32_t i, w = 0u;
+    if (d->side_open_n == 0u) {
+        for (i = 0; i < d->side_n; i++) {
+            if (sel_uim_lfilter_match(d->side_items[i].name, d->lf_text)) {
+                d->side_items[w++] = d->side_items[i];
+            }
+        }
+        d->side_n = w;
+    }
+    d->side_skel = 1u;
+}
+
 /* The menu under the sort label (Spotify's Sort by and View as); on the bitmap tier the label cycles the sort instead. */
 static void tl_click(desk* d, sel_gui_rect t, int32_t k) {
     if (k == 1) { /* the magnifier opens the filter field with the keyboard; again it closes the field and drops the filter */
@@ -16737,6 +16753,7 @@ static void tl_click(desk* d, sel_gui_rect t, int32_t k) {
             d->lf_len = 0u;
             d->lf_text[0] = '\0';
             d->side_stale = 1u;
+            d->side_skel = 1u; /* CHIP-FILTER-8C4F: the unfiltered list is a read away; placeholders under the rows meanwhile */
             lib_view_push(d);
         }
     } else if (k == 2) {
@@ -16769,6 +16786,7 @@ static int lf_key(desk* d, const sel_gui_input* ev) {
         }
         if (r == 2) {
             d->side_stale = 1u;
+            side_filter_now(d);
             lib_view_push(d);
             d->side_filter_keys++;
         }
@@ -17097,10 +17115,10 @@ static void side_lib_draw(desk* d, sel_gui_rect sb) {
         }
         d->side_rows++;
     }
-    if (d->side_skel && d->side_n == 0u && v.h > 0) { /* CHIP-SKELETON-8C4F: placeholders in the slots the new chip's rows take (I1396 drawer) */
+    if (d->side_skel && v.h > 0) { /* CHIP-SKELETON-8C4F: placeholders in the slots the new chip's rows take (I1396 drawer); CHIP-FILTER-8C4F: under the rows a filter edit kept */
         uint32_t sk = 0u;
-        sel_gui_rect r = side_lib_row_rect(d, 0u);
-        for (; r.y < v.y + v.h && sk < 32u; r = side_lib_row_rect(d, ++sk)) {
+        sel_gui_rect r = side_lib_row_rect(d, d->side_n);
+        for (; r.y < v.y + v.h && sk < 32u; r = side_lib_row_rect(d, d->side_n + ++sk)) {
             if (labels && side_view_of(d) >= SEL_UIM_LVIEW_SMALL) { /* grid cell: the cover square */
                 skel_tile(d, rect_of(r.x + lpx(d, 4), r.y + lpx(d, 4), r.w - lpx(d, 8), r.w - lpx(d, 8)), 0);
             } else if (!labels) { /* collapsed sidebar: the thumb only */
