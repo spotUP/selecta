@@ -665,6 +665,20 @@ int sel_library_sticker_get(sel_library* lib, const char* key, const char* name,
     return user_call(lib, &op) == 2;
 }
 
+/* RADIO-OFFLINE-VISIBLE-8C4F: see db.h. */
+int sel_library_play_result(sel_library* lib, const char* key, int ok) {
+    char have[16];
+    long n = sel_library_sticker_get(lib, key, SEL_STICKER_OFFLINE_FAILS, have, sizeof have) ? strtol(have, NULL, 10) : 0;
+    if (ok) {
+        if (n == 0) return 1;
+        if (!sel_library_sticker_del(lib, key, SEL_STICKER_OFFLINE_FAILS)) return 0;
+        return n >= SEL_OFFLINE_FAILS ? 2 : 1;
+    }
+    snprintf(have, sizeof have, "%ld", n + 1);
+    if (!sel_library_sticker_set(lib, key, SEL_STICKER_OFFLINE_FAILS, have)) return 0;
+    return n + 1 == SEL_OFFLINE_FAILS ? 2 : 1;
+}
+
 /* I1521a-HVSCONLINE: see db.h. */
 int sel_library_chip_fill(sel_library* lib, const char* key, const char* chip1, const char* chip2, uint32_t clock_hz) {
     const char* chips[2] = {chip1, chip2};
