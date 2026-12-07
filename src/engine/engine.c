@@ -9619,7 +9619,7 @@ static unsigned long drill_radio_rows(const char* source, coll_build* b) {
     const sel_radio_station* st = sel_radio_stations(&n);
     for (i = 0u; i < n; i++) {
         const char* f[9] = {st[i].url, st[i].name, "", "", "0", "", "", "", ""};
-        if (st[i].source == NULL || strcmp(st[i].source, source) != 0) continue;
+        if (!sel_radio_station_in(&st[i], source)) continue;
         hits++;
         if (b != NULL) coll_song_row(b, f);
     }

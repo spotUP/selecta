@@ -939,20 +939,15 @@ int sel_library_playlist_add_song(sel_library* lib, uint32_t id, const char* key
 }
 
 int sel_library_playlist_named(sel_library* lib, const char* name, uint32_t* id) {
-    sel_library_item* items = (sel_library_item*)malloc(256u * sizeof *items);
-    uint32_t n, i;
-    int found = 0, got;
-    if (items == NULL) return -1;
-    got = sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST) | SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_RADIO), 0u, items, 256u, NULL); /* I1558: Radios, Streams are radio rows */
-    n = got > 0 ? (uint32_t)got : 0u; /* a failed read (negative) finds nothing; cast it was 4G rows past items[256] */
-    for (i = 0; i < n && !found; i++) {
-        if (strcmp(items[i].name, name) == 0) {
-            *id = (uint32_t)strtoul(items[i].key, NULL, 10);
-            found = 1;
-        }
-    }
-    free(items);
-    return found;
+    /* RADIO-CHIP-8C4F: one query by name; the Your Library item reads no longer list the Radios and Streams playlists. */
+    sel_user_op op;
+    uint32_t got = 0;
+    memset(&op, 0, sizeof op);
+    op.op = SEL_USER_PLAYLIST_NAMED;
+    op.name = name;
+    if (name == NULL || folder_call(lib, &op, &got) != SEL_FOLDER_OK) return -1;
+    if (got != 0u) *id = got;
+    return got != 0u;
 }
 
 int sel_library_playlist_remove_song(sel_library* lib, uint32_t id, uint32_t index) {

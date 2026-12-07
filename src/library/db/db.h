@@ -161,6 +161,7 @@ enum {
     SEL_USER_FOLDER_COUNTS,/* I178: reply [2..5] = folders, playlists in folders, playlists, playlist entries */
     SEL_USER_FOLDER_PLAYLISTS, /* I178: at = folder id (0 = all); out = "id\0name\0" pairs then "\0"; reply [2] = playlists */
     SEL_USER_PLAYLIST_KEYS,/* I178: at = playlist id; out = song keys, each NUL terminated, then "\0"; reply [2] = keys */
+    SEL_USER_PLAYLIST_NAMED, /* RADIO-CHIP-8C4F: name = title; reply [2] = id of the oldest playlist so named, 0 when none */
     SEL_USER_FOLDER_TREE,  /* I178: out = indented tree text "F|P <id> <name>" per line; reply [2] = lines */
     SEL_USER_STATS,        /* I192: out = "label\0value\0" rows of the stats screen read from the stats_* views, then "\0"; reply [2] = rows */
     SEL_USER_PANEL,        /* I185: out = "label\0value\0" rows of the module info panel, then "\0"; reply [2] = rows */
@@ -566,8 +567,8 @@ void sel_library_ui_wait_check(const char* what, uint32_t id); /* id 0xFFFFFFFF:
 /* I829: 1 while a job or another caller holds the library (a request now would wait or, in nowait mode, be deferred). */
 int sel_library_busy(sel_library* lib);
 int sel_library_playlist_add(sel_library* lib, const char* name, uint32_t folder, const char* keys_nl, uint32_t* out_id);
-/* The id of the saved playlist named `name` among the first 256 Your Library playlists (STREAM_ADD's "Streams", the Radios
- * list). 1 with *id set, 0 when there is none, -1 out of memory. */
+/* The id of the saved playlist named `name` (STREAM_ADD's "Streams", the Radios list), the oldest when several share it.
+ * 1 with *id set, 0 when there is none, -1 when the read failed. */
 int sel_library_playlist_named(sel_library* lib, const char* name, uint32_t* id);
 int sel_library_folder_counts(sel_library* lib, uint32_t* folders, uint32_t* in_folders, uint32_t* playlists, uint32_t* entries);
 /* Fills `out` per the SEL_USER_FOLDER_PLAYLISTS / PLAYLIST_KEYS / FOLDER_TREE formats; *count = rows found. */
@@ -923,6 +924,8 @@ typedef struct sel_radio_station {
     const char* source; /* RADIO-UNDER-SOURCE-8C4F: the source id whose drill root lists it under Radio ("modulespl"), or NULL */
 } sel_radio_station;
 const sel_radio_station* sel_radio_stations(uint32_t* count);
+/* 1 when `st` lists under `source`'s Radio group: its own source, and every station under Radio Browser (RADIO-CHIP-8C4F). */
+int sel_radio_station_in(const sel_radio_station* st, const char* source);
 /* The URL of one station of `source` (the station table's source id), chosen by `draw`; NULL when it owns none (RADIO-UNDER-SOURCE-8C4F). */
 const char* sel_radio_station_pick(const char* source, uint32_t draw);
 /* The title of a stream URL with no songs row: its station name, else the URL host; 0 when `url` is no stream URL (RADIOLIST-D4F7). */
