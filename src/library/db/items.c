@@ -222,10 +222,18 @@ static const char* text(sqlite3_stmt* st, int col) {
 #define PERSON_ARTIST_IDS \
     "SELECT x.id FROM song_fts CROSS JOIN songs x ON x.id=song_fts.rowid" \
     " WHERE song_fts MATCH sel_person_fts(?1) AND sel_person(x.artist)=sel_person(?1)"
+/* B39-REGRESSION-8C4F: the words of ?1's person key, one row each. A composer with the same key has the same words, so its canon
+ * starts with one of them: the composer branch seeks composers(canon) per word (canon = w, or "w ..." as ' ' sorts before '!').
+ * Scanning every composer through sel_person() for each artist row (stamp and format of an items read) took minutes on 77k
+ * artists x 18k composers, and the sidebar kept its old Artists list the whole time ("every chip lists artists"). */
+#define PERSON_WORDS \
+    "WITH RECURSIVE pw(w,rest) AS (SELECT '',sel_person(?1)||' ' UNION ALL" \
+    " SELECT substr(rest,1,instr(rest,' ')-1),substr(rest,instr(rest,' ')+1) FROM pw WHERE rest<>'') SELECT DISTINCT w FROM pw WHERE w<>''"
 #define PERSON_IDS \
     PERSON_ARTIST_IDS \
-    " UNION SELECT x.id FROM composers c CROSS JOIN song_composers sc ON sc.canon=c.canon CROSS JOIN songs x ON x.key=sc.song_key" \
-    " WHERE sel_person(?1)<>'' AND sel_person(c.canon)=sel_person(?1)" \
+    " UNION SELECT x.id FROM (" PERSON_WORDS ") pw CROSS JOIN composers c ON c.canon>=pw.w AND c.canon<pw.w||'!'" \
+    " CROSS JOIN song_composers sc ON sc.canon=c.canon CROSS JOIN songs x ON x.key=sc.song_key" \
+    " WHERE sel_person(c.canon)=sel_person(?1)" \
     " UNION SELECT id FROM songs WHERE artist=?1 COLLATE NOCASE"
 /* the person's own albums: album artist is one of the person's artist spellings */
 #define PERSON_OWN_ALBUM "a.artist COLLATE NOCASE IN (SELECT artist FROM songs WHERE id IN (" PERSON_ARTIST_IDS ") UNION SELECT ?1)"

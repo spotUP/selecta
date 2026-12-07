@@ -201,10 +201,15 @@ static int utf8_prefix_bytes(const char* s, int n, int k) {
 
 /* 8C4F: sel_person(name) is the person key (sel_person_key, "" when none); sel_person_fts(name) is the song_fts query that finds
  * every artist spelling with the same words, so a person page seeks song_fts instead of scanning songs. */
+static unsigned long g_person_calls; /* B39-REGRESSION-8C4F sentinel: sel_person() calls */
+
+unsigned long sel_db_person_calls(void) { return g_person_calls; }
+
 static void person_fn(sqlite3_context* ctx, int argc, sqlite3_value** argv) {
     char key[SEL_COMPOSER_MAX];
 
     (void)argc;
+    g_person_calls++;
     sel_person_key((const char*)sqlite3_value_text(argv[0]), key, sizeof key);
     sqlite3_result_text(ctx, key, -1, SQLITE_TRANSIENT);
 }

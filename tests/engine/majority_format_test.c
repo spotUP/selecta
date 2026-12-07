@@ -188,6 +188,31 @@ int main(void) {
     it = find(all, n, SEL_LIB_ITEM_SOURCE, "big");
     CHECK(it != NULL && fam(it->format) == SEL_PLATFORM_FAMILY_COMMODORE_64); /* 300 sid beat 200 mod: the stored answer moved */
 
+    /* B39-REGRESSION-8C4F: an artist row's format seeks the person's composers; it must not run sel_person() on every composer
+     * (77k artists x 18k composers on the real library kept the sidebar on its old Artists list for minutes). The reversed
+     * spelling "brimble allister" is still the artist's composer credit. */
+    {
+        char fmt[32];
+        unsigned long calls0;
+
+        db_enter(lib);
+        CHECK(sqlite3_exec(lib->db,
+                           "WITH RECURSIVE c(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM c WHERE i<499)"
+                           " INSERT INTO composers(canon, display, songs) SELECT 'composer '||i,'Composer '||i,1 FROM c;"
+                           "INSERT INTO songs(key, source, path, name, artist, added) VALUES"
+                           "('local:ab0.xm','local','ab0.xm','ab0','Allister Brimble',900),('local:ab1.sid','local','ab1.sid','ab1','',901),"
+                           "('local:ab2.sid','local','ab2.sid','ab2','',902),('local:ab3.sid','local','ab3.sid','ab3','',903);"
+                           "INSERT INTO song_composers(song_key, canon, display) VALUES('local:ab1.sid','brimble allister','Brimble, Allister'),"
+                           "('local:ab2.sid','brimble allister','Brimble, Allister'),('local:ab3.sid','brimble allister','Brimble, Allister');",
+                           NULL, NULL, &err) == SQLITE_OK);
+        calls0 = sel_db_person_calls();
+        sel_db_majority_format_cached(lib->db, SEL_LIB_ITEM_ARTIST, "Allister Brimble", fmt, sizeof fmt);
+        printf("B39 sel_person calls for one artist format: %lu\n", sel_db_person_calls() - calls0);
+        CHECK(sel_db_person_calls() - calls0 < 100u); /* was > 1000: two scans of 500+ composers */
+        CHECK(fam(fmt) == SEL_PLATFORM_FAMILY_COMMODORE_64); /* the three composer credits (sid) outvote the one artist song (xm) */
+        db_leave(lib);
+    }
+
     sel_engine_destroy(e);
     sel_library_close(lib);
     printf(g_fail == 0 ? "majority_format_ok\n" : "majority_format_test: %d FAIL\n", g_fail);

@@ -190,6 +190,8 @@ int sel_library_register_regexp(sqlite3* db);
 void sel_db_majority_format_cached(sqlite3* db, uint32_t kind, const char* key, char* out, size_t cap);
 void sel_db_majority_format(sqlite3* db, uint32_t kind, const char* key, char* out, size_t cap);
 unsigned long sel_db_majority_scans(void);
+/* B39-REGRESSION-8C4F: calls of the sel_person() SQL function (test sentinel: a person lookup must not scan every composer). */
+unsigned long sel_db_person_calls(void);
 
 /* I848a: the two lookups every OPEN makes on the main thread's behalf (duplicates.c). Shared so the plan test reads the exact SQL. Both must be
  * index SEARCHes (schema v16: songs_md5 is partial on md5 <> '', so the query repeats that term; songs_source_path serves the path branch). */
