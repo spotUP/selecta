@@ -5,7 +5,7 @@ get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}")
-set(ENV{SELECTA_NET_ALLOW} "127.0.0.1")
+dui_offline_net("") # CTFIX-D4F7: the typed query fans out to the online sources; without this each run waited on live curl/yt-dlp
 find_program(SQLITE3 sqlite3)
 if(NOT SQLITE3)
   message(FATAL_ERROR "dui-search-enter-focus needs the sqlite3 command line tool to load the fixture library")
