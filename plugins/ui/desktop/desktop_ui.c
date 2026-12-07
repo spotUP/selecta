@@ -1016,7 +1016,7 @@ static uint32_t desk_flush(desk* d) {
                     (unsigned)d->col_kind, d->col_key, d->pls_name, (unsigned)d->pls_n, (unsigned)d->pls_stale, d->col_ready,
                     d->hdr_count, (unsigned)d->fr_pan, (unsigned)d->fr_txt[0], (unsigned)d->fr_txt[1], (unsigned)d->fr_txt[2], (unsigned)d->fr_txt[3]); /* I910b: what page this frame presented; I1164a: the column oracle */
             fprintf(stderr, " skel_rows=%u real_rows=%u row0_y=%d row_h=%d", (unsigned)d->skel_rows, (unsigned)d->skel_real, (int)d->skel_y0, (int)d->skel_row_h); /* I1396 */
-            fprintf(stderr, " row0=[%.60s] briefed=%u", d->skel_real > 0u && d->pls_ord != NULL && d->pls_title != NULL ? d->pls_title[d->pls_ord[d->pls_scroll]] : "",
+            fprintf(stderr, " row0=[%.60s] briefed=%u", d->skel_real > 0u && d->pls_ord != NULL && d->pls_title != NULL && d->pls_scroll < d->pls_vn ? d->pls_title[d->pls_ord[d->pls_scroll]] : "", /* a kind page scrolls over shelf rows past pls_vn */
                     (unsigned)d->pls_briefed); /* MAC-YOUTUBE-LIST-FLASH: the first painted song row's name */
             fputc('\n', stderr);
         }
