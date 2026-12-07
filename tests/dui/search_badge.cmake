@@ -31,6 +31,9 @@ set(ENV{SELECTA_MODULESPL_SITE} "http://www.modules.pl")
 unset(ENV{SELECTA_MIRROR})
 set(ENV{SELECTA_MIRRORS_MODULESPL} "http://www.modules.pl/modules/")
 set(ENV{SELECTA_CACHE_DIR} "${WORK}/cache")
+# B39-REGRESSION-8C4F: stub yt-dlp/curl/YouTube Music too (CTFIX-D4F7); the fixture map above stays. Without it the typed
+# query reached live YouTube/SoundCloud/Mixcloud: extra badges, slow sources, a late quit, shifted rows.
+dui_offline_net("")
 
 set(db "${WORK}/library.db")
 function(sb_run outvar input)
