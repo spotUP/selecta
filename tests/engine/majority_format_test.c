@@ -213,6 +213,29 @@ int main(void) {
         db_leave(lib);
     }
 
+    /* ARTIST-CHIP-SLOW-8C4F: an Artists read stamps each row's format from the row's own song count, so a write that adds a song
+     * for one artist rescans that artist only. Before, the stamp held the songs generation and ran PERSON_IDS per row: every
+     * sync re-ran the majority scan of every artist (9.6 s for a 16 384-row read of the real library) and a warm read still
+     * paid 0.4 ms a row for the stamp. */
+    {
+        const uint32_t art = 1u << SEL_LIB_ITEM_ARTIST; /* composer rows keep the generation stamp (composers table counts) */
+        unsigned long scans0;
+
+        n = sel_engine_library_items(e, art, 0, all, 64u, &total);
+        CHECK(find(all, n, SEL_LIB_ITEM_ARTIST, "Allister Brimble") != NULL);
+        db_enter(lib);
+        CHECK(sqlite3_exec(lib->db,
+                           "INSERT INTO songs(key, source, path, name, artist, added) VALUES('local:nw.mod','local','nw.mod','nw','Newcomer',950);",
+                           NULL, NULL, &err) == SQLITE_OK);
+        db_leave(lib);
+        scans0 = sel_db_majority_scans();
+        n = sel_engine_library_items(e, art, 0, all, 64u, &total);
+        printf("8C4F artist scans after one new song: %lu\n", sel_db_majority_scans() - scans0);
+        CHECK(sel_db_majority_scans() - scans0 <= 1u); /* only Newcomer; was every artist row */
+        it = find(all, n, SEL_LIB_ITEM_ARTIST, "Allister Brimble");
+        CHECK(it != NULL && fam(it->format) == SEL_PLATFORM_FAMILY_COMMODORE_64); /* the cached answer, same as the direct call above */
+    }
+
     sel_engine_destroy(e);
     sel_library_close(lib);
     printf(g_fail == 0 ? "majority_format_ok\n" : "majority_format_test: %d FAIL\n", g_fail);
