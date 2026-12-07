@@ -462,6 +462,9 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
     sqlite3_bind_int64(st, 2, (sqlite3_int64)op->limit);
     sqlite3_bind_int64(st, 3, (sqlite3_int64)op->offset);
     while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+        /* The progress handler only interrupts the inner per-row format scans; check the
+           cancel flag per row too, so a superseded read frees the items slot at once. */
+        if (__atomic_load_n(&lib->items_cancel, __ATOMIC_ACQUIRE)) { rc = SQLITE_INTERRUPT; break; }
         char kind[24], songs[24], added[24], last[24], art[24], pinned[24], opened[24];
         char fmt[16];
         const char* f[11];

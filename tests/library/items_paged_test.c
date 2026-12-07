@@ -142,6 +142,24 @@ int main(void) {
     n = sel_library_items_match(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM), 9, rows, 2, &total, "e");
     check(n == 0 && total == 4, "a filtered window past the end still reports the filtered total");
 
+    /* a cancelled read stops at the first row, before any per-row format scan (CHIP-SNAPPY-8C4F) */
+    sql(db, "INSERT INTO songs(key, source, path, name, artist, album, added) VALUES('local:10','local','10.xm','s10','delta','',10)");
+    sel_library_items_cancel(lib, 1);
+    n = sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST), 0, rows, MAX, &total);
+    sel_library_items_cancel(lib, 0);
+    check(n <= 0, "a cancelled artists read returns no rows");
+    {
+        sqlite3_stmt* st = NULL;
+        int null_fmt = 0;
+        if (sqlite3_prepare_v2(db, "SELECT fmt IS NULL FROM artist_items WHERE name='delta'", -1, &st, NULL) == SQLITE_OK &&
+            sqlite3_step(st) == SQLITE_ROW) null_fmt = sqlite3_column_int(st, 0);
+        sqlite3_finalize(st);
+        check(null_fmt == 1, "a cancelled read leaves the artist format unscanned");
+    }
+    n = sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST), 0, rows, MAX, &total);
+    i = find(rows, n, SEL_LIB_ITEM_ARTIST, "delta");
+    check(i >= 0 && rows[i].songs == 2, "the read after a cancel works again");
+
     sel_library_close(lib);
     if (fails == 0) printf("items_paged_ok\n");
     return fails != 0;
