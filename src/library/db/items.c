@@ -1,7 +1,8 @@
 /* The Your Library item list: pinned rows, playlists, albums, artists, composers and sources in one query (design doc
  * 2026-10-29-desktop-library-architecture.md section 2, I678a). The SQL is assembled from one part per kind in the caller's mask,
  * so a chip that wants only albums does not pay for the artist scan. Rows stream through op->row like SEL_COMPOSER_LIST: SQLite
- * sorts and windows (ORDER BY ... LIMIT/OFFSET, SNAPPY-ITEMS-PAGED-8C4F) and COUNT(*) OVER () carries the total, so a 30 000 album
+ * sorts and windows (ORDER BY ... LIMIT/OFFSET, SNAPPY-ITEMS-PAGED-8C4F; each bulk part capped at the window end, CHIP-SNAPPY-8C4F)
+ * and a narrow count (or, under a name filter, COUNT(*) OVER ()) carries the total, so a 30 000 album
  * library never lands in one array and the caller still learns the total (reply [2]). Albums, artists and formats read the v37
  * summary tables (album_items, artist_items, format_items), not a songs aggregate.
  *
@@ -36,12 +37,19 @@
     "IFNULL((SELECT MAX(h.played_at) FROM playlist_entries e JOIN history h ON h.key=e.key WHERE e.playlist_id=p.id),0),0,0," \
     "'',p.id," \
     "IFNULL((SELECT at FROM opened WHERE kind=3 AND id=CAST(p.id AS TEXT)),0) FROM playlists p WHERE p.name NOT IN " SEL_RADIO_LIST_NAMES /* I1558: the radio lists are PART_RADIO rows */
-#define PART_ALBUM \
+#define PART_ALBUM_(src) \
     "SELECT 4,CAST(a.id AS TEXT),a.name,IFNULL(a.artist,''),IFNULL(ai.n,0),IFNULL(ai.added_max,0),IFNULL(la.t,0),a.id,0," \
     "a.name,a.id," \
-    "IFNULL((SELECT at FROM opened WHERE kind=4 AND id=CAST(a.id AS TEXT)),0) FROM albums a" \
+    "IFNULL((SELECT at FROM opened WHERE kind=4 AND id=CAST(a.id AS TEXT)),0) FROM " src " a" \
     " LEFT JOIN album_items ai ON ai.name=a.name AND ai.artist_key=IFNULL(a.artist,'')" \
     " LEFT JOIN la ON la.al IS a.name AND la.ar IS a.artist"
+/* CHIP-SNAPPY-8C4F page read: each bulk part takes only its first ?4 (offset + limit) rows by its sort name from a narrow base before
+ * the per-row joins and subqueries run, so no part is evaluated in full; the union of every part's top ?4 holds the page's rows. */
+#define NAME_HAS(col) "(?1 IS NULL OR instr(lower(" col "),lower(?1))>0)"
+#define PAGE_BY(col, tie) " ORDER BY " col " COLLATE NOCASE" tie " LIMIT ?4)"
+#define PART_ALBUM PART_ALBUM_("albums")
+#define PAGE_ALBUM PART_ALBUM_("(SELECT id,name,artist FROM albums WHERE " NAME_HAS("name") PAGE_BY("name", ",id"))
+#define COUNT_ALBUM "SELECT 4,'',name,'',0,0,0,0,0,'',0,0 FROM albums"
 /* SNAPPY-ITEMS-PAGED-8C4F: albums walk the albums table (an album with no songs left still lists, 0 songs) and probe album_items (schema
  * v37, maintained by the songs triggers) by its primary key for the count and newest add: no GROUP BY over songs. */
 #define PERSON_PK(x) "IFNULL(NULLIF(sel_person(" x "),'')," x ")"
@@ -50,22 +58,30 @@
  * (properly cased first, then most songs). SNAPPY-ITEMS-PAGED-8C4F: the rows are artist_items (schema v37: one row per person, the
  * triggers keep name, n and added_max), plus the album-only artists (an album artist with no song credit: few rows, 0 songs).
  * shortcut: an album-only person with several spellings is named by MIN(spelling), not the best one; pick like V37_PERSON if it shows. */
-#define PART_ARTIST \
+#define PART_ARTIST_(src) \
     "SELECT 5,r.name,r.name,'',r.n,r.ad,IFNULL(lp.t,0),0,0,r.name,0," \
     "IFNULL((SELECT at FROM opened WHERE kind=5 AND id=r.name),0) FROM" \
-    " (SELECT pk,name,n,added_max AS ad FROM artist_items UNION ALL SELECT pk,MIN(artist),0,0 FROM (SELECT " PERSON_PK("artist") " AS pk," \
-    "artist FROM albums WHERE artist<>'' AND artist NOT IN (SELECT name FROM artist_spellings)) WHERE pk NOT IN (SELECT pk FROM artist_items)" \
-    " GROUP BY pk) r" \
+    " (SELECT pk,name,n,added_max AS ad FROM " src " UNION ALL SELECT pk,name,0,0 FROM ao) r" \
     " LEFT JOIN (SELECT sp.pk AS pk,MAX(lr.t) AS t FROM lr JOIN artist_spellings sp ON sp.name=lr.ar GROUP BY sp.pk) lp ON lp.pk=r.pk"
+#define PART_ARTIST PART_ARTIST_("artist_items")
+#define PAGE_ARTIST PART_ARTIST_("(SELECT pk,name,n,added_max FROM artist_items WHERE " NAME_HAS("name") PAGE_BY("name", ""))
+#define COUNT_ARTIST "SELECT 5,'',name,'',0,0,0,0,0,'',0,0 FROM artist_items UNION ALL SELECT 5,'',name,'',0,0,0,0,0,'',0,0 FROM ao"
 /* Composers: the maintained table plus the Unknown composer group, like SEL_COMPOSER_LIST. */
-#define PART_COMPOSER_HEAD \
+#define PART_COMPOSER_(src) \
     "SELECT 6,c.canon,c.display,'',c.songs,0,IFNULL(lc.t,0),0,0,c.display,0," \
-    "IFNULL((SELECT at FROM opened WHERE kind=6 AND id=c.canon),0) FROM composers c LEFT JOIN lc ON lc.canon=c.canon"
+    "IFNULL((SELECT at FROM opened WHERE kind=6 AND id=c.canon),0) FROM " src " c LEFT JOIN lc ON lc.canon=c.canon" PART_COMPOSER_UNKNOWN
 /* I1395: Artists and Composers are one sidebar entry. With artists in the same read, a composer who is also an artist (same
  * sel_person key, 8C4F) is left out, so the person is listed once (its artist row opens the artist page, which lists the union).
  * shortcut: the row shows the artist song count, not the union count; count both if Johan asks for it. */
-#define PART_COMPOSER_MERGED PART_COMPOSER_HEAD " WHERE IFNULL(c.pk,c.canon) NOT IN (SELECT pk FROM artist_items)" PART_COMPOSER_UNKNOWN
-#define PART_COMPOSER PART_COMPOSER_HEAD PART_COMPOSER_UNKNOWN
+#define COMPOSER_NOT_ARTIST "IFNULL(pk,canon) NOT IN (SELECT pk FROM artist_items)"
+#define PART_COMPOSER PART_COMPOSER_("composers")
+#define PART_COMPOSER_MERGED PART_COMPOSER_("(SELECT * FROM composers WHERE " COMPOSER_NOT_ARTIST ")")
+#define PAGE_COMPOSER PART_COMPOSER_("(SELECT * FROM composers WHERE " NAME_HAS("display") PAGE_BY("display", ""))
+#define PAGE_COMPOSER_MERGED \
+    PART_COMPOSER_("(SELECT * FROM composers WHERE " COMPOSER_NOT_ARTIST " AND " NAME_HAS("display") PAGE_BY("display", ""))
+#define COUNT_COMPOSER "SELECT 6,'',display,'',0,0,0,0,0,'',0,0 FROM composers" PART_COMPOSER_UNKNOWN
+#define COUNT_COMPOSER_MERGED COUNT_COMPOSER_HEAD " WHERE " COMPOSER_NOT_ARTIST PART_COMPOSER_UNKNOWN
+#define COUNT_COMPOSER_HEAD "SELECT 6,'',display,'',0,0,0,0,0,'',0,0 FROM composers"
 #define PART_COMPOSER_UNKNOWN \
     " UNION ALL SELECT 6,'" SEL_COMPOSER_UNKNOWN_CANON "','" SEL_COMPOSER_UNKNOWN_DISPLAY "','',n,0,0,0,0,'~',1," \
     "IFNULL((SELECT at FROM opened WHERE kind=6 AND id='" SEL_COMPOSER_UNKNOWN_CANON "'),0)" \
@@ -91,8 +107,7 @@
 #define PART_GENRE \
     "SELECT 10,g.genre,g.genre,'',g.n,0,0,0,0,printf('%010d',1000000000-g.n),0," \
     "IFNULL((SELECT at FROM opened WHERE kind=10 AND id=g.genre),0) FROM" \
-    " (SELECT genre,COUNT(*) AS n FROM songs WHERE genre<>'' AND +source IN (SELECT source FROM source_songs)" \
-    " GROUP BY genre COLLATE NOCASE) g"
+    " gn g"
 
 /* RADIO-CHIP-D4F7, RADIO-CHIP-8C4F: the Radio chip lists one row, the Radio Browser source (kind 7) when it is registered; Modules.pl
  * Radio is a station inside it (engine drill_radio_rows, sel_radio_station_in). The auto-made Radios list is no row anywhere; the user's Streams list is a
@@ -104,6 +119,14 @@
 static const char* const k_part[SEL_LIB_ITEM_KINDS] = {PART_LIKED,  PART_RECENT, PART_LOCAL,    PART_PLAYLIST, PART_ALBUM,
                                                        PART_ARTIST, PART_COMPOSER, PART_SOURCE, PART_FORMAT, PART_RADIO,
                                                        PART_GENRE};
+/* The page read's parts: the bulk kinds take their top ?4 rows (PAGE_*); the small kinds are the full parts. */
+static const char* const k_page[SEL_LIB_ITEM_KINDS] = {PART_LIKED,  PART_RECENT, PART_LOCAL,    PART_PLAYLIST, PAGE_ALBUM,
+                                                       PAGE_ARTIST, PAGE_COMPOSER, PART_SOURCE, PART_FORMAT, PART_RADIO,
+                                                       PART_GENRE};
+/* The total's parts: the same rows (and names, for the filter) as k_part, the bulk kinds read narrow from their tables. */
+static const char* const k_count[SEL_LIB_ITEM_KINDS] = {PART_LIKED,   PART_RECENT,    PART_LOCAL,  PART_PLAYLIST, COUNT_ALBUM,
+                                                        COUNT_ARTIST, COUNT_COMPOSER, PART_SOURCE, PART_FORMAT,   PART_RADIO,
+                                                        PART_GENRE};
 
 /* Helper tables the parts join (a CTE nobody reads costs nothing). I787: the history joins are CROSS JOINs, which fixes the loop
  * order: history (a few thousand rows) drives and songs is probed by its unique key. Left to the planner it walked the whole songs
@@ -120,8 +143,17 @@ static const char* const k_part[SEL_LIB_ITEM_KINDS] = {PART_LIKED,  PART_RECENT,
 #define CTE_LS \
     "ls AS (SELECT s.source AS source, MAX(h.played_at) AS t FROM history h CROSS JOIN songs s ON s.key=h.key GROUP BY s.source)"
 
+/* The album-only artists (an album artist with no song credit: few rows, 0 songs), read by the artist part and its count. */
+#define CTE_AO \
+    "ao(pk,name) AS (SELECT pk,MIN(artist) FROM (SELECT " PERSON_PK("artist") " AS pk,artist FROM albums WHERE artist<>''" \
+    " AND artist NOT IN (SELECT name FROM artist_spellings)) WHERE pk NOT IN (SELECT pk FROM artist_items) GROUP BY pk)"
+/* The genre counts, read by the genre part and its count (a CTE read twice is computed once). */
+#define CTE_GN \
+    "gn(genre,n) AS (SELECT genre,COUNT(*) FROM songs WHERE genre<>'' AND +source IN (SELECT source FROM source_songs)" \
+    " GROUP BY genre COLLATE NOCASE)"
+
 /* reg (bit 4) is not a constant: put_reg writes the registered source ids. */
-#define CTE_COUNT 5u
+#define CTE_COUNT 7u
 #define CTE_REG 4u
 
 static size_t put(char* sql, size_t cap, size_t n, const char* text) {
@@ -153,13 +185,33 @@ static size_t put_reg(char* sql, size_t cap, size_t n) {
     return put(sql, cap, n, ")");
 }
 
+/* The parts of `mask` from `part` (k_part, k_page or k_count) joined by UNION ALL. */
+static size_t put_parts(char* sql, size_t cap, size_t n, uint32_t mask, const char* const* part) {
+    uint32_t k, parts = 0;
+
+    for (k = 0; k < SEL_LIB_ITEM_KINDS; k++) {
+        if (!(mask & SEL_LIB_ITEM_BIT(k))) continue;
+        if (parts++ > 0u) n = put(sql, cap, n, " UNION ALL ");
+        /* I1395: artists in the read drop the composers that share an artist's person key */
+        if (k == SEL_LIB_ITEM_COMPOSER && (mask & SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST))) {
+            n = put(sql, cap, n, part == k_page ? PAGE_COMPOSER_MERGED : part == k_count ? COUNT_COMPOSER_MERGED : PART_COMPOSER_MERGED);
+        } else {
+            n = put(sql, cap, n, part[k]);
+        }
+    }
+    return n;
+}
+
 /* Builds the statement for `mask`; 0 when it does not fit or the mask names no kind. ?1 is the name filter (NULL: none). The page
- * statement reads the window (?2 rows from ?3) with the total in column 13; `count` builds the bare total (a window past the end). */
+ * statement (count 0) reads the window (?2 rows from ?3, ?4 = ?2 + ?3) with the total in column 13; count 3 is the same window for a
+ * name filter (?4 unused); `count` 1 builds the bare total (a window past the end); count 2 every row, unfiltered and unpaged, for a
+ * caller that wraps the statement (the Home shelves, HOME_T, which bind ?1 themselves: no parameter in that text). */
+#define ITEMS_ORDER " ORDER BY k BETWEEN 4 AND 6, CASE k WHEN 6 THEN 5 ELSE k END, sn COLLATE NOCASE, ti LIMIT ?2 OFFSET ?3"
 static int build_sql(uint32_t mask, int count, char* sql, size_t cap) {
-    static const char* const cte[CTE_COUNT] = {CTE_LA, CTE_LR, CTE_LC, CTE_LS, NULL};
-    /* bit i = cte[i]: albums read la, artists lr, composers lc, sources ls+reg, radio reg. */
-    static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x01u, 0x02u, 0x04u, 0x18u, 0, 0x10u, 0};
-    uint32_t k, with = 0, parts = 0, i;
+    static const char* const cte[CTE_COUNT] = {CTE_LA, CTE_LR, CTE_LC, CTE_LS, NULL, CTE_AO, CTE_GN};
+    /* bit i = cte[i]: albums read la, artists lr+ao, composers lc, sources ls+reg, radio reg, genres gn. */
+    static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x01u, 0x22u, 0x04u, 0x18u, 0, 0x10u, 0x40u};
+    uint32_t k, with = 0, i;
     size_t n = 0;
 
     mask &= SEL_LIB_ITEM_EVERY;
@@ -178,22 +230,24 @@ static int build_sql(uint32_t mask, int count, char* sql, size_t cap) {
      * thousands in a big library) after the few fixed-size ones (pinned, playlists, sources, formats, radio). A capped read (the
      * sidebar reads at most SIDE_LIB_CEIL rows) then cuts only bulk rows; ordered by kind alone it cut every source row behind
      * 36k artists. A UI that shows the kinds in kind order puts the bulk block back in place (desktop side_lib_kind_order). */
-    n = put(sql, cap, n, "u(k,ky,nm,sb,sg,ad,lp,ar,pn,sn,ti,op) AS (");
-    for (k = 0; k < SEL_LIB_ITEM_KINDS; k++) {
-        if (!(mask & SEL_LIB_ITEM_BIT(k))) continue;
-        if (parts++ > 0u) n = put(sql, cap, n, " UNION ALL ");
-        /* I1395: artists in the read drop the composers that share an artist's person key */
-        n = put(sql, cap, n, k == SEL_LIB_ITEM_COMPOSER && (mask & SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST)) ? PART_COMPOSER_MERGED : k_part[k]);
+    if (count != 1) {
+        n = put(sql, cap, n, "u(k,ky,nm,sb,sg,ad,lp,ar,pn,sn,ti,op) AS (");
+        n = put_parts(sql, cap, n, mask, count == 0 ? k_page : k_part);
+        if (count == 2) return put(sql, cap, n, ") SELECT * FROM u") < cap;
+        /* CHIP-SNAPPY-8C4F: a filter leaves few rows, so one filtered pass with the window total beats the capped parts plus a
+         * second (count) scan of the same names: measured 110 ms against 208 ms for "mortimer" under the Artists chip. */
+        if (count == 3) return put(sql, cap, n, ") SELECT *,COUNT(*) OVER () FROM u WHERE " NAME_HAS("nm") ITEMS_ORDER) < cap;
+        n = put(sql, cap, n, "),");
     }
+    /* CHIP-SNAPPY-8C4F: the total counts uc, the narrow twin of u, once (a scalar subquery), not a COUNT(*) OVER () that needed
+     * every row of u evaluated before the window. */
+    n = put(sql, cap, n, "uc(k,ky,nm,sb,sg,ad,lp,ar,pn,sn,ti,op) AS (");
+    n = put_parts(sql, cap, n, mask, k_count);
     /* I1395: artists (5) and composers (6) sort as one block by name, the one Artists list */
-    /* I1551: the filter is the shown name (nm), never the key (a playlist or album id); lower() is ASCII-only, as name_holds was.
-     * SNAPPY-ITEMS-PAGED-8C4F: SQLite sorts with LIMIT as a top-N sorter and steps only the window; the total is a window count.
-     * shortcut: the sorter still visits every bulk row once; per-kind keyset reads on the *_sort indexes if chipbench asks for it. */
-    /* count 2: every row, unfiltered and unpaged, for a caller that wraps the statement (the Home shelves, HOME_T) */
-    n = put(sql, cap, n, count == 2 ? ") SELECT * FROM u"
-                         : count ? ") SELECT COUNT(*) FROM u WHERE ?1 IS NULL OR instr(lower(nm),lower(?1))>0"
-                                : ") SELECT *,COUNT(*) OVER () FROM u WHERE ?1 IS NULL OR instr(lower(nm),lower(?1))>0"
-                                  " ORDER BY k BETWEEN 4 AND 6, CASE k WHEN 6 THEN 5 ELSE k END, sn COLLATE NOCASE, ti LIMIT ?2 OFFSET ?3");
+    /* I1551: the filter is the shown name (nm), never the key (a playlist or album id); lower() is ASCII-only, as name_holds was. */
+    n = put(sql, cap, n, count ? ") SELECT COUNT(*) FROM uc WHERE " NAME_HAS("nm")
+                               : ") SELECT *,(SELECT COUNT(*) FROM uc WHERE " NAME_HAS("nm") ") FROM u WHERE " NAME_HAS("nm")
+                                 ITEMS_ORDER);
     return n < cap;
 }
 
@@ -405,7 +459,7 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
     *found = 0;
     *id = 0;
     if (op->row == NULL) return SQLITE_MISUSE;
-    if (!build_sql(op->mask, 0, sql, sizeof sql)) {
+    if (!build_sql(op->mask, filter != NULL ? 3 : 0, sql, sizeof sql)) {
         sel_library_trace(lib->host, "library items sql too long, mask", (int)op->mask); /* never a silent failure */
         return SQLITE_MISUSE;
     }
@@ -461,6 +515,7 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
     if (filter != NULL) sqlite3_bind_text(st, 1, filter, -1, SQLITE_STATIC);
     sqlite3_bind_int64(st, 2, (sqlite3_int64)op->limit);
     sqlite3_bind_int64(st, 3, (sqlite3_int64)op->offset);
+    sqlite3_bind_int64(st, 4, (sqlite3_int64)op->offset + (sqlite3_int64)op->limit);
     while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         /* The progress handler only interrupts the inner per-row format scans; check the
            cancel flag per row too, so a superseded read frees the items slot at once. */
