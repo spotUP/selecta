@@ -22,8 +22,8 @@ endif()
 execute_process(COMMAND "${SQLITE3}" "${db}"
   "DELETE FROM playlist_entries WHERE playlist_id IN (SELECT id FROM playlists WHERE name IN ('Radios','Streams'));\
  DELETE FROM playlists WHERE name IN ('Radios','Streams'); INSERT INTO playlists(name) VALUES('Radios'); INSERT INTO playlists(name) VALUES('Streams');\
- INSERT INTO playlist_entries(playlist_id,pos,key) SELECT id,0,'http://radio.modules.pl:8500/listen.pls' FROM playlists WHERE name IN ('Radios','Streams');\
- INSERT INTO playlist_entries(playlist_id,pos,key) SELECT id,1,'http://user.example.invalid/live.pls' FROM playlists WHERE name='Streams';"
+ INSERT INTO playlist_entries(playlist_id,pos,key) SELECT id,1,'http://radio.modules.pl:8500/listen.pls' FROM playlists WHERE name IN ('Radios','Streams');\
+ INSERT INTO playlist_entries(playlist_id,pos,key) SELECT id,0,'http://user.example.invalid/live.pls' FROM playlists WHERE name='Streams';"
   RESULT_VARIABLE rc ERROR_VARIABLE err)
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "seeding the Radios and Streams lists failed: ${err}")
@@ -79,35 +79,26 @@ endif()
 math(EXPR rx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR ry "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
 
-# 2. The Radio Browser row opens its source page (the drill page, whose root holds the Radio group with Modules.pl Radio).
-file(WRITE "${WORK}/open.txt" "click ${fx} ${fy}\nwait 100\nclick ${rx} ${ry}\nwait 100\n")
+# 2. The Radio Browser row opens its source page. Radio Browser is a stream source, so the page is the plain station list (I1381), no drill
+# root; the engine puts the stations of drill_radio_rows at its head.
+set(to_radio "click ${fx} ${fy}\nwait 100\nclick ${rx} ${ry}\nwait 100\n")
+file(WRITE "${WORK}/open.txt" "${to_radio}")
 dui_run(c2 ${common} --input "${WORK}/open.txt")
 if(NOT "${c2}" MATCHES "page=collection")
   message(FATAL_ERROR "the Radio Browser row did not open the collection page in:\n${c2}")
 endif()
-if(NOT "${c2}" MATCHES "drill page=")
-  message(FATAL_ERROR "the Radio Browser page is no source drill page in:\n${c2}")
-endif()
 
-# 3. RADIO-STREAMS-8C4F (Johan 2026-12-07): the user's own streams (the Streams list) lead the Radio group of Radio Browser, a
-# station already in the table (Modules.pl) shows once, and a stream row opens the shared song menu (Add to Playlist).
-if(NOT "${c2}" MATCHES "\ndrill [^\n]* rows=([0-9]+) [^\n]* row0=(-?[0-9]+),(-?[0-9]+),([0-9]+),([0-9]+) row1=-?[0-9]+,(-?[0-9]+),")
-  message(FATAL_ERROR "no drill root geometry in:\n${c2}")
+# 3. RADIO-STREAMS-8C4F (Johan 2026-12-07): the user's own streams (the Streams list) lead the Radio Browser list, a station already in
+# the table (Modules.pl) shows once, and a stream row opens the shared song menu (Add to Playlist). The fixture syncs no Radio Browser
+# stations, so the list is the user stream and Modules.pl.
+if(NOT "${c2}" MATCHES "plpage [^\n]* name=\\[Radio Browser\\] songs=([0-9]+) ")
+  message(FATAL_ERROR "no Radio Browser list page in:\n${c2}")
 endif()
-# The Radio group is the last root row (drill_build appends it after the catalogue groups; drl_filter keeps the order).
-math(EXPR gx "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
-math(EXPR gy "${CMAKE_MATCH_3} + ${CMAKE_MATCH_5} / 2 + (${CMAKE_MATCH_1} - 1) * (${CMAKE_MATCH_6} - ${CMAKE_MATCH_3})")
-set(to_radio "click ${fx} ${fy}\nwait 100\nclick ${rx} ${ry}\nwait 100\nclick ${gx} ${gy}\nwait 100\n")
-file(WRITE "${WORK}/radio.txt" "${to_radio}")
-dui_run(c3 ${common} --input "${WORK}/radio.txt")
-if(NOT "${c3}" MATCHES "\ndrill [^\n]* path=\\[radio[^\n]* pager=([0-9]+) song0=\\[([^]\n]*)\\]")
-  message(FATAL_ERROR "the Radio group did not open a station list in:\n${c3}")
+expect_eq("Radio Browser rows (the user stream and Modules.pl, once each)" "${CMAKE_MATCH_1}" "2")
+if(NOT "${c2}" MATCHES "\ndrill [^\n]* row0=(-?[0-9]+),(-?[0-9]+),([0-9]+),([0-9]+) [^\n]* song0=\\[([^]\n]*)\\]")
+  message(FATAL_ERROR "no station row geometry in:\n${c2}")
 endif()
-expect_eq("Radio group rows (the user stream and Modules.pl, once each)" "${CMAKE_MATCH_1}" "2")
-expect_eq("first Radio group row (the user's own stream)" "${CMAKE_MATCH_2}" "http://user.example.invalid/live.pls")
-if(NOT "${c3}" MATCHES "\ndrill [^\n]* row0=(-?[0-9]+),(-?[0-9]+),([0-9]+),([0-9]+)")
-  message(FATAL_ERROR "no station row geometry in:\n${c3}")
-endif()
+expect_eq("first Radio Browser row (the user's own stream)" "${CMAKE_MATCH_5}" "http://user.example.invalid/live.pls")
 math(EXPR sx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR sy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
 file(WRITE "${WORK}/menu.txt" "${to_radio}move ${sx} ${sy}\nrclick ${sx} ${sy}\nwait 1\n")
