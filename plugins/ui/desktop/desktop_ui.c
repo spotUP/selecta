@@ -22806,7 +22806,10 @@ static int desk_wait_turn(desk* d, uint32_t timeout_ms) {
     vz = viz_tick(d); /* one visualizer frame per new engine block; the turn goes on, so ticks and the script still advance */
     {
         uint32_t pend = d->uim.dirty, k;
-        if (desk_present(d)) {
+        /* DUI-HOME-WHEEL-FLAKE-8C4F: a scripted run waits for the cover batches below (I906c); it presents nothing while they
+         * load, so the batches and an answer landing meanwhile (the SOURCES rows) make one frame, not one per arrival order. */
+        int art_hold = !d->live && d->frames > 0u && d->art != NULL && art_busy(d->art) && d->art_waits < 20000u;
+        if (!art_hold && desk_present(d)) {
             d->turn_why[1]++;
             for (k = 0u; k < 6u; k++) {
                 d->turn_bits[k] += (pend >> k) & 1u;
