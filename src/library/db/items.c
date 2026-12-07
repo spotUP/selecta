@@ -609,8 +609,9 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
                    " FROM playlists p WHERE p.id=CAST(?1 AS INTEGER)";
         }
         if (kind == SEL_LIB_ITEM_ARTIST) { /* 8C4F: the display name of the person: the best artist spelling (as PART_ARTIST picks it) */
+            /* exact person match, not sel_person_in: a co-credit "A,B" must never become the page title */
             return "SELECT '',x.artist,'',0,COUNT(*) FROM song_fts CROSS JOIN songs x ON x.id=song_fts.rowid"
-                   " WHERE song_fts MATCH sel_person_fts(?1) AND sel_person_in(x.artist, ?1)"
+                   " WHERE song_fts MATCH sel_person_fts(?1) AND sel_person(x.artist)=sel_person(?1)"
                    " GROUP BY x.artist ORDER BY " PERSON_PROPER("x.artist") " DESC,COUNT(*) DESC,x.artist LIMIT 1";
         }
         return kind == SEL_LIB_ITEM_ALBUM ? ALBUM_COLS " WHERE a.id=CAST(?1 AS INTEGER)" : NULL;
