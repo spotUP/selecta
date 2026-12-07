@@ -838,6 +838,7 @@ struct sel_engine {
     /* I787: the one async Your Library read. li_state 0 idle, 1 running, 2 result ready (written with __atomic ops; the
      * thread publishes the rows before it stores 2). */
     int li_state;
+    unsigned li_wait_ms; /* CHIP-CANCELS-STALE-FLAKE-8C4F: ms sel_engine_pump_reads has waited on the running read; a post starts at 0 */
     uint32_t li_mask, li_max, li_n, li_total;
     int li_rc; /* MAC-SIDEBAR-FLASH: the read's failure code (negative), 0 when it worked; logged on take */
     char li_match[64]; /* I1551: the name filter of the posted read ("" = every row) */
@@ -12763,6 +12764,7 @@ int sel_engine_library_items_post_match(sel_engine* e, uint32_t kind_mask, uint3
     e->li_n = 0u;
     e->li_total = 0u;
     e->li_rc = 0;
+    e->li_wait_ms = 0u;
     sel_library_items_cancel(e->lib, 0); /* B39-REGRESSION-8C4F: a cancel of the last read never ends this one */
 #if defined(SEL_LI_THREAD)
     __atomic_store_n(&e->li_state, 1, __ATOMIC_RELEASE);
@@ -14718,17 +14720,18 @@ int sel_engine_reads_pending(const sel_engine* e) {
 uint32_t sel_engine_pump_reads(sel_engine* e, sel_event_sink sink, void* ctx, unsigned timeout_ms) {
     uint32_t n = sel_engine_pump(e, sink, ctx);
     unsigned waited = 0;
-    unsigned li_waited = 0;
 
     /* B39-REGRESSION-8C4F: while the I787 sidebar read runs it holds the one library worker, so every other posted read queues behind
      * it: an unbounded wait froze the clockless turn on a 30 s read and the chip click that cancels it was never read.
      * KIND-PAGES-WAIT-8C4F: not waiting at all let scripted clicks run before the queued reads landed, so the sidebar-read part of the
-     * wait is capped at 500 ms per turn: fixture reads finish well inside it, a stuck read still yields the turn. */
-    while (sel_engine_reads_pending(e) && waited < timeout_ms && li_waited < 500u) {
+     * wait is capped at 500 ms: fixture reads finish well inside it, a stuck read still yields the turn.
+     * CHIP-CANCELS-STALE-FLAKE-8C4F: the 500 ms is per sidebar read, not per call. Per call, a stuck read cost every turn 500 ms
+     * twice (two pumps a shell turn), so a scripted click at 350 ms was read at about 2.3 s and its own read raced the quit. */
+    while (sel_engine_reads_pending(e) && waited < timeout_ms && e->li_wait_ms < 500u) {
         int li_busy = __atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) == 1;
         unsigned slept = sel_pal_sleep_ms(1u);
         waited += slept;
-        if (li_busy) li_waited += slept;
+        if (li_busy) e->li_wait_ms += slept;
         n += sel_engine_pump(e, sink, ctx);
     }
     return n;

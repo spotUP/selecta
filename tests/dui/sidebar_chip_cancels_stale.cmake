@@ -62,6 +62,14 @@ endif()
 if(NOT a MATCHES "sidelib draws=[0-9]+ rows=[0-9]+ items=2 ")
   message(FATAL_ERROR "the Playlists chip list did not show within 2.5 s while the All read was stuck (want items=2):\n${a}")
 endif()
+# CHIP-CANCELS-STALE-FLAKE-8C4F: the click at 350 ms cancels the stuck read by 1.5 s. The clockless turn used to wait 500 ms per pump
+# on the stuck read, so the click was read at about 2.3 s and the chip's own read raced the quit at 2.5 s.
+if(NOT a_err MATCHES "trace lib dt_ms=([0-9]+) library items read cancelled")
+  message(FATAL_ERROR "no 'library items read cancelled' trace line in stderr:\n${a_err}")
+endif()
+if(CMAKE_MATCH_1 GREATER 1500)
+  message(FATAL_ERROR "the chip click cancelled the stuck read only at ${CMAKE_MATCH_1} ms (want 1500 ms or sooner): the turn waited on the stuck read")
+endif()
 # CHIP-SKELETON-8C4F: the first sidebar paint after the click comes within 50 ms and shows placeholder rows, no real rows (the All
 # read is stuck, so before the fix that frame was an empty list). Then a second run without the stuck read: the All rows are on
 # screen when the chip is clicked, and the next paint shows placeholders, not the All rows.
