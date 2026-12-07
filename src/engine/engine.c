@@ -14727,9 +14727,11 @@ uint32_t sel_engine_pump_reads(sel_engine* e, sel_event_sink sink, void* ctx, un
      * wait is capped at 500 ms: fixture reads finish well inside it, a stuck read still yields the turn.
      * CHIP-CANCELS-STALE-FLAKE-8C4F: the 500 ms is per sidebar read, not per call. Per call, a stuck read cost every turn 500 ms
      * twice (two pumps a shell turn), so a scripted click at 350 ms was read at about 2.3 s and its own read raced the quit. */
-    while (sel_engine_reads_pending(e) && waited < timeout_ms && e->li_wait_ms < 500u) {
+    while (sel_engine_reads_pending(e) && waited < timeout_ms) {
         int li_busy = __atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) == 1;
-        unsigned slept = sel_pal_sleep_ms(1u);
+        unsigned slept;
+        if (li_busy && e->li_wait_ms >= 500u) break; /* only a still-running read ends the wait; once it lands, queued reads are waited on again */
+        slept = sel_pal_sleep_ms(1u);
         waited += slept;
         if (li_busy) e->li_wait_ms += slept;
         n += sel_engine_pump(e, sink, ctx);
