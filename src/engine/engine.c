@@ -12763,6 +12763,7 @@ int sel_engine_library_items_post_match(sel_engine* e, uint32_t kind_mask, uint3
     e->li_n = 0u;
     e->li_total = 0u;
     e->li_rc = 0;
+    sel_library_items_cancel(e->lib, 0); /* B39-REGRESSION-8C4F: a cancel of the last read never ends this one */
 #if defined(SEL_LI_THREAD)
     __atomic_store_n(&e->li_state, 1, __ATOMIC_RELEASE);
     if (pthread_create(&e->li_thread, NULL, library_items_job, e) == 0) return 1;
@@ -12771,6 +12772,12 @@ int sel_engine_library_items_post_match(sel_engine* e, uint32_t kind_mask, uint3
     e->li_n = library_items_match(e, kind_mask, 0u, e->li_rows, max, &e->li_total, e->li_match, &e->li_rc);
     __atomic_store_n(&e->li_state, 2, __ATOMIC_RELEASE);
     return 1;
+}
+
+/* B39-REGRESSION-8C4F: ends the posted read early (the chip moved on); it answers with a failure, which the caller drops as stale. Call
+ * from the thread that posts and takes, so a cancel never outlives its read (take clears it). */
+void sel_engine_library_items_cancel(sel_engine* e) {
+    if (e->lib != NULL && __atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) == 1) sel_library_items_cancel(e->lib, 1);
 }
 
 int sel_engine_library_items_busy(sel_engine* e) {
@@ -12796,6 +12803,7 @@ int sel_engine_library_items_take(sel_engine* e, uint32_t* kind_mask, sel_engine
     if (total != NULL) *total = e->li_total;
     free(e->li_rows);
     e->li_rows = NULL;
+    sel_library_items_cancel(e->lib, 0);
     __atomic_store_n(&e->li_state, 0, __ATOMIC_RELEASE);
     if (e->li_rc < 0) { /* MAC-SIDEBAR-FLASH: never silent, and the caller keeps the list it shows (the I1556 formats pattern) */
         char rc[16];
