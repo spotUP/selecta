@@ -646,11 +646,14 @@ int sel_library_items_match(sel_library* lib, uint32_t kind_mask, uint32_t offse
     "SELECT CAST(a.id AS TEXT),a.name,IFNULL(a.artist,''),IFNULL(a.year,0)," \
     "(SELECT COUNT(*) FROM songs s WHERE s.album IS a.name AND NULLIF(s.artist,'') IS a.artist) FROM albums a"
 /* RADIO-DBLCLICK-8C4F: name..genre of a key `k` LEFT JOINed to songs `s`. A missing row of an online key (a station a sync pruned)
- * is named from the key's last path part and its artist reads Offline; a bare local playlist path keeps the old empty columns. */
+ * is named from the key's last path part and its artist reads Offline; a bare local playlist path keeps the old empty columns.
+ * RADIO-OFFLINE-VISIBLE-8C4F: a key that failed to play SEL_OFFLINE_FAILS times in a row (sel_library_play_result) reads Offline too. */
 #define KEY_TAIL(k) "replace(" k ",rtrim(" k ",replace(" k ",'/','')),'')"
 #define OFFLINE_COLS(k)                                                                                                     \
     "IFNULL(s.name,CASE WHEN " k " LIKE '%:%' AND " k " NOT LIKE 'local:%' THEN " KEY_TAIL(k) " ELSE '' END),"           \
-    "IFNULL(s.artist,CASE WHEN " k " LIKE '%:%' AND " k " NOT LIKE 'local:%' THEN 'Offline' ELSE '' END),IFNULL(s.album,''),"  \
+    "CASE WHEN (SELECT CAST(o.value AS INTEGER) FROM stickers o WHERE o.key=" k " AND o.name='" SEL_STICKER_OFFLINE_FAILS "')>="       \
+    SEL_OFFLINE_FAILS_SQL " THEN 'Offline' ELSE "                                                                       \
+    "IFNULL(s.artist,CASE WHEN " k " LIKE '%:%' AND " k " NOT LIKE 'local:%' THEN 'Offline' ELSE '' END) END,IFNULL(s.album,''),"  \
     "(SELECT COUNT(*) FROM history h WHERE h.key IN (" k ",'local:'||" k ") AND h.skipped=0),IFNULL(s.added,0),IFNULL(s.duration_ms,0),IFNULL(s.genre,'')"
 #define BY_PLAYS " ORDER BY 5 DESC, 2 COLLATE NOCASE, s.id"
 #define NEWEST " ORDER BY IFNULL(a.year,0) DESC, a.name COLLATE NOCASE, a.id"

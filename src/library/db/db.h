@@ -470,6 +470,13 @@ int sel_library_chip_fill(sel_library* lib, const char* key, const char* chip1, 
 int sel_library_sticker_get_many(sel_library* lib, const char* name, const char* keys, char* out, uint32_t cap, uint32_t* done);
 int sel_library_sticker_del(sel_library* lib, const char* key, const char* name);
 int sel_library_sticker_list(sel_library* lib, const char* key, char* out, uint32_t cap, uint32_t* rows);
+/* RADIO-OFFLINE-VISIBLE-8C4F (Johan 2026-12-07): a station that fails to play SEL_OFFLINE_FAILS times in a row lists as Offline (artist column)
+ * until one play works. The run of failures is the sticker SEL_STICKER_OFFLINE_FAILS of the song key; the station row is never deleted.
+ * ok != 0 clears it, ok == 0 adds one failure. 2 when the key turned Offline or back, 1 when it did not, 0 on failure. */
+#define SEL_STICKER_OFFLINE_FAILS "offline_fails"
+#define SEL_OFFLINE_FAILS 3
+#define SEL_OFFLINE_FAILS_SQL "3" /* SEL_OFFLINE_FAILS inside SQL text */
+int sel_library_play_result(sel_library* lib, const char* key, int ok);
 /* I185: the catalogue rows of the module info panel for song `key` (STIL note, composer, release, year, genre,
  * rating, play count): "label\0value\0" pairs in display order, then an empty label. Data the DB lacks adds no row.
  * 1 on success; *rows = rows written (may be NULL). */

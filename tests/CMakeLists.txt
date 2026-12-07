@@ -4726,6 +4726,15 @@ set_tests_properties(library-items-small-heap PROPERTIES LABELS m3 TIMEOUT 300 P
   set_tests_properties(radio-prune PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 90 PASS_REGULAR_EXPRESSION "radio_prune_ok")
 
+  # RADIO-OFFLINE-VISIBLE-8C4F: a station that fails to play 3 times in a row lists Offline; one working play clears it.
+  add_test(NAME radio-offline
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>"
+            "-DDUMP=$<TARGET_FILE:collection_dump>"
+            "-DMP3=${PROJECT_SOURCE_DIR}/tests/m3/stream/sine.mp3" "-DICY=${SEL_NET_DIR}/icy_server.py"
+            -P "${SEL_NET_DIR}/radio_offline.cmake")
+  set_tests_properties(radio-offline PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 120 PASS_REGULAR_EXPRESSION "radio_offline_ok")
+
   # I1029: a station whose endless stream no replayer can stream fails the open at once instead of being drained.
   add_test(NAME radio-endless
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}"

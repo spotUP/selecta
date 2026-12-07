@@ -94,6 +94,8 @@ def serve(c):
             with open(port_file + ".requests", "a") as rq:
                 rq.write("rb_click=%s\n" % uuid)
             url = {"eeee-5555": "http://icy.test/endless", "eeee-6666": "http://icy.test/endless-plain"}.get(uuid, live)
+            if os.path.exists(port_file + ".rb_dead"):  # RADIO-OFFLINE-VISIBLE-8C4F: every click names a link that answers 404
+                url = "http://icy.test/gone"
             body = json.dumps({"ok": True, "message": "retrieved station url", "stationuuid": uuid, "url": url}).encode()
         c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body)
         time.sleep(0.2)
@@ -206,6 +208,13 @@ def serve(c):
             extra += "Accept-Ranges: bytes\r\n"
         c.sendall(("HTTP/1.1 %s\r\nContent-Type: %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n"
                    % (status, ctype, extra, len(body))).encode() + (b"" if method == "head" else body))
+        time.sleep(0.2)
+        c.close()
+        return
+    if target.startswith("/gone"):  # RADIO-OFFLINE-VISIBLE-8C4F: a dead station link
+        with open(port_file + ".requests", "a") as rq:
+            rq.write("gone=1\n")
+        c.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
         time.sleep(0.2)
         c.close()
         return

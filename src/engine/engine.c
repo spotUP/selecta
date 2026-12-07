@@ -2644,6 +2644,8 @@ static void net_stream(sel_engine* e, const char* path, int want_live, unsigned 
 }
 
 
+static void play_result_post(sel_engine* e, const char* key, int ok);
+
 /* Reads a song for prepare_slot. `file_path` (SEL_BROWSE_PATH_MAX bytes) gets the cached file of a remote key, else "". With `live` and an http(s) URL on the desktop only the head is read and *live gets
  * the running download (I195b). With `fs` a local file is opened as a file-backed stream and only its head is read (I184d); the caller keeps the
  * stream for a SEL_RP_STREAMING replayer and closes it before reading the whole file for any other. */
@@ -2655,6 +2657,7 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
     e->open_video[0] = '\0';
     e->open_bank_missing = 0;
     file_path[0] = '\0';
+    const char* asked = path; /* RADIO-OFFLINE-VISIBLE-8C4F: the station's own key, before any best-source redirect */
     char cached[SEL_BROWSE_PATH_MAX];
     char best[SEL_BROWSE_PATH_MAX];
     char resolved[SEL_STREAM_URL_MAX];
@@ -2678,6 +2681,7 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
     }
     if (nr->fail) {
         e->open_status = nr->status;
+        if (!nr->cancelled) play_result_post(e, asked, 0);
         return NULL;
     }
     if (nr->station) {
@@ -2706,11 +2710,13 @@ static uint8_t* read_song(sel_engine* e, const char* path, size_t* size, sel_liv
     if (nr->cancelled) e->net_cancels++; /* I195a: the fetch was abandoned for a newer STOP or OPEN */
     if (nr->fail) {
         e->open_status = nr->status;
+        if (!nr->cancelled) play_result_post(e, asked, 0);
         return NULL;
     }
     if (nr->data != NULL) {
         uint8_t* data = nr->data;
         e->open_status = 0;
+        play_result_post(e, asked, 1);
         *size = nr->size;
         if (nr->live != NULL) {
             *live = nr->live;
@@ -7826,6 +7832,24 @@ static int sticker_key(sel_engine* e, const sel_message* m, const char* cmd, cha
     return 0;
 }
 
+/* RADIO-OFFLINE-VISIBLE-8C4F (Johan 2026-12-07): read_song reports each station open here; SEL_OFFLINE_FAILS failed opens in a row list the
+ * station as Offline, one working open clears it. Only stream opens count (a URL or a radiobrowser: station key; a fetch dropped for a newer
+ * STOP or OPEN does not); a decoder failure after the stream opened is not a dead link. The count is a sticker, written off the pump. */
+static void wq_play_result_run(sel_library* lib, sel_wq_op* op) {
+    op->rc = sel_library_play_result(lib, op->s[0], op->s[1][0] == '1');
+}
+
+static void wq_play_result_done(sel_engine* e, sel_wq_op* op) {
+    if (op->rc == 2) panel_reload(e); /* the key turned Offline or back: the lists show it */
+}
+
+static void play_result_post(sel_engine* e, const char* key, int ok) {
+    char k[SEL_STREAM_URL_MAX];
+    if (e->lib == NULL || key == NULL || !(sel_stream_is_url(key) || strncmp(key, "radiobrowser:", 13) == 0)) return;
+    if (sel_song_key_of(key, k, sizeof k) <= 0) return;
+    if (wq_new(e, wq_play_result_run, wq_play_result_done, k, ok ? "1" : "0", NULL) != NULL) wq_submit(e);
+}
+
 static void wq_sticker_set_run(sel_library* lib, sel_wq_op* op) {
     op->rc = sel_library_sticker_set(lib, op->s[0], op->s[1], op->s[2]);
 }
@@ -9625,28 +9649,71 @@ static int drill_key_in(const char* list, uint32_t n, const char* key) {
  * station URL, the same key the Radios list holds, so a click plays through the one stream path. b NULL only counts.
  * RADIO-STREAMS-8C4F (Johan 2026-12-07): under Radio Browser the user's own streams (STREAM_ADD's "Streams" playlist) come first; a
  * stream that is also a table station lists once, as the stream. */
+/* RADIO-OFFLINE-VISIBLE-8C4F: the next station row whose fail run (sel_library_play_result) reached SEL_OFFLINE_FAILS reads Offline
+ * in the artist column, like the OFFLINE_COLS rows of Top Rated and the playlists. `vals` holds one value per row key in list order. */
+static const char* radio_offline_artist(const char** v, uint32_t* left) {
+    const char* a = (*left > 0u && strtol(*v, NULL, 10) >= SEL_OFFLINE_FAILS) ? "Offline" : "";
+    if (*left > 0u) {
+        *v += strlen(*v) + 1u;
+        (*left)--;
+    }
+    return a;
+}
+
 static unsigned long drill_radio_rows(sel_engine* e, const char* source, coll_build* b) {
-    uint32_t n = 0u, i, nk = 0u, id = 0u;
+    uint32_t n = 0u, i, nk = 0u, id = 0u, nv = 0u, kl = 0u;
     unsigned long hits = 0ul;
     const sel_radio_station* st = sel_radio_stations(&n);
     char* keys = NULL;
+    char* rows = NULL; /* every row key, NUL separated, for one sticker read */
+    char* vals = NULL;
+    const char* v;
     if (strcmp(source, "radiobrowser") == 0 && e->lib != NULL && sel_library_playlist_named(e->lib, "Streams", &id) == 1 &&
         (keys = malloc(PLAYLIST_KEYS_CAP)) != NULL && sel_library_playlist_keys(e->lib, id, keys, PLAYLIST_KEYS_CAP, &nk) == SEL_FOLDER_OK) {
+    } else {
+        nk = 0u;
+    }
+    if (b != NULL && e->lib != NULL && (rows = malloc(PLAYLIST_KEYS_CAP)) != NULL && (vals = malloc(PLAYLIST_KEYS_CAP)) != NULL) {
+        const char* k = keys;
+        size_t l;
+        for (i = 0u; i < nk; i++, k += strlen(k) + 1u) {
+            if (kl + (l = strlen(k) + 1u) >= PLAYLIST_KEYS_CAP) break;
+            memcpy(rows + kl, k, l);
+            kl += (uint32_t)l;
+        }
+        for (i = 0u; i < n; i++) {
+            if (!sel_radio_station_in(&st[i], source) || drill_key_in(keys, nk, st[i].url)) continue;
+            if (kl + (l = strlen(st[i].url) + 1u) >= PLAYLIST_KEYS_CAP) break;
+            memcpy(rows + kl, st[i].url, l);
+            kl += (uint32_t)l;
+        }
+        rows[kl] = '\0';
+        /* shortcut: a key list past PLAYLIST_KEYS_CAP leaves the tail rows unmarked; page the read if the station table ever grows that big */
+        if (kl == 0u || !sel_library_sticker_get_many(e->lib, SEL_STICKER_OFFLINE_FAILS, rows, vals, PLAYLIST_KEYS_CAP, &nv)) nv = 0u;
+    }
+    v = vals;
+    {
         const char* k = keys;
         for (i = 0u; i < nk; i++, k += strlen(k) + 1u) {
             const char* f[9] = {k, k, "", "", "0", "", "", "", ""}; /* shortcut: the URL is the title, the list stores no station name */
             hits++;
-            if (b != NULL) coll_song_row(b, f);
+            if (b != NULL) {
+                f[2] = radio_offline_artist(&v, &nv);
+                coll_song_row(b, f);
+            }
         }
-    } else {
-        nk = 0u;
     }
     for (i = 0u; i < n; i++) {
         const char* f[9] = {st[i].url, st[i].name, "", "", "0", "", "", "", ""};
         if (!sel_radio_station_in(&st[i], source) || drill_key_in(keys, nk, st[i].url)) continue;
         hits++;
-        if (b != NULL) coll_song_row(b, f);
+        if (b != NULL) {
+            f[2] = radio_offline_artist(&v, &nv);
+            coll_song_row(b, f);
+        }
     }
+    free(vals);
+    free(rows);
     free(keys);
     return hits;
 }
