@@ -96,6 +96,18 @@ int main(void) {
         check(sel_library_playlist_named(lib, "Streams", &id2) == 1 && id2 != 0u, "STREAM_ADD's lookup lost Streams");
         check(sel_library_folder_counts(lib, NULL, NULL, &playlists, NULL) == SEL_FOLDER_OK && playlists == 2u, "playlist count");
         check(sel_library_playlist_named(lib, "Radios", &id2) == 1 && id2 == id, "Radios lookup");
+        { /* PLAYLIST-BYYOU-CHIP-8C4F: By You keeps creator "You"; a HippoPlayer sync list is not the user's */
+            uint32_t fid = 0, hid = 0, you = 0, hippo = 0;
+            check(sel_library_folder_add(lib, "HippoPlayer", 0u, &fid) == SEL_FOLDER_OK, "HippoPlayer folder");
+            check(sel_library_playlist_add(lib, "Synced List", fid, "", &hid) == SEL_FOLDER_OK, "synced list create");
+            got = (uint32_t)sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_PLAYLIST), 0u, it, 8u, NULL);
+            for (j = 0; j < got; j++) {
+                you += strcmp(it[j].name, "Mine") == 0 && strcmp(it[j].sub, "You") == 0;
+                hippo += strcmp(it[j].name, "Synced List") == 0 && strcmp(it[j].sub, "HippoPlayer") == 0;
+            }
+            check(you == 1u, "the user's own playlist is not owned by You");
+            check(hippo == 1u, "a HippoPlayer sync playlist is owned by You (By You shows it)");
+        }
     }
 
     check(sel_library_playlist_remove_song(lib, id, 0u) == SEL_FOLDER_OK, "remove the first station");
