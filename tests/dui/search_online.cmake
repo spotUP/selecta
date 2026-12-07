@@ -11,7 +11,7 @@
 #     arrives because the plugin asks for the longer first-byte wait;
 #  5b. (I406b, I994e) playing a hit pins it and every hit PLAY_CONTEXT queues behind it: pins=3 pin_rows=3 for the 3 rows (the sentinel that the library pin ran, 0 after a search alone),
 #     and after a restart without a search the SOURCES row modulespl counts 3 songs (the saved rows);
-#  6. (I814) the modulespl SOURCES row is due=0 syncable=0.
+#  6. (I814, I1521b) the modulespl SOURCES row is due=0 syncable=1: it syncs its catalogue from the UHC index, never due on a fresh library.
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
@@ -62,9 +62,9 @@ endif()
 math(EXPR cx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
 math(EXPR cy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
 
-# I814: Modules.pl is search-only (no sync hook): its SOURCES row is never due and the desktop draws no Sync for it.
-if(NOT "${base}" MATCHES "source_sync [0-9]+ modulespl due=0 syncable=0\n")
-  message(FATAL_ERROR "I814: the modulespl SOURCES row must be due=0 syncable=0:\n${base}")
+# I814: on a fresh library the Modules.pl SOURCES row is not due. I1521b (7bff6d401) gave it a UHC sync hook, so it is syncable now.
+if(NOT "${base}" MATCHES "source_sync [0-9]+ modulespl due=0 syncable=1\n")
+  message(FATAL_ERROR "I814: the modulespl SOURCES row must be due=0 syncable=1:\n${base}")
 endif()
 
 # Pass 2: pick the chip, type the query, wait for the answer.
