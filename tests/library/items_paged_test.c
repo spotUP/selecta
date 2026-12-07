@@ -136,6 +136,11 @@ int main(void) {
     windows(lib, SEL_LIB_ITEM_ALL, "all");
     n = sel_library_items_match(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM), 0, rows, 1, &total, "E");
     check(n == 1 && total == 4, "a filter counts every match (apple, Empty Shelf, Only Here, zeta tunes), not the window");
+    check(n == 1 && strcmp(rows[0].name, "apple") == 0, "the first filtered window starts at the first match");
+    n = sel_library_items_match(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM), 3, rows, 2, &total, "e");
+    check(n == 1 && total == 4 && strcmp(rows[0].name, "zeta tunes") == 0, "a filtered window skips matches only (offset 3 = 4th match)");
+    n = sel_library_items_match(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM), 9, rows, 2, &total, "e");
+    check(n == 0 && total == 4, "a filtered window past the end still reports the filtered total");
 
     sel_library_close(lib);
     if (fails == 0) printf("items_paged_ok\n");
