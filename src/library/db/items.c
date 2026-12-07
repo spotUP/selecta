@@ -1,12 +1,14 @@
 /* The Your Library item list: pinned rows, playlists, albums, artists, composers and sources in one query (design doc
  * 2026-10-29-desktop-library-architecture.md section 2, I678a). The SQL is assembled from one part per kind in the caller's mask,
- * so a chip that wants only albums does not pay for the artist scan. Rows stream through op->row like SEL_COMPOSER_LIST: only the
- * window [op->offset, op->offset + op->limit) is emitted while every matching row is counted, so a 30 000 album library never
- * lands in one array and the caller still learns the total (reply [2]).
+ * so a chip that wants only albums does not pay for the artist scan. Rows stream through op->row like SEL_COMPOSER_LIST: SQLite
+ * sorts and windows (ORDER BY ... LIMIT/OFFSET, SNAPPY-ITEMS-PAGED-8C4F) and COUNT(*) OVER () carries the total, so a 30 000 album
+ * library never lands in one array and the caller still learns the total (reply [2]). Albums, artists and formats read the v37
+ * summary tables (album_items, artist_items, format_items), not a songs aggregate.
  *
  * Reused, not reinvented: the maintained tables composers (v7) and source_songs (v8) for their counts, the genre op streaming path
  * (sel_genre_call buffers the rows on the worker and replays them on the caller's thread), history.key and playlist_entries keys. */
 #include "db_internal.h"
+#include "schema.h"
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -35,23 +37,26 @@
     "'',p.id," \
     "IFNULL((SELECT at FROM opened WHERE kind=3 AND id=CAST(p.id AS TEXT)),0) FROM playlists p WHERE p.name NOT IN " SEL_RADIO_LIST_NAMES /* I1558: the radio lists are PART_RADIO rows */
 #define PART_ALBUM \
-    "SELECT 4,CAST(a.id AS TEXT),a.name,IFNULL(a.artist,''),IFNULL(sa.n,0),IFNULL(sa.ad,0),IFNULL(la.t,0),a.id,0," \
+    "SELECT 4,CAST(a.id AS TEXT),a.name,IFNULL(a.artist,''),IFNULL(ai.n,0),IFNULL(ai.added_max,0),IFNULL(la.t,0),a.id,0," \
     "a.name,a.id," \
-    "IFNULL((SELECT at FROM opened WHERE kind=4 AND id=CAST(a.id AS TEXT)),0) FROM albums a LEFT JOIN sa ON sa.al IS a.name AND sa.ar IS a.artist" \
+    "IFNULL((SELECT at FROM opened WHERE kind=4 AND id=CAST(a.id AS TEXT)),0) FROM albums a" \
+    " LEFT JOIN album_items ai ON ai.name=a.name AND ai.artist_key=IFNULL(a.artist,'')" \
     " LEFT JOIN la ON la.al IS a.name AND la.ar IS a.artist"
-/* 8C4F: one row per person (sel_person key), so "Brimble, Allister" and "allister brimble" are one artist. The row's key and name
- * are the best spelling: properly cased (a capital, no '_' or ',') first, then the one with most songs. */
+/* SNAPPY-ITEMS-PAGED-8C4F: albums walk the albums table (an album with no songs left still lists, 0 songs) and probe album_items (schema
+ * v37, maintained by the songs triggers) by its primary key for the count and newest add: no GROUP BY over songs. */
 #define PERSON_PK(x) "IFNULL(NULLIF(sel_person(" x "),'')," x ")"
 #define PERSON_PROPER(x) "(" x " GLOB '*[A-Z]*' AND " x " NOT GLOB '*[_,]*')"
+/* 8C4F: one row per person (sel_person key), so "Brimble, Allister" and "allister brimble" are one artist, named by the best spelling
+ * (properly cased first, then most songs). SNAPPY-ITEMS-PAGED-8C4F: the rows are artist_items (schema v37: one row per person, the
+ * triggers keep name, n and added_max), plus the album-only artists (an album artist with no song credit: few rows, 0 songs).
+ * shortcut: an album-only person with several spellings is named by MIN(spelling), not the best one; pick like V37_PERSON if it shows. */
 #define PART_ARTIST \
     "SELECT 5,r.name,r.name,'',r.n,r.ad,IFNULL(lp.t,0),0,0,r.name,0," \
     "IFNULL((SELECT at FROM opened WHERE kind=5 AND id=r.name),0) FROM" \
-    " (SELECT * FROM (SELECT pk,FIRST_VALUE(name) OVER w AS name,SUM(n) OVER (PARTITION BY pk) AS n,MAX(ad) OVER (PARTITION BY pk) AS ad," \
-    "ROW_NUMBER() OVER w AS rn FROM" \
-    " (SELECT IFNULL(NULLIF(pk,''),ar) AS pk,ar AS name,n,ad FROM sr UNION ALL SELECT " PERSON_PK("artist") ",artist,0,0 FROM albums" \
-    " WHERE artist<>'' AND artist NOT IN (SELECT ar FROM sr))" \
-    " WINDOW w AS (PARTITION BY pk ORDER BY " PERSON_PROPER("name") " DESC,n DESC,name)) WHERE rn=1) r" \
-    " LEFT JOIN (SELECT " PERSON_PK("ar") " AS pk,MAX(t) AS t FROM lr GROUP BY 1) lp ON lp.pk=r.pk"
+    " (SELECT pk,name,n,added_max AS ad FROM artist_items UNION ALL SELECT pk,MIN(artist),0,0 FROM (SELECT " PERSON_PK("artist") " AS pk," \
+    "artist FROM albums WHERE artist<>'' AND artist NOT IN (SELECT name FROM artist_spellings)) WHERE pk NOT IN (SELECT pk FROM artist_items)" \
+    " GROUP BY pk) r" \
+    " LEFT JOIN (SELECT sp.pk AS pk,MAX(lr.t) AS t FROM lr JOIN artist_spellings sp ON sp.name=lr.ar GROUP BY sp.pk) lp ON lp.pk=r.pk"
 /* Composers: the maintained table plus the Unknown composer group, like SEL_COMPOSER_LIST. */
 #define PART_COMPOSER_HEAD \
     "SELECT 6,c.canon,c.display,'',c.songs,0,IFNULL(lc.t,0),0,0,c.display,0," \
@@ -59,7 +64,7 @@
 /* I1395: Artists and Composers are one sidebar entry. With artists in the same read, a composer who is also an artist (same
  * sel_person key, 8C4F) is left out, so the person is listed once (its artist row opens the artist page, which lists the union).
  * shortcut: the row shows the artist song count, not the union count; count both if Johan asks for it. */
-#define PART_COMPOSER_MERGED PART_COMPOSER_HEAD " WHERE sel_person(c.canon) NOT IN (SELECT pk FROM sr)" PART_COMPOSER_UNKNOWN
+#define PART_COMPOSER_MERGED PART_COMPOSER_HEAD " WHERE IFNULL(c.pk,c.canon) NOT IN (SELECT pk FROM artist_items)" PART_COMPOSER_UNKNOWN
 #define PART_COMPOSER PART_COMPOSER_HEAD PART_COMPOSER_UNKNOWN
 #define PART_COMPOSER_UNKNOWN \
     " UNION ALL SELECT 6,'" SEL_COMPOSER_UNKNOWN_CANON "','" SEL_COMPOSER_UNKNOWN_DISPLAY "','',n,0,0,0,0,'~',1," \
@@ -74,11 +79,11 @@
     " LEFT JOIN source_songs s ON s.source=r.id LEFT JOIN ls ON ls.source=r.id WHERE r.id<>'local'"
 
 /* I1394: the song formats of the whole library with their counts, most songs first (sort column 10 is a zero-padded inverse count
- * so the shared order by kind, then column 10, keeps that order). One covering scan of songs_source_format; no table lookups. */
+ * so the shared order by kind, then column 10, keeps that order). SNAPPY-ITEMS-PAGED-8C4F: format_items (schema v37), no songs scan. */
 #define PART_FORMAT \
     "SELECT 8,f.format,f.format,'',f.n,0,0,0,0,printf('%010d',1000000000-f.n),0," \
     "IFNULL((SELECT at FROM opened WHERE kind=8 AND id=f.format),0) FROM" \
-    " (SELECT format,COUNT(*) AS n FROM songs WHERE IFNULL(format,'')<>'' GROUP BY format) f"
+    " format_items f"
 
 /* I1392d: the genres of the songs every list can show (source_songs restricts to the same sources the genre page lists), most songs
  * first like PART_FORMAT. genre<>'' (not IFNULL) so the partial index songs_genre (V33) qualifies: one covering scan, no table lookups.
@@ -102,21 +107,11 @@ static const char* const k_part[SEL_LIB_ITEM_KINDS] = {PART_LIKED,  PART_RECENT,
 
 /* Helper tables the parts join (a CTE nobody reads costs nothing). I787: the history joins are CROSS JOINs, which fixes the loop
  * order: history (a few thousand rows) drives and songs is probed by its unique key. Left to the planner it walked the whole songs
- * table through songs_artist_added and probed history per song (10 s on 594 520 songs). The sa and sr aggregates read the covering
- * indexes songs_album and songs_artist_added (schema v13): one index scan, no table lookups. */
-/* Inner GROUP BY on the raw columns keeps the covering index scan; the outer one folds '' into NULL over the per-album rows only.
- * Grouping by NULLIF directly costs a temp B-tree: 0.70 s instead of 0.17 s on a 794k-song library (8C4F). */
-#define CTE_SA \
-    "sa AS (SELECT al, NULLIF(ar,'') AS ar, SUM(n) AS n, MAX(ad) AS ad FROM (SELECT album AS al, artist AS ar, COUNT(*) AS n," \
-    " MAX(added) AS ad FROM songs GROUP BY album, artist) GROUP BY al, NULLIF(ar,''))"
+ * table through songs_artist_added and probed history per song (10 s on 594 520 songs). SNAPPY-ITEMS-PAGED-8C4F: the sa and sr song
+ * aggregates went; the parts read the v37 summary tables. */
 #define CTE_LA \
     "la AS (SELECT s.album AS al, NULLIF(s.artist,'') AS ar, MAX(h.played_at) AS t FROM history h CROSS JOIN songs s ON s.key=h.key" \
     " GROUP BY s.album, NULLIF(s.artist,''))"
-/* ARTIST-CHIP-SLOW-8C4F: pk = sel_person(ar), once per artist name; PART_ARTIST and PART_COMPOSER_MERGED read it instead of calling
- * sel_person again per row (sr is read twice, so SQLite materialises it once). */
-#define CTE_SR \
-    "sr AS (SELECT ar, sel_person(ar) AS pk, n, ad FROM (SELECT artist AS ar, COUNT(*) AS n, MAX(added) AS ad FROM songs WHERE artist<>''" \
-    " GROUP BY artist))"
 #define CTE_LR \
     "lr AS (SELECT s.artist AS ar, MAX(h.played_at) AS t FROM history h CROSS JOIN songs s ON s.key=h.key WHERE s.artist<>''" \
     " GROUP BY s.artist)"
@@ -125,9 +120,9 @@ static const char* const k_part[SEL_LIB_ITEM_KINDS] = {PART_LIKED,  PART_RECENT,
 #define CTE_LS \
     "ls AS (SELECT s.source AS source, MAX(h.played_at) AS t FROM history h CROSS JOIN songs s ON s.key=h.key GROUP BY s.source)"
 
-/* reg (bit 6) is not a constant: put_reg writes the registered source ids. */
-#define CTE_COUNT 7u
-#define CTE_REG 6u
+/* reg (bit 4) is not a constant: put_reg writes the registered source ids. */
+#define CTE_COUNT 5u
+#define CTE_REG 4u
 
 static size_t put(char* sql, size_t cap, size_t n, const char* text) {
     size_t len = strlen(text);
@@ -158,11 +153,12 @@ static size_t put_reg(char* sql, size_t cap, size_t n) {
     return put(sql, cap, n, ")");
 }
 
-/* Builds the statement for `mask`; 0 when it does not fit or the mask names no kind. */
-static int build_sql(uint32_t mask, char* sql, size_t cap) {
-    static const char* const cte[CTE_COUNT] = {CTE_SA, CTE_LA, CTE_SR, CTE_LR, CTE_LC, CTE_LS, NULL};
-    /* bit i = cte[i]: albums read sa+la, artists sr+lr, composers lc, sources ls+reg, radio reg. */
-    static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x03u, 0x0Cu, 0x10u, 0x60u, 0, 0x40u, 0};
+/* Builds the statement for `mask`; 0 when it does not fit or the mask names no kind. ?1 is the name filter (NULL: none). The page
+ * statement reads the window (?2 rows from ?3) with the total in column 13; `count` builds the bare total (a window past the end). */
+static int build_sql(uint32_t mask, int count, char* sql, size_t cap) {
+    static const char* const cte[CTE_COUNT] = {CTE_LA, CTE_LR, CTE_LC, CTE_LS, NULL};
+    /* bit i = cte[i]: albums read la, artists lr, composers lc, sources ls+reg, radio reg. */
+    static const uint32_t need[SEL_LIB_ITEM_KINDS] = {0, 0, 0, 0, 0x01u, 0x02u, 0x04u, 0x18u, 0, 0x10u, 0};
     uint32_t k, with = 0, parts = 0, i;
     size_t n = 0;
 
@@ -186,34 +182,22 @@ static int build_sql(uint32_t mask, char* sql, size_t cap) {
     for (k = 0; k < SEL_LIB_ITEM_KINDS; k++) {
         if (!(mask & SEL_LIB_ITEM_BIT(k))) continue;
         if (parts++ > 0u) n = put(sql, cap, n, " UNION ALL ");
-        /* I1395: artists in the read (sr is then in the WITH) drop the composers that share an artist name */
+        /* I1395: artists in the read drop the composers that share an artist's person key */
         n = put(sql, cap, n, k == SEL_LIB_ITEM_COMPOSER && (mask & SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST)) ? PART_COMPOSER_MERGED : k_part[k]);
     }
     /* I1395: artists (5) and composers (6) sort as one block by name, the one Artists list */
-    n = put(sql, cap, n, ") SELECT * FROM u ORDER BY k BETWEEN 4 AND 6, CASE k WHEN 6 THEN 5 ELSE k END, sn COLLATE NOCASE, ti");
+    /* I1551: the filter is the shown name (nm), never the key (a playlist or album id); lower() is ASCII-only, as name_holds was.
+     * SNAPPY-ITEMS-PAGED-8C4F: SQLite sorts with LIMIT as a top-N sorter and steps only the window; the total is a window count.
+     * shortcut: the sorter still visits every bulk row once; per-kind keyset reads on the *_sort indexes if chipbench asks for it. */
+    n = put(sql, cap, n, count ? ") SELECT COUNT(*) FROM u WHERE ?1 IS NULL OR instr(lower(nm),lower(?1))>0"
+                                : ") SELECT *,COUNT(*) OVER () FROM u WHERE ?1 IS NULL OR instr(lower(nm),lower(?1))>0"
+                                  " ORDER BY k BETWEEN 4 AND 6, CASE k WHEN 6 THEN 5 ELSE k END, sn COLLATE NOCASE, ti LIMIT ?2 OFFSET ?3");
     return n < cap;
 }
 
 static void num(char* buf, size_t cap, sqlite3_stmt* st, int col) { snprintf(buf, cap, "%lld", (long long)sqlite3_column_int64(st, col)); }
 
 /* I1551: ASCII case-insensitive substring test, the same rule as sel_uim_lfilter_match (no strcasestr on the Amiga libc). */
-static int name_holds(const char* name, const char* needle) {
-    size_t i, j;
-    if (needle == NULL || needle[0] == '\0') return 1;
-    if (name == NULL) return 0;
-    for (i = 0; name[i] != '\0'; i++) {
-        for (j = 0; needle[j] != '\0'; j++) {
-            char a = name[i + j], b = needle[j];
-            if (a == '\0') return 0;
-            if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
-            if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
-            if (a != b) break;
-        }
-        if (needle[j] == '\0') return 1;
-    }
-    return 0;
-}
-
 static const char* text(sqlite3_stmt* st, int col) {
     const char* t = (const char*)sqlite3_column_text(st, col);
 
@@ -296,25 +280,19 @@ void sel_db_majority_format(sqlite3* db, uint32_t kind, const char* key, char* o
 
 /* I838: the change key of one item's song set, from maintained tables and index seeks only (no songs scan, no new trigger: I577).
  * A source (and Local) is keyed on its own source_songs count, so a write elsewhere (history, pin, opened, browse cache, another
- * source's sync) keeps its answer. Album, artist and composer take the songs generation (highest songs id and total count: any insert
- * or delete) plus the item's own song count (an index count or the composers row), so a retag that moves songs also moves the key.
- * Playlist, Liked and Recent have no key: their sets are small, the scan is cheap and runs each time. */
-#define FMT_SONGS_GEN "((SELECT coalesce(max(id),0) FROM songs)*1000003+(SELECT coalesce(sum(n),0) FROM source_songs))*1009"
+ * source's sync) keeps its answer. A composer and a genre are keyed on their own song count. Albums and artists keep the answer in
+ * their summary row (summary_fmt). Playlist, Liked and Recent have no key: their sets are small, the scan is cheap and runs each time.
+ * SNAPPY-ITEMS-PAGED-8C4F: no songs generation term any more (it moved on every sync, so every shown row rescanned after one).
+ * shortcut: a retag that keeps a composer's or genre's song count keeps its cached format; add a per-item change stamp if that shows. */
 static const char* stamp_sql(uint32_t kind) {
     switch (kind) {
     case SEL_LIB_ITEM_SOURCE: return "SELECT coalesce((SELECT n FROM source_songs WHERE source=?1),0)";
     case SEL_LIB_ITEM_LOCAL: return "SELECT coalesce((SELECT n FROM source_songs WHERE source='local'),0)";
-    /* ARTIST-CHIP-SLOW-8C4F: the person's artist-credit count, the n of its PART_ARTIST row, so a list read stamps from the row it
-     * already holds (format_cached_at) instead of running PERSON_IDS per row (7.7 s of a 16 384-row Artists read).
-     * No generation term: a sync that adds songs moves the generation, and every artist row then re-ran its majority scan (9.6 s
-     * for a 16 384-row read); without it only artists whose count moved recompute.
-     * shortcut: a retag that keeps an artist's song count keeps its cached format; add a per-artist change stamp if that shows. */
-    case SEL_LIB_ITEM_ARTIST: return "SELECT (SELECT count(*) FROM (" PERSON_ARTIST_IDS "))";
-    case SEL_LIB_ITEM_COMPOSER: return "SELECT " FMT_SONGS_GEN "+coalesce((SELECT songs FROM composers WHERE canon=?1),0)";
-    case SEL_LIB_ITEM_ALBUM: return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs s JOIN albums a ON a.id=CAST(?1 AS INTEGER)"
-                                    " AND s.album=a.name AND NULLIF(s.artist,'') IS a.artist)";
+    case SEL_LIB_ITEM_COMPOSER:
+        return "SELECT coalesce((SELECT songs FROM composers WHERE canon=?1),(SELECT n FROM composer_unknown WHERE ?1='" SEL_COMPOSER_UNKNOWN_CANON
+               "'),0)";
     case SEL_LIB_ITEM_GENRE: /* I1392d: a songs_genre index count */
-        return "SELECT " FMT_SONGS_GEN "+(SELECT count(*) FROM songs WHERE genre<>'' AND genre=?1 COLLATE NOCASE)";
+        return "SELECT (SELECT count(*) FROM songs WHERE genre<>'' AND genre=?1 COLLATE NOCASE)";
     default: return NULL;
     }
 }
@@ -361,10 +339,47 @@ static void format_cached_at(sqlite3* db, uint32_t kind, const char* k, int64_t 
     }
 }
 
+/* SNAPPY-ITEMS-PAGED-8C4F: an album or artist keeps its majority format in its summary row (album_items.fmt, artist_items.fmt, schema
+ * v37). The songs triggers set it NULL when the row's songs change, so NULL is the only miss: scan once and store. 0 = no summary row
+ * (an album with no songs, an album-only artist, an artist spelling not settled yet): the caller scans without storing. */
+static int summary_fmt(sqlite3* db, uint32_t kind, const char* k, char* out, size_t cap) {
+    static const char* const get[2] = {"SELECT ai.fmt,ai.name,ai.artist_key FROM albums a JOIN album_items ai ON ai.name=a.name"
+                                       " AND ai.artist_key=IFNULL(a.artist,'') WHERE a.id=CAST(?1 AS INTEGER)",
+                                       "SELECT fmt,pk,'' FROM artist_items WHERE pk=(SELECT pk FROM artist_spellings WHERE name=?1)"};
+    static const char* const set[2] = {"UPDATE album_items SET fmt=?1 WHERE name=?2 AND artist_key=?3", "UPDATE artist_items SET fmt=?1 WHERE pk=?2"};
+    const int a = kind == SEL_LIB_ITEM_ARTIST;
+    sqlite3_stmt *st = NULL, *up = NULL;
+    int found = 0;
+
+    if (sqlite3_prepare_v2(db, get[a], -1, &st, NULL) != SQLITE_OK) return 0;
+    sqlite3_bind_text(st, 1, k, -1, SQLITE_STATIC);
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        found = 1;
+        if (sqlite3_column_type(st, 0) != SQLITE_NULL) {
+            snprintf(out, cap, "%s", text(st, 0));
+        } else {
+            sel_db_majority_format(db, kind, k, out, cap);
+            if (sqlite3_prepare_v2(db, set[a], -1, &up, NULL) == SQLITE_OK) {
+                sqlite3_bind_text(up, 1, out, -1, SQLITE_STATIC);
+                sqlite3_bind_text(up, 2, text(st, 1), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(up, 3, text(st, 2), -1, SQLITE_TRANSIENT); /* the artist statement has no ?3: the range error is ignored */
+                (void)sqlite3_step(up); /* a busy or read-only database only loses the stored answer */
+            }
+            sqlite3_finalize(up);
+        }
+    }
+    sqlite3_finalize(st);
+    return found;
+}
+
 void sel_db_majority_format_cached(sqlite3* db, uint32_t kind, const char* key, char* out, size_t cap) {
     const char* k = key != NULL ? key : "";
     const char* q = stamp_sql(kind);
 
+    if (kind == SEL_LIB_ITEM_ALBUM || kind == SEL_LIB_ITEM_ARTIST) {
+        if (!summary_fmt(db, kind, k, out, cap)) sel_db_majority_format(db, kind, k, out, cap);
+        return;
+    }
     format_cached_at(db, kind, k, q != NULL ? fmt_stamp(db, q, k) : -1, out, cap);
 }
 
@@ -381,14 +396,14 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
        passed 4096 bytes, so build_sql failed and the sidebar read nothing; home shelves size theirs alike */
     char sql[8192];
     sqlite3_stmt* st = NULL;
-    int64_t total = 0;
-    uint32_t emitted = 0;
+    int64_t total = -1;
+    const char* filter = op->value != NULL && op->value[0] != '\0' ? op->value : NULL;
     int rc;
 
     *found = 0;
     *id = 0;
     if (op->row == NULL) return SQLITE_MISUSE;
-    if (!build_sql(op->mask, sql, sizeof sql)) {
+    if (!build_sql(op->mask, 0, sql, sizeof sql)) {
         sel_library_trace(lib->host, "library items sql too long, mask", (int)op->mask); /* never a silent failure */
         return SQLITE_MISUSE;
     }
@@ -416,8 +431,8 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
         if (nth != NULL && ++calls == atoi(nth)) return SQLITE_BUSY;
     }
 #endif
-    /* I1560: the album part materialises sa (one row per album+artist: 90 000 on Johan's 776 227 songs), its automatic index and the
-     * ORDER BY sorter in the temp database. In memory (SQLITE_TEMP_STORE=2) those pages can never be dropped and outgrew the memsys5 heap
+    /* I1560: the album part materialised sa (one row per album+artist: 90 000 on Johan's 776 227 songs), its automatic index and the
+     * ORDER BY sorter in the temp database; the sorter still lives there. In memory (SQLITE_TEMP_STORE=2) those pages can never be dropped and outgrew the memsys5 heap
      * part (SQLITE_NOMEM: Albums and All showed no rows). Temp files, as the drill levels and schema.c's index builds (I787a): the temp
      * pager then recycles its cache under the soft heap limit, on the Amiga's small heaps too. */
     sqlite3_exec(lib->db, "PRAGMA temp_store=FILE", NULL, NULL, NULL);
@@ -426,6 +441,11 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
      * TRUNCATE journal, about 17 ms each on the Mac, 1.1 s for a 64-tile Albums page behind its skeletons. One savepoint makes it one
      * commit per read (nested inside a caller's transaction it only marks a point). */
     sqlite3_exec(lib->db, "SAVEPOINT items_fmt", NULL, NULL, NULL);
+    /* SNAPPY-ITEMS-PAGED-8C4F: new artist spellings and composers carry pk NULL until settled (schema.c v37); the artist part and the
+     * merged composer part read pk, so settle first (a few rows after a sync, none on a warm read). */
+    if (op->mask & (SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST) | SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_COMPOSER))) {
+        sqlite3_exec(lib->db, SEL_SQL_SETTLE_PERSONS, NULL, NULL, NULL);
+    }
     rc = sqlite3_prepare_v2(lib->db, sql, -1, &st, NULL);
     if (rc != SQLITE_OK) {
         sqlite3_exec(lib->db, "RELEASE items_fmt", NULL, NULL, NULL);
@@ -436,45 +456,53 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
     /* B39-REGRESSION-8C4F: the All and Artists reads scan, sort and run sel_person per row for minutes on Johan's live library; the one
      * library worker (and the one engine items slot) held every later chip read behind it. A cancelled read stops within 1000 VM steps. */
     sqlite3_progress_handler(lib->db, 1000, items_stop, lib);
+    if (filter != NULL) sqlite3_bind_text(st, 1, filter, -1, SQLITE_STATIC);
+    sqlite3_bind_int64(st, 2, (sqlite3_int64)op->limit);
+    sqlite3_bind_int64(st, 3, (sqlite3_int64)op->offset);
     while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
-        if (op->value != NULL && !name_holds(text(st, 2), op->value)) {
-            continue; /* I1551: a filtered list skips the row before it counts toward the offset, the limit and the total; column 2 is the shown name, column 1 is the key (a playlist or album id) */
-        }
-        if (total >= (int64_t)op->offset && emitted < op->limit) {
-            char kind[24], songs[24], added[24], last[24], art[24], pinned[24], opened[24];
-            char fmt[16];
-            const char* f[11];
+        char kind[24], songs[24], added[24], last[24], art[24], pinned[24], opened[24];
+        char fmt[16];
+        const char* f[11];
 
-            num(kind, sizeof kind, st, 0);
-            num(songs, sizeof songs, st, 4);
-            num(added, sizeof added, st, 5);
-            num(last, sizeof last, st, 6);
-            num(art, sizeof art, st, 7);
-            num(pinned, sizeof pinned, st, 8);
-            num(opened, sizeof opened, st, 11);
-            f[0] = kind;
-            f[1] = text(st, 1);
-            f[2] = text(st, 2);
-            f[3] = text(st, 3);
-            f[4] = songs;
-            f[5] = added;
-            f[6] = last;
-            f[7] = art;
-            f[8] = pinned;
-            f[9] = opened;
-            if (sqlite3_column_int(st, 0) == SEL_LIB_ITEM_ARTIST) { /* ARTIST-CHIP-SLOW-8C4F: stamp_sql's value from the row's count */
-                format_cached_at(lib->db, SEL_LIB_ITEM_ARTIST, text(st, 1), sqlite3_column_int64(st, 4), fmt, sizeof fmt);
-            } else {
-                sel_db_majority_format_cached(lib->db, (uint32_t)sqlite3_column_int(st, 0), text(st, 1), fmt, sizeof fmt);
+        total = sqlite3_column_int64(st, 12);
+        num(kind, sizeof kind, st, 0);
+        num(songs, sizeof songs, st, 4);
+        num(added, sizeof added, st, 5);
+        num(last, sizeof last, st, 6);
+        num(art, sizeof art, st, 7);
+        num(pinned, sizeof pinned, st, 8);
+        num(opened, sizeof opened, st, 11);
+        f[0] = kind;
+        f[1] = text(st, 1);
+        f[2] = text(st, 2);
+        f[3] = text(st, 3);
+        f[4] = songs;
+        f[5] = added;
+        f[6] = last;
+        f[7] = art;
+        f[8] = pinned;
+        f[9] = opened;
+        sel_db_majority_format_cached(lib->db, (uint32_t)sqlite3_column_int(st, 0), text(st, 1), fmt, sizeof fmt);
+        f[10] = fmt;
+        (void)op->row(op->row_ctx, f);
+    }
+    sqlite3_finalize(st);
+    st = NULL;
+    if (rc == SQLITE_DONE && total < 0) { /* an empty window (past the end, or limit 0): the total alone */
+        total = 0;
+        if (!build_sql(op->mask, 1, sql, sizeof sql) || sqlite3_prepare_v2(lib->db, sql, -1, &st, NULL) != SQLITE_OK) {
+            rc = SQLITE_MISUSE;
+        } else {
+            if (filter != NULL) sqlite3_bind_text(st, 1, filter, -1, SQLITE_STATIC);
+            rc = sqlite3_step(st);
+            if (rc == SQLITE_ROW) {
+                total = sqlite3_column_int64(st, 0);
+                rc = SQLITE_DONE;
             }
-            f[10] = fmt;
-            emitted++;
-            (void)op->row(op->row_ctx, f);
         }
-        total++;
     }
     sqlite3_progress_handler(lib->db, 0, NULL, NULL);
-    sqlite3_finalize(st);
+    sqlite3_finalize(st); /* NULL-safe */
     sel_library_cache_release(lib, "RELEASE items_fmt"); /* the stored formats are a cache: kept on a failed read too */
     sqlite3_exec(lib->db, "PRAGMA temp_store=DEFAULT", NULL, NULL, NULL);
     if (rc != SQLITE_DONE) {
