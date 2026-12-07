@@ -3,7 +3,9 @@
  *   2. An artist named only on an album (no songs) is still listed in the Artists chip.
  *   3. Rows come A-Z, case-insensitive, within a kind.
  *   4. Every window (offset, max) is the matching slice of the whole list, and the total is the same for every window,
- *      a window past the end included. */
+ *      a window past the end included.
+ *   5. CHIP-SNAPPY-8C4F: each bulk part is capped at the window end (offset + size), so a small window must still be the slice of
+ *      the uncapped list (offset 0, MAX rows: the cap reaches every row), with and without a name filter, and the total matches. */
 #include <selecta/host.h>
 #include <selecta/library_item.h>
 #include <selecta/machine.h>
@@ -55,17 +57,18 @@ static void sorted(const sel_library_item* rows, int n, const char* what) {
     }
 }
 
-static void windows(sel_library* lib, uint32_t mask, const char* what) {
+static void windows_match(sel_library* lib, uint32_t mask, const char* filter, const char* what) {
     static sel_library_item all[MAX], part[MAX];
     uint32_t total = 0, t, off, size;
     int n, m, i;
 
-    n = sel_library_items(lib, mask, 0, all, MAX, &total);
+    n = sel_library_items_match(lib, mask, 0, all, MAX, &total, filter);
     check(n > 2 && (uint32_t)n == total, what);
+    sorted(all, n, what);
     for (size = 1; size <= 3; size++) {
         for (off = 0; off <= (uint32_t)n + 1; off++) {
             t = 0;
-            m = sel_library_items(lib, mask, off, part, size, &t);
+            m = sel_library_items_match(lib, mask, off, part, size, &t, filter);
             if (t != total || m != (off >= (uint32_t)n ? 0 : (int)((uint32_t)n - off < size ? (uint32_t)n - off : size))) {
                 printf("FAIL %s window off=%u size=%u: rows=%d total=%u want total=%u\n", what, (unsigned)off, (unsigned)size, m,
                        (unsigned)t, (unsigned)total);
@@ -80,6 +83,10 @@ static void windows(sel_library* lib, uint32_t mask, const char* what) {
             }
         }
     }
+}
+
+static void windows(sel_library* lib, uint32_t mask, const char* what) {
+    windows_match(lib, mask, NULL, what);
 }
 
 int main(void) {
@@ -134,6 +141,9 @@ int main(void) {
     windows(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM), "albums");
     windows(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST), "artists");
     windows(lib, SEL_LIB_ITEM_ALL, "all");
+    windows(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST) | SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM), "artists and albums");
+    windows_match(lib, SEL_LIB_ITEM_ALL, "a", "all, filter a");
+    windows_match(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM), "e", "albums, filter e");
     n = sel_library_items_match(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ALBUM), 0, rows, 1, &total, "E");
     check(n == 1 && total == 4, "a filter counts every match (apple, Empty Shelf, Only Here, zeta tunes), not the window");
     check(n == 1 && strcmp(rows[0].name, "apple") == 0, "the first filtered window starts at the first match");
