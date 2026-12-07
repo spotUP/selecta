@@ -159,6 +159,7 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
     uint32_t i;
     char key[1200];
     uint32_t t0 = lib->host->clock_ms != NULL ? lib->host->clock_ms(lib->host) : 0u;
+    uint32_t used = b->count; /* 8c4f row 4b: rows this slice consumed (written + pin-skipped); the caller resends from here */
 
     rc = sqlite3_exec(lib->db, "BEGIN", NULL, NULL, NULL);
     if (rc == SQLITE_OK) {
@@ -309,6 +310,7 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
          * (whole rows only) and reply; sel_library_request sends the rest after the read ran. No waiter: one transaction, as before. */
         if (SEL_COUNT_GET(&lib->fg_waiting) != 0u && lib->host->clock_ms != NULL
             && lib->host->clock_ms(lib->host) - t0 >= SCAN_SLICE_MS) {
+            used = i + 1u;
             break;
         }
     }
@@ -345,11 +347,13 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
     memset(reply, 0, sizeof *reply);
     reply->kind = SEL_MSG_EVT;
     reply->id = SEL_LIB_REQ_SCAN_BATCH;
-    reply->argc = 2;
+    reply->argc = 3;
     reply->args[0].type = SEL_ARG_INT;
     reply->args[0].v.i = written;
     reply->args[1].type = SEL_ARG_INT;
     reply->args[1].v.i = rc;
+    reply->args[2].type = SEL_ARG_INT;
+    reply->args[2].v.i = (int)used;
 }
 
 /* SEL_LIB_REQ_REMOVE (I161): deletes the files and songs rows of the listed paths (a changelog's

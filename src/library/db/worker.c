@@ -447,15 +447,15 @@ int sel_library_request(sel_library* lib, uint32_t req, const void* payload, sel
      * The reply the caller sees is the whole batch: rows written in total, the last slice's result code. */
     rest = *(const sel_scan_batch*)payload;
     for (;;) {
-        int n;
+        int used;
 
         if (!request_once(lib, req, &rest, reply)) return 0;
-        n = reply->args[0].v.i;
         if (reply->args[1].v.i != 0) return 1; /* a failed slice rolled back itself; earlier slices stay committed */
-        total += n;
-        if (n <= 0 || (uint32_t)n >= rest.count) break;
-        rest.rows += n;
-        rest.count -= (uint32_t)n;
+        total += reply->args[0].v.i;
+        used = reply->args[2].v.i; /* rows consumed, pin-skipped ones included: resending from written would redo them */
+        if (used <= 0 || (uint32_t)used >= rest.count) break;
+        rest.rows += used;
+        rest.count -= (uint32_t)used;
     }
     reply->args[0].v.i = total;
     return 1;
