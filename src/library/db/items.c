@@ -31,9 +31,11 @@
     "IFNULL((SELECT MAX(played_at) FROM history),0),0,1,'',0,0"
 #define PART_LOCAL \
     "SELECT 2,'local','Local Files','',IFNULL((SELECT n FROM source_songs WHERE source='local'),0),0,0,0,1,'',0,0"
-/* Playlists in creation order (ids grow); owner "You": every saved playlist is local. added = id, as the sidebar used. */
+/* Playlists in creation order (ids grow); added = id, as the sidebar used. Owner "You", except a list a source sync made
+ * (PLAYLIST-BYYOU-CHIP-8C4F: Johan's By You chip kept 77 HippoPlayer lists): its owner is the sync folder's name. */
 #define PART_PLAYLIST \
-    "SELECT 3,CAST(p.id AS TEXT),p.name,'You',(SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id=p.id),p.id," \
+    "SELECT 3,CAST(p.id AS TEXT),p.name,IFNULL((SELECT f.name FROM folders f WHERE f.id=p.folder_id AND f.parent_id IS NULL AND f.name IN " \
+    SEL_SYNC_FOLDER_NAMES "),'You'),(SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id=p.id),p.id," \
     "IFNULL((SELECT MAX(h.played_at) FROM playlist_entries e JOIN history h ON h.key=e.key WHERE e.playlist_id=p.id),0),0,0," \
     "'',p.id," \
     "IFNULL((SELECT at FROM opened WHERE kind=3 AND id=CAST(p.id AS TEXT)),0) FROM playlists p WHERE p.name NOT IN " SEL_RADIO_LIST_NAMES /* I1558: the radio lists are PART_RADIO rows */

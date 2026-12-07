@@ -23,6 +23,9 @@
  * lists only Radio Browser) and not as a playlist: the Playlists chip, the Playlists tree and the playlist count leave it out.
  * STREAMS-PLAYLIST-8C4F (Johan 2026-12-07 "Under Playlists chip"): STREAM_ADD's "Streams" list is the user's own, so it shows as a playlist. */
 #define SEL_RADIO_LIST_NAMES "('Radios')"
+/* PLAYLIST-BYYOU-CHIP-8C4F: the top level folders a source sync owns (hippo_sync.c FOLDER_NAME); their playlists are not the user's,
+ * so the items read names the folder as owner and the By You chip leaves them out. */
+#define SEL_SYNC_FOLDER_NAMES "('HippoPlayer')"
 
 /* Test knob (I910, I906d): the env var names a delay in ms the worker sleeps before the query it guards, so a dui test can keep the worker
  * busy the way a real scan does. Absent on Amiga and unset in production. */
