@@ -89,8 +89,8 @@
     " GROUP BY genre COLLATE NOCASE) g"
 
 /* RADIO-CHIP-D4F7, RADIO-CHIP-8C4F: the Radio chip lists one row, the Radio Browser source (kind 7) when it is registered; Modules.pl
- * Radio is a station inside it (engine drill_radio_rows, sel_radio_station_in). The auto-made Radios and Streams playlists are no rows
- * here (Johan 2026-12-07: "we only need the radio browser with modules.pl radio added to it"). */
+ * Radio is a station inside it (engine drill_radio_rows, sel_radio_station_in). The auto-made Radios list is no row anywhere; the user's Streams list is a
+ * Playlists row (STREAMS-PLAYLIST-8C4F), not a Radio row (Johan 2026-12-07: "we only need the radio browser with modules.pl radio added to it"). */
 #define PART_RADIO \
     "SELECT 7,r.id,r.id,'',IFNULL((SELECT n FROM source_songs WHERE source=r.id),0),0,0,0,0,r.id,0," \
     "IFNULL((SELECT at FROM opened WHERE kind=7 AND id=r.id),0) FROM reg r WHERE r.id='radiobrowser'"

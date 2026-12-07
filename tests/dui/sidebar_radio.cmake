@@ -1,5 +1,5 @@
 # dui-sidebar-radio (RADIO-CHIP-D4F7, FILTER-ALL-D4F7, RADIO-CHIP-8C4F): the Radio chip, the last Your Library chip, lists one row, the
-# Radio Browser source (mask bit SEL_LIB_ITEM_RADIO, shared uimodel chip tables). The Radios and Streams playlists are no rows anywhere
+# Radio Browser source (mask bit SEL_LIB_ITEM_RADIO, shared uimodel chip tables). The Radios playlist is no row anywhere; the user's Streams list is a plain playlist
 # (Johan 2026-12-07: "we only need the radio browser with modules.pl radio added to it"); Modules.pl Radio is a station inside Radio
 # Browser (engine drill_radio_rows). A click on the row opens the Radio Browser source page.
 #   -DSELECTA -DSONGS -DWORK
@@ -18,7 +18,7 @@ execute_process(COMMAND "${SQLITE3}" -cmd "PRAGMA trusted_schema=ON" "${db}" INP
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "loading the fixture failed: ${err}")
 endif()
-# A Radios and a Streams list as an older Selecta left them (I1554 seed, STREAM_ADD); neither may show as a Radio chip row.
+# A Radios and a Streams list as an older Selecta left them (I1554 seed, STREAM_ADD); neither may show as a Radio chip row; Streams lists as a playlist.
 execute_process(COMMAND "${SQLITE3}" "${db}"
   "DELETE FROM playlist_entries WHERE playlist_id IN (SELECT id FROM playlists WHERE name IN ('Radios','Streams'));\
  DELETE FROM playlists WHERE name IN ('Radios','Streams'); INSERT INTO playlists(name) VALUES('Radios'); INSERT INTO playlists(name) VALUES('Streams');\
@@ -52,6 +52,10 @@ math(EXPR fy "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
 string(REGEX MATCHALL "kind=3 Radios\n" all_radios "${c0}")
 list(LENGTH all_radios n_all_radios)
 expect_eq("Radios rows under All (I1558: none, the Radio chip holds them)" "${n_all_radios}" "0")
+# STREAMS-PLAYLIST-8C4F (Johan 2026-12-07 "Under Playlists chip"): the user's Streams list is a playlist row.
+string(REGEX MATCHALL "kind=3 Streams\n" all_streams "${c0}")
+list(LENGTH all_streams n_all_streams)
+expect_eq("Streams playlist rows under All" "${n_all_streams}" "1")
 
 # 1. The Radio chip: one row, Radio Browser; the chip in force, the page still Home, no playlist, album or artist rows.
 file(WRITE "${WORK}/chip.txt" "click ${fx} ${fy}\nwait 100\n")

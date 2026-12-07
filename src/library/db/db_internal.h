@@ -19,9 +19,10 @@
 
 #define SEL_SMART_MAX 8u
 
-/* I1558: the auto-made radio lists (radio.c "Radios", STREAM_ADD "Streams"). RADIO-CHIP-8C4F: they list nowhere, not under the Radio
- * chip (items.c PART_RADIO lists only Radio Browser) and not as playlists: the Playlists chip, the Playlists tree and the playlist count leave them out, so they never read as one-row categories. */
-#define SEL_RADIO_LIST_NAMES "('Radios','Streams')"
+/* I1558: the auto-made radio list (radio.c "Radios"). RADIO-CHIP-8C4F: it lists nowhere, not under the Radio chip (items.c PART_RADIO
+ * lists only Radio Browser) and not as a playlist: the Playlists chip, the Playlists tree and the playlist count leave it out.
+ * STREAMS-PLAYLIST-8C4F (Johan 2026-12-07 "Under Playlists chip"): STREAM_ADD's "Streams" list is the user's own, so it shows as a playlist. */
+#define SEL_RADIO_LIST_NAMES "('Radios')"
 
 /* Test knob (I910, I906d): the env var names a delay in ms the worker sleeps before the query it guards, so a dui test can keep the worker
  * busy the way a real scan does. Absent on Amiga and unset in production. */
