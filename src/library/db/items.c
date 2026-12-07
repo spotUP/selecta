@@ -220,11 +220,11 @@ static const char* text(sqlite3_stmt* st, int col) {
     return t != NULL ? t : "";
 }
 
-/* 8C4F: one person, ?1 any spelling. PERSON_ARTIST_IDS: the songs whose artist folds to the same person key (song_fts narrows
- * the spellings, no songs scan). PERSON_IDS adds the person's composer credits and the exact name: the artist page is the union. */
+/* 8C4F: one person, ?1 any spelling. PERSON_ARTIST_IDS: the songs whose artist folds to the same person key, or names it as one
+ * comma-separated co-credit (ARTIST-ONLINE-SONGS-8C4F: amp's "Mortimer Twang,Ganja"; song_fts narrows the spellings, no songs scan). PERSON_IDS adds the person's composer credits and the exact name: the artist page is the union. */
 #define PERSON_ARTIST_IDS \
     "SELECT x.id FROM song_fts CROSS JOIN songs x ON x.id=song_fts.rowid" \
-    " WHERE song_fts MATCH sel_person_fts(?1) AND sel_person(x.artist)=sel_person(?1)"
+    " WHERE song_fts MATCH sel_person_fts(?1) AND sel_person_in(x.artist, ?1)"
 /* B39-REGRESSION-8C4F: the words of ?1's person key, one row each. A composer with the same key has the same words, so its canon
  * starts with one of them: the composer branch seeks composers(canon) per word (canon = w, or "w ..." as ' ' sorts before '!').
  * Scanning every composer through sel_person() for each artist row (stamp and format of an items read) took minutes on 77k
@@ -610,7 +610,7 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
         }
         if (kind == SEL_LIB_ITEM_ARTIST) { /* 8C4F: the display name of the person: the best artist spelling (as PART_ARTIST picks it) */
             return "SELECT '',x.artist,'',0,COUNT(*) FROM song_fts CROSS JOIN songs x ON x.id=song_fts.rowid"
-                   " WHERE song_fts MATCH sel_person_fts(?1) AND sel_person(x.artist)=sel_person(?1)"
+                   " WHERE song_fts MATCH sel_person_fts(?1) AND sel_person_in(x.artist, ?1)"
                    " GROUP BY x.artist ORDER BY " PERSON_PROPER("x.artist") " DESC,COUNT(*) DESC,x.artist LIMIT 1";
         }
         return kind == SEL_LIB_ITEM_ALBUM ? ALBUM_COLS " WHERE a.id=CAST(?1 AS INTEGER)" : NULL;
