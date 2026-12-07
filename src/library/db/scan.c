@@ -2,6 +2,7 @@
  * `songs` inside one transaction. Runs on the worker, which owns the connection. Re-scanning a path
  * updates its rows in place (the song key is unique), so a scan is idempotent. */
 #include "db_internal.h"
+#include "../../core/count.h"
 #include "schema.h"
 #include "selecta/platform.h"
 
@@ -138,6 +139,10 @@ static int copy_hvsc_credits(sqlite3* db, sqlite3_stmt** st, const sel_scan_row*
     return SQLITE_OK;
 }
 
+/* 8c4f row 4b: the longest a queued chip/sidebar/search read waits behind a sync write batch (one slice). ~20 ms is one frame
+ * budget on the desktop and one DOS tick on the Amiga; a shorter slice adds a COMMIT (journal sync) per slice for no visible gain. */
+enum { SCAN_SLICE_MS = 20 };
+
 void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_message* reply) {
     sqlite3_stmt* sf = NULL;
     sqlite3_stmt* ss = NULL;
@@ -153,6 +158,7 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
     int64_t fresh = 0; /* I790: songs of this batch that were not in the catalogue yet */
     uint32_t i;
     char key[1200];
+    uint32_t t0 = lib->host->clock_ms != NULL ? lib->host->clock_ms(lib->host) : 0u;
 
     rc = sqlite3_exec(lib->db, "BEGIN", NULL, NULL, NULL);
     if (rc == SQLITE_OK) {
@@ -299,6 +305,12 @@ void sel_library_scan_batch(sel_library* lib, const sel_scan_batch* b, sel_messa
             break;
         }
         written++;
+        /* 8c4f row 4b: an interactive request waits for call_lock and this slice has run SCAN_SLICE_MS: commit the rows so far
+         * (whole rows only) and reply; sel_library_request sends the rest after the read ran. No waiter: one transaction, as before. */
+        if (SEL_COUNT_GET(&lib->fg_waiting) != 0u && lib->host->clock_ms != NULL
+            && lib->host->clock_ms(lib->host) - t0 >= SCAN_SLICE_MS) {
+            break;
+        }
     }
     sqlite3_finalize(sf);
     sqlite3_finalize(ss);

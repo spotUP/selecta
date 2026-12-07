@@ -139,11 +139,38 @@ int sel_library_busy(sel_library* lib) {
     return 0;
 }
 
+/* 8c4f row 4b (design chip-snappy-8c4f.md "Row 4 replaced: reads jump the queue"): call_lock is the library's real queue (the
+ * request SPSC never holds more than one message). Sync write batches are the background class; every other request is interactive.
+ * An interactive caller counts itself in lib->fg_waiting while it waits for the lock; a background caller first waits until that
+ * count is 0, and the worker ends a scan batch slice early while it is not 0 (scan.c). Order within a class is the mutex's, as before. */
+static __thread int g_held; /* call_lock depth this thread holds: a nested background request never yields (it already owns the lock) */
+
+static int bg_request(uint32_t req) {
+    return req == SEL_LIB_REQ_SCAN_BATCH || req == SEL_LIB_REQ_REMOVE || req == SEL_LIB_REQ_ANNOTATE || req == SEL_LIB_REQ_MOVE;
+}
+
+static void pause_1ms(void) {
+    struct timespec ts = {0, 1000000L};
+    nanosleep(&ts, NULL);
+}
+
 static void call_enter(sel_library* lib) {
+    __atomic_fetch_add(&lib->fg_waiting, 1u, __ATOMIC_ACQ_REL);
     pthread_mutex_lock(&lib->call_lock);
+    __atomic_fetch_sub(&lib->fg_waiting, 1u, __ATOMIC_ACQ_REL);
+    g_held++;
+}
+
+static void call_enter_bg(sel_library* lib) {
+    while (g_held == 0 && __atomic_load_n(&lib->fg_waiting, __ATOMIC_ACQUIRE) != 0u) {
+        pause_1ms();
+    }
+    pthread_mutex_lock(&lib->call_lock);
+    g_held++;
 }
 
 static void call_leave(sel_library* lib) {
+    g_held--;
     pthread_mutex_unlock(&lib->call_lock);
 }
 #else
@@ -230,6 +257,7 @@ int sel_worker_start(sel_library* lib) {
     (void)*(volatile int*)&g_nowait;
     (void)*(volatile int*)&g_watch;
     (void)*(volatile int*)&g_allow;
+    (void)*(volatile int*)&g_held;
     if (!sel_spsc_init(&lib->requests, lib->host, QUEUE_SLOTS) || !sel_spsc_init(&lib->results, lib->host, QUEUE_SLOTS)) {
         return 0;
     }
@@ -264,7 +292,7 @@ void sel_worker_stop(sel_library* lib) {
     sel_spsc_free(&lib->results, lib->host);
 }
 
-int sel_library_request(sel_library* lib, uint32_t req, const void* payload, sel_message* reply) {
+static int request_once(sel_library* lib, uint32_t req, const void* payload, sel_message* reply) {
     sel_message m;
     uint32_t t0 = g_watch ? lib->host->clock_ms(lib->host) : 0u;
 
@@ -281,19 +309,23 @@ int sel_library_request(sel_library* lib, uint32_t req, const void* payload, sel
 #endif
     if (g_nowait) { /* I782: the call lock is held for a whole job and between a sync's requests; a draw never queues behind them */
         uint32_t tries = g_nowait == 2 ? SEL_NOWAIT_BRIEF_MS : 0u;
+        unsigned fg = bg_request(req) ? 0u : 1u;
 
         /* I285x: a fan-out starts one search thread per source and all read their cache at once; a bare trylock let one win and
          * skipped the rest, so most cached sections never showed. A brief poll lets them take turns (each read is microseconds). */
+        __atomic_fetch_add(&lib->fg_waiting, fg, __ATOMIC_ACQ_REL); /* 8c4f row 4b: a polling read is a waiting read too */
         while (pthread_mutex_trylock(&lib->call_lock) != 0) {
             if (tries-- == 0u) {
+                __atomic_fetch_sub(&lib->fg_waiting, fg, __ATOMIC_ACQ_REL);
                 SEL_COUNT_ADD(&g_deferred, 1u);
                 return 0;
             }
-            {
-                struct timespec pause_1ms = {0, 1000000L};
-                nanosleep(&pause_1ms, NULL);
-            }
+            pause_1ms();
         }
+        __atomic_fetch_sub(&lib->fg_waiting, fg, __ATOMIC_ACQ_REL);
+        g_held++;
+    } else if (bg_request(req)) {
+        call_enter_bg(lib);
     } else {
         call_enter(lib);
     }
@@ -382,7 +414,7 @@ void sel_worker_stop(sel_library* lib) {
     sel_spsc_free(&lib->results, lib->host);
 }
 
-int sel_library_request(sel_library* lib, uint32_t req, const void* payload, sel_message* reply) {
+static int request_once(sel_library* lib, uint32_t req, const void* payload, sel_message* reply) {
     sel_message m;
 
     memset(&m, 0, sizeof m);
@@ -402,6 +434,32 @@ int sel_library_request(sel_library* lib, uint32_t req, const void* payload, sel
 }
 
 #endif
+
+int sel_library_request(sel_library* lib, uint32_t req, const void* payload, sel_message* reply) {
+    sel_scan_batch rest;
+    int total = 0;
+
+    if (req != SEL_LIB_REQ_SCAN_BATCH || payload == NULL) {
+        return request_once(lib, req, payload, reply);
+    }
+    /* 8c4f row 4b: the worker commits a scan batch in slices while an interactive request waits (scan.c). Each reply says how many
+     * rows the slice wrote; the rest goes out as a new request, so call_lock is released between slices and the waiting read runs.
+     * The reply the caller sees is the whole batch: rows written in total, the last slice's result code. */
+    rest = *(const sel_scan_batch*)payload;
+    for (;;) {
+        int n;
+
+        if (!request_once(lib, req, &rest, reply)) return 0;
+        n = reply->args[0].v.i;
+        if (reply->args[1].v.i != 0) return 1; /* a failed slice rolled back itself; earlier slices stay committed */
+        total += n;
+        if (n <= 0 || (uint32_t)n >= rest.count) break;
+        rest.rows += n;
+        rest.count -= (uint32_t)n;
+    }
+    reply->args[0].v.i = total;
+    return 1;
+}
 
 int sel_library_call(sel_library* lib, uint32_t req, sel_message* reply) {
     return sel_library_request(lib, req, NULL, reply);
