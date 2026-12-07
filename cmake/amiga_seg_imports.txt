@@ -74,3 +74,4 @@ sel_jam_guest_find
 sel_engine_jam_follow
 sel_engine_jam_follow_state
 sel_engine_jam_link
+sel_engine_library_items_cancel

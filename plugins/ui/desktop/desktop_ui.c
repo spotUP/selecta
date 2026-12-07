@@ -16449,6 +16449,11 @@ static int side_lib_take(desk* d) {
     }
     d->side_inflight = 0u;
     d->side_takes++;
+    if (!fresh) { /* B39-REGRESSION-8C4F: before the failure count, so a cancelled superseded read is no failure */
+        d->side_stale = 1u;
+        free(was);
+        return 0;
+    }
     if (took < 0) {
         /* MAC-SIDEBAR-FLASH: a failed read (a busy library during a sync) is not an empty library; the rows on screen stay. A few
          * retries reach the full list after a transient failure; a lasting one stops there instead of a read every frame. */
@@ -16458,10 +16463,6 @@ static int side_lib_take(desk* d) {
         return 0;
     }
     d->side_fails = 0u;
-    if (!fresh) {
-        d->side_stale = 1u;
-        return 0;
-    }
     if (total > d->side_cap && d->side_cap < SIDE_LIB_CEIL) {
         /* MAC-SIDEBAR-ALBUMS-MISSING: the first read held only side_cap of `total` rows (a 64-row array showed 64 of 900 albums).
          * Grow to the total and read again; the rows already read stay on screen meanwhile. */
@@ -16556,6 +16557,11 @@ static void desk_side_follow(desk* d) {
     if (d->frames != d->side_flight_frames_seen) {
         d->side_flight_frames_seen = d->frames;
         d->side_flight_frames++;
+    }
+    /* B39-REGRESSION-8C4F: a read for a mask or filter nobody wants any more is ended now; on Johan's library the All read ran for minutes
+     * and every chip click waited behind it in the one items slot and the one library worker. */
+    if (d->side_post_mask != side_lib_want(d) || strcmp(d->side_post_text, d->lf_text) != 0) {
+        sel_engine_library_items_cancel(d->engine);
     }
     /* I948: a stale list redraws only once its reload can be posted (the read in flight was taken or dropped). Redrawing while the
      * read is still in flight changes nothing and spun one present turn per loop turn for as long as the read took. */

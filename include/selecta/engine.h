@@ -797,6 +797,8 @@ int sel_engine_library_items_post(sel_engine* e, uint32_t kind_mask, uint32_t ma
 /* I1551: the same read kept to the rows whose name holds `match` (ASCII case-insensitive, NULL or "" = every row; up to 63 bytes),
  * matched in the library query so a filter reaches rows past the first `max` of a big kind. */
 int sel_engine_library_items_post_match(sel_engine* e, uint32_t kind_mask, uint32_t max, const char* match);
+/* B39-REGRESSION-8C4F: ends the posted read early; it then answers as a failed read (take returns -1). Posting thread only. */
+void sel_engine_library_items_cancel(sel_engine* e);
 int sel_engine_library_items_busy(sel_engine* e);
 int sel_engine_library_items_ready(sel_engine* e); /* 1: the posted read has answered and the next take returns it */
 int sel_engine_library_items_take(sel_engine* e, uint32_t* kind_mask, sel_engine_library_item* out, uint32_t max, uint32_t* n,

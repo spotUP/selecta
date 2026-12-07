@@ -115,6 +115,7 @@ struct sel_library {
     void (*task_fn)(void* ctx); /* I336: the queued caller task (job.c) */
     void* task_ctx;
     volatile unsigned task_cancel; /* also the net cancel generation while the task runs (I832), so a cancel ends its network wait */
+    volatile unsigned items_cancel; /* B39-REGRESSION-8C4F: ends the running items read (progress handler); set by the engine, any thread */
     volatile unsigned write_gen;   /* I1077b: committed write transactions (commit hook, writer thread) */
     unsigned busy_waits;           /* I1162: busy-handler waits for another process's lock on the database file */
     volatile unsigned pin_gen;     /* I1077b: of those, commits made by pin batches */

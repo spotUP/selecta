@@ -356,6 +356,14 @@ void sel_db_majority_format_cached(sqlite3* db, uint32_t kind, const char* key, 
     }
 }
 
+void sel_library_items_cancel(sel_library* lib, int on) {
+    if (lib != NULL) __atomic_store_n(&lib->items_cancel, on ? 1u : 0u, __ATOMIC_RELEASE);
+}
+
+static int items_stop(void* arg) { /* sqlite3 progress handler: non-zero ends the statement with SQLITE_INTERRUPT */
+    return (int)__atomic_load_n(&((sel_library*)arg)->items_cancel, __ATOMIC_ACQUIRE);
+}
+
 int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, int64_t* id) {
     /* B39-REGRESSION-8C4F: the All mask with the person dedupe (cc7b6ac91) and every registered source in reg
        passed 4096 bytes, so build_sql failed and the sidebar read nothing; home shelves size theirs alike */
@@ -375,8 +383,19 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
 #if !defined(__amigaos__) && !defined(AMIGA)
     {   /* I787 test knob: a slow query for the dui test that proves the frame does not wait on it */
         const char* slow = getenv("SELECTA_LIB_ITEMS_SLOW_MS");
+        static int slow_calls; /* worker thread only */
+        const char* once = getenv("SELECTA_LIB_ITEMS_SLOW_ONCE"); /* B39-REGRESSION-8C4F: only the first read is slow */
 
-        if (slow != NULL && atoi(slow) > 0) usleep((useconds_t)atoi(slow) * 1000u);
+        if (slow != NULL && atoi(slow) > 0 && (once == NULL || slow_calls++ == 0)) {
+            int ms;
+            for (ms = atoi(slow); ms > 0; ms -= 10) { /* the cancel ends the sleep as it ends a long query */
+                if (items_stop(lib)) {
+                    sel_library_trace(lib->host, "library items read cancelled, mask", (int)op->mask);
+                    return SQLITE_INTERRUPT;
+                }
+                usleep(10000u);
+            }
+        }
     }
     {   /* MAC-SIDEBAR-FLASH test knob: the Nth items read fails as a busy library would (worker thread only, so a plain counter) */
         static int calls;
@@ -402,6 +421,9 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
         sel_library_trace(lib->host, "library items prepare failed, rc", rc);
         return rc;
     }
+    /* B39-REGRESSION-8C4F: the All and Artists reads scan, sort and run sel_person per row for minutes on Johan's live library; the one
+     * library worker (and the one engine items slot) held every later chip read behind it. A cancelled read stops within 1000 VM steps. */
+    sqlite3_progress_handler(lib->db, 1000, items_stop, lib);
     while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
         if (op->value != NULL && !name_holds(text(st, 2), op->value)) {
             continue; /* I1551: a filtered list skips the row before it counts toward the offset, the limit and the total; column 2 is the shown name, column 1 is the key (a playlist or album id) */
@@ -435,6 +457,7 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
         }
         total++;
     }
+    sqlite3_progress_handler(lib->db, 0, NULL, NULL);
     sqlite3_finalize(st);
     sel_library_cache_release(lib, "RELEASE items_fmt"); /* the stored formats are a cache: kept on a failed read too */
     sqlite3_exec(lib->db, "PRAGMA temp_store=DEFAULT", NULL, NULL, NULL);

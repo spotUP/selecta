@@ -838,6 +838,9 @@ int sel_library_items(sel_library* lib, uint32_t kind_mask, uint32_t offset, sel
  * offset and the limit, so a filter finds a row past the first `max` of a big kind (36k artists); *total counts the matches. */
 int sel_library_items_match(sel_library* lib, uint32_t kind_mask, uint32_t offset, sel_library_item* out, uint32_t max, uint32_t* total,
                             const char* match);
+/* B39-REGRESSION-8C4F: on = 1 ends the items read now running with SQLITE_INTERRUPT (any thread, lock-free); on = 0 clears it before the
+ * next read is posted. A superseded sidebar read (the chip moved on) held the one library worker for minutes on a big library. */
+void sel_library_items_cancel(sel_library* lib, int on);
 
 /* I678f: one list of the collection page of item (kind, key) (SEL_COLL_*): calls `fn(ctx, f)` with the five column texts per row, valid
  * only during the call. Returns the rows, -1 on a library error. */
