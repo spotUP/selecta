@@ -596,14 +596,18 @@ static int folder_art(sel_library* lib, const char* key, const char* mk, int id)
 }
 
 /* I1401d: a source that names its cover (DLNA upnp:albumArtURI) has the URL stored next to the song's art under kind "cover_url" when the song is
- * catalogued; dz_step fetches it like any other image (2 MB cap). Only http(s) is kept. shortcut: written again on every walk, one small row
- * write per item; add a compare when a library is large enough to notice. */
+ * catalogued; dz_step fetches it like any other image (2 MB cap). Only http(s) is kept. An unchanged URL is not written again: every write
+ * is a counted library commit, and search stores the cover of each hit, so rewriting it re-ran the shown search in a loop (B39-REGRESSION). */
 void sel_library_cover_url_put(sel_library* lib, const char* source, const char* path, const char* url) {
-    char key[1024];
+    char key[1024], had[SCRAPE_URL_MAX];
+    size_t len;
+    int n;
 
-    if (lib == NULL || url == NULL || (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0) || strlen(url) >= SCRAPE_URL_MAX) return;
+    if (lib == NULL || url == NULL || (strncmp(url, "http://", 7) != 0 && strncmp(url, "https://", 8) != 0) || (len = strlen(url)) >= SCRAPE_URL_MAX) return;
     if (snprintf(key, sizeof key, "%s:%s", source, path) >= (int)sizeof key) return;
-    dz_put(lib, sel_art_dz_id(key), "cover_url", url, strlen(url));
+    n = dz_has(lib, sel_art_dz_id(key), "cover_url", (uint8_t*)had, sizeof had);
+    if (n == (int)len && memcmp(had, url, len) == 0) return;
+    dz_put(lib, sel_art_dz_id(key), "cover_url", url, len);
 }
 
 /* 1 = the stored cover URL answered with an image, now the song's cover. */
