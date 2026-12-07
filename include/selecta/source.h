@@ -126,7 +126,8 @@ enum {
     SEL_SOURCE_CATALOGUE_SEARCH = 128u,
     SEL_SOURCE_SHOWS = 256u,       /* I1381, with STREAMS: the page lists the artist groups (podcast shows), not every song */
     SEL_SOURCE_SLOW_SEARCH = 512u, /* I285d: the search takes 11-15 s (yt-dlp); the All-sources fan-out gives it the long cap, other sources keep 12 s */
-    SEL_SOURCE_PIPE_SEEK = 1024u,  /* I285l, with STREAMS: play_url takes "<path>@<seconds>" and starts the pipe there, so a seek restarts the stream at the time */
+    SEL_SOURCE_PIPE_SEEK = 1024u,
+    SEL_SOURCE_SYNC_PRUNES = 2048u, /* RADIO-DBLCLICK-8C4F: a committed sync is the complete listing; rows missing from it are deleted (likes and playlist entries stay) */  /* I285l, with STREAMS: play_url takes "<path>@<seconds>" and starts the pipe there, so a seek restarts the stream at the time */
     SEL_SOURCE_SEEKABLE = 32u      /* with STREAMS: the play_url answers HTTP Range, so a seek re-requests from the byte (I725f) */
 };
 

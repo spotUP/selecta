@@ -13,6 +13,7 @@ I1029: the click on uuid eeee-5555 names http://icy.test/endless instead: a radi
 (ADTS AAC bytes under an audio/mpeg label, like the real "Retro Lofi Chiptune Radio"), sent at a radio's pace (16 KB/s)
 with icy-metaint and no Content-Length until the client hangs up; it logs "endless=1" and "endless_bytes=<n>" at the end."""
 import json
+import os
 import socket
 import sys
 import threading
@@ -79,6 +80,8 @@ def serve(c):
             "mp3": [("aaaa-1111", "Alpha-Radio", "MP3"), ("bbbb-2222", "Beta-FM", "MP3"), ("dddd-4444", "Delta-AAC", "AAC")],
             "ogg": [("cccc-3333", "Gamma-Ogg", "OGG")],
         }
+        if os.path.exists(port_file + ".rb_extra"):  # RADIO-DBLCLICK-8C4F: a station listed only while this file exists
+            rows["mp3"].append(("zzzz-9999", "Zeta-FM", "MP3"))
         if target.startswith("/json/stations/search"):
             codec = target.split("codec=")[1].split("&")[0]
             with open(port_file + ".requests", "a") as rq:

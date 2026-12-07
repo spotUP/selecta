@@ -146,7 +146,7 @@ int sel_library_busy(sel_library* lib) {
 static __thread int g_held; /* call_lock depth this thread holds: a nested background request never yields (it already owns the lock) */
 
 static int bg_request(uint32_t req) {
-    return req == SEL_LIB_REQ_SCAN_BATCH || req == SEL_LIB_REQ_REMOVE || req == SEL_LIB_REQ_ANNOTATE || req == SEL_LIB_REQ_MOVE;
+    return req == SEL_LIB_REQ_SCAN_BATCH || req == SEL_LIB_REQ_REMOVE || req == SEL_LIB_REQ_PRUNE || req == SEL_LIB_REQ_ANNOTATE || req == SEL_LIB_REQ_MOVE;
 }
 
 static void pause_1ms(void) {
