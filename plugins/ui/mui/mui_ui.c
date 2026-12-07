@@ -6042,6 +6042,9 @@ static void mui_sidebar_refresh(mui_state* s) {
 static void mui_lib_press(mui_state* s, int dir, int chip) {
     char label[32];
     uint32_t n = 0u;
+    uint32_t was = s->lib_filter;
+    const char* page_name = NULL;
+    const char* page_key;
     if (chip >= 0) {
         uint32_t want = (uint32_t)chip + 1u == s->lib_filter ? 0u : (uint32_t)chip + 1u;
         s->lib_filter = mui_libfilter_set(want, s->engine, s->side_items, MUI_SIDEBAR_ROWS, &n, label, sizeof label);
@@ -6050,6 +6053,11 @@ static void mui_lib_press(mui_state* s, int dir, int chip) {
     }
     s->side_item_n = n;
     mui_sidebar_refresh(s);
+    page_key = sel_uim_lfilter_page(s->lib_filter, &page_name);
+    if (page_key != NULL && s->lib_filter != was) { /* RADIO-CHIP-STATIONS-8C4F: Radio opens its station list, the desktop side_chip_click rule */
+        mui_pane_show(s, SEL_UIM_PG_HOME);
+        mui_route_click(&s->route, SEL_ROUTE_SIDEBAR_ROW, (uint32_t)SEL_LIB_ITEM_SOURCE, 0u, page_key, page_name, "", mui_route_send, s);
+    }
 }
 
 static void mui_control_fire(mui_state* s, LONG id) {

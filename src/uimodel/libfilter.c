@@ -21,6 +21,12 @@ const char* sel_uim_lfilter_label(uint32_t filter) { return filter < SEL_UIM_LFI
 
 uint32_t sel_uim_lfilter_mask(uint32_t filter) { return filter < SEL_UIM_LFILTERS ? k_lfilter_mask[filter] : SEL_LIB_ITEM_ALL; }
 
+const char* sel_uim_lfilter_page(uint32_t filter, const char** name) {
+    int radio = filter < SEL_UIM_LFILTERS && k_lfilter_mask[filter] == SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_RADIO);
+    if (name != NULL) *name = radio ? "Radio Browser" : NULL;
+    return radio ? "radiobrowser" : NULL; /* keep in step with PART_RADIO in src/library/db/items.c */
+}
+
 uint32_t sel_uim_lfilter_step(uint32_t filter, int dir) {
     if (filter >= SEL_UIM_LFILTERS) {
         filter = SEL_UIM_LFILTERS - 1u;

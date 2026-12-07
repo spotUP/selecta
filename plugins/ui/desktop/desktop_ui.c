@@ -16228,6 +16228,9 @@ static int32_t side_chip_at(desk* d, int32_t x, int32_t y) {
 
 /* A click on a chip: the chip in force again clears the filter, another one takes over. A chevron steps the filter one back or on, from All to the last chip, stopping at both ends (I669). */
 static void side_chip_click(desk* d, int32_t c) {
+    uint32_t was = d->side_chip;
+    const char* page_name = NULL;
+    const char* page_key;
     if (c == SIDE_CHIPS) {
         d->side_chip = sel_uim_lfilter_step(d->side_chip, -1);
         d->side_chip_scrolls++;
@@ -16250,6 +16253,10 @@ static void side_chip_click(desk* d, int32_t c) {
     d->side_click_wait = 1u;
     d->repaint = 1;
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+    page_key = sel_uim_lfilter_page(d->side_chip, &page_name);
+    if (page_key != NULL && d->side_chip != was) { /* RADIO-CHIP-STATIONS-8C4F: Radio opens its station list in the main region, the row click's route */
+        desk_item_open(d, SEL_ROUTE_SIDEBAR_ROW, SEL_LIB_ITEM_SOURCE, 0u, page_key, page_name, "");
+    }
 }
 
 /* I611: the tools row under the chips: magnifier and filter field on the left, the sort label on the right. */
