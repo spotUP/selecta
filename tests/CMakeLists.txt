@@ -4713,6 +4713,19 @@ set_tests_properties(library-items-small-heap PROPERTIES LABELS m3 TIMEOUT 300 P
   set_tests_properties(radio-browser PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
     TIMEOUT 90 PASS_REGULAR_EXPRESSION "radio_browser_ok")
 
+  # RADIO-DBLCLICK-8C4F: a complete sync prunes stations the directory dropped, a failed one prunes nothing; likes and
+  # playlist entries of a pruned station stay, listed Offline, and link back when it returns.
+  add_executable(collection_dump library/collection_dump.c)
+  target_include_directories(collection_dump PRIVATE ${PROJECT_SOURCE_DIR}/src/library/db)
+  target_link_libraries(collection_dump PRIVATE selecta_library selecta_core)
+  add_test(NAME radio-prune
+    COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}" "-DSQLITE3=$<TARGET_FILE:sel_sqlite3_shell>"
+            "-DDUMP=$<TARGET_FILE:collection_dump>"
+            "-DMP3=${PROJECT_SOURCE_DIR}/tests/m3/stream/sine.mp3" "-DICY=${SEL_NET_DIR}/icy_server.py"
+            -P "${SEL_NET_DIR}/radio_prune.cmake")
+  set_tests_properties(radio-prune PROPERTIES LABELS m3 FIXTURES_REQUIRED net-fixture RESOURCE_LOCK net-fixture
+    TIMEOUT 90 PASS_REGULAR_EXPRESSION "radio_prune_ok")
+
   # I1029: a station whose endless stream no replayer can stream fails the open at once instead of being drained.
   add_test(NAME radio-endless
     COMMAND "${CMAKE_COMMAND}" "-DCLI=${SEL_CLI}" "-DWORK=${SEL_NET_WORK}"

@@ -410,7 +410,7 @@ static int parse(const char* path, char* scratch, size_t n, sel_tag* out) {
 static const sel_source g_radiobrowser = {
     "radiobrowser", "Radio Browser", "https://www.radio-browser.info/",
     "Internet radio stations from the community directory radio-browser.info: search by name, tag or country.",
-    g_tags, parse, NULL, url_of, NULL, NULL, NULL, rb_sync, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_STREAMS,
+    g_tags, parse, NULL, url_of, NULL, NULL, NULL, rb_sync, SEL_SOURCE_REMOTE | SEL_SOURCE_SYNCS | SEL_SOURCE_STREAMS | SEL_SOURCE_SYNC_PRUNES,
     DEFAULT_BASE "/", rb_play_url,
     rb_search,
     NULL, /* search_ready (I1037) */

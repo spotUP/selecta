@@ -16,6 +16,7 @@
 #include <selecta/engine.h>
 #include <selecta/net.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -29,6 +30,9 @@ typedef struct sel_cat_batch {
     uint32_t used;
     uint32_t batches;
     int failed;
+    int prunes;      /* RADIO-DBLCLICK-8C4F: the source has SEL_SOURCE_SYNC_PRUNES; `seen` collects every listed path */
+    char** seen;
+    uint32_t seen_n, seen_cap;
     char arena[BATCH_ARENA];
 } sel_cat_batch;
 
@@ -172,6 +176,7 @@ static int cat_begin(const sel_host* host, const char* source_id) {
     }
     memset(c->batch, 0, sizeof *c->batch);
     strcpy(c->batch->source, source_id);
+    c->batch->prunes = sel_source_find(source_id) != NULL && (sel_source_find(source_id)->flags & SEL_SOURCE_SYNC_PRUNES) != 0;
     return 1;
 }
 
@@ -235,12 +240,39 @@ static int fill_row(sel_cat_batch* b, sel_scan_row* r, const sel_catalogue_song*
            (group == NULL || group[0] == '\0' || r->publisher) && (s->genre == NULL || s->genre[0] == '\0' || r->genre);
 }
 
+/* RADIO-DBLCLICK-8C4F: remember one listed path (recorded before the row is written, so a row that fails to store is never pruned). */
+static int seen_add(sel_cat_batch* b, const char* path) {
+    size_t len = strlen(path) + 1u;
+    char* p;
+
+    if (b->seen_n == b->seen_cap) {
+        uint32_t cap = b->seen_cap ? b->seen_cap * 2u : 256u;
+        char** grown = (char**)realloc(b->seen, cap * sizeof *grown);
+
+        if (grown == NULL) {
+            return 0;
+        }
+        b->seen = grown;
+        b->seen_cap = cap;
+    }
+    if ((p = (char*)malloc(len)) == NULL) {
+        return 0;
+    }
+    memcpy(p, path, len);
+    b->seen[b->seen_n++] = p;
+    return 1;
+}
+
 static int cat_song(const sel_host* host, const sel_catalogue_song* s) {
     sel_sync_ctx* c = ctx_of(host);
     sel_cat_batch* b = c->batch;
     size_t need;
 
     if (b == NULL || s == NULL) {
+        return 0;
+    }
+    if (b->prunes && s->path != NULL && !seen_add(b, s->path)) {
+        b->failed = 1; /* an incomplete seen list must never prune */
         return 0;
     }
     need = 6u;
@@ -317,6 +349,12 @@ static void cat_end(const sel_host* host) {
     sel_sync_ctx* c = ctx_of(host);
 
     if (c->batch != NULL) {
+        uint32_t i;
+
+        for (i = 0; i < c->batch->seen_n; i++) {
+            free(c->batch->seen[i]);
+        }
+        free(c->batch->seen);
         host->mem_free(host, c->batch);
         c->batch = NULL;
     }
@@ -330,6 +368,15 @@ static int cat_commit(const sel_host* host) {
         return 0;
     }
     ok = cat_flush(c) && !c->batch->failed;
+    if (ok && c->batch->prunes && c->batch->seen_n != 0u) {
+        /* RADIO-DBLCLICK-8C4F: only a complete, committed listing prunes; abort and every failure above skip this */
+        sel_remove_batch keep;
+
+        keep.source = c->batch->source;
+        keep.paths = (const char* const*)c->batch->seen;
+        keep.count = c->batch->seen_n;
+        ok = sel_sync_request(&c->scfg, SEL_LIB_REQ_PRUNE, &keep);
+    }
     cat_end(host);
     return ok;
 }

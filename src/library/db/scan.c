@@ -7,6 +7,7 @@
 #include "selecta/platform.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char SQL_FILE[] =
@@ -409,6 +410,78 @@ void sel_library_remove(sel_library* lib, const sel_remove_batch* b, sel_message
     reply->args[0].v.i = removed;
     reply->args[1].type = SEL_ARG_INT;
     reply->args[1].v.i = rc;
+}
+
+/* SEL_LIB_REQ_PRUNE (RADIO-DBLCLICK-8C4F): `keep` is a source's complete new listing; every files/songs row of that source
+ * missing from it is deleted through sel_library_remove. Likes, ratings and playlist entries are keyed by text and stay, so
+ * a station that comes back under the same path links up again. An empty listing prunes nothing (an upstream outage). */
+void sel_library_prune(sel_library* lib, const sel_remove_batch* keep, sel_message* reply) {
+    sqlite3_stmt* st = NULL;
+    sel_remove_batch gone;
+    char** paths = NULL;
+    uint32_t n = 0, cap = 0, i;
+    int rc = SQLITE_OK;
+
+    memset(reply, 0, sizeof *reply);
+    if (keep->count != 0u) {
+        rc = sqlite3_exec(lib->db, "CREATE TEMP TABLE IF NOT EXISTS prune_keep(path TEXT PRIMARY KEY);DELETE FROM prune_keep", NULL, NULL, NULL);
+        if (rc == SQLITE_OK) {
+            rc = sqlite3_prepare_v2(lib->db, "INSERT OR IGNORE INTO prune_keep(path) VALUES(?1)", -1, &st, NULL);
+        }
+        for (i = 0; rc == SQLITE_OK && i < keep->count; i++) {
+            sqlite3_reset(st);
+            sqlite3_bind_text(st, 1, keep->paths[i], -1, SQLITE_STATIC);
+            rc = sqlite3_step(st) == SQLITE_DONE ? SQLITE_OK : SQLITE_ERROR;
+        }
+        sqlite3_finalize(st);
+        st = NULL;
+        if (rc == SQLITE_OK) {
+            rc = sqlite3_prepare_v2(lib->db, "SELECT path FROM files WHERE source=?1 AND path NOT IN (SELECT path FROM prune_keep)", -1, &st, NULL);
+        }
+        if (rc == SQLITE_OK) {
+            sqlite3_bind_text(st, 1, keep->source, -1, SQLITE_STATIC);
+            while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+                const char* s = (const char*)sqlite3_column_text(st, 0);
+                size_t len = s != NULL ? strlen(s) + 1u : 1u;
+                char* p = (char*)malloc(len);
+
+                if (n == cap) {
+                    char** grown = (char**)realloc(paths, (cap ? cap * 2u : 64u) * sizeof *paths);
+                    if (grown != NULL) {
+                        paths = grown;
+                        cap = cap ? cap * 2u : 64u;
+                    }
+                }
+                if (p == NULL || n == cap) {
+                    free(p);
+                    rc = SQLITE_NOMEM;
+                    break;
+                }
+                memcpy(p, s != NULL ? s : "", len);
+                paths[n++] = p;
+            }
+            rc = rc == SQLITE_DONE ? SQLITE_OK : rc;
+        }
+        sqlite3_finalize(st);
+        sqlite3_exec(lib->db, "DELETE FROM prune_keep", NULL, NULL, NULL);
+    }
+    if (rc == SQLITE_OK && n != 0u) {
+        gone.source = keep->source;
+        gone.paths = (const char* const*)paths;
+        gone.count = n;
+        sel_library_remove(lib, &gone, reply);
+    } else {
+        reply->kind = SEL_MSG_EVT;
+        reply->argc = 2;
+        reply->args[0].type = SEL_ARG_INT;
+        reply->args[1].type = SEL_ARG_INT;
+        reply->args[1].v.i = rc;
+    }
+    reply->id = SEL_LIB_REQ_PRUNE;
+    for (i = 0; i < n; i++) {
+        free(paths[i]);
+    }
+    free(paths);
 }
 
 /* Tables whose `key` column names a song; a move re-keys them all with the songs row. */

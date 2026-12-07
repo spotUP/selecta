@@ -643,6 +643,13 @@ int sel_library_items_match(sel_library* lib, uint32_t kind_mask, uint32_t offse
 #define ALBUM_COLS \
     "SELECT CAST(a.id AS TEXT),a.name,IFNULL(a.artist,''),IFNULL(a.year,0)," \
     "(SELECT COUNT(*) FROM songs s WHERE s.album IS a.name AND NULLIF(s.artist,'') IS a.artist) FROM albums a"
+/* RADIO-DBLCLICK-8C4F: name..genre of a key `k` LEFT JOINed to songs `s`. A missing row of an online key (a station a sync pruned)
+ * is named from the key's last path part and its artist reads Offline; a bare local playlist path keeps the old empty columns. */
+#define KEY_TAIL(k) "replace(" k ",rtrim(" k ",replace(" k ",'/','')),'')"
+#define OFFLINE_COLS(k)                                                                                                     \
+    "IFNULL(s.name,CASE WHEN " k " LIKE '%:%' AND " k " NOT LIKE 'local:%' THEN " KEY_TAIL(k) " ELSE '' END),"           \
+    "IFNULL(s.artist,CASE WHEN " k " LIKE '%:%' AND " k " NOT LIKE 'local:%' THEN 'Offline' ELSE '' END),IFNULL(s.album,''),"  \
+    "(SELECT COUNT(*) FROM history h WHERE h.key IN (" k ",'local:'||" k ") AND h.skipped=0),IFNULL(s.added,0),IFNULL(s.duration_ms,0),IFNULL(s.genre,'')"
 #define BY_PLAYS " ORDER BY 5 DESC, 2 COLLATE NOCASE, s.id"
 #define NEWEST " ORDER BY IFNULL(a.year,0) DESC, a.name COLLATE NOCASE, a.id"
 
@@ -658,7 +665,13 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
                              " (SELECT 1 FROM song_composers c WHERE c.song_key=s.key)"
                              " ELSE s.key IN (SELECT song_key FROM song_composers WHERE canon=?1) END" BY_PLAYS;
         }
-        if (kind == SEL_LIB_ITEM_LIKED) return SONG_COLS " WHERE s.key IN (SELECT key FROM ratings WHERE rating>=4) ORDER BY (SELECT l.rating FROM ratings l WHERE l.key=s.key) DESC, s.id"; /* I1193: seek songs by rated key, no songs scan; I1432: Top Rated, 5 stars first */
+        if (kind == SEL_LIB_ITEM_LIKED) {
+            /* I1193: seek songs by rated key, no songs scan; I1432: Top Rated, 5 stars first. RADIO-DBLCLICK-8C4F: a rated online song
+             * whose row a sync pruned stays, named from its key and marked Offline; a later sync that lists it again links it back. */
+            return "SELECT r.key," OFFLINE_COLS("r.key") " FROM ratings r LEFT JOIN (SELECT * FROM songs WHERE ?9 OR dup_of IS NULL) s ON s.key=r.key"
+                   " WHERE r.rating>=4 AND (s.key IS NOT NULL OR (r.key NOT LIKE 'local:%' AND NOT EXISTS (SELECT 1 FROM songs x WHERE x.key=r.key)))"
+                   " ORDER BY r.rating DESC, s.id IS NULL, s.id";
+        }
         if (kind == SEL_LIB_ITEM_RECENT) { /* I678g: newest play first; the number column is the time of the last play, not a play count */
             return "SELECT s.key,IFNULL(s.name,''),IFNULL(s.artist,''),IFNULL(s.album,''),h.t FROM songs s"
                    " JOIN (SELECT key, MAX(played_at) AS t FROM history GROUP BY key) h ON h.key=s.key ORDER BY h.t DESC, s.id";
@@ -673,9 +686,8 @@ static const char* collection_sql(uint32_t kind, uint32_t shelf) {
         if (kind == SEL_LIB_ITEM_PLAYLIST) { /* I994d3a: the entries in position order, the same columns as every song page */
             /* I994d5: an entry may hold the bare local path (PLAYLIST_ADD_SONG path); the song row is keyed local:<path> (sel_song_key_of), as song_briefs resolves it */
             /* I994d4: LEFT JOIN: an entry whose song is not (yet) a library row stays on the page, as the old key read showed it */
-            return "SELECT pe.key,IFNULL(s.name,''),IFNULL(s.artist,''),IFNULL(s.album,''),"
-                   "(SELECT COUNT(*) FROM history h WHERE h.key IN (pe.key,'local:'||pe.key) AND h.skipped=0),IFNULL(s.added,0),IFNULL(s.duration_ms,0),IFNULL(s.genre,'')"
-                   " FROM playlist_entries pe LEFT JOIN songs s ON s.key IN (pe.key,'local:'||pe.key) WHERE pe.playlist_id=CAST(?1 AS INTEGER) ORDER BY pe.pos";
+            /* RADIO-DBLCLICK-8C4F: an online entry whose song a sync pruned shows its key's name and Offline (OFFLINE_COLS) */
+            return "SELECT pe.key," OFFLINE_COLS("pe.key") " FROM playlist_entries pe LEFT JOIN songs s ON s.key IN (pe.key,'local:'||pe.key) WHERE pe.playlist_id=CAST(?1 AS INTEGER) ORDER BY pe.pos";
         }
         return NULL;
     case SEL_COLL_ALBUMS: return kind == SEL_LIB_ITEM_ARTIST ? ALBUM_COLS " WHERE " PERSON_OWN_ALBUM NEWEST : NULL;

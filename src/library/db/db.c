@@ -550,6 +550,8 @@ static void handle_request(sel_library* lib, const sel_message* req, sel_message
         lib->in_pin = 0u;
     } else if (req->id == SEL_LIB_REQ_REMOVE && req->argc == 1) {
         sel_library_remove(lib, (const sel_remove_batch*)req->args[0].v.s, reply);
+    } else if (req->id == SEL_LIB_REQ_PRUNE && req->argc == 1) {
+        sel_library_prune(lib, (const sel_remove_batch*)req->args[0].v.s, reply);
     } else if (req->id == SEL_LIB_REQ_MOVE && req->argc == 1) {
         sel_library_move(lib, (const sel_move*)req->args[0].v.s, reply);
     } else if (req->id == SEL_LIB_REQ_MERGE_ORIGIN) {

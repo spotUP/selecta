@@ -37,7 +37,8 @@ enum {
     SEL_LIB_REQ_SRCSTATE = 14,  /* payload: sel_srcstate_op*; a source's sync state blob (I894a6) */
     SEL_LIB_REQ_SEARCH_SOURCES = 15, /* I1231: one FTS query over several sources' rows, grouped by source (sel_lib_job) */
     SEL_LIB_REQ_SEARCH_CACHE = 16,   /* payload: sel_searchcache_op*; the live search result cache (I1231b) */
-    SEL_LIB_REQ_MERGE_ORIGIN = 17    /* payload: sel_merge_origin_out* or NULL; merges each online row into its saved file row (sticker origin), file wins (I285n2b) */
+    SEL_LIB_REQ_MERGE_ORIGIN = 17,   /* payload: sel_merge_origin_out* or NULL; merges each online row into its saved file row (sticker origin), file wins (I285n2b) */
+    SEL_LIB_REQ_PRUNE = 18           /* RADIO-DBLCLICK-8C4F: payload const sel_remove_batch* holding the COMPLETE listing; deletes every other row of the source */
 };
 
 /* One genre_cache operation (SEL_LIB_REQ_GENRE). The reply is INT [0] 1 = done and found/stored, 0 = not found
