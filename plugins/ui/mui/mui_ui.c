@@ -5737,6 +5737,7 @@ static uint32_t mui_pl_target_folder(const sel_view_state* view) {
     return sel_uim_pl_target_folder(view->rows, view->row_n, (int32_t)(view->cursor - view->window_start));
 }
 
+static void mui_sidebar_refresh(mui_state* s);
 static void mui_p4_fire(mui_state* s, uint32_t which) {
     char line[200], lines[3][160];
     const sel_view_state* view;
@@ -5889,8 +5890,12 @@ static void mui_p4_fire(mui_state* s, uint32_t which) {
             break;
         }
         mui_str_utf8(s->str_name, text, sizeof text);
+        if (text[0] == '\0') { /* PLAYLIST-NEW-NAME-8C4F: an empty name creates nothing (the desktop dialog disables Create) */
+            break;
+        }
         if (mui_viewbtn_fire(1, text, mui_pl_target_folder(view), mui_p8_send, s)) {
             mui_p4_note(s, which, "New Playlist");
+            mui_sidebar_refresh(s); /* the new row appears in the sidebar list */
         }
         break;
     case P4_PFOLDER:
@@ -6383,8 +6388,7 @@ static void mui_control_fire(mui_state* s, LONG id) {
             /* I1335: show the playlists page first (as the desktop side_create_playlist goes to the collection page) so the click has a visible
              * effect, then PLAYLIST_CREATE as the Playlists page New button, then refresh the sidebar list so the new row appears. */
             mui_engine_line(s, mui_door_line(3));
-            mui_viewbtn_fire(1, "", 0, mui_p8_send, s); /* S4, S9 */
-            mui_sidebar_refresh(s);
+            mui_p4_fire(s, P4_PNEW); /* PLAYLIST-NEW-NAME-8C4F: asks the name first, as the desktop New Playlist dialog */
         } else if (k >= MUI_SIDE_CHIP) {
             mui_lib_press(s, 0, (int)(k - MUI_SIDE_CHIP)); /* I669: a click on a fitting chip toggles the filter */
         } else if (k == MUI_SIDE_EXPAND) {

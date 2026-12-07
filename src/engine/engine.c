@@ -8918,8 +8918,8 @@ static void cmd_STREAM_ADD(sel_engine* e, const sel_message* m) {
 
 /* PLAYLIST_ADD_SONG id path (I241): appends one song to a saved playlist. */
 static void wq_playlist_add_song_run(sel_library* lib, sel_wq_op* op) {
-    if (op->u1 == 0u) { /* playlist 0: a new, empty playlist "New Playlist" gets the song (the song menu's New Playlist item) */
-        op->rc = sel_library_playlist_add(lib, "New Playlist", 0u, "", &op->u1);
+    if (op->u1 == 0u) { /* playlist 0: a new, empty playlist named s[1] (the name dialog's text, else "New Playlist") gets the song */
+        op->rc = sel_library_playlist_add(lib, op->s[1], 0u, "", &op->u1);
         if (op->rc != SEL_FOLDER_OK) return;
     }
     op->rc = sel_library_playlist_add_song(lib, op->u1, op->s[0]);
@@ -8938,7 +8938,8 @@ static void cmd_PLAYLIST_ADD_SONG(sel_engine* e, const sel_message* m) {
     sel_wq_op* op;
     if (!folder_ready(e, "PLAYLIST_ADD_SONG")) return;
     if (expand_hit(e, m->args[1].v.s, 0)) return; /* I285k step 2: a playlist hit becomes its own playlist */
-    op = wq_new(e, wq_playlist_add_song_run, wq_playlist_add_song_done, m->args[1].v.s, NULL, NULL);
+    op = wq_new(e, wq_playlist_add_song_run, wq_playlist_add_song_done, m->args[1].v.s,
+                m->argc > 2 && m->args[2].v.s[0] != '\0' ? m->args[2].v.s : "New Playlist", NULL); /* PLAYLIST-NEW-NAME-8C4F: optional name */
     if (op == NULL) {
         sel_engine_report_error(e, "library_busy", "PLAYLIST_ADD_SONG");
         return;
@@ -13628,7 +13629,8 @@ static void cmd_SONGS_PLAYLIST_ADD(sel_engine* e, const sel_message* m) {
     sel_wq_op* op;
     if (!folder_ready(e, "SONGS_PLAYLIST_ADD")) return;
     if (!songs_open(e, "SONGS_PLAYLIST_ADD", m->args[1].v.s, m->args[2].v.u, m->args[3].v.s, &s)) return;
-    op = wq_new(e, wq_songs_playlist_add_run, wq_songs_playlist_add_done, "New Playlist", NULL, NULL);
+    op = wq_new(e, wq_songs_playlist_add_run, wq_songs_playlist_add_done,
+                m->argc > 4 && m->args[4].v.s[0] != '\0' ? m->args[4].v.s : "New Playlist", NULL, NULL); /* PLAYLIST-NEW-NAME-8C4F: optional name */
     if (op != NULL && s.pn > 0u && !songs_wq_paths(e, op, s.plist, s.pn)) {
         wq_songs_discard(e, op);
         op = NULL;

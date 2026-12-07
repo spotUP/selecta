@@ -1694,13 +1694,23 @@ static void tui_menu_sources(tui* u) {
 
 /* A prompt answered: the name for Rename, New Folder, New Playlist. */
 static void tui_menu_name(tui* u, const char* name) {
-    char line[256];
+    char line[640];
     u->mn_answers++;
     if (u->mn_pending == (uint32_t)MN_LINK) { /* I285n2i: the typed URL links the song; no folder refresh */
         if (sel_uim_link_line(0u, u->mn_key, name, line, sizeof line) > 0u) {
             tui_menu_send(u, line);
         } else {
             snprintf(u->cmd.status, sizeof u->cmd.status, "Not an online link");
+        }
+        return;
+    }
+    if (name[0] == '\0' && u->mn_pending != (uint32_t)MN_RENAME) { /* PLAYLIST-NEW-NAME-8C4F: an empty name creates nothing */
+        return;
+    }
+    if (u->mn_pending == (uint32_t)MN_PLPICK) { /* Add to Playlist > New Playlist: the add verb names the list it makes */
+        if (strchr(name, '"') == NULL) {
+            snprintf(line, sizeof line, "PLAYLIST_ADD_SONG 0 \"%s\" \"%s\"", u->mn_key, name);
+            tui_menu_send(u, line);
         }
         return;
     }
@@ -1852,6 +1862,12 @@ static void tui_menu_pick(tui* u) {
     uint32_t act = u->mn_act[u->mn_cur];
     char line[320];
     u->mn_picks++;
+    if (act == (uint32_t)MN_PLPICK && u->mn_pl[u->mn_cur] == 0u) { /* PLAYLIST-NEW-NAME-8C4F: New Playlist asks the name first */
+        u->mn_pending = act;
+        txt_cmdline_open(&u->cmd);
+        u->cmd_mode = 3;
+        return;
+    }
     if (act == (uint32_t)MN_PLPICK) {
         snprintf(line, sizeof line, "PLAYLIST_ADD_SONG %u \"%s\"", (unsigned)u->mn_pl[u->mn_cur], u->mn_key);
         tui_menu_send(u, line);

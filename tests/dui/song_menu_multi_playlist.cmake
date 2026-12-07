@@ -55,6 +55,8 @@ endforeach()
 math(EXPR ix "${rx1} + 10")
 math(EXPR add_y "${ry1} + 3 * 24 + 12")
 math(EXPR np_y "${ry1} + 12")
+# PLAYLIST-NEW-NAME-8C4F: New Playlist... opens the name dialog; the script types "New Playlist" and Enter to create it.
+set(np_name "key N\nkey e\nkey w\nkey space\nkey P\nkey l\nkey a\nkey y\nkey l\nkey i\nkey s\nkey t\nkey enter\nwait 2\n")
 math(EXPR first_y "${ry1} + 24 + 12")
 set(select3 "wait 2\nclick ${rx0} ${ry0}\nclick ${rx2} ${ry2} 1 shift\nmove ${rx1} ${ry1}\nrclick ${rx1} ${ry1}\nwait 1\nclick ${ix} ${add_y}\nwait 1\n")
 
@@ -147,7 +149,7 @@ expect_eq("H playlist content after the keyboard path" "${resH}" "3:a.mod;b.mod;
 
 # B: no saved playlist: New Playlist... creates one holding the selection.
 set(dbB "${WORK}/b.db")
-mp_run(B "${dbB}" queue "${select3}click ${ix} ${np_y}\nwait 2\n" ${q_execs})
+mp_run(B "${dbB}" queue "${select3}click ${ix} ${np_y}\nwait 2\n${np_name}" ${q_execs})
 if(NOT "${B}" MATCHES "song_menu_multi n=3 adds=1 list=queue ")
   message(FATAL_ERROR "B: SONGS_PLAYLIST_ADD for the selection was not sent:\n${B}")
 endif()
@@ -159,7 +161,7 @@ expect_eq("B new playlist content" "${resB}" "3:a.mod;b.mod;c.mod")
 
 # C: single song, no selection: New Playlist... makes a playlist of that one song.
 set(dbC "${WORK}/c.db")
-set(single "wait 2\nmove ${rx1} ${ry1}\nrclick ${rx1} ${ry1}\nwait 1\nclick ${ix} ${add_y}\nwait 1\nclick ${ix} ${np_y}\nwait 2\n")
+set(single "wait 2\nmove ${rx1} ${ry1}\nrclick ${rx1} ${ry1}\nwait 1\nclick ${ix} ${add_y}\nwait 1\nclick ${ix} ${np_y}\nwait 2\n${np_name}")
 mp_run(C "${dbC}" queue "${single}" ${q_execs})
 if(NOT "${C}" MATCHES "Added to New Playlist")
   message(FATAL_ERROR "C: no toast 'Added to New Playlist' in:\n${C}")
@@ -242,7 +244,7 @@ function(page_case tag kind name)
   math(EXPR mnew "${py1} + 12")
   fresh_db(act_db act_${tag})
   file(WRITE "${WORK}/${tag}_act.txt"
-    "click ${sxy}\nwait 100\nclick ${px0} ${py0}\nclick ${px2} ${py2} 1 shift\nmove ${px1} ${py1}\nrclick ${px1} ${py1}\nwait 1\nclick ${mx} ${madd}\nwait 1\nclick ${mx} ${mnew}\nwait 2\n")
+    "click ${sxy}\nwait 100\nclick ${px0} ${py0}\nclick ${px2} ${py2} 1 shift\nmove ${px1} ${py1}\nrclick ${px1} ${py1}\nwait 1\nclick ${mx} ${madd}\nwait 1\nclick ${mx} ${mnew}\nwait 2\n${np_name}")
   dui_run(act ${common} --db "${act_db}" --input "${WORK}/${tag}_act.txt")
   if(NOT "${act}" MATCHES "song_menu_multi n=([0-9]+) adds=([0-9]+) list=([a-z:0-9]+) version=([0-9]+) ranges=([^ \n]+)")
     message(FATAL_ERROR "${tag}: no song_menu_multi line in:\n${act}")

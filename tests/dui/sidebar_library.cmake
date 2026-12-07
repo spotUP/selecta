@@ -131,7 +131,7 @@ if(NOT "${e1}" MATCHES "sideempty draws=([0-9]+) clicks=0 btn ([0-9]+) ([0-9]+) 
 endif()
 math(EXPR bx "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
 math(EXPR by "${CMAKE_MATCH_3} + ${CMAKE_MATCH_5} / 2")
-file(WRITE "${WORK}/create.txt" "click ${ecx} ${ecy}\nwait 100\nclick ${bx} ${by}\nwait 100\n")
+file(WRITE "${WORK}/create.txt" "click ${ecx} ${ecy}\nwait 100\nclick ${bx} ${by}\nwait 100\nkey R\nkey o\nkey a\nkey d\nkey enter\nwait 100\n")
 dui_run(e2 ${empty} --canvas 1280x800 --input "${WORK}/create.txt")
 sl_parse(e2 "${e2}")
 if(NOT "${e2}" MATCHES "sideempty draws=[0-9]+ clicks=1 ")
@@ -140,24 +140,14 @@ endif()
 expect_eq("items after create" "${e2_items}" "1")
 expect_eq("rows after create" "${e2_rows}" "1")
 
-# 6. I646: Create playlist creates AND opens, like Spotify: the Playlists page shows the new playlist (plpage with its id) and
-# the name field has the keyboard (edit=1), so typing renames it. Typing "Road" and Enter renames it to Road.
+# 6. I646, PLAYLIST-NEW-NAME-8C4F: Create playlist creates AND opens, like Spotify: the name dialog named it Road, so the Playlists
+# page shows the new playlist (plpage with its id) as Road and the name field does NOT take the keyboard (edit=0); later keys are
+# ordinary keys, not a rename.
 if(NOT "${e2}" MATCHES "nav page=collection")
   message(FATAL_ERROR "the card click did not go to the collection page:\n${e2}")
 endif()
-if(NOT "${e2}" MATCHES "plpage id=([0-9]+) name=\\[New Playlist\\] [^\n]* edit=1")
-  message(FATAL_ERROR "the new playlist was not opened with the name field focused in:\n${e2}")
-endif()
-set(db4 "${WORK}/empty2.db")
-dui_run(seed4 --ui desktop --backend mem --view home --canvas 1280x800 --clock fixed --stats --db "${db4}"
-  --exec "QUEUE_ADD ${WORK}/one.mod")
-set(empty2 ${common})
-list(REMOVE_ITEM empty2 "${db}")
-list(APPEND empty2 "${db4}")
-file(WRITE "${WORK}/create_name.txt" "click ${ecx} ${ecy}\nwait 100\nclick ${bx} ${by}\nwait 100\nkey R\nkey o\nkey a\nkey d\nkey enter\nwait 100\n")
-dui_run(e3 ${empty2} --canvas 1280x800 --input "${WORK}/create_name.txt")
-if(NOT "${e3}" MATCHES "plpage id=[0-9]+ name=\\[Road\\] [^\n]* edit=0")
-  message(FATAL_ERROR "typing did not rename the opened playlist in:\n${e3}")
+if(NOT "${e2}" MATCHES "plpage id=[0-9]+ name=\\[Road\\] [^\n]* edit=0")
+  message(FATAL_ERROR "the new playlist was not opened as Road without inline rename in:\n${e2}")
 endif()
 
 # 7. I649: a right-click on a sidebar row opens the Rename/Delete menu at the pointer, over the sidebar, not at the main region's
@@ -322,7 +312,7 @@ hdr_field(w_base "${h0}" plus sidebar_w)
 expect_eq("default sidebar width" "${w_base}" "220")
 
 # 9a. Plus: one counted click, the Playlists page opens, the library list holds a fourth playlist.
-file(WRITE "${WORK}/plus.txt" "click ${plus_c}\nwait 200\n")
+file(WRITE "${WORK}/plus.txt" "click ${plus_c}\nwait 100\nkey R\nkey o\nkey a\nkey d\nkey enter\nwait 100\nwait 200\n")
 dui_run(h1 ${common} --canvas 1280x800 --input "${WORK}/plus.txt")
 hdr_field(pc "${h1}" plus plus_clicks)
 expect_eq("header plus clicks" "${pc}" "1")

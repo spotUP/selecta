@@ -130,14 +130,15 @@ endif()
 
 # 4. I1290 (Johan, Mac: "movements stuck until i tab again to the next panel, then all keys flood in the middle panel"):
 #    after Enter on a sidebar playlist the key focus is on the opened page (focus stat = main stop + 1) with no Tab: the keys above ran
-#    without one. Only the opening Enter and the sidebar keys before it are routed to the sidebar stop (9 = Home, 7 Down, Enter).
+#    without one. Only the opening Enter and the sidebar keys before it are routed to the sidebar stop (Home, the Downs to alpha, Enter).
 lk_run(f1 "${open}key down\nkey down\nkey down\nwait 2\n")
 lk_nav(f1n "${f1}")
 dui_stat(f1_side "${f1}" desktop focus_route_sidebar)
 dui_stat(f1_focus "${f1}" desktop focus)
 dui_stat(f1_main "${f1}" desktop focus_route_main)
 lk_expect("playlist page Down x3 without a Tab: the last row" "${f1n_row}" 2)
-lk_expect("keys after the opening Enter are not routed to the sidebar stop" "${f1_side}" 9)
+math(EXPR side_keys "${alpha_cursor} + 2") # the Down count follows the sidebar's doors and rows, never a fixed 7
+lk_expect("keys after the opening Enter are not routed to the sidebar stop" "${f1_side}" ${side_keys})
 lk_expect("keys after the opening Enter are routed to the main stop" "${f1_main}" 3)
 dui_stat(f1_stops "${f1}" desktop focus_moves)
 lk_expect("one Tab only (to the sidebar), none after Enter" "${f1_stops}" 1)
