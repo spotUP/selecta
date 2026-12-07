@@ -1,7 +1,8 @@
 # dui-sidebar-radio (RADIO-CHIP-D4F7, FILTER-ALL-D4F7, RADIO-CHIP-8C4F): the Radio chip, the last Your Library chip, lists one row, the
 # Radio Browser source (mask bit SEL_LIB_ITEM_RADIO, shared uimodel chip tables). The Radios playlist is no row anywhere; the user's Streams list is a plain playlist
 # (Johan 2026-12-07: "we only need the radio browser with modules.pl radio added to it"); Modules.pl Radio is a station inside Radio
-# Browser (engine drill_radio_rows). A click on the row opens the Radio Browser source page.
+# Browser (engine drill_radio_rows). RADIO-CHIP-STATIONS-8C4F (Johan 2026-12-08 "it could show them in the big middle column directly?"):
+# the chip click itself opens the Radio Browser station list in the main region; no click on the row is needed.
 #   -DSELECTA -DSONGS -DWORK
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
@@ -58,14 +59,14 @@ string(REGEX MATCHALL "kind=3 Streams\n" all_streams "${c0}")
 list(LENGTH all_streams n_all_streams)
 expect_eq("Streams playlist rows under All" "${n_all_streams}" "1")
 
-# 1. The Radio chip: one row, Radio Browser; the chip in force, the page still Home, no playlist, album or artist rows.
+# 1. The Radio chip: one row, Radio Browser; the chip in force, the station list open, no playlist, album or artist rows.
 file(WRITE "${WORK}/chip.txt" "click ${fx} ${fy}\nwait 100\n")
 dui_run(c1 ${common} --input "${WORK}/chip.txt")
 if(NOT "${c1}" MATCHES "sidechips chip=7 ")
   message(FATAL_ERROR "the Radio chip is not in force in:\n${c1}")
 endif()
-if(NOT "${c1}" MATCHES "nav page=home")
-  message(FATAL_ERROR "the Radio chip left the Home page in:\n${c1}")
+if(NOT "${c1}" MATCHES "page=collection")
+  message(FATAL_ERROR "the Radio chip did not open the station list (RADIO-CHIP-STATIONS-8C4F) in:\n${c1}")
 endif()
 if("${c1}" MATCHES "sidelib_row [^\n]* kind=[0-68] ")
   message(FATAL_ERROR "the Radio chip lists rows that are not the Radio Browser source in:\n${c1}")
@@ -76,17 +77,11 @@ expect_eq("Radio chip rows (one: Radio Browser)" "${n_radio_rows}" "1")
 if(NOT "${c1}" MATCHES "sidelib_row [0-9]+ (-?[0-9]+) (-?[0-9]+) ([0-9]+) ([0-9]+) pinned=0 open=[01] kind=7 Radio Browser\n")
   message(FATAL_ERROR "no Radio Browser row under the Radio chip in:\n${c1}")
 endif()
-math(EXPR rx "${CMAKE_MATCH_1} + ${CMAKE_MATCH_3} / 2")
-math(EXPR ry "${CMAKE_MATCH_2} + ${CMAKE_MATCH_4} / 2")
 
-# 2. The Radio Browser row opens its source page. Radio Browser is a stream source, so the page is the plain station list (I1381), no drill
-# root; the engine puts the stations of drill_radio_rows at its head.
-set(to_radio "click ${fx} ${fy}\nwait 100\nclick ${rx} ${ry}\nwait 100\n")
-file(WRITE "${WORK}/open.txt" "${to_radio}")
-dui_run(c2 ${common} --input "${WORK}/open.txt")
-if(NOT "${c2}" MATCHES "page=collection")
-  message(FATAL_ERROR "the Radio Browser row did not open the collection page in:\n${c2}")
-endif()
+# 2. The chip click alone gives the Radio Browser source page. Radio Browser is a stream source, so the page is the plain station list
+# (I1381), no drill root; the engine puts the stations of drill_radio_rows at its head.
+set(to_radio "click ${fx} ${fy}\nwait 100\n")
+set(c2 "${c1}")
 
 # 3. RADIO-STREAMS-8C4F (Johan 2026-12-07): the user's own streams (the Streams list) lead the Radio Browser list, a station already in
 # the table (Modules.pl) shows once, and a stream row opens the shared song menu (Add to Playlist). The fixture syncs no Radio Browser

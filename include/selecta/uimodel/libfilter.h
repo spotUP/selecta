@@ -20,6 +20,11 @@ const char* sel_uim_lfilter_label(uint32_t filter);
 uint32_t sel_uim_lfilter_mask(uint32_t filter);
 /* One step of the previous (dir < 0) or next (dir > 0) control from `filter`, clamped: it stops at All and at the last chip. */
 uint32_t sel_uim_lfilter_step(uint32_t filter, int dir);
+/* RADIO-CHIP-STATIONS-8C4F (Johan 2026-12-08 "it could show them in the big middle column directly"): the source page a chip opens in
+ * the main region when it comes into force, NULL for a chip that only filters the list. Radio opens the Radio Browser station list
+ * (engine drill_radio_rows: the user's Streams first, then the stations), so no click on its one sidebar row is needed. `name` gets
+ * the page name when not NULL. */
+const char* sel_uim_lfilter_page(uint32_t filter, const char** name);
 /* The filter pass: the rows of the kinds `filter` names, read from the library store (the store filters, not a UI loop). Returns the
  * rows written to out[0..max). *total, when not NULL, is the row count of the whole filtered list. */
 uint32_t sel_uim_lfilter_pass(sel_engine* e, uint32_t filter, sel_engine_library_item* out, uint32_t max, uint32_t* total);
