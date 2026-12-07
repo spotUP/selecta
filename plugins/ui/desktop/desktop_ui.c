@@ -624,6 +624,13 @@ typedef struct desk {
     uint32_t sm_pl_folder;   /* 1 = that row is a folder (the menu offers Delete only) */
     char sm_pl_name[64];
     uint32_t dlg_pl_id, dlg_pl_folder; /* the playlist or folder a Delete dialog names (I647) */
+    /* PLAYLIST-NEW-NAME-8C4F: the New Playlist name dialog (DLG_PLNAME). plname_add is the Add to Playlist line the name is
+     * appended to (empty: a plain PLAYLIST_CREATE in plname_folder); plname_side opens the new list once made (sidebar). */
+    char plname[64];
+    size_t plname_len;
+    char plname_add[1024];
+    uint32_t plname_folder, plname_songs;
+    int plname_side;
     song_ref sm_ref;         /* the song it was opened on */
     song_row sm_rows[SM_ROWS]; /* the song rows drawn in the main region this frame: the one registry every page feeds */
     struct { sel_gui_rect r[5]; uint32_t stars; uint8_t* slot; int locked; char key[512]; } rate_rows[64]; /* I1388L: the rating marks drawn on list rows this frame */
@@ -4103,7 +4110,7 @@ static void song_menu_draw(desk* d) {
 enum { NAG_BOX = 20, NAG_COL_ROWS = 4, NAG_ROW_H = 32 };
 /* I921: the sync offer lists every due source the registry can hold (C99 compile-time check: a negative array size fails the build). */
 typedef char desk_nag_holds_every_source[(sizeof(((desk*)0)->nag.key) / sizeof(((desk*)0)->nag.key[0]) >= SEL_SOURCE_MAX) ? 1 : -1];
-enum { DLG_NONE = 0, DLG_REMOVE = 1, DLG_CLEAR = 2, DLG_SYNC = 3, DLG_QUIT = 4, DLG_PLDEL = 5, DLG_SYSFILE = 6, DLG_ACCOUNT = 7 };
+enum { DLG_NONE = 0, DLG_REMOVE = 1, DLG_CLEAR = 2, DLG_SYNC = 3, DLG_QUIT = 4, DLG_PLDEL = 5, DLG_SYSFILE = 6, DLG_ACCOUNT = 7, DLG_PLNAME = 8 };
 
 static const char* path_base(const char* p);
 
@@ -4115,7 +4122,7 @@ static uint32_t nagdlg_cols(uint32_t n) {
 
 static sel_gui_rect dlg_panel_rect(const desk* d) {
     sel_gui_rect mn = region_rect(d, "main");
-    int32_t w = lpx(d, d->dlg_open == DLG_SYSFILE || d->dlg_open == DLG_ACCOUNT ? 580 : 440), h = lpx(d, d->dlg_open == DLG_ACCOUNT ? 300 : 168);
+    int32_t w = lpx(d, d->dlg_open == DLG_SYSFILE || d->dlg_open == DLG_ACCOUNT ? 580 : 440), h = lpx(d, d->dlg_open == DLG_ACCOUNT ? 300 : d->dlg_open == DLG_PLNAME ? 200 : 168);
     if (d->dlg_open == DLG_SYNC) { /* I602: a column of NAG_COL_ROWS source rows, another column beside it for each NAG_COL_ROWS more */
         uint32_t rows = d->nag.n < (uint32_t)NAG_COL_ROWS ? d->nag.n : (uint32_t)NAG_COL_ROWS;
         uint32_t cols = nagdlg_cols(d->nag.n);
@@ -4442,9 +4449,32 @@ static void acct_follow(desk* d) {
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;
 }
 
+/* One labelled text field of a dialog (the account form, the New Playlist name): label above, focus as an accent outline plus
+ * a caret at the text end. */
+static void dlg_field_draw(desk* d, sel_gui_rect f, const sel_gui_atlas* body, const char* label, const char* text, int focus) {
+    uint32_t ink = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    sel_gui_text_wrap(d->canvas, body, rect_of(f.x, f.y - body->line_height - lpx(d, 4), f.w, body->line_height), label, muted, 1, &d->text);
+    if (focus) { /* I1472: focus shows as an accent outline plus a caret, not only a fill change */
+        int32_t bw = lpx(d, 2) > 0 ? lpx(d, 2) : 1;
+        sel_gui_round_rect(d->canvas, f, lpx(d, 6), ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]));
+        sel_gui_round_rect(d->canvas, rect_of(f.x + bw, f.y + bw, f.w - 2 * bw, f.h - 2 * bw), lpx(d, 6) - bw, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_HOVER]));
+    } else {
+        sel_gui_round_rect(d->canvas, f, lpx(d, 6), ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]));
+    }
+    sel_gui_text_wrap(d->canvas, body, rect_of(f.x + lpx(d, 10), f.y + (f.h - body->line_height) / 2, f.w - lpx(d, 20), body->line_height),
+                      text, ink, 1, &d->text);
+    if (focus) { /* caret at the text end, same bar as the search field */
+        int32_t tw = sel_gui_text_width(body, text, strlen(text)), ch = lpx(d, 18), cw = lpx(d, 2) > 0 ? lpx(d, 2) : 1;
+        if (tw > f.w - lpx(d, 20)) tw = f.w - lpx(d, 20);
+        d->caret = rect_of(f.x + lpx(d, 10) + tw, f.y + (f.h - ch) / 2, cw, ch);
+        sel_gui_fill_rect(d->canvas, d->caret, ink);
+        d->caret_draws++;
+    }
+}
+
 static void acct_draw(desk* d, sel_gui_rect p, const sel_gui_atlas* head, const sel_gui_atlas* body) {
     int32_t m = lpx(d, 20), i;
-    uint32_t ink = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]), muted = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]);
+    uint32_t ink = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]);
     char line[200];
     const char* submit;
     sel_gui_text_wrap(d->canvas, head, rect_of(p.x + m, p.y + m, p.w - 2 * m, head->line_height),
@@ -4460,25 +4490,7 @@ static void acct_draw(desk* d, sel_gui_rect p, const sel_gui_atlas* head, const 
             size_t n = d->acct_pass_len < sizeof stars - 1u ? d->acct_pass_len : sizeof stars - 1u;
             memset(stars, '*', n);
             stars[n] = '\0';
-            sel_gui_text_wrap(d->canvas, body, rect_of(f.x, f.y - body->line_height - lpx(d, 4), f.w, body->line_height),
-                              i == 0 ? "Username" : "Password", muted, 1, &d->text);
-            if (d->acct_field == i) { /* I1472: focus shows as an accent outline plus a caret, not only a fill change */
-                int32_t bw = lpx(d, 2) > 0 ? lpx(d, 2) : 1;
-                sel_gui_round_rect(d->canvas, f, lpx(d, 6), ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT]));
-                sel_gui_round_rect(d->canvas, rect_of(f.x + bw, f.y + bw, f.w - 2 * bw, f.h - 2 * bw), lpx(d, 6) - bw, ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE_HOVER]));
-            } else {
-                sel_gui_round_rect(d->canvas, f, lpx(d, 6), ARGB(d->theme.token[SEL_GUI_TOKEN_SURFACE]));
-            }
-            sel_gui_text_wrap(d->canvas, body, rect_of(f.x + lpx(d, 10), f.y + (f.h - body->line_height) / 2, f.w - lpx(d, 20), body->line_height),
-                              i == 0 ? d->acct_name : stars, ink, 1, &d->text);
-            if (d->acct_field == i) { /* caret at the text end, same bar as the search field */
-                const char* s = i == 0 ? d->acct_name : stars;
-                int32_t tw = sel_gui_text_width(body, s, strlen(s)), ch = lpx(d, 18), cw = lpx(d, 2) > 0 ? lpx(d, 2) : 1;
-                if (tw > f.w - lpx(d, 20)) tw = f.w - lpx(d, 20);
-                d->caret = rect_of(f.x + lpx(d, 10) + tw, f.y + (f.h - ch) / 2, cw, ch);
-                sel_gui_fill_rect(d->canvas, d->caret, ink);
-                d->caret_draws++;
-            }
+            dlg_field_draw(d, f, body, i == 0 ? "Username" : "Password", i == 0 ? d->acct_name : stars, d->acct_field == i);
         }
         draw_button(d, acct_toggle_rect(d), ARGB(d->theme.token[SEL_GUI_TOKEN_TRACK]), d->acct_signup ? "Log In Instead" : "Create Account Instead", 14, ink);
         submit = d->acct_busy ? "Logging In..." : d->acct_signup ? "Open DEViLBOX" : "Log In";
@@ -4533,6 +4545,88 @@ static int acct_key(desk* d, const sel_gui_input* ev) {
     return 1;
 }
 
+/* PLAYLIST-NEW-NAME-8C4F (Johan 2026-12-07): every Mac path that makes a playlist (Playlists page button, sidebar plus and
+ * empty-state button, Add to Playlist > New Playlist...) asks for the name first. Cancel or Escape makes nothing; Create or
+ * Enter sends the verb with the typed name; an empty name leaves Create disabled. The field is the account dialog's. */
+static void plname_open(desk* d, const char* name, uint32_t folder, int side, const char* add, uint32_t songs) {
+    snprintf(d->plname, sizeof d->plname, "%s", name != NULL ? name : "");
+    d->plname_len = strlen(d->plname);
+    d->plname_folder = folder;
+    d->plname_side = side;
+    snprintf(d->plname_add, sizeof d->plname_add, "%s", add != NULL ? add : "");
+    d->plname_songs = songs;
+    d->dlg_open = DLG_PLNAME;
+    d->dlg_opens++;
+    d->repaint = 1; d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+}
+
+static void plname_close(desk* d, int confirm) {
+    char line[1200], text[160];
+    if (confirm && d->plname_len == 0u) { /* Create is disabled while the name is empty */
+        return;
+    }
+    d->dlg_open = DLG_NONE;
+    if (!confirm) {
+        d->dlg_cancels++;
+        draw_home(d);
+        return;
+    }
+    d->dlg_confirms++;
+    if (d->plname_add[0] != '\0') { /* Add to Playlist > New Playlist...: the add verb carries the name of the list it makes */
+        snprintf(line, sizeof line, "%s \"%s\"", d->plname_add, d->plname);
+        desk_send(d, line);
+        d->side_stale = 1u; /* a new playlist joins the sidebar list */
+        if (d->plname_songs > 0u) {
+            snprintf(text, sizeof text, "Added %u songs to %s", (unsigned)d->plname_songs, d->plname);
+        } else {
+            snprintf(text, sizeof text, "Added to %s", d->plname);
+        }
+        desk_toast(d, text);
+    } else {
+        if (d->plname_side) { /* I646, I609: the sidebar's create opens the new list once the engine has made it */
+            d->side_open_n = sel_engine_state(d->engine)->library_playlists + 1u; /* I678b: playlists only */
+            d->side_open_tries = 0u;
+            desk_page_goto(d, SEL_UIM_PG_COLLECTION);
+        }
+        sel_uim_plbtn_line(1u, d->plname, d->plname_folder, line, sizeof line);
+        pl_send(d, line);
+    }
+    draw_home(d);
+}
+
+static void plname_draw(desk* d, sel_gui_rect p, const sel_gui_atlas* head, const sel_gui_atlas* body) {
+    int32_t m = lpx(d, 20);
+    uint32_t ink = ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT]);
+    int ok = d->plname_len > 0u;
+    sel_gui_text_wrap(d->canvas, head, rect_of(p.x + m, p.y + m, p.w - 2 * m, head->line_height), "New Playlist", ink, 1, &d->text);
+    dlg_field_draw(d, acct_field_rect(d, 0), body, "Name", d->plname, 1);
+    draw_button(d, dlg_button_rect(d, 0u), ARGB(d->theme.token[SEL_GUI_TOKEN_TRACK]), sel_uim_dlg_cancel_label(), 14, ink);
+    draw_button(d, dlg_button_rect(d, 1u), ARGB(d->theme.token[ok ? SEL_GUI_TOKEN_ACCENT : SEL_GUI_TOKEN_TRACK]), "Create", 14,
+                ok ? ARGB(d->theme.token[SEL_GUI_TOKEN_ACCENT_TEXT]) : ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]));
+}
+
+static int plname_pointer(desk* d, const sel_gui_input* ev) {
+    if (ev->kind != SEL_GUI_IN_CLICK) {
+        return ev->kind == SEL_GUI_IN_WHEEL;
+    }
+    if (in_rect(dlg_button_rect(d, 1u), ev->x, ev->y)) {
+        plname_close(d, 1);
+    } else if (in_rect(dlg_button_rect(d, 0u), ev->x, ev->y) || !in_rect(dlg_panel_rect(d), ev->x, ev->y)) {
+        plname_close(d, 0);
+    }
+    return 1;
+}
+
+static int plname_key(desk* d, const sel_gui_input* ev) {
+    if (ev->code == 27u || ev->code == 13u) {
+        plname_close(d, ev->code == 13u);
+    } else {
+        (void)field_edit(d, d->plname, &d->plname_len, sizeof d->plname, '"', NULL, ev); /* a quote would end the verb's name */
+    }
+    d->repaint = 1; d->uim.dirty |= SEL_UIM_DIRTY_ALL;
+    return 1;
+}
+
 static void dlg_draw(desk* d) {
     sel_gui_rect p, tr;
     const sel_gui_atlas* head = desk_font(d, 1, 16);
@@ -4553,6 +4647,11 @@ static void dlg_draw(desk* d) {
     }
     if (d->dlg_open == DLG_ACCOUNT) {
         acct_draw(d, p, head, body);
+        sel_gui_dirty_add(d->canvas, p);
+        return;
+    }
+    if (d->dlg_open == DLG_PLNAME) {
+        plname_draw(d, p, head, body);
         sel_gui_dirty_add(d->canvas, p);
         return;
     }
@@ -4584,6 +4683,9 @@ static int dlg_pointer(desk* d, const sel_gui_input* ev) {
     if (d->dlg_open == DLG_ACCOUNT) {
         return acct_pointer(d, ev);
     }
+    if (d->dlg_open == DLG_PLNAME) {
+        return plname_pointer(d, ev);
+    }
     if (ev->kind == SEL_GUI_IN_CLICK && d->dlg_open == DLG_SYSFILE) { /* I710ga6: three buttons, Cancel keeps the note line */
         if (in_rect(dlg_button_rect(d, 2u), ev->x, ev->y)) {
             dlg_close(d, 1);
@@ -4610,6 +4712,9 @@ static int dlg_pointer(desk* d, const sel_gui_input* ev) {
 static int dlg_key(desk* d, const sel_gui_input* ev) {
     if (d->dlg_open == DLG_ACCOUNT) {
         return acct_key(d, ev);
+    }
+    if (d->dlg_open == DLG_PLNAME) {
+        return plname_key(d, ev);
     }
     if (d->dlg_open == DLG_SYNC) { /* Enter syncs the ticked sources, Escape is Not now */
         if (ev->code == 13u || ev->code == 27u) {
@@ -4738,6 +4843,19 @@ static int song_menu_pointer(desk* d, const sel_gui_input* ev) {
                 uint32_t pid = k > 0 && (uint32_t)k <= d->sm_pl_n ? d->sm_pls[k - 1].id : 0u;
                 const char* pname = k > 0 && (uint32_t)k <= d->sm_pl_n ? d->sm_pls[k - 1].name : "New Playlist";
                 char line[1024], text[160];
+                if (pid == 0u) { /* PLAYLIST-NEW-NAME-8C4F: New Playlist... asks the name; the dialog sends this line with it */
+                    if (d->sm_multi_n > 0u) {
+                        snprintf(line, sizeof line, "SONGS_PLAYLIST_ADD 0 %s %u \"%s\"", d->sm_multi_list, (unsigned)d->sm_multi_ver, d->sm_multi_ranges);
+                        d->sm_multi_adds++;
+                    } else {
+                        snprintf(line, sizeof line, "PLAYLIST_ADD_SONG 0 \"%s\"", d->sm_ref.path);
+                    }
+                    d->sm_pl_adds++;
+                    d->sm_open = 0;
+                    plname_open(d, "", 0u, 0, line, d->sm_multi_n);
+                    draw_home(d);
+                    return 1;
+                }
                 if (d->sm_multi_n > 0u) {
                     snprintf(line, sizeof line, "SONGS_PLAYLIST_ADD %u %s %u \"%s\"", (unsigned)pid, d->sm_multi_list, (unsigned)d->sm_multi_ver,
                              d->sm_multi_ranges);
@@ -8149,22 +8267,18 @@ static const char* pl_take_name(desk* d, const char* fallback) {
     return name;
 }
 
-/* The New Playlist action: the Playlists page button and the sidebar's empty-state button (I627) both send it here. */
-static int pl_create(desk* d, uint32_t folder) {
-    char line[160];
-    sel_uim_plbtn_line(1u, pl_take_name(d, "New Playlist"), folder, line, sizeof line);
-    return pl_send(d, line);
+/* The New Playlist action: the Playlists page button and the sidebar's empty-state button (I627) both send it here. It opens
+ * the name dialog (PLAYLIST-NEW-NAME-8C4F), seeded with the page's name field; the dialog sends PLAYLIST_CREATE. */
+static void plname_open(desk* d, const char* name, uint32_t folder, int side, const char* add, uint32_t songs);
+static int pl_create(desk* d, uint32_t folder, int side) {
+    plname_open(d, pl_take_name(d, ""), folder, side, NULL, 0u);
+    return 1;
 }
 
 /* I646, I609: Create Playlist from the sidebar (the empty-state button and the header plus): create and open, like Spotify, the
  * new playlist opens once the engine has made it. The one path; the action itself is pl_create. */
 static int side_create_playlist(desk* d) {
-    d->side_open_n = sel_engine_state(d->engine)->library_playlists + 1u; /* I678b: playlists only, the list holds more kinds */
-    d->side_open_tries = 0u;
-    desk_page_goto(d, SEL_UIM_PG_COLLECTION);
-    d->repaint = 1;
-    d->uim.dirty |= SEL_UIM_DIRTY_ALL;
-    return pl_create(d, 0u);
+    return pl_create(d, 0u, 1); /* the name dialog opens the new list on Create (plname_close) */
 }
 
 static int pl_button_click(desk* d, const sel_view_state* v, uint32_t k) {
@@ -8177,7 +8291,7 @@ static int pl_button_click(desk* d, const sel_view_state* v, uint32_t k) {
         sel_uim_plbtn_line(0u, pl_take_name(d, "New Folder"), pl_target_folder(d, v), line, sizeof line);
         return pl_send(d, line);
     case 1u:
-        return pl_create(d, pl_target_folder(d, v));
+        return pl_create(d, pl_target_folder(d, v), 0);
     default:
         if (sel < 0 || v->rows[sel].kind != (uint32_t)SEL_ROW_PLAYLIST) {
             return 1;
@@ -11493,6 +11607,11 @@ static const char* library_dump_build(desk* d) {
         uint32_t k, n = d->nag.n;
         sel_gui_rect pm = panel_rect(d, "main");
         o = dump_put(d, o, "nag %u syncs %u\n", (unsigned)(d->dlg_open == DLG_SYNC ? d->nag.n : 0u), (unsigned)d->nag_syncs);
+        if (d->dlg_open == DLG_PLNAME) { /* PLAYLIST-NEW-NAME-8C4F: the name dialog's field and buttons, for a script to click */
+            sel_gui_rect cb = dlg_button_rect(d, 1u), xb = dlg_button_rect(d, 0u);
+            o = dump_put(d, o, "plname len=%u name=%s create=%d,%d,%d,%d cancel=%d,%d,%d,%d\n", (unsigned)d->plname_len, d->plname,
+                         (int)cb.x, (int)cb.y, (int)cb.w, (int)cb.h, (int)xb.x, (int)xb.y, (int)xb.w, (int)xb.h);
+        }
         if (d->dlg_open == DLG_PLDEL) { /* I647: the Delete confirm's buttons, for a script to click */
             sel_gui_rect cb = dlg_button_rect(d, 1u);
             o = dump_put(d, o, "dlgconfirm %d %d %d %d\n", (int)cb.x, (int)cb.y, (int)cb.w, (int)cb.h);
