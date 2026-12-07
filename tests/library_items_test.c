@@ -6,6 +6,7 @@
 #include <selecta/machine.h>
 #include "db.h"
 #include "db_internal.h"
+#include "source.h"
 #include <sqlite3.h>
 #include <stdio.h>
 #include <string.h>
@@ -111,6 +112,28 @@ int main(void) {
             break;
         }
     check(i < n, "empty-artist album listed");
+
+    {   /* B39-REGRESSION-8C4F: with a full source registry the All statement (person dedupe + reg CTE) outgrew the 4096-byte
+           sql buffer; build_sql failed, every sidebar chip read returned an error and the sidebar showed stale rows */
+        static char ids[SEL_SOURCE_MAX][SEL_SOURCE_ID_MAX];
+        static sel_source extra[SEL_SOURCE_MAX];
+        int got_all;
+
+        for (i = 0; sel_source_count() < SEL_SOURCE_MAX && i < SEL_SOURCE_MAX; i++) {
+            snprintf(ids[i], sizeof ids[i], "longsourceid%03u", (unsigned)i);
+            extra[i].id = ids[i];
+            (void)sel_source_register(&extra[i]);
+        }
+        check(sel_source_count() == SEL_SOURCE_MAX, "registry full");
+        got_all = sel_library_items(lib, SEL_LIB_ITEM_ALL, 0, rows, 32u, &total);
+        check(got_all > 0, "All lists rows with a full source registry");
+        got_all = sel_library_items(lib, SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_ARTIST) | SEL_LIB_ITEM_BIT(SEL_LIB_ITEM_COMPOSER), 0, rows, 32u,
+                                    &total);
+        check(got_all > 0, "Artists chip lists rows with a full source registry");
+        for (i = 0; got_all > 0 && i < (uint32_t)got_all; i++)
+            check(rows[i].kind == (unsigned)SEL_LIB_ITEM_ARTIST || rows[i].kind == (unsigned)SEL_LIB_ITEM_COMPOSER,
+                  "Artists chip lists only artist and composer rows");
+    }
 
     sel_library_close(lib);
     unlink(path);

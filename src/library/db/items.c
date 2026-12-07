@@ -349,7 +349,9 @@ void sel_db_majority_format_cached(sqlite3* db, uint32_t kind, const char* key, 
 }
 
 int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, int64_t* id) {
-    char sql[4096];
+    /* B39-REGRESSION-8C4F: the All mask with the person dedupe (cc7b6ac91) and every registered source in reg
+       passed 4096 bytes, so build_sql failed and the sidebar read nothing; home shelves size theirs alike */
+    char sql[8192];
     sqlite3_stmt* st = NULL;
     int64_t total = 0;
     uint32_t emitted = 0;
@@ -357,7 +359,11 @@ int sel_library_items_op(sel_library* lib, const sel_genre_op* op, int* found, i
 
     *found = 0;
     *id = 0;
-    if (op->row == NULL || !build_sql(op->mask, sql, sizeof sql)) return SQLITE_MISUSE;
+    if (op->row == NULL) return SQLITE_MISUSE;
+    if (!build_sql(op->mask, sql, sizeof sql)) {
+        sel_library_trace(lib->host, "library items sql too long, mask", (int)op->mask); /* never a silent failure */
+        return SQLITE_MISUSE;
+    }
 #if !defined(__amigaos__) && !defined(AMIGA)
     {   /* I787 test knob: a slow query for the dui test that proves the frame does not wait on it */
         const char* slow = getenv("SELECTA_LIB_ITEMS_SLOW_MS");
