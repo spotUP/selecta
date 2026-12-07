@@ -1101,13 +1101,17 @@ static int collection_row(void* ctx, const char* const* f) {
 }
 
 /* RADIOLIST-D4F7b: a song shelf row whose entry has no songs row (a stream URL in Radios or Streams) gets the title song_briefs shows
- * (sel_radio_stream_title), so the page's sort and filter fields match the row; the Radios filter found nothing by station name. */
+ * (sel_radio_stream_title), so the page's sort and filter fields match the row; the Radios filter found nothing by station name.
+ * RADIOS-SEED-TITLE-8C4F: OFFLINE_COLS names a missing row by its key's last path part ("listen.pls"), so that name counts as untitled. */
 static int collection_song_row(void* ctx, const char* const* f) {
     const char* g[9];
+    const char* tail = strrchr(f[0], '/');
     char station[128];
     int i;
 
-    if (f[1][0] != '\0' || !sel_radio_stream_title(f[0], station, sizeof station)) return collection_row(ctx, f);
+    if ((f[1][0] != '\0' && (tail == NULL || strcmp(f[1], tail + 1) != 0)) || !sel_radio_stream_title(f[0], station, sizeof station)) {
+        return collection_row(ctx, f);
+    }
     for (i = 0; i < 9; i++) g[i] = f[i];
     g[1] = station;
     return collection_row(ctx, g);
