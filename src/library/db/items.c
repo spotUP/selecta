@@ -189,7 +189,9 @@ static int build_sql(uint32_t mask, int count, char* sql, size_t cap) {
     /* I1551: the filter is the shown name (nm), never the key (a playlist or album id); lower() is ASCII-only, as name_holds was.
      * SNAPPY-ITEMS-PAGED-8C4F: SQLite sorts with LIMIT as a top-N sorter and steps only the window; the total is a window count.
      * shortcut: the sorter still visits every bulk row once; per-kind keyset reads on the *_sort indexes if chipbench asks for it. */
-    n = put(sql, cap, n, count ? ") SELECT COUNT(*) FROM u WHERE ?1 IS NULL OR instr(lower(nm),lower(?1))>0"
+    /* count 2: every row, unfiltered and unpaged, for a caller that wraps the statement (the Home shelves, HOME_T) */
+    n = put(sql, cap, n, count == 2 ? ") SELECT * FROM u"
+                         : count ? ") SELECT COUNT(*) FROM u WHERE ?1 IS NULL OR instr(lower(nm),lower(?1))>0"
                                 : ") SELECT *,COUNT(*) OVER () FROM u WHERE ?1 IS NULL OR instr(lower(nm),lower(?1))>0"
                                   " ORDER BY k BETWEEN 4 AND 6, CASE k WHEN 6 THEN 5 ELSE k END, sn COLLATE NOCASE, ti LIMIT ?2 OFFSET ?3");
     return n < cap;
@@ -1140,7 +1142,7 @@ int sel_home_items(sqlite3* db, uint32_t shelf, uint32_t chip, uint32_t limit, s
     uint32_t n = 0;
     int rc;
 
-    if (shelf >= SEL_HOME_SHELVES || !build_sql(mask[shelf], inner, sizeof inner)) return SQLITE_MISUSE;
+    if (shelf >= SEL_HOME_SHELVES || !build_sql(mask[shelf], 2, inner, sizeof inner)) return SQLITE_MISUSE;
     /* The chip keeps an item with a song of the family; Quick access is not filtered (design doc section 11: the chips filter the shelves). */
     sel_home_chip_sql(shelf == SEL_HOME_QUICK ? SEL_HOME_CHIP_ALL : chip, "s.format", fam, sizeof fam);
     if (shelf == SEL_HOME_QUICK || chip == SEL_HOME_CHIP_ALL) {
