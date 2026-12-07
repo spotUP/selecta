@@ -21222,6 +21222,9 @@ static int desk_replay_lines(desk* d, char* line) {
             if (!pointer_sent && d->sends != sent && d->pls_stale && d->pls_id != 0u) { /* I1275: Enter opened a playlist page: the engine builds it on the next pump, the keys after it need its rows */
                 pointer_sent = 1;
             }
+            if (!pointer_sent && d->sends != sent && d->side_open_n != 0u) { /* PLAYLIST-NEW-NAME-8C4F: Create sent PLAYLIST_CREATE: the engine queues the write on its next pump, so a sidebar read posted before it lists no new playlist */
+                pointer_sent = 1;
+            }
         } else if (sel_gui_input_parse(line, &ev) && ev.kind == SEL_GUI_IN_WAIT) {
             sel_open_progress op;
             sel_engine_open_progress(d->engine, &op);
