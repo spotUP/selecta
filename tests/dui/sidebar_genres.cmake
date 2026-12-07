@@ -118,10 +118,11 @@ endif()
 
 # 4. GENRE-CHIP-8C4F (Johan 2026-12-07, "genre lists only amiga and c64"): a source genre a Hippo or UHC sync stored as the sticker "genre"
 # before I1392a never reached songs.genre. Rolling user_version back to 35 stands for a database made before the back-fill; opening it runs
-# migration V36, which copies the sticker into songs.genre at rank 3. Song 5 also carries a user edit (tag.genre), so its sticker stays out.
+# migration V36, which copies the sticker into songs.genre at rank 3. V37 (composers.pk, summary tables) is undone first so its replay can run. Song 5 also carries a user edit (tag.genre), so its sticker stays out.
 sql_count(seeded "INSERT OR REPLACE INTO stickers(key,name,value) SELECT key,'genre','Funk' FROM songs WHERE id=6;
   INSERT OR REPLACE INTO stickers(key,name,value) SELECT key,'genre','Rock' FROM songs WHERE id=5;
   INSERT OR REPLACE INTO stickers(key,name,value) SELECT key,'tag.genre','' FROM songs WHERE id=5;
+  DROP TRIGGER songs_items_ai; DROP TRIGGER songs_items_ad; DROP TRIGGER songs_items_au; DROP TABLE format_items; DROP TABLE album_items; DROP TABLE artist_spellings; DROP TABLE artist_items; DROP INDEX composers_pk; ALTER TABLE composers DROP COLUMN pk;
   PRAGMA user_version=35; SELECT COUNT(*) FROM stickers WHERE name='genre'")
 expect_eq("genre stickers seeded" "${seeded}" "2")
 dui_run(c4 ${common} --input "${WORK}/chip.txt")

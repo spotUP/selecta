@@ -731,7 +731,9 @@ file(WRITE "${live}/home.txt" "wait 2\n")
 dui_run(live_home --db "${live_db}" --ui desktop --backend mem --view home --canvas 1280x800 --clock fixed --stats
   --input "${live}/home.txt")
 quick_count(live_quick "${live_home}")
-expect_eq("live-scanned library: Quick access tiles (Top Rated first, the played album, its artist and composer)" "${live_quick}" 4)
+# The scanned files name the same person as artist and composer: since I1395 (ca2a921d1) the composer row merges into that artist by
+# person key, so Home lists the person once.
+expect_eq("live-scanned library: Quick access tiles (Top Rated first, the played album, its artist; the same-person composer merges into the artist)" "${live_quick}" 3)
 if(NOT "${live_home}" MATCHES "quick 1 cols=4 [^\n]*Iron Garden")
   message(FATAL_ERROR "the played scanned album must be quick pick 0 in:\n${live_home}")
 endif()

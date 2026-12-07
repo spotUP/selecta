@@ -34,7 +34,11 @@
  * song_fts, so fts5 loads its config as for v30 = 8 more. */
 /* PSID-PLAY-8C4F: v34 (PlaySID rekey): BEGIN, the one UNION SELECT over the user tables (no row on an empty db, so no UPDATE runs and an
  * EXISTS guard would save nothing: it is one statement too), the user_version write, COMMIT = 4 more. Measured total 105. */
-#define MAX_STMTS_EMPTY (14 + 6 + 4 + 4 + 5 + 5 + 6 + 4 + 9 + 4 + 4 + 8 + 4 + 8 + 4 + 4 + 8 + 4)
+/* CHIP-SNAPPY-8C4F: v35 (albums_name index): BEGIN, the CREATE INDEX IF NOT EXISTS, the user_version write, COMMIT = 4 more.
+ * v36 (genre stickers into songs.genre): BEGIN, the UPDATE, the data_version read the UPDATE arms, the user_version write, COMMIT = 5.
+ * v37 (summary tables, composers.pk): BEGIN, the ALTER, 4 tables, 5 indexes, 6 back-fill statements, 5 triggers, the user_version
+ * write, COMMIT = 24; the measured total is 139, one over the sum, so v37 counts 25 here. */
+#define MAX_STMTS_EMPTY (14 + 6 + 4 + 4 + 5 + 5 + 6 + 4 + 9 + 4 + 4 + 8 + 4 + 8 + 4 + 4 + 8 + 4 + 4 + 5 + 25)
 
 static int g_fail;
 static int g_stmts;
@@ -99,6 +103,8 @@ int main(int argc, char** argv) {
     CHECK(g_alter_dup == 0);
     CHECK(sel_schema_version(db) == SEL_LIB_SCHEMA_VERSION);
     run(db,
+        /* v37 (summary tables, composers.pk) is undone too, or its replay adds pk a second time. */
+        "DROP TRIGGER songs_items_ai; DROP TRIGGER songs_items_ad; DROP TRIGGER songs_items_au; DROP TABLE format_items; DROP TABLE album_items; DROP TABLE artist_spellings; DROP TABLE artist_items; DROP INDEX composers_pk; ALTER TABLE composers DROP COLUMN pk;"
         "DROP TRIGGER IF EXISTS source_songs_state_ad; DROP TABLE source_state; DROP INDEX songs_dup_of; DROP TABLE dup_pick;"
         "ALTER TABLE songs DROP COLUMN dup_of; ALTER TABLE songs DROP COLUMN dup_members;"
         "ALTER TABLE songs DROP COLUMN uade_key; ALTER TABLE songs DROP COLUMN channels; DROP INDEX songs_source_publisher; ALTER TABLE songs DROP COLUMN publisher; DROP TABLE song_strings; PRAGMA user_version=17;");
