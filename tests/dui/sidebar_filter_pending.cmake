@@ -2,9 +2,11 @@
 # placeholder rows while the read with the new text is still in flight.
 # Johan on the 794k-song library: typing "mortimer" on the Artists chip showed nothing for 3-6 s, then the list jumped. The filtered
 # read is as slow as the full Artists read (items.c applies the filter after the full statement), and lf_key only marked the list stale.
-# SELECTA_LIB_ITEMS_SLOW_MS=1500 makes every read take 1.5 s: the first list lands at about 1.5 s, the filter "mix" is typed at 2.2 s,
+# SELECTA_LIB_ITEMS_SLOW_MS=1500 makes every read take 1.5 s: the first list lands at about 1.5 s, the filter "remix" is typed at 2.2 s,
 # and the run quits at 2.8 s with the filter read still in flight. The list must already be narrowed (fewer rows than before, at least
 # one) and placeholders must have been drawn. Before the fix the list kept every row until the read landed.
+# Placeholders go under the kept rows, so the kept rows must leave room in the list area (226 px, 4.7 rows of 48 at 1280x800):
+# "mix" keeps 5 fixture rows (Mix and four sources) and fills it, so no placeholder fits; "remix" keeps 2 (AmigaRemix, Remix.Kwed.org).
 get_filename_component(HERE "${CMAKE_CURRENT_LIST_FILE}" DIRECTORY)
 include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
@@ -37,10 +39,10 @@ set(ENV{SELECTA_SDL_TEST_LIVE} 1)
 set(ENV{SELECTA_SOCKET} "/tmp/selecta-dui-filter-pending.sock")
 set(ENV{SELECTA_LIB_ITEMS_SLOW_MS} 1500)
 file(REMOVE_RECURSE "${WORK}/cfg")
-set(ENV{SELECTA_SDL_TEST_TIMED} "m${mx},${my}@1900 d1,${mx},${my}@1950 u1,${mx},${my}@2000 tmix@2200 m${mx},${my}@2400 q@2800")
+set(ENV{SELECTA_SDL_TEST_TIMED} "m${mx},${my}@1900 d1,${mx},${my}@1950 u1,${mx},${my}@2000 tremix@2200 m${mx},${my}@2400 q@2800")
 dui_run(a --db "${db}" --ui desktop --backend sdl --view library --canvas 1280x800 --clock fixed --stats)
-if(NOT a MATCHES "sidetools [^\n]* filter=\\[mix\\]")
-  message(FATAL_ERROR "the filter text did not reach the field (want [mix]):\n${a}")
+if(NOT a MATCHES "sidetools [^\n]* filter=\\[remix\\]")
+  message(FATAL_ERROR "the filter text did not reach the field (want [remix]):\n${a}")
 endif()
 if(NOT a MATCHES "sidelib_async posts=[0-9]+ takes=[0-9]+ inflight=([0-9]+) ")
   message(FATAL_ERROR "no sidelib_async line in:\n${a}")
