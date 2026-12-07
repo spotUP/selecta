@@ -10093,6 +10093,9 @@ static void coll_build_run(sel_engine* e) {
                 drill_build(e, shows, &b);
             }
         } else if (sel_source_is_stream(id)) {
+            /* RADIO-STREAMS-8C4F: a stream source never drills, so its stations (Radio Browser: the user's Streams first, then the
+             * station table with Modules.pl Radio, each once) lead the plain list; before this the radio group was unreachable */
+            drill_radio_rows(e, id, &b);
             if (sel_library_collection(e->lib, kind, id, SEL_COLL_SONGS, coll_song_row, &b) >= 0) SEL_COUNT_ADD(&e->collection_queries, 1u);
         } else {
             drill_build(e, key, &b);
