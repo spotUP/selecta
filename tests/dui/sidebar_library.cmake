@@ -154,9 +154,11 @@ dui_run(seed4 --ui desktop --backend mem --view home --canvas 1280x800 --clock f
 set(empty2 ${common})
 list(REMOVE_ITEM empty2 "${db}")
 list(APPEND empty2 "${db4}")
-file(WRITE "${WORK}/create_name.txt" "click ${ecx} ${ecy}\nwait 100\nclick ${bx} ${by}\nwait 100\nkey R\nkey o\nkey a\nkey d\nkey enter\nwait 100\n")
+# PLAYLIST-NEW-NAME-8C4F: the dialog names it Road; the opened page's name field still has the keyboard (I646), so typing Zed and
+# Enter renames it to Zed.
+file(WRITE "${WORK}/create_name.txt" "click ${ecx} ${ecy}\nwait 100\nclick ${bx} ${by}\nwait 100\nkey R\nkey o\nkey a\nkey d\nkey enter\nwait 300\nkey Z\nkey e\nkey d\nkey enter\nwait 100\n")
 dui_run(e3 ${empty2} --canvas 1280x800 --input "${WORK}/create_name.txt")
-if(NOT "${e3}" MATCHES "plpage id=[0-9]+ name=\\[Road\\] [^\n]* edit=0")
+if(NOT "${e3}" MATCHES "plpage id=[0-9]+ name=\\[Zed\\] [^\n]* edit=0")
   message(FATAL_ERROR "typing did not rename the opened playlist in:\n${e3}")
 endif()
 

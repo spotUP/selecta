@@ -110,7 +110,8 @@ int main(int argc, char** argv) {
 
     snprintf(line, sizeof line, "PLAYLIST_ADD_FOLDER 1 \"%s/nothere\"", dir);
     run(e, line);
-    for (int i = 0; i < 100; i++) {
+    t0 = time(NULL);
+    while (addf_stats(e).addf_runs < 2u && addf_stats(e).pl_fail_runs == 0u && time(NULL) - t0 < 30) { /* the failed scan ends on a pump */
         sel_engine_pump(e, NULL, NULL);
         usleep(10000);
     }

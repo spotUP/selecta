@@ -109,7 +109,7 @@ type_text(t_cab cab)
 type_text(t_new new)
 
 # 1. create a folder, select it, create a playlist inside it (the queue's entry goes into the playlist), then reload
-pl_run(c "click ${name}\n${t_mix}click ${btn0}\nwait 100\nclick ${slot0}\nwait 100\nclick ${name}\n${t_kit}click ${btn1}\nwait 100\n"
+pl_run(c "click ${name}\n${t_mix}click ${btn0}\nwait 100\nclick ${slot0}\nwait 100\nclick ${name}\n${t_kit}click ${btn1}\nwait 2\nkey enter\nwait 100\n"
   --exec "QUEUE_ADD ${WORK}/one.mod")
 expect_eq("verbs sent for two creates" "${c_cmds}" 2)
 pl_run(r "wait 100\n")
@@ -161,7 +161,7 @@ expect_eq("rows after Delete and a reload" "${x2_rows}" 2)
 # 3. I241: a fresh library with one playlist holding one entry; on the Songs page a drag of one song row onto the first
 # playlist target (below Queue in the sidebar) appends exactly one entry to it. Play on the Playlists page reads it back.
 set(PLDB "${WORK}/drop.db")
-pl_run(s0 "click ${name}\n${t_new}click ${btn1}\nwait 100\n" --exec "QUEUE_ADD ${WORK}/one.mod")
+pl_run(s0 "click ${name}\n${t_new}click ${btn1}\nwait 2\nkey enter\nwait 100\n" --exec "QUEUE_ADD ${WORK}/one.mod")
 pl_run(s1 "click ${slot0}\nwait 100\nkey escape\nwait 50\nclick ${btn2}\nwait 100\n")
 expect_eq("entries of the new playlist before the drop" "${s1_queue}" 1)
 file(WRITE "${WORK}/drop.txt" "drag 600 198 870 206\nwait 100\n")
