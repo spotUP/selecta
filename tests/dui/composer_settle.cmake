@@ -12,8 +12,11 @@
 #      Now song_briefs is a posted read (sel_engine_song_briefs_post/take); the page redraws when the answer arrives.
 #   2. sentinel: the composer page drew its song rows (plsong 1) and the sidebar list was read at least once (side_takes >= 1).
 include("${CMAKE_CURRENT_LIST_DIR}/dui_run.cmake")
+# B39-REGRESSION-8C4F: hermetic. Browse asks DeepSID for its C64 group list (I1440m); a live list landing is a counted library
+# change, so the sidebar re-read once more (side_posts=3) whenever the machine was online.
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}/songs")
+dui_offline_net("")
 foreach(n a b c)
   file(COPY_FILE "${SONGS}/selecta-test.mod" "${WORK}/songs/${n}.mod")
 endforeach()
