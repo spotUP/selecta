@@ -713,6 +713,9 @@ typedef struct desk {
     const char* side_empty_line; /* I1392f: the last kind-chip empty line drawn (shared uimodel text), NULL when none was */
     int64_t side_y_q16; /* the list's scroll offset in Q16 logical pixels; 64-bit: 16384 rows are 786k px, past int32 in Q16 (8C4F) */
     uint32_t side_chip, side_filters, side_chip_scrolls;  /* I610: the library chip in force (0 none, else 1 + index), filter passes run, chevron scrolls */
+    /* CHIP-SKELETON-8C4F: a chip click empties the list and shows placeholder rows until its read lands (side_skel); frames that drew
+     * them, the host clock at the last click, whether its first sidebar paint is still due, and that paint's ms, placeholder and real rows */
+    uint32_t side_skel, side_skel_frames, side_click_t, side_click_wait, side_click_ms, side_click_skel, side_click_real;
     uint32_t side_sort, side_view; /* I611: the Your Library sort (SEL_UIM_LSORT_*) and view size (SEL_UIM_LVIEW_*) */
     uint32_t side_prefs_read, side_pref_sets; /* I611: the sort/view prefs were read once; PREF_SET lines sent for them */
     uint32_t lib_view_sends; /* I611: COMPOSERS_VIEW lines sent for the Library page rows */
@@ -12334,8 +12337,9 @@ static const char* library_dump_build(desk* d) {
             sel_gui_rect tr = side_hdr_title_rect(d);
             o = dump_put(d, o, "sidehdr title %d %d %d %d\n", (int)tr.x, (int)tr.y, (int)tr.w, (int)tr.h); /* I673 */
         }
-        o = dump_put(d, o, "sidechips chip=%u filters=%u scrolls=%u single=%d cycles=%u marks=%u\n", (unsigned)d->side_chip, (unsigned)d->side_filters,
-                     (unsigned)d->side_chip_scrolls, side_chip_single(d), (unsigned)d->side_chip_cycles, (unsigned)d->side_marks);
+        o = dump_put(d, o, "sidechips chip=%u filters=%u scrolls=%u single=%d cycles=%u marks=%u skel_frames=%u click_paint_ms=%u click_skel=%u click_real=%u\n",
+                     (unsigned)d->side_chip, (unsigned)d->side_filters, (unsigned)d->side_chip_scrolls, side_chip_single(d), (unsigned)d->side_chip_cycles,
+                     (unsigned)d->side_marks, (unsigned)d->side_skel_frames, (unsigned)d->side_click_ms, (unsigned)d->side_click_skel, (unsigned)d->side_click_real);
         {
             sel_gui_rect xr = side_chip_chevron(d, 0);
             o = dump_put(d, o, "sidechip_x %d %d %d %d %d\n", side_chip_left_clear(d), (int)xr.x, (int)xr.y, (int)xr.w, (int)xr.h);
@@ -16240,6 +16244,10 @@ static void side_chip_click(desk* d, int32_t c) {
     }
     d->side_y_q16 = 0;
     d->side_stale = 1u; /* the list is read again through the filter */
+    d->side_n = 0u; /* CHIP-SKELETON-8C4F: the old chip's rows go at once; placeholders stand in until the new read lands */
+    d->side_skel = 1u;
+    d->side_click_t = sel_engine_plugin_host(d->engine)->clock_ms(sel_engine_plugin_host(d->engine));
+    d->side_click_wait = 1u;
     d->repaint = 1;
     d->uim.dirty |= SEL_UIM_DIRTY_ALL;
 }
@@ -16371,7 +16379,7 @@ static uint32_t side_pinned_n(const desk* d) {
 static int32_t side_card_h(const desk* d) {
     uint32_t i;
     int32_t rh, ch = lpx(d, 128);
-    if (side_chips_h(d) == 0 || !d->side_loaded || desk_bitmap_text(d) || d->side_chip > 1u || d->lf_text[0] != '\0' || d->side_open_n != 0u || side_lib_view_rect(d).h <= 0) {
+    if (side_chips_h(d) == 0 || !d->side_loaded || d->side_skel || desk_bitmap_text(d) || d->side_chip > 1u || d->lf_text[0] != '\0' || d->side_open_n != 0u || side_lib_view_rect(d).h <= 0) {
         return 0;
     }
     for (i = 0; i < d->side_n; i++) {
@@ -16459,6 +16467,7 @@ static int side_lib_take(desk* d) {
          * retries reach the full list after a transient failure; a lasting one stops there instead of a read every frame. */
         d->side_fail_total++;
         if (d->side_fails++ < SIDE_LIB_RETRIES) d->side_stale = 1u;
+        else d->side_skel = 0u; /* CHIP-SKELETON-8C4F: retries spent, the placeholders give way to the empty state */
         free(was);
         return 0;
     }
@@ -16499,6 +16508,7 @@ static void side_lib_reload(desk* d) {
      * on them alone showed "Nothing here yet." The local lfilter pass in side_lib_apply stays and keeps the same rows. */
     if (d->side_items == NULL || !sel_engine_library_items_post_match(d->engine, d->side_post_mask, d->side_cap, d->side_post_text)) {
         d->side_n = 0u; /* no library */
+        d->side_skel = 0u;
         d->side_loaded = 1u;
         d->side_stale = 0u;
         return;
@@ -16594,6 +16604,7 @@ static void side_lib_kind_order(desk* d) {
 }
 
 static void side_lib_apply(desk* d, uint32_t got) {
+    d->side_skel = 0u;
     d->side_loaded = 1u; /* the empty-state card waits for the first list: an empty list before it is not an empty library */
     d->side_n = got;
     side_lib_kind_order(d);
@@ -16909,7 +16920,7 @@ static void side_lib_draw(desk* d, sel_gui_rect sb) {
     sel_gui_rect hd = side_lib_header_rect(d), v = side_lib_view_rect(d);
     int32_t pad = lpx(d, 12), cov = lpx(d, 44), gap = lpx(d, 12);
     int labels = sb.w > lpx(d, 120);
-    uint32_t i;
+    uint32_t i, sk_drawn = 0u;
     int32_t scx[SLC_N], scw[SLC_N];
     side_tbl_cols(d, v, scx, scw);
     {   /* I678c: the engine applied a LIBRARY_TOUCH (an opened time changed): the Recents order is stale */
@@ -16978,14 +16989,14 @@ static void side_lib_draw(desk* d, sel_gui_rect sb) {
             tl_draw(d, side_tools_rect(d));
         }
     }
-    if (d->side_n == 0u && labels && v.h > 0 && d->side_chip > 1u && d->side_loaded && !d->side_inflight) { /* I1560: a chip of a kind without rows, only once its read is back (a big library read takes seconds) */
+    if (d->side_n == 0u && labels && v.h > 0 && d->side_chip > 1u && d->side_loaded && !d->side_inflight && !d->side_skel) { /* I1560: a chip of a kind without rows, only once its read is back (a big library read takes seconds) */
         const sel_gui_atlas* at = desk_font(d, 0, 14);
         d->side_empty_line = sel_uim_side_empty(d->side_chip, 0u, 0); /* I1392f: the shared text; the Genres chip says why it is empty */
         if (at != NULL) {
             sel_gui_text_wrap(d->canvas, at, rect_of(v.x + pad, v.y + lpx(d, 4), v.w - 2 * pad, 4 * at->line_height), d->side_empty_line,
                               ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]), 4, &d->text);
         }
-    } else if (d->side_n == 0u && labels && v.h > 0 && desk_bitmap_text(d)) {
+    } else if (d->side_n == 0u && labels && v.h > 0 && desk_bitmap_text(d) && !d->side_skel) {
         draw_text(d, rect_of(v.x + pad, v.y, v.w - 2 * pad, lpx(d, 28)), "No playlists yet.", 0, 14, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]));
     }
     if (labels && side_table(d)) { /* I678d: the table header over the rows */
@@ -17085,6 +17096,28 @@ static void side_lib_draw(desk* d, sel_gui_rect sb) {
             draw_text(d, rect_of(tx, ar.y + lpx(d, 2) + th, tw, th), subtitle, 0, 12, ARGB(d->theme.token[SEL_GUI_TOKEN_TEXT_MUTED]));
         }
         d->side_rows++;
+    }
+    if (d->side_skel && d->side_n == 0u && v.h > 0) { /* CHIP-SKELETON-8C4F: placeholders in the slots the new chip's rows take (I1396 drawer) */
+        uint32_t sk = 0u;
+        sel_gui_rect r = side_lib_row_rect(d, 0u);
+        for (; r.y < v.y + v.h && sk < 32u; r = side_lib_row_rect(d, ++sk)) {
+            if (labels && side_view_of(d) >= SEL_UIM_LVIEW_SMALL) { /* grid cell: the cover square */
+                skel_tile(d, rect_of(r.x + lpx(d, 4), r.y + lpx(d, 4), r.w - lpx(d, 8), r.w - lpx(d, 8)), 0);
+            } else if (!labels) { /* collapsed sidebar: the thumb only */
+                int32_t c = r.h - lpx(d, 8);
+                skel_tile(d, rect_of(r.x + (r.w - c) / 2, r.y + lpx(d, 4), c, c), 0);
+            } else {
+                skel_row(d, r, sk);
+            }
+        }
+        d->side_skel_frames += sk > 0u;
+        sk_drawn = sk;
+    }
+    if (d->side_click_wait) { /* the first sidebar paint after a chip click: its delay and what it showed */
+        d->side_click_wait = 0u;
+        d->side_click_ms = sel_engine_plugin_host(d->engine)->clock_ms(sel_engine_plugin_host(d->engine)) - d->side_click_t;
+        d->side_click_skel = sk_drawn;
+        d->side_click_real = d->side_rows;
     }
     sel_gui_clip_pop(d->canvas);
     d->side_draws++;
