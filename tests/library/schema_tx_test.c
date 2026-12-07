@@ -39,6 +39,12 @@ static int on_commit(void* ctx) {
     return 0;
 }
 
+/* v37 objects: a step back below v37 must remove them, or the replayed v37 migration fails on "duplicate column name: pk". */
+#define UNDO_V37 \
+    "DROP TRIGGER songs_items_ai; DROP TRIGGER songs_items_ad; DROP TRIGGER songs_items_au;" \
+    "DROP TABLE format_items; DROP TABLE album_items; DROP TABLE artist_spellings; DROP TABLE artist_items;" \
+    "DROP INDEX composers_pk; ALTER TABLE composers DROP COLUMN pk;"
+
 static void reset(sqlite3* db) {
     n_begin = n_commit = n_rollback = n_hook = 0;
     sqlite3_trace_v2(db, SQLITE_TRACE_STMT, on_stmt, NULL);
@@ -82,7 +88,7 @@ int main(int argc, char** argv) {
                        "DROP INDEX songs_dup_of; DROP TABLE dup_pick; ALTER TABLE songs DROP COLUMN dup_of;"
                        "DROP TABLE song_strings; ALTER TABLE songs DROP COLUMN uade_key; ALTER TABLE songs DROP COLUMN channels;"
                        "DROP INDEX IF EXISTS songs_source_year; DROP INDEX IF EXISTS songs_source_publisher; DROP INDEX IF EXISTS songs_source_album; ALTER TABLE songs DROP COLUMN publisher;" /* v24 + v25 objects: the final schema has them, an old file does not */
-                       "ALTER TABLE songs DROP COLUMN dup_members; PRAGMA user_version=16;",
+                       UNDO_V37 "ALTER TABLE songs DROP COLUMN dup_members; PRAGMA user_version=16;",
                        NULL, NULL, NULL) == SQLITE_OK,
           "step back to v16");
     reset(db);
@@ -96,7 +102,7 @@ int main(int argc, char** argv) {
     check(sqlite3_exec(db,
                        "INSERT INTO artwork(album_id, kind, data) VALUES(3,'cover','x'),(3,'dz1','x'),(3,'dz_key','k'),(3,'dz_more2','1'),(3,'ds_csdb','{}'),"
                        "(4,'cover','x'),(4,'dz_more','1'),(5,'cover','x'),(5,'dz_key','k'),(6,'cover','x'),(6,'dz_key','csdb:1');"
-                       "PRAGMA user_version=26;",
+                       UNDO_V37 "PRAGMA user_version=26;",
                        NULL, NULL, NULL) == SQLITE_OK,
           "seed v26 stills");
     check(sel_schema_migrate(db, host) == 1, "v26 migrate succeeds");
@@ -108,7 +114,7 @@ int main(int argc, char** argv) {
     /* I1443: v31 forgets the HVSC sync time (the credits fill rides on the next sync) and keeps every other source's. */
     check(sqlite3_exec(db,
                        "INSERT OR REPLACE INTO meta(key, value) VALUES('sync.hvsc','1794316614'),('sync.modland','1794814573');"
-                       "PRAGMA user_version=30;",
+                       UNDO_V37 "PRAGMA user_version=30;",
                        NULL, NULL, NULL) == SQLITE_OK,
           "seed v30 sync times");
     check(sel_schema_migrate(db, host) == 1, "v30 migrate succeeds");
@@ -126,7 +132,7 @@ int main(int argc, char** argv) {
                        "(77,1,'http://hvsc.c64.org/download/C64Music/MUSICIANS/L/LMan/Deep%20Kiss.sid'),"
                        "(77,2,'https://www.modules.pl/modules/xtd/XTD_-_Reassurance.zip'),"
                        "(77,3,'local:/music/a.mod');"
-                       "PRAGMA user_version=31;",
+                       UNDO_V37 "PRAGMA user_version=31;",
                        NULL, NULL, NULL) == SQLITE_OK,
           "seed v31 playlist with URL entries");
     check(sel_schema_migrate(db, host) == 1, "v31 migrate succeeds");
@@ -143,7 +149,7 @@ int main(int argc, char** argv) {
     check(sqlite3_exec(db,
                        "DROP INDEX IF EXISTS songs_genre; ALTER TABLE songs DROP COLUMN genre_prov;"
                        "UPDATE songs SET genre = 'Ambient' WHERE name = 'chakraverity';"
-                       "PRAGMA user_version=32;",
+                       UNDO_V37 "PRAGMA user_version=32;",
                        NULL, NULL, NULL) == SQLITE_OK,
           "seed v32 without genre_prov");
     check(sel_schema_migrate(db, host) == 1, "v32 migrate succeeds");
@@ -183,7 +189,7 @@ int main(int argc, char** argv) {
                        "(78,3,'modland:pub/modules/PlaySID/Ben Daglish/last ninja i.psid'),"
                        "(78,4,'modland:pub/modules/PlaySID/Rob Hubbard/formula one.psid');"
                        "INSERT INTO liked(key, at) VALUES('modland:pub/modules/PlaySID/Rob Hubbard/ace ii.psid', 1);"
-                       "PRAGMA user_version=33;",
+                       UNDO_V37 "PRAGMA user_version=33;",
                        NULL, NULL, NULL) == SQLITE_OK,
           "seed v33 PlaySID playlist");
     check(sel_schema_migrate(db, host) == 1, "v33 migrate succeeds");

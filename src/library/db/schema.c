@@ -438,12 +438,17 @@ static const char SCHEMA_V36[] = "UPDATE songs SET genre = (SELECT value FROM st
     "UPDATE artist_spellings SET n = n - 1, added_max = IFNULL((SELECT MAX(added) FROM songs WHERE artist = " r ".artist),0)" \
     " WHERE name = " r ".artist;" \
     "DELETE FROM artist_spellings WHERE name = " r ".artist AND n <= 0;"
-/* Recomputes the artist_items row of person key k from its spellings (a few rows, on artist_spellings_pk). */
+/* Recomputes the artist_items row of person key k from its spellings (a few rows, on artist_spellings_pk).
+ * BUDGET-ARTISTS-COLD-8C4F: likelihood() pins the artist_spellings_pk seek. An ANALYZE taken while the spellings still had pk NULL
+ * (a fresh import, testgen, the items budget test) records one pk value for every row, so the planner priced pk = k at all rows and
+ * scanned artist_spellings twice per settled spelling: 25 000 new spellings x 2 scans of 25 000 rows held the first Artists read
+ * for 86 s instead of 0.5 s. INDEXED BY is not allowed in a trigger; the hint is. */
 #define V37_PERSON(k) \
     "DELETE FROM artist_items WHERE pk = " k " AND NOT EXISTS (SELECT 1 FROM artist_spellings WHERE pk = " k ");" \
-    "INSERT INTO artist_items(pk, name, n, added_max) SELECT pk, (SELECT b.name FROM artist_spellings b WHERE b.pk = " k \
-    " ORDER BY " V37_PROPER("b.name") " DESC, b.n DESC, b.name LIMIT 1), SUM(n), MAX(added_max) FROM artist_spellings WHERE pk = " k \
-    " GROUP BY pk ON CONFLICT(pk) DO UPDATE SET name = excluded.name, n = excluded.n, added_max = excluded.added_max, fmt = NULL;"
+    "INSERT INTO artist_items(pk, name, n, added_max) SELECT pk, (SELECT b.name FROM artist_spellings b WHERE likelihood(b.pk = " k \
+    ", 0.001) ORDER BY " V37_PROPER("b.name") " DESC, b.n DESC, b.name LIMIT 1), SUM(n), MAX(added_max) FROM artist_spellings" \
+    " WHERE likelihood(pk = " k ", 0.001) GROUP BY pk ON CONFLICT(pk) DO UPDATE SET name = excluded.name, n = excluded.n," \
+    " added_max = excluded.added_max, fmt = NULL;"
 #define V37_TABLES \
     "CREATE TABLE format_items(format TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;" \
     "CREATE INDEX format_items_by_n ON format_items(n DESC, format);" \
@@ -483,12 +488,14 @@ static const char SCHEMA_V37_BACKFILL[] =
     V37_PROPER("b.name") " DESC, b.n DESC, b.name LIMIT 1), SUM(n), MAX(added_max) FROM artist_spellings s GROUP BY pk;" V37_PERSON_TRIGGERS;
 static const char SCHEMA_V37_UPDATE[] = V37_UPDATE_TRIGGER;
 static const char SCHEMA_V37[] = V37_SONGS_TRIGGERS;
+/* v38 BUDGET-ARTISTS-COLD-8C4F: the person triggers again, with the planner hint in V37_PERSON (a stored trigger keeps its old text). */
+static const char SCHEMA_V38[] = "DROP TRIGGER artist_spellings_au;DROP TRIGGER artist_spellings_ad;" V37_PERSON_TRIGGERS;
 
 /* DRIFT GUARD: every entry added here must be mirrored in SCHEMA_FINAL (below); ctest library-schema-final fails otherwise. */
 static const char* const g_migrations[] = {SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6,
                                            SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
                                            SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18,
-                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35, SCHEMA_V36, SCHEMA_V37};
+                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35, SCHEMA_V36, SCHEMA_V37, SCHEMA_V38};
 
 #define MIGRATION_COUNT ((int)(sizeof g_migrations / sizeof g_migrations[0]))
 
