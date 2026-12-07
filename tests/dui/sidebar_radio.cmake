@@ -22,8 +22,8 @@ endif()
 execute_process(COMMAND "${SQLITE3}" "${db}"
   "DELETE FROM playlist_entries WHERE playlist_id IN (SELECT id FROM playlists WHERE name IN ('Radios','Streams'));\
  DELETE FROM playlists WHERE name IN ('Radios','Streams'); INSERT INTO playlists(name) VALUES('Radios'); INSERT INTO playlists(name) VALUES('Streams');\
- INSERT INTO playlist_entries(playlist_id,pos,key) SELECT id,0,'http://radio.modules.pl:8500/listen.pls' FROM playlists WHERE name IN ('Radios','Streams');\
- INSERT INTO playlist_entries(playlist_id,pos,key) SELECT id,1,'http://user.example.invalid/live.pls' FROM playlists WHERE name='Streams';"
+ INSERT INTO playlist_entries(playlist_id,pos,key) SELECT id,1,'http://radio.modules.pl:8500/listen.pls' FROM playlists WHERE name IN ('Radios','Streams');\
+ INSERT INTO playlist_entries(playlist_id,pos,key) SELECT id,0,'http://user.example.invalid/live.pls' FROM playlists WHERE name='Streams';"
   RESULT_VARIABLE rc ERROR_VARIABLE err)
 if(NOT rc EQUAL 0)
   message(FATAL_ERROR "seeding the Radios and Streams lists failed: ${err}")
