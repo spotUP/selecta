@@ -3,7 +3,7 @@
 # -DSELECTA -DSONGS -DWORK -DNETWORK=<net fixture work dir>
 #  1. the Modules.pl scope chip + typed "chip" send SOURCE_SEARCH; the fixture answers 3 playable rows (`online ... rows=3`,
 #     searches>=1 is the sentinel that the worker search ran);
-#  2. a click on the first row plays it: plays=1 and the engine's `song` is modulespl:<path>;
+#  2. a double click on the first row plays it (I1540; a single click selects): plays=1 and the engine's `song` is modulespl:<path>;
 #  3. the scope is remembered: a restart with the same config dir comes back with scope=modulespl (pref search.last_source);
 #  4. (I1019h, I1397) neither the Search page nor the Modules.pl source page has a radio button: Modules.pl Radio is a row of the
 #     Radios playlist (src/library/radio.c), which a scripted run does not seed;
@@ -114,13 +114,13 @@ if(hv LESS 1)
   message(FATAL_ERROR "I1015: the move onto the online row counted no hover (hovers=${hv})")
 endif()
 
-# Pass 3: click row 0.
+# Pass 3: double click row 0 (I1540: a single click only selects a hit, a double click plays it).
 file(REMOVE_RECURSE "${WORK}/cfg")
-so_run(played "${typed}move ${rx} ${ry}\nclick ${rx} ${ry}\nwait 200\n")
+so_run(played "${typed}move ${rx} ${ry}\ndclick ${rx} ${ry}\nwait 200\n")
 so_online(on "${played}")
 list(GET on 5 plays)
 if(NOT plays EQUAL 1)
-  message(FATAL_ERROR "a click on the online row must play it once (plays=${plays}):\n${played}")
+  message(FATAL_ERROR "a double click on the online row must play it once (plays=${plays}):\n${played}")
 endif()
 # I406b: a search alone pins nothing; the played hit and the context hits queued behind it (I994e PLAY_CONTEXT, as queue_insert pins) are pinned and written to the library.
 if(NOT "${found}" MATCHES "online_pin pins=0 pin_rows=0\n")
