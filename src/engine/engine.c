@@ -14719,7 +14719,10 @@ uint32_t sel_engine_pump_reads(sel_engine* e, sel_event_sink sink, void* ctx, un
     uint32_t n = sel_engine_pump(e, sink, ctx);
     unsigned waited = 0;
 
-    while (sel_engine_reads_pending(e) && waited < timeout_ms) {
+    /* B39-REGRESSION-8C4F: the I787 sidebar read is never waited on, and while it runs it holds the one library worker, so every other
+     * posted read queues behind it: waiting for those waits for it (a 30 s read froze the clockless turn and the chip click that cancels
+     * it was never read). The turn returns; the reads land on a later one. */
+    while (sel_engine_reads_pending(e) && waited < timeout_ms && __atomic_load_n(&e->li_state, __ATOMIC_ACQUIRE) != 1) {
         waited += sel_pal_sleep_ms(1u);
         n += sel_engine_pump(e, sink, ctx);
     }
