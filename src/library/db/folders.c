@@ -520,6 +520,14 @@ int sel_folder_exec(sqlite3* db, const sel_user_op* op, int64_t* rows, int32_t c
     case SEL_USER_PLAYLIST_KEYS:
         sel_library_test_slow("SELECTA_LIB_KEYS_SLOW_MS"); /* I906g test knob: a slow playlist key read */
         return playlist_keys(db, op, rows);
+    case SEL_USER_PLAYLIST_NAMED: { /* RADIO-CHIP-8C4F */
+        sqlite3_stmt* st = prep(db, "SELECT id FROM playlists WHERE name = ?1 ORDER BY id LIMIT 1");
+        if (st == NULL) return SQLITE_ERROR;
+        sqlite3_bind_text(st, 1, op->name != NULL ? op->name : "", -1, SQLITE_STATIC);
+        *rows = sqlite3_step(st) == SQLITE_ROW ? sqlite3_column_int64(st, 0) : 0;
+        sqlite3_finalize(st);
+        return SQLITE_OK;
+    }
     case SEL_USER_FOLDER_TREE: return folder_tree(db, op, rows);
     case SEL_USER_FOLDER_COUNTS:
         counts[0] = (int32_t)scalar(db, "SELECT COUNT(*) FROM folders", 0, 0);

@@ -123,16 +123,21 @@ const sel_radio_station* sel_radio_stations(uint32_t* count) {
 
 /* RADIO-UNDER-SOURCE-8C4F: Play Random on Modules.pl > Radio plays one of the source's stations, picked by `draw`; NULL when
  * the source owns none. Without it DRILL_RADIO asked the songs table for kind "radio", found nothing and the click did nothing. */
+int sel_radio_station_in(const sel_radio_station* st, const char* source) {
+    return st != NULL && source != NULL &&
+           (strcmp(source, "radiobrowser") == 0 || (st->source != NULL && strcmp(st->source, source) == 0));
+}
+
 const char* sel_radio_station_pick(const char* source, uint32_t draw) {
     uint32_t i, n = 0u;
     const uint32_t all = (uint32_t)(sizeof radio_stations / sizeof radio_stations[0]);
 
     if (source == NULL) return NULL;
-    for (i = 0u; i < all; i++) n += radio_stations[i].source != NULL && strcmp(radio_stations[i].source, source) == 0;
+    for (i = 0u; i < all; i++) n += (uint32_t)sel_radio_station_in(&radio_stations[i], source);
     if (n == 0u) return NULL;
     draw %= n;
     for (i = 0u; i < all; i++) {
-        if (radio_stations[i].source == NULL || strcmp(radio_stations[i].source, source) != 0) continue;
+        if (!sel_radio_station_in(&radio_stations[i], source)) continue;
         if (draw-- == 0u) return radio_stations[i].url;
     }
     return NULL;
