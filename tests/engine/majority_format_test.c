@@ -39,6 +39,11 @@ typedef struct shelf_ctx {
     uint32_t n;
 } shelf_ctx;
 
+static void count_row(void* ctx, const char* const* f) {
+    (void)f;
+    (*(unsigned*)ctx)++;
+}
+
 static void shelf_row(void* ctx, const char* const* f) {
     shelf_ctx* k = (shelf_ctx*)ctx;
 
@@ -234,6 +239,37 @@ int main(void) {
         CHECK(sel_db_majority_scans() - scans0 <= 1u); /* only Newcomer; was every artist row */
         it = find(all, n, SEL_LIB_ITEM_ARTIST, "Allister Brimble");
         CHECK(it != NULL && fam(it->format) == SEL_PLATFORM_FAMILY_COMMODORE_64); /* the cached answer, same as the direct call above */
+    }
+
+    /* ARTIST-ONLINE-SONGS-8C4F: clicking Mortimer Twang on the Artists chip listed two songs (Johan 2026-12-07). His online songs
+     * credit him with others ("Mortimer Twang,Ganja" on amp); every such song belongs on his page, from every source. The co-credit
+     * row keeps its own page, and "Brimble, Allister" is still one person, not two. */
+    {
+        unsigned got = 0;
+
+        db_enter(lib);
+        CHECK(sqlite3_exec(lib->db,
+                           "INSERT INTO songs(key, source, path, name, artist, added) VALUES"
+                           "('modland:mt0.mod','modland','mt0.mod','mt0','Mortimer Twang',960),"
+                           "('amp:mt1.mod','amp','mt1.mod','mt1','Mortimer Twang,Ganja',961),"
+                           "('amp:mt2.mod','amp','mt2.mod','mt2','Subi,Mortimer Twang',962),"
+                           "('modulespl:mt3.xm','modulespl','mt3.xm','mt3','mortimer twang',963),"
+                           "('amp:mt4.mod','amp','mt4.mod','mt4','Mortimer Twangy',964),"
+                           "('aminet:ab5.mod','aminet','ab5.mod','ab5','Brimble, Allister',965);",
+                           NULL, NULL, &err) == SQLITE_OK);
+        db_leave(lib);
+        CHECK(sel_library_collection(lib, SEL_LIB_ITEM_ARTIST, "Mortimer Twang", SEL_COLL_SONGS, count_row, &got) >= 0);
+        printf("8C4F Mortimer Twang page songs: %u\n", got);
+        CHECK(got == 4u); /* was 2: the two co-credits were missing */
+        got = 0;
+        CHECK(sel_library_collection(lib, SEL_LIB_ITEM_ARTIST, "Ganja", SEL_COLL_SONGS, count_row, &got) >= 0);
+        CHECK(got == 1u); /* the co-credit song is on Ganja's page too */
+        got = 0;
+        CHECK(sel_library_collection(lib, SEL_LIB_ITEM_ARTIST, "Mortimer Twang,Ganja", SEL_COLL_SONGS, count_row, &got) >= 0);
+        CHECK(got == 1u); /* the co-credit row's own page */
+        got = 0;
+        CHECK(sel_library_collection(lib, SEL_LIB_ITEM_ARTIST, "Brimble", SEL_COLL_SONGS, count_row, &got) >= 0);
+        CHECK(got == 0u); /* "Brimble, Allister" is Last, First: Allister Brimble's song, not a Brimble co-credit */
     }
 
     sel_engine_destroy(e);

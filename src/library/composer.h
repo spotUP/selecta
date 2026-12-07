@@ -27,6 +27,11 @@ int sel_composer_display(const char* name, char* out, size_t cap);
 /* 8C4F: the person key of an artist or composer name: the sel_composer_canon words sorted, so "Allister Brimble",
  * "Brimble, Allister" and "brimble_allister" are one person ("allister brimble"). Returns 1 when non-empty. */
 int sel_person_key(const char* name, char* out, size_t cap);
+/* ARTIST-ONLINE-SONGS-8C4F: 1 when the artist credit `credit` names person key `key` (a sel_person_key result): the whole credit
+ * folds to it, or one comma-separated part does. Online sources write co-credits as "Mortimer Twang,Ganja" (amp) or "A, B & C"
+ * (catrave "A, B, C"); such a song belongs on every named person's page. One comma followed by a space is "Last, First" (the
+ * clean() swap), so "Brimble, Allister" stays Allister Brimble only. Empty key never matches. */
+int sel_person_credited(const char* credit, const char* key);
 
 /* I1443: the credit of a SID file from the header's author and released fields (the player reports them as SEL_META_AUTHOR and
  * SEL_META_RELEASE, format label "SID..."). artist = the author when it names someone, else (empty or "<?>") the releasing group;

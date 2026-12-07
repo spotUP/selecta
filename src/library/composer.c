@@ -136,6 +136,30 @@ int sel_person_key(const char* name, char* out, size_t cap) {
     return o > 0;
 }
 
+int sel_person_credited(const char* credit, const char* key) {
+    char part[SEL_COMPOSER_MAX];
+    char pk[SEL_COMPOSER_MAX];
+    const char* p = credit;
+
+    if (credit == NULL || key == NULL || key[0] == '\0') return 0;
+    if (sel_person_key(credit, pk, sizeof pk) && strcmp(pk, key) == 0) return 1;
+    p = strchr(credit, ',');
+    if (p == NULL) return 0;
+    if (p[1] == ' ' && strchr(p + 1, ',') == NULL) return 0; /* one ", ": "Last, First" (clean() swaps it), one person */
+    p = credit;
+    for (;;) {
+        size_t len = strcspn(p, ",");
+
+        if (len >= sizeof part) len = sizeof part - 1u;
+        memcpy(part, p, len);
+        part[len] = '\0';
+        if (sel_person_key(part, pk, sizeof pk) && strcmp(pk, key) == 0) return 1;
+        p += strcspn(p, ",");
+        if (*p == '\0') return 0;
+        p++;
+    }
+}
+
 int sel_composer_display(const char* name, char* out, size_t cap) {
     char cleaned[SEL_COMPOSER_MAX];
     size_t i, o = 0, start = 0;

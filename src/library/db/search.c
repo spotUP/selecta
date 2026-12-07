@@ -214,6 +214,15 @@ static void person_fn(sqlite3_context* ctx, int argc, sqlite3_value** argv) {
     sqlite3_result_text(ctx, key, -1, SQLITE_TRANSIENT);
 }
 
+/* ARTIST-ONLINE-SONGS-8C4F: sel_person_in(credit, name) = sel_person_credited(credit, person key of name); co-credits count. */
+static void person_in_fn(sqlite3_context* ctx, int argc, sqlite3_value** argv) {
+    char key[SEL_COMPOSER_MAX];
+
+    (void)argc;
+    sel_person_key((const char*)sqlite3_value_text(argv[1]), key, sizeof key);
+    sqlite3_result_int(ctx, sel_person_credited((const char*)sqlite3_value_text(argv[0]), key));
+}
+
 static void person_fts_fn(sqlite3_context* ctx, int argc, sqlite3_value** argv) {
     char canon[SEL_COMPOSER_MAX];
     char q[SEL_COMPOSER_MAX * 8];
@@ -239,6 +248,7 @@ int sel_library_register_regexp(sqlite3* db) {
     return sqlite3_create_function(db, "regexp", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, regexp_fn, NULL,
                                    NULL) == SQLITE_OK &&
            sqlite3_create_function(db, "sel_person", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, person_fn, NULL, NULL) == SQLITE_OK &&
+           sqlite3_create_function(db, "sel_person_in", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, person_in_fn, NULL, NULL) == SQLITE_OK &&
            sqlite3_create_function(db, "sel_person_fts", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, person_fts_fn, NULL, NULL) == SQLITE_OK &&
            register_fts_prefix(db);
 }
