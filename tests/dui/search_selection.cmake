@@ -10,6 +10,9 @@ include("${HERE}/dui_run.cmake")
 file(REMOVE_RECURSE "${WORK}")
 file(MAKE_DIRECTORY "${WORK}")
 set(db "${WORK}/library.db")
+# CTFIX-D4F7: every typed query fans out to the online sources; without this each run waited on live sites (up to 35 s a run,
+# 90 s in all, so the 120 s cap tripped under ctest -j load). No fixture needed: the checks read only the field state.
+dui_offline_net("")
 dui_run(init --db "${db}" --ui desktop --backend mem --view home --canvas 900x600 --clock fixed --stats)
 set(common --db "${db}" --ui desktop --backend mem --view library --canvas 1280x800 --clock fixed --stats)
 
