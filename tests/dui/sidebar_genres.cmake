@@ -115,3 +115,20 @@ endif()
 if(NOT "${c3}" MATCHES "sidekindempty text=No genres yet\\. Selecta looks them up in the background as songs are scanned and played\\.\n")
   message(FATAL_ERROR "the Genres chip does not show the genre empty line in:\n${c3}")
 endif()
+
+# 4. GENRE-CHIP-8C4F (Johan 2026-12-07, "genre lists only amiga and c64"): a source genre a Hippo or UHC sync stored as the sticker "genre"
+# before I1392a never reached songs.genre. Rolling user_version back to 35 stands for a database made before the back-fill; opening it runs
+# migration V36, which copies the sticker into songs.genre at rank 3. Song 5 also carries a user edit (tag.genre), so its sticker stays out.
+sql_count(seeded "INSERT OR REPLACE INTO stickers(key,name,value) SELECT key,'genre','Funk' FROM songs WHERE id=6;
+  INSERT OR REPLACE INTO stickers(key,name,value) SELECT key,'genre','Rock' FROM songs WHERE id=5;
+  INSERT OR REPLACE INTO stickers(key,name,value) SELECT key,'tag.genre','' FROM songs WHERE id=5;
+  PRAGMA user_version=35; SELECT COUNT(*) FROM stickers WHERE name='genre'")
+expect_eq("genre stickers seeded" "${seeded}" "2")
+dui_run(c4 ${common} --input "${WORK}/chip.txt")
+items_of(got4 "${c4}")
+expect_eq("genres after the sticker back-fill" "${got4}" "1")
+if(NOT "${c4}" MATCHES "sidelib_row [0-9]+ -?[0-9]+ -?[0-9]+ [0-9]+ [0-9]+ pinned=0 open=[01] kind=10 Funk\n")
+  message(FATAL_ERROR "the back-filled sticker genre Funk is not in the Genres list in:\n${c4}")
+endif()
+sql_count(rock "SELECT COUNT(*) FROM songs WHERE genre='Rock'")
+expect_eq("songs given a genre over a user edit" "${rock}" "0")

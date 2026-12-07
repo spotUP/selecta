@@ -398,11 +398,19 @@ static const char SCHEMA_V34[] = "";
  * index each was a scan of the albums table, so the Grid's library search on 794k songs and 58k albums took about 2.5 minutes. */
 static const char SCHEMA_V35[] = "CREATE INDEX IF NOT EXISTS albums_name ON albums(name, artist);";
 
+/* GENRE-CHIP-8C4F (Johan 2026-12-07, "genre lists only amiga and c64"): the Hippo and UHC syncs stored a source genre as the sticker
+ * "genre" before I1392a mapped it into songs.genre, and an unchanged listing never re-syncs, so those genres (9150 songs; 2 genres became 64 in
+ * Johan's library) never reached the Genres chip. Back-fill them at rank 3 under the same rule as the sync (scan.c sel_library_annotate):
+ * not over a user edit (tag.genre), not over a stronger rank. Data only: SCHEMA_FINAL is unchanged. 0.8 s on a 800k-song copy. */
+static const char SCHEMA_V36[] = "UPDATE songs SET genre = (SELECT value FROM stickers k WHERE k.key = songs.key AND k.name = 'genre'), genre_prov = 3"
+                                 " WHERE genre_prov <= 3 AND key IN (SELECT key FROM stickers WHERE name = 'genre' AND IFNULL(value, '') <> '')"
+                                 " AND NOT EXISTS(SELECT 1 FROM stickers u WHERE u.key = songs.key AND u.name = 'tag.genre');";
+
 /* DRIFT GUARD: every entry added here must be mirrored in SCHEMA_FINAL (below); ctest library-schema-final fails otherwise. */
 static const char* const g_migrations[] = {SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6,
                                            SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
                                            SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18,
-                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35};
+                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35, SCHEMA_V36};
 
 #define MIGRATION_COUNT ((int)(sizeof g_migrations / sizeof g_migrations[0]))
 
