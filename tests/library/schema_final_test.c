@@ -4,7 +4,8 @@
  *   1. the fresh path (sel_schema_migrate on user_version 0) executes no ALTER statement;
  *   2. it leaves exactly the schema the migration chain leaves (sel_schema_migrate_chain): sqlite_master rows with normalised sql,
  *      the column list, index list and index columns of every table, and the rows every table holds (seeded rows);
- *   3. both are at user_version SEL_LIB_SCHEMA_VERSION and pass PRAGMA integrity_check.
+ *   3. both are at user_version SEL_LIB_SCHEMA_VERSION and pass PRAGMA integrity_check;
+ *   4. (v37) the chip summary tables equal a GROUP BY on songs after insert, delete, update and the migration backfill.
  * Drift guard: a migration appended to g_migrations without the same change in SCHEMA_FINAL fails (2).
  * `schema_final_test --dump` prints the chain database's DDL in creation order (how SCHEMA_FINAL was derived).
  * Sentinel: "schema_final_ok". Design: thoughts/spot/todos.md row I625a8c.
@@ -14,6 +15,7 @@
  * template that sits next to it (trace "template copied" fires, "final schema created v" does not) and yields the same dump.
  * Sentinel: "template_ok". */
 #include "db.h"
+#include "db_internal.h"
 #include "schema.h"
 #include <selecta/host.h>
 #include <selecta/machine.h>
@@ -273,6 +275,98 @@ static int template_checks(const sel_host* host, const char* tpl) {
     return g_fail != 0;
 }
 
+/* v37 SNAPPY-SUMMARY-SCHEMA: every summary table equals a GROUP BY on songs, after inserts, deletes and updates (triggers) and after
+ * the migration's backfill. Both sides go through EXCEPT both ways, so a missing, extra or wrong row counts. */
+#define PK_OF(x) "IFNULL(NULLIF(sel_person(" x "),'')," x ")"
+static const char* const SUMMARY_PAIRS[][3] = {
+    {"format_items", "SELECT format, n FROM format_items", "SELECT format, COUNT(*) FROM songs WHERE format <> '' GROUP BY format"},
+    {"album_items", "SELECT name, artist_key, n, added_max FROM album_items",
+     "SELECT album, IFNULL(artist,''), COUNT(*), MAX(added) FROM songs WHERE album <> '' GROUP BY album, IFNULL(artist,'')"},
+    {"artist_spellings", "SELECT name, n, added_max, pk FROM artist_spellings",
+     "SELECT artist, COUNT(*), MAX(added), " PK_OF("artist") " FROM songs WHERE artist <> '' GROUP BY artist"},
+    {"artist_items", "SELECT pk, n, added_max FROM artist_items",
+     "SELECT " PK_OF("artist") ", COUNT(*), MAX(added) FROM songs WHERE artist <> '' GROUP BY 1"},
+    {"composers pk", "SELECT canon, pk FROM composers", "SELECT canon, " PK_OF("canon") " FROM composers"},
+};
+
+static int scalar(sqlite3* db, const char* sql) {
+    sqlite3_stmt* st = NULL;
+    int v = -1;
+
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK && sqlite3_step(st) == SQLITE_ROW) v = sqlite3_column_int(st, 0);
+    else printf("scalar failed: %s (%s)\n", sql, sqlite3_errmsg(db));
+    sqlite3_finalize(st);
+    return v;
+}
+
+static void summaries_match(sqlite3* db, const char* step) {
+    char sql[1024];
+    size_t i;
+
+    for (i = 0; i < sizeof SUMMARY_PAIRS / sizeof SUMMARY_PAIRS[0]; i++) {
+        int d;
+
+        snprintf(sql, sizeof sql, "SELECT (SELECT COUNT(*) FROM (%s EXCEPT %s)) + (SELECT COUNT(*) FROM (%s EXCEPT %s))",
+                 SUMMARY_PAIRS[i][1], SUMMARY_PAIRS[i][2], SUMMARY_PAIRS[i][2], SUMMARY_PAIRS[i][1]);
+        d = scalar(db, sql);
+        if (d != 0) printf("summary %s differs from songs after %s: %d rows\n", SUMMARY_PAIRS[i][0], step, d);
+        CHECK(d == 0);
+    }
+}
+
+static const char SUMMARY_SONGS[] =
+    "INSERT INTO songs(key, source, path, artist, album, format, added) VALUES"
+    " ('k1','s','p1','Allister Brimble','Alien Breed','MOD',10), ('k2','s','p2','Brimble, Allister','Alien Breed','MOD',20),"
+    " ('k3','s','p3','allister brimble','Other','AHX',5), ('k4','s','p4','','Alien Breed','MOD',7),"
+    " ('k5','s','p5',NULL,'Alien Breed','XM',8), ('k6','s','p6','Jester',NULL,'MOD',3), ('k7','s','p7','Jester','','',4),"
+    " ('k8','s','p8','Lizardking','Zz',NULL,9);"
+    "INSERT INTO song_composers(song_key, canon, display) VALUES ('k1','allister brimble','Allister Brimble');";
+
+static void summary_checks(const sel_host* host) {
+    static const char* const writes[] = {
+        "DELETE FROM songs WHERE key = 'k2'", "DELETE FROM songs WHERE key = 'k6'",
+        "UPDATE songs SET format = 'XM' WHERE key = 'k1'", "UPDATE songs SET artist = 'Jester' WHERE key = 'k8'",
+        "UPDATE songs SET album = 'Other', added = 50 WHERE key = 'k4'", "UPDATE songs SET artist = NULL WHERE key = 'k3'",
+        "UPDATE songs SET added = 1 WHERE key = 'k7'", "UPDATE songs SET album = 'Zz', artist = '' WHERE key = 'k5'",
+    };
+    sqlite3* db = NULL;
+    size_t i;
+
+    /* triggers: a connection without sel_person (the sqlite3 CLI) still writes songs; the settle step fills the person keys */
+    CHECK(sqlite3_open(":memory:", &db) == SQLITE_OK);
+    CHECK(sel_schema_migrate(db, host) == 1);
+    CHECK(sqlite3_create_function(db, "sel_person", 1, SQLITE_UTF8, NULL, NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(sqlite3_exec(db, SUMMARY_SONGS, NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(scalar(db, "SELECT COUNT(*) FROM artist_spellings WHERE pk IS NULL") == 5);
+    CHECK(scalar(db, "SELECT COUNT(*) FROM artist_items") == 0);
+    CHECK(sel_library_register_regexp(db));
+    CHECK(sqlite3_exec(db, SEL_SQL_SETTLE_PERSONS, NULL, NULL, NULL) == SQLITE_OK);
+    summaries_match(db, "insert");
+    CHECK(scalar(db, "SELECT n FROM artist_items WHERE name = 'Allister Brimble'") == 3); /* three spellings, one person */
+    CHECK(scalar(db, "SELECT n FROM album_items WHERE name = 'Alien Breed' AND artist_key = ''") == 2); /* NULL and '' artist */
+    for (i = 0; i < sizeof writes / sizeof writes[0]; i++) {
+        CHECK(sqlite3_exec(db, writes[i], NULL, NULL, NULL) == SQLITE_OK);
+        summaries_match(db, writes[i]); /* no settle: an update must keep the person key of a spelling that stays */
+    }
+    CHECK(scalar(db, "SELECT COUNT(*) FROM artist_items WHERE name = 'Lizardking'") == 0);
+    sqlite3_close(db);
+
+    /* backfill: a v36 database with songs, migrated to v37 */
+    CHECK(sqlite3_open(":memory:", &db) == SQLITE_OK);
+    CHECK(sel_schema_migrate(db, host) == 1);
+    CHECK(sqlite3_exec(db,
+                       "DROP TRIGGER songs_items_ai; DROP TRIGGER songs_items_ad; DROP TRIGGER songs_items_au;"
+                       " DROP TABLE format_items; DROP TABLE album_items; DROP TABLE artist_spellings; DROP TABLE artist_items;"
+                       " DROP INDEX composers_pk; ALTER TABLE composers DROP COLUMN pk; PRAGMA user_version=36;",
+                       NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(sqlite3_exec(db, SUMMARY_SONGS, NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(sel_schema_migrate(db, host) == 1);
+    CHECK(sel_schema_version(db) == 37);
+    summaries_match(db, "backfill");
+    CHECK(scalar(db, "SELECT n FROM artist_items WHERE name = 'Allister Brimble'") == 3);
+    sqlite3_close(db);
+}
+
 int main(int argc, char** argv) {
     const sel_host* host = sel_host_default();
     sqlite3* fresh = NULL;
@@ -299,6 +393,7 @@ int main(int argc, char** argv) {
     integrity(fresh, "fresh");
     integrity(chain, "chain");
     compare(fresh, chain);
+    summary_checks(host);
     sqlite3_close(fresh);
     sqlite3_close(chain);
     if (g_fail == 0) puts("schema_final_ok");
