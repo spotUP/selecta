@@ -406,11 +406,89 @@ static const char SCHEMA_V36[] = "UPDATE songs SET genre = (SELECT value FROM st
                                  " WHERE genre_prov <= 3 AND key IN (SELECT key FROM stickers WHERE name = 'genre' AND IFNULL(value, '') <> '')"
                                  " AND NOT EXISTS(SELECT 1 FROM stickers u WHERE u.key = songs.key AND u.name = 'tag.genre');";
 
+/* v37 SNAPPY-SUMMARY-SCHEMA (design thoughts/spot/designs/chip-snappy-8c4f.md): the Artists, Albums and Formats chips as maintained
+ * tables, the v7 composers / v8 source_songs pattern, so a chip read is a walk of a small table instead of a GROUP BY over every song.
+ *   format_items(format, n)                           one row per songs.format <> ''.
+ *   album_items(name, artist_key, n, added_max, fmt)  one row per albums key: songs.album <> '', artist_key = IFNULL(artist,''),
+ *                                                     the albums row is artist IS NULLIF(artist,''), so the two map 1:1 (no IS join).
+ *   artist_spellings(name, n, added_max, pk)          one row per songs.artist <> '' spelling.
+ *   artist_items(pk, name, n, added_max, fmt)         one row per person: the spellings with one sel_person key, named by the best
+ *                                                     spelling (proper case first, then most songs, then name, like items.c PART_ARTIST).
+ * No trigger calls sel_person: it is an app function, and the sqlite3 CLI (69 ctest scripts, users' own tools) writes songs without it.
+ * A new spelling or composer gets pk NULL; SEL_SQL_SETTLE_PERSONS (run by the migration and before a person read) fills it, and the
+ * artist_spellings triggers fold the spelling into its artist_items row. fmt NULL = majority format not known yet (the reader fills it).
+ * One insert, one delete and one update trigger on songs for all three tables: every UPDATE trigger program on songs costs heap on the
+ * 512 KB tier (I577). The update adds the new row before it drops the old, so an unchanged artist never empties its spelling (which would
+ * lose its pk). The backfill is one GROUP BY per table on an existing covering index (songs_artist_added, songs_album) and the v8 per-row
+ * upsert for formats: no sorter, no new index on songs. */
+#define V37_PROPER(x) "(" x " GLOB '*[A-Z]*' AND " x " NOT GLOB '*[_,]*')"
+#define V37_ADD(r) \
+    "INSERT INTO format_items(format, n) SELECT " r ".format, 1 WHERE " r ".format <> '' ON CONFLICT(format) DO UPDATE SET n = n + 1;" \
+    "INSERT INTO album_items(name, artist_key, n, added_max) SELECT " r ".album, IFNULL(" r ".artist,''), 1, IFNULL(" r ".added,0)" \
+    " WHERE " r ".album <> '' ON CONFLICT(name, artist_key) DO UPDATE SET n = n + 1, added_max = MAX(added_max, excluded.added_max)," \
+    " fmt = NULL;" \
+    "INSERT INTO artist_spellings(name, n, added_max) SELECT " r ".artist, 1, IFNULL(" r ".added,0) WHERE " r ".artist <> ''" \
+    " ON CONFLICT(name) DO UPDATE SET n = n + 1, added_max = MAX(added_max, excluded.added_max);"
+#define V37_DROP(r) \
+    "UPDATE format_items SET n = n - 1 WHERE format = " r ".format;" \
+    "DELETE FROM format_items WHERE format = " r ".format AND n <= 0;" \
+    "UPDATE album_items SET n = n - 1, fmt = NULL, added_max = IFNULL((SELECT MAX(added) FROM songs WHERE album = " r ".album" \
+    " AND IFNULL(artist,'') = IFNULL(" r ".artist,'')),0) WHERE name = " r ".album AND artist_key = IFNULL(" r ".artist,'');" \
+    "DELETE FROM album_items WHERE name = " r ".album AND artist_key = IFNULL(" r ".artist,'') AND n <= 0;" \
+    "UPDATE artist_spellings SET n = n - 1, added_max = IFNULL((SELECT MAX(added) FROM songs WHERE artist = " r ".artist),0)" \
+    " WHERE name = " r ".artist;" \
+    "DELETE FROM artist_spellings WHERE name = " r ".artist AND n <= 0;"
+/* Recomputes the artist_items row of person key k from its spellings (a few rows, on artist_spellings_pk). */
+#define V37_PERSON(k) \
+    "DELETE FROM artist_items WHERE pk = " k " AND NOT EXISTS (SELECT 1 FROM artist_spellings WHERE pk = " k ");" \
+    "INSERT INTO artist_items(pk, name, n, added_max) SELECT pk, (SELECT b.name FROM artist_spellings b WHERE b.pk = " k \
+    " ORDER BY " V37_PROPER("b.name") " DESC, b.n DESC, b.name LIMIT 1), SUM(n), MAX(added_max) FROM artist_spellings WHERE pk = " k \
+    " GROUP BY pk ON CONFLICT(pk) DO UPDATE SET name = excluded.name, n = excluded.n, added_max = excluded.added_max, fmt = NULL;"
+#define V37_TABLES \
+    "CREATE TABLE format_items(format TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;" \
+    "CREATE INDEX format_items_by_n ON format_items(n DESC, format);" \
+    "CREATE TABLE album_items(name TEXT NOT NULL, artist_key TEXT NOT NULL, n INTEGER NOT NULL, added_max INTEGER NOT NULL, fmt TEXT," \
+    " PRIMARY KEY(name, artist_key)) WITHOUT ROWID;" \
+    "CREATE INDEX album_items_sort ON album_items(name COLLATE NOCASE, artist_key);" \
+    "CREATE TABLE artist_spellings(name TEXT PRIMARY KEY, n INTEGER NOT NULL, added_max INTEGER NOT NULL, pk TEXT) WITHOUT ROWID;" \
+    "CREATE INDEX artist_spellings_pk ON artist_spellings(pk);" \
+    "CREATE TABLE artist_items(pk TEXT PRIMARY KEY, name TEXT NOT NULL, n INTEGER NOT NULL, added_max INTEGER NOT NULL, fmt TEXT)" \
+    " WITHOUT ROWID;" \
+    "CREATE INDEX artist_items_sort ON artist_items(name COLLATE NOCASE, pk);" \
+    "CREATE INDEX composers_pk ON composers(pk);"
+/* Three trigger strings: each SQL literal must stay under C99's 4095 characters (-Woverlength-strings). */
+#define V37_SONGS_TRIGGERS \
+    "CREATE TRIGGER songs_items_ai AFTER INSERT ON songs BEGIN " V37_ADD("new") "END;" \
+    "CREATE TRIGGER songs_items_ad AFTER DELETE ON songs BEGIN " V37_DROP("old") "END;"
+#define V37_UPDATE_TRIGGER \
+    "CREATE TRIGGER songs_items_au AFTER UPDATE OF album, artist, added, format ON songs WHEN new.album IS NOT old.album" \
+    " OR new.artist IS NOT old.artist OR new.added IS NOT old.added OR new.format IS NOT old.format BEGIN " \
+    V37_ADD("new") V37_DROP("old") "END;"
+#define V37_PERSON_TRIGGERS \
+    "CREATE TRIGGER artist_spellings_au AFTER UPDATE ON artist_spellings WHEN new.pk IS NOT NULL BEGIN " V37_PERSON("new.pk") "END;" \
+    "CREATE TRIGGER artist_spellings_ad AFTER DELETE ON artist_spellings WHEN old.pk IS NOT NULL BEGIN " V37_PERSON("old.pk") "END;"
+#define V37_PERSON_PK(x) "IFNULL(NULLIF(sel_person(" x "),'')," x ")"
+const char SEL_SQL_SETTLE_PERSONS[] = "UPDATE artist_spellings SET pk = " V37_PERSON_PK("name") " WHERE pk IS NULL;"
+                                      "UPDATE composers SET pk = " V37_PERSON_PK("canon") " WHERE pk IS NULL;";
+static const char SCHEMA_V37_BACKFILL[] =
+    "ALTER TABLE composers ADD COLUMN pk TEXT;" V37_TABLES
+    "INSERT INTO format_items(format, n) SELECT format, 1 FROM songs WHERE format <> '' ON CONFLICT(format) DO UPDATE SET n = n + 1;"
+    "INSERT INTO album_items(name, artist_key, n, added_max) SELECT album, IFNULL(artist,''), COUNT(*), MAX(added) FROM songs"
+    " WHERE album <> '' GROUP BY album, artist ON CONFLICT(name, artist_key) DO UPDATE SET n = n + excluded.n,"
+    " added_max = MAX(added_max, excluded.added_max);"
+    "INSERT INTO artist_spellings(name, n, added_max) SELECT artist, COUNT(*), MAX(added) FROM songs WHERE artist <> '' GROUP BY artist;"
+    "UPDATE artist_spellings SET pk = " V37_PERSON_PK("name") ";"
+    "UPDATE composers SET pk = " V37_PERSON_PK("canon") ";"
+    "INSERT INTO artist_items(pk, name, n, added_max) SELECT pk, (SELECT b.name FROM artist_spellings b WHERE b.pk = s.pk ORDER BY "
+    V37_PROPER("b.name") " DESC, b.n DESC, b.name LIMIT 1), SUM(n), MAX(added_max) FROM artist_spellings s GROUP BY pk;" V37_PERSON_TRIGGERS;
+static const char SCHEMA_V37_UPDATE[] = V37_UPDATE_TRIGGER;
+static const char SCHEMA_V37[] = V37_SONGS_TRIGGERS;
+
 /* DRIFT GUARD: every entry added here must be mirrored in SCHEMA_FINAL (below); ctest library-schema-final fails otherwise. */
 static const char* const g_migrations[] = {SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6,
                                            SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
                                            SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18,
-                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35, SCHEMA_V36};
+                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35, SCHEMA_V36, SCHEMA_V37};
 
 #define MIGRATION_COUNT ((int)(sizeof g_migrations / sizeof g_migrations[0]))
 
@@ -566,6 +644,9 @@ static int migration_apply(sqlite3* db, const sel_host* host, int index) {
     if (index + 1 == 34) return rekey_playsid(db, host);
     if (index + 1 == 32) return rekey_url_entries(db);
     if (index + 1 == 33 && !has_genre_prov(db) && sqlite3_exec(db, SCHEMA_V33_COLUMN, NULL, NULL, NULL) != SQLITE_OK) return 0;
+    if (index + 1 == 37 && (sqlite3_exec(db, SCHEMA_V37_BACKFILL, NULL, NULL, NULL) != SQLITE_OK ||
+                            sqlite3_exec(db, SCHEMA_V37_UPDATE, NULL, NULL, NULL) != SQLITE_OK))
+        return 0;
     if (index + 1 == 18 && !has_dup_columns(db) && sqlite3_exec(db, SCHEMA_V18_COLUMNS, NULL, NULL, NULL) != SQLITE_OK) return 0;
     return sqlite3_exec(db, g_migrations[index], NULL, NULL, NULL) == SQLITE_OK && (index + 1 != 18 || sel_dup_rebuild(db) == SQLITE_OK);
 }
@@ -641,7 +722,7 @@ static const char* const SCHEMA_FINAL[] = {
     "CREATE VIEW stats_artist_counts AS SELECT period, artist AS name, COUNT(*) AS plays FROM stats_plays GROUP BY period, artist;",
     "CREATE VIEW stats_top_formats AS SELECT a.period AS period, a.name AS name, a.plays AS plays, (SELECT COUNT(*) FROM stats_format_counts b WHERE b.period = a.period  AND (b.plays > a.plays OR (b.plays = a.plays AND b.name < a.name))) + 1 AS rank FROM stats_format_counts a;",
     "CREATE VIEW stats_top_artists AS SELECT a.period AS period, a.name AS name, a.plays AS plays, (SELECT COUNT(*) FROM stats_artist_counts b WHERE b.period = a.period  AND (b.plays > a.plays OR (b.plays = a.plays AND b.name < a.name))) + 1 AS rank FROM stats_artist_counts a;",
-    "CREATE TABLE composers(canon TEXT PRIMARY KEY, display TEXT NOT NULL, songs INTEGER NOT NULL) WITHOUT ROWID;",
+    "CREATE TABLE composers(canon TEXT PRIMARY KEY, display TEXT NOT NULL, songs INTEGER NOT NULL, pk TEXT) WITHOUT ROWID;",
     "CREATE INDEX composers_by_name ON composers(display, canon, songs);",
     "CREATE TABLE composer_spellings(canon TEXT NOT NULL, display TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(canon, display)) WITHOUT ROWID;",
     "CREATE TABLE composer_unknown(n INTEGER NOT NULL);",
@@ -683,6 +764,10 @@ static const char* const SCHEMA_FINAL[] = {
     "CREATE INDEX search_cache_used ON search_cache(used);",
     "CREATE TRIGGER source_songs_search_cache_ad AFTER DELETE ON source_songs BEGIN DELETE FROM search_cache WHERE source = old.source;END;",
     "CREATE TABLE song_meta_key(key TEXT PRIMARY KEY, meta_key TEXT NOT NULL, route INTEGER NOT NULL) WITHOUT ROWID;",
+    V37_TABLES,
+    V37_SONGS_TRIGGERS,
+    V37_UPDATE_TRIGGER,
+    V37_PERSON_TRIGGERS,
     /* seed: the v7 step counts songs without a composer, which is 0 on a fresh database */
     "INSERT INTO composer_unknown(n) VALUES(0)",
 };
@@ -773,6 +858,7 @@ static int migrate_steps(sqlite3* db, const sel_host* host) {
 int sel_schema_migrate(sqlite3* db, const sel_host* host) {
     int ok;
 
+    sel_library_register_regexp(db); /* v37 backfill calls sel_person, on every connection that migrates */
     sqlite3_exec(db, "PRAGMA temp_store=FILE", NULL, NULL, NULL);
     sel_library_trace(host, "PRAGMA temp_store=FILE done", 0);
     ok = migrate_steps(db, host);
@@ -785,6 +871,7 @@ int sel_schema_migrate(sqlite3* db, const sel_host* host) {
 int sel_schema_migrate_chain(sqlite3* db, const sel_host* host) {
     int ok;
 
+    sel_library_register_regexp(db); /* v37 backfill calls sel_person, on every connection that migrates */
     sqlite3_exec(db, "PRAGMA temp_store=FILE", NULL, NULL, NULL);
     ok = sel_schema_version(db) == 0 ? migrate_chain_fresh(db, host) : migrate_steps(db, host);
     sqlite3_exec(db, "PRAGMA temp_store=DEFAULT", NULL, NULL, NULL);
