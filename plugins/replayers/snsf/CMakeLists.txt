@@ -39,6 +39,7 @@ if(SEL_AMIGA)
   # nall uses typeid (any.hpp) and throw (vector); the Amiga toolchain defaults to -fno-rtti -fno-exceptions.
   target_compile_options(selecta_bsnes_core PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-frtti -fexceptions>)
   target_link_libraries(selecta_bsnes_core PUBLIC selecta_archive)
+  target_sources(selecta_bsnes_core PRIVATE amiga_math.c)
 else()
   target_link_libraries(selecta_bsnes_core PUBLIC ZLIB::ZLIB)
 endif()
