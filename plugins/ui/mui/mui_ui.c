@@ -6304,7 +6304,6 @@ static void mui_control_fire(mui_state* s, LONG id) {
         const sel_jam* jam = sel_engine_jam(s->engine);
         uint32_t k = (uint32_t)(id - CTL_JAM_KICK_BASE);
         if (jam != NULL && k < jam->guest_count) {
-            char line[32];
             snprintf(line, sizeof line, "JAM_KICK %u", (unsigned)jam->guests[k].id);
             (void)mui_engine_line(s, line);
         }
