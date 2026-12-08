@@ -18891,9 +18891,11 @@ static void jam_panel_open(desk* d) {
     overlay_refresh(d);
 }
 
+#ifndef SEL_DESKTOP_NO_QR
 static uint32_t jam_luma(uint32_t argb) {
     return ((argb >> 16) & 0xffu) * 3u + ((argb >> 8) & 0xffu) * 6u + (argb & 0xffu);
 }
+#endif
 
 static void jam_panel_draw(desk* d) {
     const sel_jam* jam = sel_engine_jam(d->engine);

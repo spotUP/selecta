@@ -233,6 +233,8 @@ FILE* ytdlp_open_json(const sel_host* host, const ytdlp_site* site, const char* 
             ask[0] = '\0';
         }
     }
+#else
+    (void)site; /* Amiga has no warm resolver: always the one-shot */
 #endif
     return arg != NULL && command_after(host, ask, "--dump-single-json --flat-playlist", arg, cmd, sizeof cmd) ? ytdlp_popen(cmd) : NULL;
 }
