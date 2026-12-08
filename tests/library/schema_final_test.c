@@ -361,7 +361,7 @@ static void summary_checks(const sel_host* host) {
                        NULL, NULL, NULL) == SQLITE_OK);
     CHECK(sqlite3_exec(db, SUMMARY_SONGS, NULL, NULL, NULL) == SQLITE_OK);
     CHECK(sel_schema_migrate(db, host) == 1);
-    CHECK(sel_schema_version(db) == 38);
+    CHECK(sel_schema_version(db) == SEL_LIB_SCHEMA_VERSION);
     summaries_match(db, "backfill");
     CHECK(scalar(db, "SELECT n FROM artist_items WHERE name = 'Allister Brimble'") == 3);
     sqlite3_close(db);

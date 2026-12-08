@@ -653,7 +653,7 @@ int sel_library_items_match(sel_library* lib, uint32_t kind_mask, uint32_t offse
     "IFNULL(s.name,CASE WHEN " k " LIKE '%:%' AND " k " NOT LIKE 'local:%' THEN " KEY_TAIL(k) " ELSE '' END),"           \
     "CASE WHEN (SELECT CAST(o.value AS INTEGER) FROM stickers o WHERE o.key=" k " AND o.name='" SEL_STICKER_OFFLINE_FAILS "')>="       \
     SEL_OFFLINE_FAILS_SQL " THEN 'Offline' ELSE "                                                                       \
-    "IFNULL(s.artist,CASE WHEN " k " LIKE '%:%' AND " k " NOT LIKE 'local:%' THEN 'Offline' ELSE '' END) END,IFNULL(s.album,''),"  \
+    "CASE WHEN s.key IS NULL AND " k " LIKE '%:%' AND " k " NOT LIKE 'local:%' THEN 'Offline' ELSE IFNULL(s.artist,'') END END,IFNULL(s.album,''),"  \
     "(SELECT COUNT(*) FROM history h WHERE h.key IN (" k ",'local:'||" k ") AND h.skipped=0),IFNULL(s.added,0),IFNULL(s.duration_ms,0),IFNULL(s.genre,'')"
 #define BY_PLAYS " ORDER BY 5 DESC, 2 COLLATE NOCASE, s.id"
 #define NEWEST " ORDER BY IFNULL(a.year,0) DESC, a.name COLLATE NOCASE, a.id"

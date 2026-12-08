@@ -141,7 +141,7 @@ typedef struct run {
 } run;
 
 static void add_station(run* r, station* st) {
-    char path[UUID_MAX + 130u], artist[160], genre[48];
+    char path[UUID_MAX + 130u], genre[48];
     size_t gl;
     sel_catalogue_song song;
 
@@ -152,8 +152,7 @@ static void add_station(run* r, station* st) {
     }
     clean_name(st->name);
     snprintf(path, sizeof path, "%s/%s", st->uuid, st->name);
-    snprintf(artist, sizeof artist, "%s%s%s", st->country, st->country[0] != '\0' && st->tags[0] != '\0' ? " - " : "",
-             st->tags);
+    /* RADIO-CHIP-STATIONS-8C4F: no artist. Country/tags as artist made the artist link swallow double-clicks on station rows. */
     /* I1392p: the station's first tag is its genre (Genres page); tags are lower case, so the first letter is raised. */
     gl = strcspn(st->tags, ",");
     if (gl >= sizeof genre) gl = sizeof genre - 1u;
@@ -162,7 +161,7 @@ static void add_station(run* r, station* st) {
     if (genre[0] >= 'a' && genre[0] <= 'z') genre[0] = (char)(genre[0] - 'a' + 'A');
     if (r->sink != NULL) {
         r->rows++;
-        if (!r->sink->row(r->sink->ctx, path, st->name, artist, is_mp3(st->codec) ? "Radio - MP3" : "Radio - Ogg")) {
+        if (!r->sink->row(r->sink->ctx, path, st->name, "", is_mp3(st->codec) ? "Radio - MP3" : "Radio - Ogg")) {
             r->stopped = 1; /* the sink asked to stop */
         }
         return;
@@ -170,7 +169,7 @@ static void add_station(run* r, station* st) {
     memset(&song, 0, sizeof song);
     song.path = path;
     song.format = is_mp3(st->codec) ? "Radio - MP3" : "Radio - Ogg";
-    song.artist = artist;
+    song.artist = "";
     song.album = "";
     song.name = st->name;
     song.md5 = "";

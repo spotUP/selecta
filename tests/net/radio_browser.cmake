@@ -35,6 +35,10 @@ endif()
 if(NOT so MATCHES "radiobrowser_row=aaaa-1111/Alpha-Radio\\|Radio - MP3\\|" OR NOT so MATCHES "cccc-3333/Gamma-Ogg\\|Radio - Ogg")
   message(FATAL_ERROR "I725c: the MP3 and Ogg station rows are not in the library\n${so}")
 endif()
+# RADIO-CHIP-STATIONS-8C4F: a station has no artist (country/tags there made the artist link eat double-clicks).
+if(NOT so MATCHES "radiobrowser_row=aaaa-1111/Alpha-Radio\\|Radio - MP3\\|\\|Alpha-Radio\\|")
+  message(FATAL_ERROR "RADIO-CHIP-STATIONS-8C4F: station row must have an empty artist\n${so}")
+endif()
 # The Sources page Sync button sends the source home (the web site): the source must turn it into the API pool name.
 execute_process(COMMAND "${CLI}" library sync --db "${DB}" --now 2000 radiobrowser "https://www.radio-browser.info/"
   OUTPUT_VARIABLE ho ERROR_VARIABLE he RESULT_VARIABLE hrc TIMEOUT 30)

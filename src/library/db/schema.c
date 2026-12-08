@@ -490,12 +490,15 @@ static const char SCHEMA_V37_UPDATE[] = V37_UPDATE_TRIGGER;
 static const char SCHEMA_V37[] = V37_SONGS_TRIGGERS;
 /* v38 BUDGET-ARTISTS-COLD-8C4F: the person triggers again, with the planner hint in V37_PERSON (a stored trigger keeps its old text). */
 static const char SCHEMA_V38[] = "DROP TRIGGER artist_spellings_au;DROP TRIGGER artist_spellings_ad;" V37_PERSON_TRIGGERS;
+/* v39 RADIO-CHIP-STATIONS-8C4F: stations synced before stored "country - tags" as artist; its link ate double-clicks.
+ * A re-sync keeps an old artist when the new one is empty (scan.c), so the rows are cleared here once. */
+static const char SCHEMA_V39[] = "UPDATE songs SET artist = '' WHERE source = 'radiobrowser' AND artist <> '';";
 
 /* DRIFT GUARD: every entry added here must be mirrored in SCHEMA_FINAL (below); ctest library-schema-final fails otherwise. */
 static const char* const g_migrations[] = {SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6,
                                            SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
                                            SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16, SCHEMA_V17, SCHEMA_V18,
-                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35, SCHEMA_V36, SCHEMA_V37, SCHEMA_V38};
+                                           SCHEMA_V19, SCHEMA_V20, SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27, SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34, SCHEMA_V35, SCHEMA_V36, SCHEMA_V37, SCHEMA_V38, SCHEMA_V39};
 
 #define MIGRATION_COUNT ((int)(sizeof g_migrations / sizeof g_migrations[0]))
 
