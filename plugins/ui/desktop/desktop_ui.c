@@ -8268,10 +8268,12 @@ static const char* pl_take_name(desk* d, const char* fallback) {
 }
 
 /* The New Playlist action: the Playlists page button and the sidebar's empty-state button (I627) both send it here. It opens
- * the name dialog (PLAYLIST-NEW-NAME-8C4F), seeded with the page's name field; the dialog sends PLAYLIST_CREATE. */
+ * the name dialog (PLAYLIST-NEW-NAME-8C4F) empty: the page's title field holds another playlist's name, so it is dropped,
+ * never used as the seed (Johan 2026-12-08 saw the open playlist's name prefilled). The dialog sends PLAYLIST_CREATE. */
 static void plname_open(desk* d, const char* name, uint32_t folder, int side, const char* add, uint32_t songs);
 static int pl_create(desk* d, uint32_t folder, int side) {
-    plname_open(d, pl_take_name(d, ""), folder, side, NULL, 0u);
+    (void)pl_take_name(d, "");
+    plname_open(d, "", folder, side, NULL, 0u);
     return 1;
 }
 
